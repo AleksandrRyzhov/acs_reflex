@@ -79,22 +79,45 @@ describe('AuthController (e2e)', () => {
     prisma = moduleRef.get(PrismaService);
 
     // Активация нужна один раз: ActivationGuard закрывает /auth/login
-    // на неактивированной системе.
+    // на неактивированной системе. Bun запускает e2e-файлы параллельно
+    // в одном процессе на одной БД, а лицензия — одна строка (id: 1):
+    // activation.e2e.spec.ts пересоздаёт её перед каждым своим тестом,
+    // так что POST /activation отсюда может застать её уже занятой
+    // (license.alreadyActivated) или попасть под удаление в середине
+    // запроса (500). В этом случае система всё равно активирована —
+    // кем именно, не важно — и достаточно завести администратора
+    // напрямую через Prisma, минуя эндпоинт активации.
     const activationResponse = await fetch(`${baseUrl}/activation`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         licenseKey: issueKey(),
         // Логин отличается от других e2e-файлов (activation.e2e.spec.ts):
-        // Bun запускает файлы параллельно на одной БД, одинаковый логин
-        // администратора дал бы гонку за уникальный индекс.
+        // одинаковый логин администратора дал бы гонку за уникальный индекс.
         login: `admin-auth-${Date.now()}`,
         password: 'Passw0rd!',
         passwordConfirm: 'Passw0rd!',
       }),
     });
+
     if (!activationResponse.ok) {
-      throw new Error(`Активация не удалась: ${activationResponse.status} ${await activationResponse.text()}`);
+      const body = (await activationResponse.json()) as ErrorResponse;
+      if (body.code !== 'license.alreadyActivated' && activationResponse.status !== 500) {
+        throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
+      }
+
+      // Параллельный файл уже держит лицензию — подхватываем её состояние
+      // и заводим своего администратора напрямую, без эндпоинта активации.
+      await app.get(LicenseService).refresh();
+      await prisma.user.create({
+        data: {
+          login: `admin-auth-${Date.now()}`,
+          passwordHash: await passwordService.hash('Passw0rd!'),
+          displayName: 'Test Administrator',
+          isSuperadmin: true,
+          isActive: true,
+        },
+      });
     }
   });
 
