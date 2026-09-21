@@ -1,0 +1,134 @@
+import { type ErrorResponse, isErrorResponse } from '@reflex/shared';
+
+/**
+ * Ошибка запроса к API.
+ *
+ * Несёт разобранный ответ сервера, поэтому в компоненте доступны
+ * и готовый текст для нотификации, и params для ссылки на
+ * конфликтующую запись, и fieldErrors для подсветки полей формы.
+ */
+export class ApiError extends Error {
+  readonly response: ErrorResponse;
+  readonly status: number;
+
+  constructor(response: ErrorResponse, status: number) {
+    super(response.message);
+    this.name = 'ApiError';
+    this.response = response;
+    this.status = status;
+  }
+
+  get code(): ErrorResponse['code'] {
+    return this.response.code;
+  }
+
+  get fieldErrors(): Record<string, string> | undefined {
+    return this.response.fieldErrors;
+  }
+
+  get params(): ErrorResponse['params'] {
+    return this.response.params;
+  }
+
+  /** Операцию можно повторить с подтверждением пользователя. */
+  get confirmable(): boolean {
+    return this.response.confirmable === true;
+  }
+}
+
+export interface RequestOptions extends Omit<RequestInit, 'body'> {
+  body?: unknown;
+  /** Параметры строки запроса; undefined-значения отбрасываются. */
+  query?: Record<string, string | number | boolean | undefined>;
+}
+
+/**
+ * Обёртка над fetch для запросов к API.
+ *
+ * Задачи:
+ *  - единообразно разбирать контрактный формат ошибок;
+ *  - отправлять cookie сессии (credentials: 'include');
+ *  - не давать «сырым» ошибкам сети дойти до компонентов.
+ *
+ * Компоненты не вызывают её напрямую — только через TanStack Query.
+ */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { body, query, headers, ...rest } = options;
+
+  const url = buildUrl(path, query);
+
+  const response = await fetch(url, {
+    ...rest,
+    // Cookie сессии HttpOnly — без этого сервер не узнает пользователя.
+    credentials: 'include',
+    headers: {
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  }).catch((cause: unknown) => {
+    // Сеть недоступна или сервер не отвечает: ответа нет вовсе,
+    // поэтому собираем ошибку в том же формате сами.
+    throw new ApiError(
+      {
+        code: 'common.internal',
+        message: 'Нет связи с сервером',
+        timestamp: new Date().toISOString(),
+      },
+      0,
+    );
+  });
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const payload: unknown = await response.json().catch(() => undefined);
+
+  if (!response.ok) {
+    throw new ApiError(
+      isErrorResponse(payload)
+        ? payload
+        : {
+            // Ответ не в нашем формате — например, ошибка nginx.
+            code: 'common.internal',
+            message: 'Внутренняя ошибка сервера',
+            timestamp: new Date().toISOString(),
+          },
+      response.status,
+    );
+  }
+
+  return payload as T;
+}
+
+function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const base = path.startsWith('/api') ? path : `/api${path}`;
+  if (!query) return base;
+
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) search.set(key, String(value));
+  }
+
+  const queryString = search.toString();
+  return queryString ? `${base}?${queryString}` : base;
+}
+
+/** Сокращения для частых методов. */
+export const api = {
+  get: <T>(path: string, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'GET' }),
+
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'POST', body }),
+
+  put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'PUT', body }),
+
+  patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'PATCH', body }),
+
+  delete: <T>(path: string, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'DELETE' }),
+};

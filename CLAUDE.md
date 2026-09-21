@@ -3,6 +3,7 @@
 Система контроля и управления доступом. Bun-монорепозиторий: NestJS-сервер, React-клиент, общий пакет `shared`.
 
 Архитектура и решения: [docs/plan/README.md](docs/plan/README.md)
+**Паттерны кода (читать перед написанием модуля):** [docs/plan/steps/_PATTERNS.md](docs/plan/steps/_PATTERNS.md)
 Пошаговые задания: [docs/plan/steps/](docs/plan/steps/)
 Статус: [docs/plan/PROGRESS.md](docs/plan/PROGRESS.md)
 

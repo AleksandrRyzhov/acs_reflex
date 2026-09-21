@@ -7,15 +7,18 @@
 ## Фаза A. Инфраструктура
 
 - [x] 1. [Инициализация монорепозитория](steps/001-monorepo-init.md)
-- [ ] 2. [Пакет shared](steps/002-shared-package.md)
+- [x] 2. Пакет shared — контракт ошибок и настройка Zod
 - [x] 3. **[GATE]** Каркас NestJS на Bun — пройден, см. [ADR-0002](../adr/0002-bun-nestjs-decorators.md), [ADR-0003](../adr/0003-typescript-5-instead-of-7.md)
 - [x] 4. **[GATE]** Prisma + Postgres в Docker — пройден, см. [ADR-0004](../adr/0004-postgres-18-volume-layout.md), [ADR-0005](../adr/0005-prisma-bun-monorepo-setup.md)
-- [ ] 5. [ConfigModule и валидация env](steps/005-config-env.md)
-- [ ] 6. [Логирование и graceful shutdown](steps/006-logging-shutdown.md)
-- [ ] 7. [Формат ошибок и ExceptionFilter](steps/007-error-format.md)
-- [ ] 8. [ZodValidationPipe](steps/008-zod-pipe.md)
-- [ ] 9. [Каркас клиента](steps/009-client-skeleton.md)
-- [ ] 10. [API-клиент и нотификации](steps/010-client-api.md)
+- [x] 5. ConfigModule и валидация env через Zod
+- [x] 6. Логирование (stdout → journald) и graceful shutdown
+- [x] 7. Формат ошибок и глобальный ExceptionFilter
+- [x] 8. ZodValidationPipe с fieldErrors
+- [x] 9. Каркас клиента: Vite + React + Mantine + TanStack Router
+- [x] 10. API-клиент, нотификации, TanStack Query
+
+**Фаза A завершена.** Сквозная связка проверена: браузер → прокси Vite → NestJS.
+Эталоны для последующих модулей: [health.controller.ts](../../packages/server/src/modules/health/health.controller.ts) (структура модуля), [codes.ts](../../packages/shared/src/errors/codes.ts) (коды ошибок), [client.ts](../../packages/client/src/api/client.ts) (запросы к API).
 
 ## Фаза B. Лицензия и активация
 
