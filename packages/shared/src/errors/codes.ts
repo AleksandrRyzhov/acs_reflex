@@ -1,0 +1,159 @@
+/**
+ * Реестр кодов ошибок — единственный источник правды.
+ *
+ * Код ошибки попадает и в UI-нотификацию, и в ответ внешнего API,
+ * поэтому формат ответа для обоих случаев одинаковый.
+ *
+ * Правила:
+ *  - код неизменяем после релиза: клиенты могут на него завязаться;
+ *  - формат `домен.чтоСлучилось` в camelCase;
+ *  - шаблон сообщения содержит плейсхолдеры `{имя}`, значения приходят в params;
+ *  - идентификаторы (personaId и т.п.) обязательно кладутся в params —
+ *    по ним UI строит ссылку на конфликтующую запись.
+ */
+
+/** HTTP-статус, соответствующий коду ошибки. */
+export const ErrorStatus = {
+  badRequest: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  notFound: 404,
+  conflict: 409,
+  payloadTooLarge: 413,
+  unsupportedMediaType: 415,
+  unprocessable: 422,
+  tooManyRequests: 429,
+  internal: 500,
+  serviceUnavailable: 503,
+} as const;
+
+export type ErrorStatusValue = (typeof ErrorStatus)[keyof typeof ErrorStatus];
+
+export interface ErrorDefinition {
+  /** HTTP-статус ответа. */
+  readonly status: ErrorStatusValue;
+  /** Шаблон сообщения на русском с плейсхолдерами `{имя}`. */
+  readonly template: string;
+  /**
+   * Ошибку можно подтвердить и повторить запрос с флагом подтверждения.
+   * Пример: создание однофамильца.
+   */
+  readonly confirmable?: true;
+}
+
+/**
+ * Каталог ошибок. Ключ — код, значение — статус и шаблон.
+ *
+ * Пополняется по мере добавления модулей. Пока здесь только общие коды
+ * и те, что нужны на текущих шагах; доменные добавятся вместе со своими
+ * модулями.
+ */
+export const ERROR_CATALOG = {
+  // --- Общие ---
+  'common.internal': {
+    status: ErrorStatus.internal,
+    template: 'Внутренняя ошибка сервера',
+  },
+  'common.validation': {
+    status: ErrorStatus.badRequest,
+    template: 'Проверьте правильность заполнения полей',
+  },
+  'common.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Запись не найдена',
+  },
+  'common.malformedJson': {
+    status: ErrorStatus.badRequest,
+    template: 'Тело запроса не является корректным JSON',
+  },
+
+  // --- Лицензия и активация ---
+  'license.notActivated': {
+    status: ErrorStatus.forbidden,
+    template: 'Система не активирована',
+  },
+  'license.alreadyActivated': {
+    status: ErrorStatus.conflict,
+    template: 'Система уже активирована',
+  },
+  'license.invalidKey': {
+    status: ErrorStatus.badRequest,
+    template: 'Лицензионный ключ повреждён или введён с ошибкой',
+  },
+  'license.hardwareMismatch': {
+    status: ErrorStatus.forbidden,
+    template: 'Лицензионный ключ выдан для другого оборудования',
+  },
+
+  // --- Аутентификация ---
+  'auth.invalidCredentials': {
+    status: ErrorStatus.unauthorized,
+    template: 'Неверный логин или пароль',
+  },
+  'auth.sessionExpired': {
+    status: ErrorStatus.unauthorized,
+    template: 'Сессия истекла, войдите заново',
+  },
+  'auth.userDeactivated': {
+    status: ErrorStatus.forbidden,
+    template: 'Учётная запись отключена',
+  },
+  'auth.tooManyAttempts': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Слишком много попыток входа. Повторите через {seconds} с',
+  },
+  'auth.csrfTokenInvalid': {
+    status: ErrorStatus.forbidden,
+    template: 'Недействительный CSRF-токен. Обновите страницу',
+  },
+
+  // --- Права ---
+  'permission.denied': {
+    status: ErrorStatus.forbidden,
+    template: 'Недостаточно прав для выполнения операции',
+  },
+  'permission.notSubset': {
+    status: ErrorStatus.conflict,
+    template: 'Нельзя выдать права, которых нет у вас: {permissions}',
+  },
+  'permission.superadminProtected': {
+    status: ErrorStatus.forbidden,
+    template: 'Главного администратора нельзя изменить или удалить',
+  },
+} as const satisfies Record<string, ErrorDefinition>;
+
+/** Все допустимые коды ошибок. */
+export type ErrorCode = keyof typeof ERROR_CATALOG;
+
+/** Значения параметров, подставляемых в шаблон сообщения. */
+export type ErrorParams = Record<string, string | number>;
+
+/**
+ * Подставляет параметры в шаблон.
+ *
+ * Плейсхолдер без соответствующего параметра остаётся как есть —
+ * это заметно в UI и указывает на забытый параметр, что лучше
+ * молчаливой пустоты в тексте для пользователя.
+ */
+export function formatErrorMessage(code: ErrorCode, params?: ErrorParams): string {
+  const { template } = ERROR_CATALOG[code];
+  if (!params) return template;
+
+  return template.replace(/\{(\w+)\}/g, (placeholder, key: string) => {
+    const value = params[key];
+    return value === undefined ? placeholder : String(value);
+  });
+}
+
+/** HTTP-статус для кода ошибки. */
+export function errorStatus(code: ErrorCode): ErrorStatusValue {
+  return ERROR_CATALOG[code].status;
+}
+
+/** Можно ли повторить запрос с подтверждением. */
+export function isConfirmable(code: ErrorCode): boolean {
+  // Приведение нужно, пока ни одна ошибка в каталоге не помечена
+  // confirmable: TypeScript сужает union до вариантов без этого поля.
+  // Первым такой станет persona.fioExists на шаге 57.
+  return (ERROR_CATALOG[code] as ErrorDefinition).confirmable === true;
+}

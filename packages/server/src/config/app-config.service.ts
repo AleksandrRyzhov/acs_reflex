@@ -1,0 +1,47 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from './env.schema';
+
+/**
+ * Типобезопасный доступ к конфигурации.
+ *
+ * Обёртка над ConfigService нужна, чтобы в коде не встречалось
+ * `config.get<number>('PORT')` со строковым ключом и ручным указанием
+ * типа: опечатка в таком ключе обнаружится только в рантайме.
+ * Здесь же всё проверяется компилятором.
+ */
+@Injectable()
+export class AppConfigService {
+  constructor(private readonly config: ConfigService<Env, true>) {}
+
+  get nodeEnv(): Env['NODE_ENV'] {
+    return this.config.get('NODE_ENV', { infer: true });
+  }
+
+  get port(): number {
+    return this.config.get('PORT', { infer: true });
+  }
+
+  get databaseUrl(): string {
+    return this.config.get('DATABASE_URL', { infer: true });
+  }
+
+  get licensePublicKey(): string {
+    return this.config.get('LICENSE_PUBLIC_KEY', { infer: true });
+  }
+
+  get devHwidFile(): string | undefined {
+    // В production подмена HWID недопустима независимо от переменной:
+    // иначе лицензирование обходится одним файлом рядом с приложением.
+    if (this.isProduction) return undefined;
+    return this.config.get('DEV_HWID_FILE', { infer: true });
+  }
+
+  get isProduction(): boolean {
+    return this.nodeEnv === 'production';
+  }
+
+  get isTest(): boolean {
+    return this.nodeEnv === 'test';
+  }
+}
