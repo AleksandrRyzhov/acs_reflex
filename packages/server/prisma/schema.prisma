@@ -1,0 +1,48 @@
+// Схема БД СКУД «Рефлекс».
+//
+// ЗАПРЕТ: никаких полей типа Json/Json?. Всё строго реляционно.
+// Причина: структуру JSON невозможно безопасно мигрировать.
+// См. CLAUDE.md и docs/plan/README.md.
+
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+/// Состояние активации системы. Строка всегда ровно одна (id = 1).
+model License {
+  id Int @id @default(1)
+
+  /// Ключ лицензии целиком, как его ввёл пользователь (base64 с подписью).
+  licenseKey String @map("license_key")
+
+  /// Компоненты HWID на момент активации — раздельно, чтобы поддержать
+  /// нечёткое сравнение «2 из 3» при замене части оборудования.
+  hwidCpuSerial String @map("hwid_cpu_serial")
+  hwidMac       String @map("hwid_mac")
+  hwidSdCid     String @map("hwid_sd_cid")
+
+  activatedAt DateTime @default(now()) @map("activated_at")
+
+  /// Начало grace-периода при частичном совпадении HWID (2 из 3).
+  /// NULL — оборудование не менялось.
+  degradedSince DateTime? @map("degraded_since")
+
+  @@map("licenses")
+}
+
+/// Должности. Плоский список, удаляются свободно —
+/// у сотрудников поле обнуляется (SetNull).
+model Position {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("positions")
+}

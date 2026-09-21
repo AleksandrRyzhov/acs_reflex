@@ -1,0 +1,33 @@
+# В Docker работает ТОЛЬКО база данных.
+# Сервер и nginx запускаются через systemd, потому что серверу нужен
+# прямой доступ к /proc и /sys для вычисления HWID лицензии.
+# См. docs/plan/README.md, раздел «Почему Docker не решает задачу лицензирования».
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: reflex-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reflex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD обязателен}
+      POSTGRES_DB: ${POSTGRES_DB:-reflex}
+      # C.UTF-8 вместо ru_RU.UTF-8: alpine-образ не содержит локалей,
+      # а сортировка русских имён делается на стороне приложения.
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C.UTF-8'
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # ВАЖНО: в Postgres 18+ монтируется /var/lib/postgresql, а НЕ .../data,
+      # как было в 17 и раньше. Образ сам создаёт внутри подкаталог с номером
+      # мажорной версии, что позволяет обновляться через pg_upgrade --link
+      # без пересечения точек монтирования.
+      # Монтирование в /var/lib/postgresql/data приводит к циклическому
+      # перезапуску контейнера. См. docs/adr/0004-postgres-18-volume-layout.md
+      - ./data/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-reflex} -d ${POSTGRES_DB:-reflex}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s

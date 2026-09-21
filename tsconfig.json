@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    // ВАЖНО: NestJS использует legacy-декораторы (сигнатура target/key/descriptor),
+    // а не стандартные TC39. Bun выбирает режим трансформации по tsconfig.json,
+    // найденному относительно ТЕКУЩЕГО КАТАЛОГА, а не файла. Без этих опций
+    // в корне запуск сервера из корня репозитория падает с
+    // "TypeError: undefined is not an object (evaluating 'descriptor.value')".
+    // Подробности: docs/adr/0002-bun-nestjs-decorators.md
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  }
+}
