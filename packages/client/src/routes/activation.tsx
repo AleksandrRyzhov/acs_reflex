@@ -1,5 +1,6 @@
 import {
   Alert,
+  Badge,
   Button,
   Card,
   Code,
@@ -76,11 +77,17 @@ function ActivationPage() {
       {hwid && (
         <Card withBorder padding="md">
           <Stack gap="xs">
-            <Text fw={500} size="sm">
-              Код оборудования
-            </Text>
+            <Group gap="xs">
+              <Badge size="sm" variant="filled">
+                Шаг 1
+              </Badge>
+              <Text fw={500} size="sm">
+                Код вашего оборудования
+              </Text>
+            </Group>
             <Text size="sm" c="dimmed">
-              Передайте этот код поставщику, чтобы получить лицензионный ключ.
+              Скопируйте этот код и отправьте поставщику. В ответ вы получите
+              лицензионный ключ — он длиннее и начинается с «eyJ».
             </Text>
             <Group gap="xs" align="flex-start" wrap="nowrap">
               <Code block style={{ flex: 1, wordBreak: 'break-all' }}>
@@ -101,9 +108,18 @@ function ActivationPage() {
       <Card withBorder padding="md">
         <form onSubmit={form.onSubmit((values) => activate.mutate(values))}>
           <Stack gap="md">
+            <Group gap="xs" mb={-4}>
+              <Badge size="sm" variant="filled">
+                Шаг 2
+              </Badge>
+              <Text fw={500} size="sm">
+                Лицензионный ключ от поставщика
+              </Text>
+            </Group>
+
             <Textarea
-              label="Лицензионный ключ"
-              placeholder="Вставьте ключ, полученный от поставщика"
+              placeholder="eyJ2IjoxLCJpZCI6IkxJQy0yMDI2..."
+              description="Длинная строка из письма поставщика. Это не код оборудования выше."
               autosize
               minRows={3}
               maxRows={6}

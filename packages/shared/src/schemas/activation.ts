@@ -22,10 +22,30 @@ export const loginSchema = z
     'Логин может содержать только латинские буквы, цифры, точку, дефис и подчёркивание',
   );
 
+/**
+ * Лицензионный ключ.
+ *
+ * Отдельная проверка на код оборудования: их легко перепутать, оба
+ * показываются на одной странице. Без неё пользователь получил бы
+ * «ключ повреждён» и не понял, что вставил не ту строку.
+ */
+export const licenseKeySchema = z
+  .string()
+  .trim()
+  .min(1, 'Введите лицензионный ключ')
+  .refine((value) => !value.includes('|'), {
+    message:
+      'Похоже, это код оборудования, а не лицензионный ключ. ' +
+      'Отправьте код поставщику и вставьте сюда полученный ключ.',
+  })
+  .refine((value) => value.includes('.'), {
+    message: 'Ключ повреждён: в нём должна быть точка, разделяющая две части',
+  });
+
 /** Данные для активации системы. */
 export const activateSchema = z
   .object({
-    licenseKey: z.string().trim().min(1, 'Введите лицензионный ключ'),
+    licenseKey: licenseKeySchema,
     login: loginSchema,
     password: passwordSchema,
     passwordConfirm: z.string(),
