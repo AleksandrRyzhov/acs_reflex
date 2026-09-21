@@ -128,6 +128,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Главного администратора нельзя изменить или удалить',
   },
+
+  // --- Пользователи ---
+  'user.loginTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Логин {login} уже занят',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 /** Все допустимые коды ошибок. */

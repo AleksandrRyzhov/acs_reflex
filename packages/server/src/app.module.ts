@@ -7,9 +7,18 @@ import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
-  imports: [AppConfigModule, DatabaseModule, LicenseModule, AuthModule, PermissionsModule, HealthModule],
+  imports: [
+    AppConfigModule,
+    DatabaseModule,
+    LicenseModule,
+    AuthModule,
+    PermissionsModule,
+    UsersModule,
+    HealthModule,
+  ],
   providers: [
     {
       provide: APP_FILTER,
