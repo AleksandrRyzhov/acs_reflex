@@ -48,7 +48,7 @@
 ## Фаза D. Права
 
 - [x] 27. [Реестр permissions в shared](steps/027-permissions-registry.md)
-- [ ] 28. PermissionsGuard и декоратор
+- [x] 28. [PermissionsGuard и декоратор](steps/028-permissions-guard.md)
 - [ ] 29. **[UI]** Отдача прав клиенту, PermissionGate
 - [ ] 30. CRUD пользователей, проверка подмножества прав
 - [ ] 31. Защита главного администратора (6 инвариантов)
