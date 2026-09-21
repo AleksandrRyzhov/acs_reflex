@@ -44,4 +44,10 @@ export class SessionCacheService {
   invalidateCache(tokenHash: string): void {
     this.cache.delete(tokenHash);
   }
+
+  /** CSRF-токен той же сессии — переиспользует кэш, отдельного похода в БД не требуется. */
+  async getCsrfToken(tokenHash: string): Promise<string | null> {
+    const session = await this.getSession(tokenHash);
+    return session?.csrfToken ?? null;
+  }
 }

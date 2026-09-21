@@ -31,6 +31,20 @@ export const envSchema = z.object({
    * В production игнорируется: отпечаток всегда читается с железа.
    */
   DEV_HWID_FILE: z.string().optional(),
+
+  /**
+   * Список разрешённых Origin через запятую — CsrfGuard сверяет с ним
+   * заголовок Origin изменяющих запросов.
+   */
+  ALLOWED_ORIGINS: z
+    .string()
+    .default('http://localhost:5173,http://localhost:3000')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter((origin) => origin.length > 0),
+    ),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -37,6 +37,10 @@ export class AppConfigService {
     return this.config.get('DEV_HWID_FILE', { infer: true });
   }
 
+  get allowedOrigins(): string[] {
+    return this.config.get('ALLOWED_ORIGINS', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }
