@@ -75,8 +75,9 @@ export class UsersController {
   changePassword(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(changePasswordSchema)) dto: ChangePasswordDto,
+    @Req() request: AuthenticatedRequest,
   ): Promise<void> {
-    return this.users.changePassword(id, dto);
+    return this.users.changePassword(id, dto, request.user);
   }
 
   @Delete(':id')

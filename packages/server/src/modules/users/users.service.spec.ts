@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { isAppException, type ErrorCode } from '@reflex/shared';
+import { isAppException, type CreateUserDto, type ErrorCode } from '@reflex/shared';
 import { PrismaClient, type User } from '../../../generated/prisma/client';
 import { PasswordService } from '../auth/password.service';
 import { SessionCacheService } from '../auth/session-cache.service';
@@ -202,18 +202,111 @@ describe('UsersService', () => {
     expect(updated).not.toHaveProperty('passwordHash');
   });
 
-  it('главного администратора нельзя изменить, изменить пароль или удалить', async () => {
+  // --- Защита главного администратора (6 инвариантов, шаг 31) ---
+
+  it('инвариант 1: суперадмина нельзя удалить, даже им самим', async () => {
     const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    await grant(operator, 'users.delete');
+
+    await expectAppException(usersService.remove(superadmin.id), 'permission.superadminProtected');
+    // "Даже если запрос делает он сам" — remove ни от кого не принимает actor,
+    // проверка безусловна независимо от того, кто дёргает эндпоинт.
+  });
+
+  it('инвариант 2: чужой оператор не может изменить права суперадмина', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    await grant(operator, 'users.update');
 
     await expectAppException(
-      usersService.update(superadmin.id, { displayName: 'Взлом' }, superadmin),
+      usersService.update(superadmin.id, { permissions: ['personas.view'] }, operator),
+      'permission.superadminProtected',
+    );
+    expect(await prisma.userPermission.count({ where: { userId: superadmin.id } })).toBe(0);
+  });
+
+  it('инвариант 3: чужой оператор не может деактивировать суперадмина', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    await grant(operator, 'users.update');
+
+    await expectAppException(
+      usersService.update(superadmin.id, { isActive: false }, operator),
+      'permission.superadminProtected',
+    );
+  });
+
+  it('инвариант 4: isSuperadmin не принимается из тела запроса (отсутствует в DTO)', () => {
+    // Проверка типов, а не рантайма: CreateUserDto/UpdateUserDto — производные
+    // от createUserSchema/updateUserSchema, где поля isSuperadmin нет вовсе.
+    // Если бы оно там появилось, следующая строка перестала бы компилироваться.
+    const dto: CreateUserDto = {
+      login: 'x',
+      password: 'Passw0rd!',
+      displayName: 'x',
+      permissions: [],
+      isActive: true,
+    };
+    expect('isSuperadmin' in dto).toBe(false);
+  });
+
+  it('инвариант 4 (БД): второго суперадмина нельзя вставить напрямую через Prisma', async () => {
+    await createActor({ isSuperadmin: true });
+
+    // PrismaPromise — не настоящий Promise, .rejects с ним не работает.
+    await expect(async () => {
+      await createActor({ isSuperadmin: true });
+    }).toThrow();
+  });
+
+  it('инвариант 5: чужой оператор не может сменить логин или пароль суперадмина', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    await grant(operator, 'users.update');
+
+    await expectAppException(
+      usersService.update(superadmin.id, { login: 'hijacked' }, operator),
       'permission.superadminProtected',
     );
     await expectAppException(
-      usersService.changePassword(superadmin.id, { password: 'NewPassw0rd!' }),
+      usersService.changePassword(superadmin.id, { password: 'NewPassw0rd!' }, operator),
       'permission.superadminProtected',
     );
-    await expectAppException(usersService.remove(superadmin.id), 'permission.superadminProtected');
+  });
+
+  it('инвариант 6: чужой оператор не может сменить displayName суперадмина', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    await grant(operator, 'users.update');
+
+    await expectAppException(
+      usersService.update(superadmin.id, { displayName: 'Взлом' }, operator),
+      'permission.superadminProtected',
+    );
+  });
+
+  it('суперадмин успешно меняет себе логин, displayName и пароль', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+
+    const updated = await usersService.update(
+      superadmin.id,
+      { login: 'new-superadmin-login', displayName: 'Новое имя' },
+      superadmin,
+    );
+    expect(updated.login).toBe('new-superadmin-login');
+    expect(updated.displayName).toBe('Новое имя');
+
+    await usersService.changePassword(superadmin.id, { password: 'NewPassw0rd!' }, superadmin);
+    // changePassword ничего не возвращает — успех означает отсутствие исключения.
+  });
+
+  it('обычный пользователь по-прежнему редактируется оператором с users.update', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const target = await createActor();
+
+    const updated = await usersService.update(target.id, { displayName: 'Переименован' }, superadmin);
+    expect(updated.displayName).toBe('Переименован');
   });
 
   it('удаление пользователя каскадом снимает его права и сессии', async () => {

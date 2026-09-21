@@ -64,16 +64,15 @@ export class UsersService {
   /**
    * Изменяет оператора.
    *
-   * Главного администратора нельзя изменить этим методом вовсе:
-   * его права не хранятся строками и не редактируются, а `isSuperadmin`
-   * через API выставить нельзя в принципе — этой схема не позволяет.
+   * Суперадмина может менять только он сам (логин, пароль, displayName) —
+   * см. assertSuperadminNotTouched. Его права всё равно не хранятся
+   * строками и не редактируются, а `isSuperadmin` через API выставить
+   * нельзя в принципе — этого схема не позволяет.
    */
   async update(id: string, dto: UpdateUserDto, actor: User): Promise<UserDetail> {
     const existing = await this.repository.findById(id);
     if (!existing) throw new AppException('common.notFound');
-    if (existing.isSuperadmin) {
-      throw new AppException('permission.superadminProtected');
-    }
+    this.assertSuperadminNotTouched(actor, existing);
 
     if (dto.permissions !== undefined) {
       await this.assertPermissionsGrantable(dto.permissions, actor);
@@ -99,12 +98,10 @@ export class UsersService {
     return this.get(id);
   }
 
-  async changePassword(id: string, dto: ChangePasswordDto): Promise<void> {
+  async changePassword(id: string, dto: ChangePasswordDto, actor: User): Promise<void> {
     const existing = await this.repository.findById(id);
     if (!existing) throw new AppException('common.notFound');
-    if (existing.isSuperadmin) {
-      throw new AppException('permission.superadminProtected');
-    }
+    this.assertSuperadminNotTouched(actor, existing);
 
     const passwordHash = await this.passwords.hash(dto.password);
     await this.repository.updatePasswordHash(id, passwordHash);
@@ -115,6 +112,9 @@ export class UsersService {
   async remove(id: string): Promise<void> {
     const existing = await this.repository.findById(id);
     if (!existing) throw new AppException('common.notFound');
+    // Удаление суперадмина запрещено безусловно, даже ему самому:
+    // отключённый или удалённый суперадмин при отсутствии других
+    // администраторов оставляет систему без администратора вовсе.
     if (existing.isSuperadmin) {
       throw new AppException('permission.superadminProtected');
     }
@@ -125,6 +125,27 @@ export class UsersService {
     // произойти в любом случае.
     await this.terminateSessions(id);
     await this.repository.deleteById(id);
+  }
+
+  /**
+   * Защита главного администратора от чужого вмешательства (5 инвариантов
+   * из 6 — шестой, запрет удаления, проверяется прямо в remove, потому что
+   * действует безусловно, даже для самого суперадмина).
+   *
+   * Собрана в одном месте, а не рассыпана по методам контроллера/сервиса:
+   * разрозненные проверки — способ однажды забыть одну из них.
+   *
+   * Правило одно и то же для любого поля (права, isActive, login,
+   * displayName, пароль): карточку суперадмина редактирует только он сам,
+   * весь update — целиком под запретом для остальных. Суперадмин не
+   * защищён от собственных действий — он может сменить себе логин, пароль
+   * и displayName.
+   */
+  private assertSuperadminNotTouched(actor: User, target: User): void {
+    if (!target.isSuperadmin) return;
+    if (actor.id === target.id) return;
+
+    throw new AppException('permission.superadminProtected');
   }
 
   /**

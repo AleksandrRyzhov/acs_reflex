@@ -37,6 +37,7 @@ describe('UsersController (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let baseUrl: string;
+  let superadminId: string;
   const passwordService = new PasswordService();
 
   beforeAll(async () => {
@@ -94,6 +95,9 @@ describe('UsersController (e2e)', () => {
         },
       });
     }
+
+    const superadmin = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
+    superadminId = superadmin.id;
   });
 
   afterAll(async () => {
@@ -291,6 +295,70 @@ describe('UsersController (e2e)', () => {
 
     expect(response.status).toBe(204);
     expect(await prisma.user.findUnique({ where: { id: target.id } })).toBeNull();
+  });
+
+  it('PATCH /users/:id чужим оператором с users.update на суперадмина — 403 permission.superadminProtected', async () => {
+    const operator = await createOperator(['users.update']);
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const response = await fetch(`${baseUrl}/users/${superadminId}`, {
+      method: 'PATCH',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ displayName: 'Взлом' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as ErrorResponse).code).toBe('permission.superadminProtected');
+  });
+
+  it('POST /users/:id/password чужим оператором с users.update на суперадмина — 403 permission.superadminProtected', async () => {
+    const operator = await createOperator(['users.update']);
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const response = await fetch(`${baseUrl}/users/${superadminId}/password`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ password: 'NewPassw0rd!' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as ErrorResponse).code).toBe('permission.superadminProtected');
+  });
+
+  it('DELETE /users/:id на суперадмина — 403 permission.superadminProtected, даже с users.delete', async () => {
+    const operator = await createOperator(['users.delete']);
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const response = await fetch(`${baseUrl}/users/${superadminId}`, {
+      method: 'DELETE',
+      headers: mutationHeaders(cookie, csrfToken),
+    });
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as ErrorResponse).code).toBe('permission.superadminProtected');
+    expect(await prisma.user.findUnique({ where: { id: superadminId } })).not.toBeNull();
+  });
+
+  it('POST /users с isSuperadmin в теле — поле отбрасывается, второй суперадмин не создаётся', async () => {
+    const operator = await createOperator(['users.create']);
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const response = await fetch(`${baseUrl}/users`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({
+        login: `wannabe-admin-${Date.now()}`,
+        password: 'Passw0rd!',
+        displayName: 'Претендент',
+        permissions: [],
+        isActive: true,
+        isSuperadmin: true,
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { isSuperadmin: boolean };
+    expect(body.isSuperadmin).toBe(false);
   });
 
   it('без сессии любой эндпоинт — 401 auth.sessionExpired', async () => {
