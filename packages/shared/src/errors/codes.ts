@@ -80,6 +80,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.badRequest,
     template: 'Лицензионный ключ повреждён или введён с ошибкой',
   },
+  'license.setupRequired': {
+    status: ErrorStatus.forbidden,
+    template: 'Система не настроена: создайте учётную запись администратора',
+  },
   'license.hardwareMismatch': {
     status: ErrorStatus.forbidden,
     template: 'Лицензионный ключ выдан для другого оборудования',

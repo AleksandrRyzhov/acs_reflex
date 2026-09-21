@@ -57,8 +57,39 @@ export const activateSchema = z
 
 export type ActivateDto = z.infer<typeof activateSchema>;
 
+/**
+ * Данные для первоначальной настройки фабрично активированного
+ * устройства: лицензия уже записана на производстве, нужен только
+ * администратор.
+ */
+export const setupSchema = z
+  .object({
+    login: loginSchema,
+    password: passwordSchema,
+    passwordConfirm: z.string(),
+  })
+  .refine((data) => data.password === data.passwordConfirm, {
+    message: 'Пароли не совпадают',
+    path: ['passwordConfirm'],
+  });
+
+export type SetupDto = z.infer<typeof setupSchema>;
+
+/**
+ * Этап, на котором находится система. Клиент по нему выбирает экран.
+ *
+ *  - `activation` — лицензии нет: форма ключа и создания администратора
+ *    (продажа ПО без оборудования);
+ *  - `setup` — лицензия записана на производстве, администратора нет:
+ *    форма только для администратора;
+ *  - `ready` — система настроена, показывается обычный интерфейс.
+ */
+export type SystemStage = 'activation' | 'setup' | 'ready';
+
 /** Состояние системы — отдаётся до активации, чтобы клиент выбрал экран. */
 export interface ActivationStatus {
+  /** Этап работы системы. */
+  stage: SystemStage;
   activated: boolean;
   organization?: string;
   /** Оборудование частично заменено — работаем с предупреждением. */

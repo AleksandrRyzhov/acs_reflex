@@ -3,34 +3,50 @@ import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/rea
 import { useEffect } from 'react';
 import { useActivationStatus } from '../hooks/useActivationStatus';
 
-const ACTIVATION_PATH = '/activation';
+/**
+ * Экран, соответствующий этапу работы системы.
+ *
+ *  - activation — лицензии нет: ввод ключа (продажа ПО без оборудования);
+ *  - setup — лицензия записана на производстве: создание администратора;
+ *  - ready — обычный интерфейс.
+ */
+const STAGE_PATH = {
+  activation: '/activation',
+  setup: '/setup',
+  ready: '/',
+} as const;
 
 /**
  * Корневой макет.
  *
- * Пока система не активирована, любой путь ведёт на страницу активации:
- * без лицензии сервер всё равно откажет в остальных запросах, и показывать
- * пустой интерфейс было бы только запутывающе.
+ * Пока система не готова, любой путь ведёт на соответствующий экран:
+ * сервер всё равно откажет в остальных запросах, и показывать пустой
+ * интерфейс было бы только запутывающе.
  */
 function RootLayout() {
   const status = useActivationStatus();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const onActivationPage = location.pathname === ACTIVATION_PATH;
-  const needsActivation = status.data?.activated === false;
+  const stage = status.data?.stage;
 
   useEffect(() => {
-    if (needsActivation && !onActivationPage) {
-      void navigate({ to: ACTIVATION_PATH, replace: true });
+    if (!stage) return;
+
+    const expectedPath = STAGE_PATH[stage];
+    const onSetupScreen =
+      location.pathname === STAGE_PATH.activation || location.pathname === STAGE_PATH.setup;
+
+    if (stage === 'ready') {
+      // Настроенную систему уводим с экранов активации и настройки.
+      if (onSetupScreen) void navigate({ to: '/', replace: true });
       return;
     }
 
-    // Активированную систему возвращаем с формы активации на главную.
-    if (status.data?.activated && onActivationPage) {
-      void navigate({ to: '/', replace: true });
+    if (location.pathname !== expectedPath) {
+      void navigate({ to: expectedPath, replace: true });
     }
-  }, [needsActivation, onActivationPage, status.data?.activated, navigate]);
+  }, [stage, location.pathname, navigate]);
 
   if (status.isPending) {
     return (

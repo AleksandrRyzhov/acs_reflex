@@ -2,8 +2,10 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/
 import {
   type ActivateDto,
   type ActivationStatus,
+  type SetupDto,
   type UpdateOrganizationDto,
   activateSchema,
+  setupSchema,
   updateOrganizationSchema,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -28,8 +30,10 @@ export class ActivationController {
   @AllowWithoutLicense()
   async status(): Promise<ActivationStatus> {
     const state = this.license.getState();
+    const stage = await this.activation.stage();
 
     const response: ActivationStatus = {
+      stage,
       activated: state.activated,
       degraded: state.degraded,
       ...(state.organization ? { organization: state.organization } : {}),
@@ -38,7 +42,7 @@ export class ActivationController {
 
     // Отпечаток нужен только для запроса ключа у вендора, поэтому
     // активированная система его не публикует.
-    if (!state.activated) {
+    if (stage === 'activation') {
       const hwid = await this.license.currentHwid();
       response.hwid = {
         ...hwid,
@@ -63,6 +67,17 @@ export class ActivationController {
     @Body(new ZodValidationPipe(updateOrganizationSchema)) dto: UpdateOrganizationDto,
   ): Promise<void> {
     await this.license.setOrganization(dto.organization);
+  }
+
+  /**
+   * Первоначальная настройка фабрично активированного устройства:
+   * только администратор, ключ уже записан на производстве.
+   */
+  @Post('setup')
+  @AllowWithoutLicense()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setup(@Body(new ZodValidationPipe(setupSchema)) dto: SetupDto): Promise<void> {
+    await this.activation.setup(dto);
   }
 
   /** Активация: ключ, учётная запись администратора, сидирование. */

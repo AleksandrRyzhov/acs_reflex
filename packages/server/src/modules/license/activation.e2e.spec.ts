@@ -8,6 +8,7 @@ import { type ActivationStatus, type ErrorResponse, setupZodLocale } from '@refl
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { LicenseService } from './license.service';
 import { signLicense, type LicensePayload } from './license.format';
 
 setupZodLocale();
@@ -95,7 +96,7 @@ describe('Активация системы (e2e)', () => {
   beforeEach(async () => {
     await cleanup();
     // Состояние кэшируется в памяти — после очистки БД его надо перечитать.
-    await app.get(await import('./license.service').then((m) => m.LicenseService)).refresh();
+    await app.get(LicenseService).refresh();
   });
 
   async function cleanup(): Promise<void> {
@@ -123,6 +124,7 @@ describe('Активация системы (e2e)', () => {
       const status = (await response.json()) as ActivationStatus;
 
       expect(response.status).toBe(200);
+      expect(status.stage).toBe('activation');
       expect(status.activated).toBe(false);
       // Отпечаток нужен, чтобы заказчик сообщил его вендору.
       expect(status.hwid?.display).toBe(
@@ -275,6 +277,124 @@ describe('Активация системы (e2e)', () => {
       // была бы недоступна никому.
       expect(await prisma.license.count()).toBe(0);
       expect(await prisma.position.count()).toBe(0);
+    });
+  });
+
+  describe('фабричное устройство (лицензия записана на производстве)', () => {
+    /** Имитирует install-license.ts: лицензия есть, администратора нет. */
+    async function installLicenseOnly(): Promise<void> {
+      await prisma.license.create({
+        data: {
+          id: 1,
+          licenseKey: issueKey(),
+          licenseId: 'LIC-TEST-FACTORY',
+          hwidCpuSerial: DEV_HWID.cpuSerial,
+          hwidMac: DEV_HWID.mac,
+          hwidSdCid: DEV_HWID.sdCid,
+        },
+      });
+      await app.get(LicenseService).refresh();
+    }
+
+    it('сообщает этап setup: нужен только администратор', async () => {
+      await installLicenseOnly();
+
+      const status = (await (
+        await fetch(`${baseUrl}/activation/status`)
+      ).json()) as ActivationStatus;
+
+      expect(status.stage).toBe('setup');
+      expect(status.activated).toBe(true);
+      // Код оборудования на этом экране не нужен — ключ уже внутри.
+      expect(status.hwid).toBeUndefined();
+    });
+
+    it('не отвечает на обычные запросы до создания администратора', async () => {
+      await installLicenseOnly();
+
+      const response = await fetch(`${baseUrl}/__guard-probe`);
+      const body = (await response.json()) as ErrorResponse;
+
+      // Иначе данные можно было бы менять вообще без учётной записи.
+      expect(response.status).toBe(403);
+      expect(body.code).toBe('license.setupRequired');
+    });
+
+    it('создаёт администратора и справочники без ключа', async () => {
+      await installLicenseOnly();
+
+      const response = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          login: 'operator',
+          password: 'НадёжныйПароль123',
+          passwordConfirm: 'НадёжныйПароль123',
+        }),
+      });
+
+      expect(response.status).toBe(204);
+
+      const admin = await prisma.user.findUnique({ where: { login: 'operator' } });
+      expect(admin?.isSuperadmin).toBe(true);
+
+      // Справочники засеяны той же транзакцией — сотрудника можно
+      // завести сразу.
+      expect(await prisma.department.count()).toBeGreaterThan(0);
+      expect(await prisma.accessGroup.count()).toBe(1);
+
+      const status = (await (
+        await fetch(`${baseUrl}/activation/status`)
+      ).json()) as ActivationStatus;
+      expect(status.stage).toBe('ready');
+    });
+
+    it('открывает систему после настройки', async () => {
+      await installLicenseOnly();
+      await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          login: 'operator',
+          password: 'НадёжныйПароль123',
+          passwordConfirm: 'НадёжныйПароль123',
+        }),
+      });
+
+      const response = await fetch(`${baseUrl}/__guard-probe`);
+      expect(response.status).toBe(200);
+    });
+
+    it('не позволяет настроить систему дважды', async () => {
+      await installLicenseOnly();
+
+      const body = JSON.stringify({
+        login: 'operator',
+        password: 'НадёжныйПароль123',
+        passwordConfirm: 'НадёжныйПароль123',
+      });
+      const headers = { 'content-type': 'application/json' };
+
+      await fetch(`${baseUrl}/activation/setup`, { method: 'POST', headers, body });
+      const second = await fetch(`${baseUrl}/activation/setup`, { method: 'POST', headers, body });
+
+      expect(second.status).toBe(409);
+      expect(await prisma.user.count()).toBe(1);
+    });
+
+    it('отказывает в настройке без лицензии', async () => {
+      const response = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          login: 'operator',
+          password: 'НадёжныйПароль123',
+          passwordConfirm: 'НадёжныйПароль123',
+        }),
+      });
+      const body = (await response.json()) as ErrorResponse;
+
+      expect(body.code).toBe('license.notActivated');
     });
   });
 
