@@ -49,24 +49,24 @@
 
 - [x] 27. [Реестр permissions в shared](steps/027-permissions-registry.md)
 - [x] 28. [PermissionsGuard и декоратор](steps/028-permissions-guard.md)
-- [ ] 29. **[UI]** Отдача прав клиенту, PermissionGate
-- [ ] 30. CRUD пользователей, проверка подмножества прав
-- [ ] 31. Защита главного администратора (6 инвариантов)
-- [ ] 32. **[UI]** Управление пользователями
+- [ ] 29. **[UI]** [Отдача прав клиенту, PermissionGate](steps/029-permissions-to-client.md)
+- [ ] 30. [CRUD пользователей, проверка подмножества прав](steps/030-users-crud.md)
+- [ ] 31. [Защита главного администратора (6 инвариантов)](steps/031-superadmin-protection.md)
+- [ ] 32. **[UI]** [Управление пользователями](steps/032-users-ui.md)
 
 ## Фаза E. События и SSE
 
-- [ ] 33. Модели Event и EventOutbox
-- [ ] 34. Каталог типов событий
-- [ ] 35. AuditWriter: запись в транзакции
-- [ ] 36. Аудит аутентификации
-- [ ] 37. Доменный EventEmitter
-- [ ] 38. SSE-эндпоинт и хаб
-- [ ] 39. OutboxDispatcher и фильтрация по правам
-- [ ] 40. Last-Event-ID и reconnect
-- [ ] 41. **[UI]** Клиентский SseProvider
-- [ ] 42. Партиционирование events и ротация
-- [ ] 43. **[UI]** Журнал событий
+- [ ] 33. [Модели Event и EventOutbox](steps/033-event-models.md)
+- [ ] 34. [Каталог типов событий](steps/034-event-catalog.md)
+- [ ] 35. [AuditWriter: запись в транзакции](steps/035-audit-writer.md)
+- [ ] 36. [Аудит аутентификации](steps/036-auth-audit.md)
+- [ ] 37. [Доменный EventEmitter](steps/037-domain-event-emitter.md)
+- [ ] 38. [SSE-эндпоинт и хаб](steps/038-sse-endpoint-and-hub.md)
+- [ ] 39. [OutboxDispatcher и фильтрация по правам](steps/039-outbox-dispatcher.md)
+- [ ] 40. [Last-Event-ID и reconnect](steps/040-last-event-id.md)
+- [ ] 41. **[UI]** [Клиентский SseProvider](steps/041-client-sse-provider.md)
+- [ ] 42. [Партиционирование events и ротация](steps/042-events-partitioning.md)
+- [ ] 43. **[UI]** [Журнал событий](steps/043-events-journal-ui.md)
 
 ## Фаза F. Справочники
 

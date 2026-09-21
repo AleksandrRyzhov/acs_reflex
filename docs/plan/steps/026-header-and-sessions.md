@@ -8,18 +8,18 @@
 
 ## Контекст
 
-Шаг 25 добавил `AuthController` (`/auth/login`, `/auth/me`, `/auth/logout`) и страницу `/login`. Шапка сейчас — статичная строка с названием организации в [root.tsx](../../packages/client/src/routes/root.tsx). Модель `Session` уже существует в [schema.prisma](../../packages/server/prisma/schema.prisma) (id, userId, tokenHash, csrfToken, userAgent, ipAddress, createdAt, lastSeenAt, expiresAt) — новых полей она не требует.
+Шаг 25 добавил `AuthController` (`/auth/login`, `/auth/me`, `/auth/logout`) и страницу `/login`. Шапка сейчас — статичная строка с названием организации в [root.tsx](../../../packages/client/src/routes/root.tsx). Модель `Session` уже существует в [schema.prisma](../../../packages/server/prisma/schema.prisma) (id, userId, tokenHash, csrfToken, userAgent, ipAddress, createdAt, lastSeenAt, expiresAt) — новых полей она не требует.
 
-Эталон структуры серверного модуля и клиентского запроса — `_PATTERNS.md`, эталон формы — [LoginForm.tsx](../../packages/client/src/components/auth/LoginForm.tsx).
+Эталон структуры серверного модуля и клиентского запроса — `_PATTERNS.md`, эталон формы — [LoginForm.tsx](../../../packages/client/src/components/auth/LoginForm.tsx).
 
 ## Что сделать
 
 ### 1. Сервер: эндпоинты сессий
 
-В `AuthController` ([auth.controller.ts](../../packages/server/src/modules/auth/auth.controller.ts)) или отдельном `SessionsController` — на усмотрение, но не дублируй `AuthModule`:
+В `AuthController` ([auth.controller.ts](../../../packages/server/src/modules/auth/auth.controller.ts)) или отдельном `SessionsController` — на усмотрение, но не дублируй `AuthModule`:
 
 - `GET /auth/sessions` — список сессий текущего пользователя (`@UseGuards(SessionGuard)`), отсортированный по `lastSeenAt` убыванию. Отдавать: `id`, `userAgent`, `ipAddress`, `createdAt`, `lastSeenAt`, `expiresAt`, `current: boolean` (совпадает ли с сессией из cookie запроса). **Не отдавать `tokenHash` и `csrfToken`.**
-- `DELETE /auth/sessions/:id` — закрыть чужую (в смысле «другую свою», не другого пользователя) сессию по её `id`, `@UseGuards(SessionGuard, CsrfGuard)`. Проверить, что сессия принадлежит `request.user` — иначе `AppException` с новым кодом (см. п. 3). Закрытие текущей сессии этим методом запрещено — для этого уже есть `/auth/logout`; verify по `id !== request.session.id` (для этого `SessionGuard` должен положить в `request` не только `user`, но и `session` — сейчас кладёт только `user`, проверь [session.guard.ts](../../packages/server/src/modules/auth/session.guard.ts) и расширь при необходимости).
+- `DELETE /auth/sessions/:id` — закрыть чужую (в смысле «другую свою», не другого пользователя) сессию по её `id`, `@UseGuards(SessionGuard, CsrfGuard)`. Проверить, что сессия принадлежит `request.user` — иначе `AppException` с новым кодом (см. п. 3). Закрытие текущей сессии этим методом запрещено — для этого уже есть `/auth/logout`; verify по `id !== request.session.id` (для этого `SessionGuard` должен положить в `request` не только `user`, но и `session` — сейчас кладёт только `user`, проверь [session.guard.ts](../../../packages/server/src/modules/auth/session.guard.ts) и расширь при необходимости).
 
 Метод в `AuthService` или новом `SessionsService` — реши по объёму, но бизнес-логику (выборка, проверка владения) не клади в контроллер.
 
@@ -70,7 +70,7 @@ export interface SessionInfo {
 
 ### 6. Тесты
 
-- e2e (по образцу [auth.controller.e2e.spec.ts](../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts)): список отдаёт только свои сессии и помечает текущую; закрытие чужой сессии (другого пользователя) → `auth.sessionNotOwned`; закрытие несуществующего id → подходящая ошибка (реши по паттерну — скорее всего 404, заведи код если его ещё нет); закрытие текущей сессии через `DELETE /auth/sessions/:id` запрещено.
+- e2e (по образцу [auth.controller.e2e.spec.ts](../../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts)): список отдаёт только свои сессии и помечает текущую; закрытие чужой сессии (другого пользователя) → `auth.sessionNotOwned`; закрытие несуществующего id → подходящая ошибка (реши по паттерну — скорее всего 404, заведи код если его ещё нет); закрытие текущей сессии через `DELETE /auth/sessions/:id` запрещено.
 - Не тестировать рендер Mantine-компонентов — только серверный контракт (проект не настраивает клиентские UI-тесты, это осознанный пробел, см. `_PATTERNS.md`).
 
 ## Ограничения

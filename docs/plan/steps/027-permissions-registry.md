@@ -8,21 +8,21 @@
 
 ## Контекст
 
-Каталог [catalog.ts](../../packages/shared/src/permissions/catalog.ts) был написан авансом на шаге 11 — под сидирование и под будущие модули. Сейчас он **не используется нигде**: ни одного импорта за пределами самого файла, ни одного теста.
+Каталог [catalog.ts](../../../packages/shared/src/permissions/catalog.ts) был написан авансом на шаге 11 — под сидирование и под будущие модули. Сейчас он **не используется нигде**: ни одного импорта за пределами самого файла, ни одного теста.
 
-Что в нём уже есть: `PERMISSION_GROUPS`, `PERMISSION_CATALOG` (право → группа, заголовок, `implies`), `Permission`, `ALL_PERMISSIONS`, `expandPermissions`, `isPermission`, `findExcessPermissions`. Экспортируется из [index.ts](../../packages/shared/src/index.ts).
+Что в нём уже есть: `PERMISSION_GROUPS`, `PERMISSION_CATALOG` (право → группа, заголовок, `implies`), `Permission`, `ALL_PERMISSIONS`, `expandPermissions`, `isPermission`, `findExcessPermissions`. Экспортируется из [index.ts](../../../packages/shared/src/index.ts).
 
-Что уже готово в БД ([schema.prisma](../../packages/server/prisma/schema.prisma)): модель `UserPermission(userId, permission)` с составным PK и каскадом по пользователю. Суперадмин строк в ней **не имеет** — у него все права всегда, см. комментарий в [activation.seed.ts](../../packages/server/src/modules/license/activation.seed.ts#L53-L55).
+Что уже готово в БД ([schema.prisma](../../../packages/server/prisma/schema.prisma)): модель `UserPermission(userId, permission)` с составным PK и каскадом по пользователю. Суперадмин строк в ней **не имеет** — у него все права всегда, см. комментарий в [activation.seed.ts](../../../packages/server/src/modules/license/activation.seed.ts#L53-L55).
 
-Коды ошибок `permission.denied`, `permission.notSubset`, `permission.superadminProtected` уже в [codes.ts](../../packages/shared/src/errors/codes.ts) — новых не нужно.
+Коды ошибок `permission.denied`, `permission.notSubset`, `permission.superadminProtected` уже в [codes.ts](../../../packages/shared/src/errors/codes.ts) — новых не нужно.
 
-`SessionGuard` кладёт в запрос `user` и `session` ([session.guard.ts](../../packages/server/src/modules/auth/session.guard.ts#L55-L56)), но не права.
+`SessionGuard` кладёт в запрос `user` и `session` ([session.guard.ts](../../../packages/server/src/modules/auth/session.guard.ts#L55-L56)), но не права.
 
 ## Что сделать
 
 ### 1. Тесты каталога прав (unit, в shared)
 
-`packages/shared/src/permissions/catalog.spec.ts` — по образцу [errors.spec.ts](../../packages/shared/src/errors/errors.spec.ts).
+`packages/shared/src/permissions/catalog.spec.ts` — по образцу [errors.spec.ts](../../../packages/shared/src/errors/errors.spec.ts).
 
 Инварианты каталога:
 
@@ -59,16 +59,16 @@ permissions.service.spec.ts
 
 - `getEffectivePermissions(user: User): Promise<ReadonlySet<Permission>>` — для суперадмина возвращает `new Set(ALL_PERMISSIONS)` **без запроса в БД** (у него нет строк в `user_permissions`, и поход туда был бы лишней записью на SD-карту при каждом запросе); для остальных читает `user_permissions` и прогоняет через `expandPermissions`;
 - `has(user, permission)` — удобная обёртка, ею будет пользоваться guard шага 28;
-- кэш в памяти с TTL, по образцу [session-cache.service.ts](../../packages/server/src/modules/auth/session-cache.service.ts): права читаются на каждый защищённый запрос, а меняются редко. TTL возьми тот же, 5 минут, константой рядом с кодом и с комментарием.
+- кэш в памяти с TTL, по образцу [session-cache.service.ts](../../../packages/server/src/modules/auth/session-cache.service.ts): права читаются на каждый защищённый запрос, а меняются редко. TTL возьми тот же, 5 минут, константой рядом с кодом и с комментарием.
 - `invalidate(userId)` — сброс кэша одного пользователя. Вызывать его пока неоткуда (смена прав появится на шаге 30), но метод нужен сразу: без него кэш нельзя будет сбросить, а мгновенный отзыв прав — заявленная причина, по которой в проекте серверные сессии, а не JWT (см. [README плана](../README.md), таблица решений).
 
 Не добавляй `PermissionsGuard`, декоратор `@RequirePermissions` и отдачу прав клиенту — это шаги 28 и 29.
 
-Модуль подключить в [app.module.ts](../../packages/server/src/app.module.ts).
+Модуль подключить в [app.module.ts](../../../packages/server/src/app.module.ts).
 
 ### 3. Тесты сервиса (integration, реальная БД)
 
-`permissions.service.spec.ts` — по образцу [session-cache.service.spec.ts](../../packages/server/src/modules/auth/session-cache.service.spec.ts), Prisma не мокать:
+`permissions.service.spec.ts` — по образцу [session-cache.service.spec.ts](../../../packages/server/src/modules/auth/session-cache.service.spec.ts), Prisma не мокать:
 
 - обычный пользователь получает ровно свои права плюс раскрытые по `implies`;
 - суперадмин получает все права каталога, **не имея ни одной строки** в `user_permissions`;

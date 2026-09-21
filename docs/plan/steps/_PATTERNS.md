@@ -5,7 +5,7 @@
 
 ## Модуль сервера
 
-Эталон: [`modules/health/`](../../packages/server/src/modules/health/)
+Эталон: [`modules/health/`](../../../packages/server/src/modules/health/)
 
 ```
 modules/<имя>/
@@ -16,13 +16,13 @@ modules/<имя>/
   <имя>.spec.ts          тесты
 ```
 
-Модуль подключается в [`app.module.ts`](../../packages/server/src/app.module.ts).
+Модуль подключается в [`app.module.ts`](../../../packages/server/src/app.module.ts).
 
 ## Ошибки
 
 **Никогда** не бросать `throw new Error('текст')` из бизнес-логики.
 
-1. Добавить код в [`shared/src/errors/codes.ts`](../../packages/shared/src/errors/codes.ts):
+1. Добавить код в [`shared/src/errors/codes.ts`](../../../packages/shared/src/errors/codes.ts):
 
 ```ts
 'persona.cardTaken': {
@@ -41,7 +41,7 @@ throw new AppException('persona.cardTaken', {
 });
 ```
 
-Клиент получит готовый `message` для нотификации и `params` для перехода к конфликтующей записи. Преобразованием в HTTP-ответ занимается [`AllExceptionsFilter`](../../packages/server/src/common/filters/all-exceptions.filter.ts) — руками ответ не собирать.
+Клиент получит готовый `message` для нотификации и `params` для перехода к конфликтующей записи. Преобразованием в HTTP-ответ занимается [`AllExceptionsFilter`](../../../packages/server/src/common/filters/all-exceptions.filter.ts) — руками ответ не собирать.
 
 ## Валидация
 
@@ -80,7 +80,7 @@ const create = useMutation({
 });
 ```
 
-Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
+Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../../../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
 
 ## Тесты
 
@@ -97,7 +97,7 @@ await expect(async () => {
 }).toThrow();
 ```
 
-**e2e** — контракт через HTTP, образец: [`all-exceptions.filter.spec.ts`](../../packages/server/src/common/filters/all-exceptions.filter.spec.ts).
+**e2e** — контракт через HTTP, образец: [`all-exceptions.filter.spec.ts`](../../../packages/server/src/common/filters/all-exceptions.filter.spec.ts).
 
 Каждое правило целостности из плана — отдельный именованный тест.
 

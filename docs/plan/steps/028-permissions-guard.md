@@ -8,11 +8,11 @@
 
 ## Контекст
 
-Шаг 27 дал [`PermissionsService`](../../packages/server/src/modules/permissions/permissions.service.ts) с методами `getEffectivePermissions(user)`, `has(user, permission)` и `invalidate(userId)`. Права раскрываются по `implies` и кэшируются на 5 минут; суперадмин получает весь каталог без запроса в БД.
+Шаг 27 дал [`PermissionsService`](../../../packages/server/src/modules/permissions/permissions.service.ts) с методами `getEffectivePermissions(user)`, `has(user, permission)` и `invalidate(userId)`. Права раскрываются по `implies` и кэшируются на 5 минут; суперадмин получает весь каталог без запроса в БД.
 
-[`SessionGuard`](../../packages/server/src/modules/auth/session.guard.ts) кладёт в запрос `user` и `session` (тип `AuthenticatedRequest`). [`CsrfGuard`](../../packages/server/src/modules/auth/csrf.guard.ts) — готовый образец guard-а, читающего метаданные через `Reflector.getAllAndOverride` (см. `SKIP_CSRF` и [`skip-csrf.decorator.ts`](../../packages/server/src/modules/auth/skip-csrf.decorator.ts)). Порядок guard-ов в `@UseGuards` — это порядок выполнения, см. [`auth.controller.ts:97`](../../packages/server/src/modules/auth/auth.controller.ts#L97).
+[`SessionGuard`](../../../packages/server/src/modules/auth/session.guard.ts) кладёт в запрос `user` и `session` (тип `AuthenticatedRequest`). [`CsrfGuard`](../../../packages/server/src/modules/auth/csrf.guard.ts) — готовый образец guard-а, читающего метаданные через `Reflector.getAllAndOverride` (см. `SKIP_CSRF` и [`skip-csrf.decorator.ts`](../../../packages/server/src/modules/auth/skip-csrf.decorator.ts)). Порядок guard-ов в `@UseGuards` — это порядок выполнения, см. [`auth.controller.ts:97`](../../../packages/server/src/modules/auth/auth.controller.ts#L97).
 
-Код ошибки `permission.denied` (403, «Недостаточно прав для выполнения операции») уже есть в [`codes.ts`](../../packages/shared/src/errors/codes.ts) — новых кодов не нужно.
+Код ошибки `permission.denied` (403, «Недостаточно прав для выполнения операции») уже есть в [`codes.ts`](../../../packages/shared/src/errors/codes.ts) — новых кодов не нужно.
 
 Сейчас в проекте нет ни одного эндпоинта с правами: `/auth/*` и `/health` доступны любой действующей сессии, `/activation/*` — вообще без неё. Это нормально и менять не нужно (см. «Ограничения»).
 
@@ -42,13 +42,13 @@ export const RequirePermissions = (...permissions: Permission[]) =>
 - права берёт из `PermissionsService.getEffectivePermissions`, требует, чтобы присутствовали **все** перечисленные;
 - при нехватке — `AppException('permission.denied')`. В `params` **не клади** список недостающих прав: это подсказка атакующему о структуре системы, а оператору она ничего не даёт — он всё равно не может выдать их себе сам.
 
-Зарегистрируй guard в [`permissions.module.ts`](../../packages/server/src/modules/permissions/permissions.module.ts) и экспортируй — его будут импортировать модули фазы F.
+Зарегистрируй guard в [`permissions.module.ts`](../../../packages/server/src/modules/permissions/permissions.module.ts) и экспортируй — его будут импортировать модули фазы F.
 
 Глобально guard **не** регистрируй: часть эндпоинтов (логин, health, активация) правами не закрывается, и глобальный guard потребовал бы декоратора-исключения на каждом из них — лишняя поверхность для ошибки.
 
 ### 3. Тесты
 
-`permissions.guard.spec.ts` — unit, с поддельным `ExecutionContext` (как в [`csrf.guard.spec.ts`](../../packages/server/src/modules/auth/csrf.guard.spec.ts)), `PermissionsService` можно подменить заглушкой, тут БД не нужна:
+`permissions.guard.spec.ts` — unit, с поддельным `ExecutionContext` (как в [`csrf.guard.spec.ts`](../../../packages/server/src/modules/auth/csrf.guard.spec.ts)), `PermissionsService` можно подменить заглушкой, тут БД не нужна:
 
 - пользователь со всеми требуемыми правами проходит;
 - при нехватке хотя бы одного из нескольких — `permission.denied` со статусом 403;
@@ -58,7 +58,7 @@ export const RequirePermissions = (...permissions: Permission[]) =>
 - запрос без `request.user` → `auth.sessionExpired`;
 - декоратор на классе действует на методы; декоратор на методе перекрывает классовый.
 
-Добавь и e2e-проверку на реальном маршруте — по образцу [`auth.controller.e2e.spec.ts`](../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts). Постоянного эндпоинта под это в проекте пока нет, поэтому заведи тестовый контроллер **внутри спеки** (не в `src/modules/`): два маршрута, закрытых разными правами. Проверь 403 без права и 200 с правом, включая выдачу права через `implies`. Тестовый контроллер не должен попадать в `AppModule`.
+Добавь и e2e-проверку на реальном маршруте — по образцу [`auth.controller.e2e.spec.ts`](../../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts). Постоянного эндпоинта под это в проекте пока нет, поэтому заведи тестовый контроллер **внутри спеки** (не в `src/modules/`): два маршрута, закрытых разными правами. Проверь 403 без права и 200 с правом, включая выдачу права через `implies`. Тестовый контроллер не должен попадать в `AppModule`.
 
 ## Ограничения
 
