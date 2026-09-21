@@ -15,7 +15,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { type ActivateDto, activateSchema } from '@reflex/shared';
+import { UI_MESSAGES, type ActivateDto, activateSchema } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { ApiError, api } from '../api/client';
@@ -48,7 +48,7 @@ function ActivationPage() {
     mutationFn: (values: ActivateDto) => api.post<void>('/activation', values),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ACTIVATION_STATUS_KEY });
-      notify.success('Система активирована');
+      notify.success(UI_MESSAGES.activation.success);
       void navigate({ to: '/' });
     },
     onError: (error) => {
@@ -67,10 +67,9 @@ function ActivationPage() {
   return (
     <Stack gap="lg" maw={640} mx="auto" py="xl">
       <div>
-        <Title order={2}>Активация системы</Title>
+        <Title order={2}>{UI_MESSAGES.activation.title}</Title>
         <Text c="dimmed" size="sm" mt={4}>
-          Для начала работы введите лицензионный ключ и создайте учётную запись
-          главного администратора.
+          {UI_MESSAGES.activation.subtitle}
         </Text>
       </div>
 
@@ -79,15 +78,14 @@ function ActivationPage() {
           <Stack gap="xs">
             <Group gap="xs">
               <Badge size="sm" variant="filled">
-                Шаг 1
+                {UI_MESSAGES.activation.stepOne}
               </Badge>
               <Text fw={500} size="sm">
-                Код вашего оборудования
+                {UI_MESSAGES.activation.hwidTitle}
               </Text>
             </Group>
             <Text size="sm" c="dimmed">
-              Скопируйте этот код и отправьте поставщику. В ответ вы получите
-              лицензионный ключ — он длиннее и начинается с «eyJ».
+              {UI_MESSAGES.activation.hwidHint}
             </Text>
             <Group gap="xs" align="flex-start" wrap="nowrap">
               <Code block style={{ flex: 1, wordBreak: 'break-all' }}>
@@ -96,7 +94,7 @@ function ActivationPage() {
               <CopyButton value={hwid.display}>
                 {({ copied, copy }) => (
                   <Button variant="light" size="xs" onClick={copy}>
-                    {copied ? 'Скопировано' : 'Копировать'}
+                    {copied ? UI_MESSAGES.activation.copied : UI_MESSAGES.activation.copy}
                   </Button>
                 )}
               </CopyButton>
@@ -110,16 +108,16 @@ function ActivationPage() {
           <Stack gap="md">
             <Group gap="xs" mb={-4}>
               <Badge size="sm" variant="filled">
-                Шаг 2
+                {UI_MESSAGES.activation.stepTwo}
               </Badge>
               <Text fw={500} size="sm">
-                Лицензионный ключ от поставщика
+                {UI_MESSAGES.activation.licenseKeyTitle}
               </Text>
             </Group>
 
             <Textarea
               placeholder="eyJ2IjoxLCJpZCI6IkxJQy0yMDI2..."
-              description="Длинная строка из письма поставщика. Это не код оборудования выше."
+              description={UI_MESSAGES.activation.licenseKeyHint}
               autosize
               minRows={3}
               maxRows={6}
@@ -127,35 +125,34 @@ function ActivationPage() {
               {...form.getInputProps('licenseKey')}
             />
 
-            <Divider label="Главный администратор" labelPosition="center" />
+            <Divider label={UI_MESSAGES.activation.superadminDivider} labelPosition="center" />
 
             <Alert color="blue" variant="light">
-              Эту учётную запись нельзя удалить или отключить, и она всегда имеет
-              полные права. Пароль восстановить невозможно — сохраните его.
+              {UI_MESSAGES.common.superadminNotice}
             </Alert>
 
             <TextInput
-              label="Логин"
+              label={UI_MESSAGES.common.login}
               placeholder="admin"
               autoComplete="username"
               {...form.getInputProps('login')}
             />
 
             <PasswordInput
-              label="Пароль"
-              description="6–15 символов"
+              label={UI_MESSAGES.common.password}
+              description={UI_MESSAGES.common.passwordHint}
               autoComplete="new-password"
               {...form.getInputProps('password')}
             />
 
             <PasswordInput
-              label="Повторите пароль"
+              label={UI_MESSAGES.common.passwordConfirm}
               autoComplete="new-password"
               {...form.getInputProps('passwordConfirm')}
             />
 
             <Button type="submit" loading={activate.isPending} fullWidth mt="xs">
-              Активировать
+              {UI_MESSAGES.activation.submit}
             </Button>
           </Stack>
         </form>

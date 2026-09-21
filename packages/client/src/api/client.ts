@@ -1,4 +1,4 @@
-import { type ErrorResponse, isErrorResponse } from '@reflex/shared';
+import { UI_MESSAGES, type ErrorResponse, formatErrorMessage, isErrorResponse } from '@reflex/shared';
 import { csrfStorage } from './csrf';
 
 /**
@@ -78,7 +78,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(
       {
         code: 'common.internal',
-        message: 'Нет связи с сервером',
+        message: UI_MESSAGES.common.noConnection,
         timestamp: new Date().toISOString(),
       },
       0,
@@ -97,8 +97,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         ? payload
         : {
             // Ответ не в нашем формате — например, ошибка nginx.
+            // Текст берём из каталога ошибок, чтобы он совпадал
+            // с тем, что вернул бы сервер для этого же кода.
             code: 'common.internal',
-            message: 'Внутренняя ошибка сервера',
+            message: formatErrorMessage('common.internal'),
             timestamp: new Date().toISOString(),
           },
       response.status,

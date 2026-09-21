@@ -1,4 +1,5 @@
 import { notifications } from '@mantine/notifications';
+import { formatErrorMessage } from '@reflex/shared';
 import { ApiError } from '../api/client';
 
 /**
@@ -41,5 +42,7 @@ function toMessage(error: unknown): string {
     return error.message;
   }
 
-  return 'Непредвиденная ошибка';
+  // Не Error и не ApiError — источник неизвестен. Берём общий текст
+  // из каталога ошибок, а не свой: он должен совпадать с серверным.
+  return formatErrorMessage('common.internal');
 }

@@ -1,6 +1,6 @@
 import { Alert, Button, PasswordInput, Stack, TextInput } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { type LoginRequestDto, loginRequestSchema } from '@reflex/shared';
+import { UI_MESSAGES, type LoginRequestDto, loginRequestSchema } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../../api/auth';
 import { ApiError } from '../../api/client';
@@ -59,7 +59,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     <form onSubmit={form.onSubmit((values) => login.mutate(values))}>
       <Stack gap="md">
         <TextInput
-          label="Логин"
+          label={UI_MESSAGES.common.login}
           placeholder="operator"
           autoComplete="username"
           data-autofocus
@@ -67,7 +67,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         />
 
         <PasswordInput
-          label="Пароль"
+          label={UI_MESSAGES.common.password}
           autoComplete="current-password"
           {...form.getInputProps('password')}
         />
@@ -77,7 +77,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         )}
 
         <Button type="submit" loading={login.isPending} fullWidth mt="xs">
-          Вход
+          {UI_MESSAGES.login.submit}
         </Button>
       </Stack>
     </form>

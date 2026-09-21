@@ -20,7 +20,10 @@ const queryClient = createQueryClient();
 
 const container = document.getElementById('root');
 if (!container) {
-  throw new Error('Не найден элемент #root');
+  // Не пользовательская ошибка, а поломка разметки index.html:
+  // текст читает разработчик в консоли, поэтому он английский
+  // и в словарь UI не выносится.
+  throw new Error('Root element #root not found');
 }
 
 createRoot(container).render(

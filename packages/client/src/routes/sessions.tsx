@@ -1,5 +1,5 @@
 import { Badge, Button, Group, Stack, Table, Text, Title } from '@mantine/core';
-import type { SessionInfo } from '@reflex/shared';
+import { UI_MESSAGES, type SessionInfo } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { authApi } from '../api/auth';
@@ -28,15 +28,15 @@ function SessionsPage() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>Мои сессии</Title>
+      <Title order={2}>{UI_MESSAGES.sessions.title}</Title>
 
       <Table striped highlightOnHover verticalSpacing="sm">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>Устройство / браузер</Table.Th>
-            <Table.Th>IP-адрес</Table.Th>
-            <Table.Th>Вход</Table.Th>
-            <Table.Th>Последняя активность</Table.Th>
+            <Table.Th>{UI_MESSAGES.sessions.device}</Table.Th>
+            <Table.Th>{UI_MESSAGES.sessions.ipAddress}</Table.Th>
+            <Table.Th>{UI_MESSAGES.sessions.loggedInAt}</Table.Th>
+            <Table.Th>{UI_MESSAGES.sessions.lastSeenAt}</Table.Th>
             <Table.Th />
           </Table.Tr>
         </Table.Thead>
@@ -68,17 +68,17 @@ function SessionRow({
     <Table.Tr>
       <Table.Td>
         <Group gap="xs">
-          <Text size="sm">{session.userAgent ?? '—'}</Text>
-          {session.current && <Badge size="sm">Эта сессия</Badge>}
+          <Text size="sm">{session.userAgent ?? UI_MESSAGES.sessions.empty}</Text>
+          {session.current && <Badge size="sm">{UI_MESSAGES.sessions.current}</Badge>}
         </Group>
       </Table.Td>
-      <Table.Td>{session.ipAddress ?? '—'}</Table.Td>
+      <Table.Td>{session.ipAddress ?? UI_MESSAGES.sessions.empty}</Table.Td>
       <Table.Td>{formatDateTime(session.createdAt)}</Table.Td>
       <Table.Td>{formatDateTime(session.lastSeenAt)}</Table.Td>
       <Table.Td>
         {!session.current && (
           <Button size="xs" color="red" variant="light" loading={revoking} onClick={onRevoke}>
-            Завершить
+            {UI_MESSAGES.sessions.revoke}
           </Button>
         )}
       </Table.Td>

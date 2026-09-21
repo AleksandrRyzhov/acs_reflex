@@ -1,4 +1,5 @@
 import { Alert, AppShell, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -85,7 +86,7 @@ function RootLayout() {
   if (status.isError) {
     return (
       <Center h="100vh" p="md">
-        <Alert color="red" title="Нет связи с сервером" maw={480}>
+        <Alert color="red" title={UI_MESSAGES.common.noConnection} maw={480}>
           {status.error.message}
         </Alert>
       </Center>
@@ -114,7 +115,7 @@ function RootLayout() {
     <AppShell header={{ height: 56 }} padding="md">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
-          <Text fw={600}>Рефлекс</Text>
+          <Text fw={600}>{UI_MESSAGES.common.appName}</Text>
           <Group gap="md">
             {status.data?.organization && (
               <Text size="sm" c="dimmed">
@@ -146,7 +147,7 @@ function UserMenu({ displayName }: { displayName: string }) {
       // resetQueries, а не invalidateQueries — см. комментарий в LoginForm:
       // иначе права вышедшего пользователя ненадолго остаются в кэше.
       await queryClient.resetQueries({ queryKey: CURRENT_USER_KEY });
-      notify.info('Вы вышли из системы');
+      notify.info(UI_MESSAGES.header.loggedOut);
     },
   });
 
@@ -161,8 +162,10 @@ function UserMenu({ displayName }: { displayName: string }) {
       </Menu.Target>
 
       <Menu.Dropdown>
-        <Menu.Item onClick={() => void navigate({ to: '/sessions' })}>Мои сессии</Menu.Item>
-        <Menu.Item onClick={() => logout.mutate()}>Выйти</Menu.Item>
+        <Menu.Item onClick={() => void navigate({ to: '/sessions' })}>
+          {UI_MESSAGES.header.mySessions}
+        </Menu.Item>
+        <Menu.Item onClick={() => logout.mutate()}>{UI_MESSAGES.header.logout}</Menu.Item>
       </Menu.Dropdown>
     </Menu>
   );
@@ -185,21 +188,10 @@ function DegradedBanner() {
   const { graceDaysLeft } = status.data;
 
   return (
-    <Alert color="orange" title="Обнаружена замена оборудования" mb="md">
-      Система работает ещё {graceDaysLeft} {pluralizeDays(graceDaysLeft)}. Обратитесь
-      к поставщику за новым лицензионным ключом.
+    <Alert color="orange" title={UI_MESSAGES.header.hardwareChanged} mb="md">
+      {hardwareGraceMessage(graceDaysLeft)}
     </Alert>
   );
-}
-
-function pluralizeDays(count: number): string {
-  const lastTwo = count % 100;
-  const last = count % 10;
-
-  if (lastTwo >= 11 && lastTwo <= 14) return 'дней';
-  if (last === 1) return 'день';
-  if (last >= 2 && last <= 4) return 'дня';
-  return 'дней';
 }
 
 export const rootRoute = createRootRoute({

@@ -1,4 +1,5 @@
 import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import { UI_MESSAGES, serverUptimeMessage, welcomeMessage } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { api } from '../api/client';
@@ -27,33 +28,33 @@ function IndexPage() {
   return (
     <Stack gap="md">
       <Title order={2}>
-        {currentUser.data ? `Добро пожаловать, ${currentUser.data.displayName}!` : 'Система контроля доступа'}
+        {currentUser.data ? welcomeMessage(currentUser.data.displayName) : UI_MESSAGES.home.title}
       </Title>
 
       <Card withBorder padding="md">
         <Stack gap="sm">
-          <Text fw={500}>Связь с сервером</Text>
+          <Text fw={500}>{UI_MESSAGES.home.serverStatus}</Text>
 
           {health.isPending && (
             <Group gap="xs">
               <Loader size="sm" />
               <Text size="sm" c="dimmed">
-                Проверка…
+                {UI_MESSAGES.home.checking}
               </Text>
             </Group>
           )}
 
           {health.isError && (
-            <Alert color="red" title="Сервер недоступен">
+            <Alert color="red" title={UI_MESSAGES.home.serverUnavailable}>
               {health.error.message}
             </Alert>
           )}
 
           {health.isSuccess && (
             <Group gap="xs">
-              <Badge color="green">Работает</Badge>
+              <Badge color="green">{UI_MESSAGES.home.working}</Badge>
               <Text size="sm" c="dimmed">
-                Окружение: {health.data.environment}, аптайм: {health.data.uptimeSeconds} с
+                {serverUptimeMessage(health.data.environment, health.data.uptimeSeconds)}
               </Text>
             </Group>
           )}

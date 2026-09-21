@@ -75,12 +75,39 @@ const create = useMutation({
   mutationFn: (dto: CreatePositionDto) => api.post<Position>('/positions', dto),
   onSuccess: () => {
     queryClient.invalidateQueries({ queryKey: ['positions'] });
-    notify.success('Должность создана');
+    notify.success(UI_MESSAGES.positions.created);
   },
 });
 ```
 
 Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../../../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
+
+## Тексты интерфейса
+
+Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../../../packages/shared/src/messages/ui.ts), секцией на экран:
+
+```ts
+// shared/src/messages/ui.ts
+export const UI_MESSAGES = {
+  positions: {
+    title: 'Должности',
+    created: 'Должность создана',
+  },
+} as const;
+```
+
+```tsx
+// в компоненте — только ссылка
+<Title order={2}>{UI_MESSAGES.positions.title}</Title>
+```
+
+| Случай | Куда |
+|---|---|
+| Подпись, заголовок, кнопка, нотификация | `UI_MESSAGES.<экран>.<ключ>` |
+| Текст с подстановкой | функция в `ui.ts` (`welcomeMessage(name)`), не шаблон в JSX |
+| Склонение числительных | туда же (`pluralizeDays`) — это часть текста |
+| Текст ошибки | нигде: приходит с сервера в `message`. Фолбэк — `formatErrorMessage(code)` |
+| Сообщение для разработчика | английское, прямо в коде |
 
 ## Тесты
 
@@ -107,7 +134,7 @@ await expect(async () => {
 |---|---|
 | Поля `Json` в схеме Prisma | Структуру JSON невозможно безопасно мигрировать |
 | `throw new Error('текст')` в бизнес-логике | Нет кода, статуса и текста для пользователя |
-| Русские строки в компонентах и сервисах | Тексты живут в `shared/src/messages/` |
+| Русские строки в компонентах и сервисах | Тексты живут в `shared/src/messages/ui.ts` — см. «Тексты интерфейса» выше |
 | Новые зависимости без согласования | Сначала искать во встроенном в Bun |
 | `prisma.persona.findMany` вне репозитория | Обойдёт фильтр мягко удалённых записей |
 | Эндпоинт без `@RequirePermissions` | Уронит матричный тест прав (шаг 79) |

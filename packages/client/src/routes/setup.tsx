@@ -9,7 +9,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { type SetupDto, setupSchema } from '@reflex/shared';
+import { UI_MESSAGES, type SetupDto, setupSchema } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { ApiError, api } from '../api/client';
@@ -45,7 +45,7 @@ function SetupPage() {
     mutationFn: (values: SetupDto) => api.post<void>('/activation/setup', values),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ACTIVATION_STATUS_KEY });
-      notify.success('Система настроена');
+      notify.success(UI_MESSAGES.setup.success);
       void navigate({ to: '/' });
     },
     onError: (error) => {
@@ -60,10 +60,9 @@ function SetupPage() {
   return (
     <Stack gap="lg" maw={520} mx="auto" py="xl">
       <div>
-        <Title order={2}>Настройка системы</Title>
+        <Title order={2}>{UI_MESSAGES.setup.title}</Title>
         <Text c="dimmed" size="sm" mt={4}>
-          Создайте учётную запись главного администратора — с неё начинается
-          работа с системой.
+          {UI_MESSAGES.setup.subtitle}
         </Text>
       </div>
 
@@ -71,12 +70,11 @@ function SetupPage() {
         <form onSubmit={form.onSubmit((values) => setup.mutate(values))}>
           <Stack gap="md">
             <Alert color="blue" variant="light">
-              Эту учётную запись нельзя удалить или отключить, и она всегда имеет
-              полные права. Пароль восстановить невозможно — сохраните его.
+              {UI_MESSAGES.common.superadminNotice}
             </Alert>
 
             <TextInput
-              label="Логин"
+              label={UI_MESSAGES.common.login}
               placeholder="admin"
               autoComplete="username"
               data-autofocus
@@ -84,20 +82,20 @@ function SetupPage() {
             />
 
             <PasswordInput
-              label="Пароль"
-              description="6–15 символов"
+              label={UI_MESSAGES.common.password}
+              description={UI_MESSAGES.common.passwordHint}
               autoComplete="new-password"
               {...form.getInputProps('password')}
             />
 
             <PasswordInput
-              label="Повторите пароль"
+              label={UI_MESSAGES.common.passwordConfirm}
               autoComplete="new-password"
               {...form.getInputProps('passwordConfirm')}
             />
 
             <Button type="submit" loading={setup.isPending} fullWidth mt="xs">
-              Начать работу
+              {UI_MESSAGES.setup.submit}
             </Button>
           </Stack>
         </form>
