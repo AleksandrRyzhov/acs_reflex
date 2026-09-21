@@ -6,9 +6,10 @@ import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
+import { PermissionsModule } from './modules/permissions/permissions.module';
 
 @Module({
-  imports: [AppConfigModule, DatabaseModule, LicenseModule, AuthModule, HealthModule],
+  imports: [AppConfigModule, DatabaseModule, LicenseModule, AuthModule, PermissionsModule, HealthModule],
   providers: [
     {
       provide: APP_FILTER,
