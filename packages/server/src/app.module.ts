@@ -2,17 +2,12 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { AppConfigModule } from './config/config.module';
+import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './modules/health/health.module';
+import { LicenseModule } from './modules/license/license.module';
 
-/**
- * Корневой модуль приложения.
- *
- * Глобальный фильтр исключений регистрируется здесь, а не в main.ts,
- * чтобы он участвовал в DI и был доступен в тестах через
- * Test.createTestingModule.
- */
 @Module({
-  imports: [AppConfigModule, HealthModule],
+  imports: [AppConfigModule, DatabaseModule, LicenseModule, HealthModule],
   providers: [
     {
       provide: APP_FILTER,

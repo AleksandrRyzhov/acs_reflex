@@ -13,12 +13,23 @@ generator client {
   output   = "../generated/prisma"
 }
 
-/// Состояние активации системы. Строка всегда ровно одна (id = 1).
+/// Состояние активации системы.
+///
+/// Строка всегда ровно одна: id зафиксирован единицей и ограничен
+/// CHECK-ом в миграции, поэтому вторую лицензию физически не вставить.
+/// Иначе пришлось бы решать, какая из них действует.
 model License {
   id Int @id @default(1)
 
   /// Ключ лицензии целиком, как его ввёл пользователь (base64 с подписью).
+  /// Хранится, чтобы при поддержке можно было сверить выданное с введённым.
   licenseKey String @map("license_key")
+
+  /// Идентификатор лицензии из ключа (LIC-2026-XXXXXX) — для учёта у вендора.
+  licenseId String @map("license_id")
+
+  /// Организация-заказчик из ключа. Показывается в интерфейсе.
+  organization String? @map("organization")
 
   /// Компоненты HWID на момент активации — раздельно, чтобы поддержать
   /// нечёткое сравнение «2 из 3» при замене части оборудования.
@@ -35,6 +46,50 @@ model License {
   @@map("licenses")
 }
 
+/// Пользователи системы (операторы), не сотрудники предприятия.
+model User {
+  id String @id @default(uuid()) @db.Uuid
+
+  login        String @unique
+  passwordHash String @map("password_hash")
+
+  /// Отображаемое имя оператора.
+  displayName String @map("display_name")
+
+  /// Главный администратор: неудаляем, его права нельзя изменить,
+  /// логин и пароль меняет только он сам. Такой пользователь ровно один —
+  /// гарантируется частичным уникальным индексом в миграции.
+  isSuperadmin Boolean @default(false) @map("is_superadmin")
+
+  isActive Boolean @default(true) @map("is_active")
+
+  /// Кто создал пользователя. SetNull: удаление создателя
+  /// не должно удалять созданных им операторов.
+  createdById String? @map("created_by_id") @db.Uuid
+  createdBy   User?   @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdUsers User[] @relation("UserCreatedBy")
+
+  permissions UserPermission[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+/// Права пользователя. Плоский список строк без ролей.
+/// Главный администратор строк здесь не имеет — у него все права всегда.
+model UserPermission {
+  userId     String @map("user_id") @db.Uuid
+  permission String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permission])
+  @@index([userId])
+  @@map("user_permissions")
+}
+
 /// Должности. Плоский список, удаляются свободно —
 /// у сотрудников поле обнуляется (SetNull).
 model Position {
@@ -45,4 +100,125 @@ model Position {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("positions")
+}
+
+/// Подразделения: дерево произвольной глубины.
+///
+/// parentId + рекурсивный CTE вместо closure table: перемещение
+/// поддерева — один UPDATE вместо сотен строк, а на сотнях узлов
+/// CTE отрабатывает за единицы миллисекунд.
+model Department {
+  id String @id @default(uuid()) @db.Uuid
+
+  name String
+
+  parentId String?      @map("parent_id") @db.Uuid
+  parent   Department?  @relation("DepartmentTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Department[] @relation("DepartmentTree")
+
+  /// Денормализованные поля — только для сортировки и отображения,
+  /// источник истины — parentId. Пересчитываются при перемещении.
+  path  String @default("")
+  depth Int    @default(0)
+
+  /// Порядок среди узлов одного уровня (drag&drop).
+  sortOrder Int @default(0) @map("sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Уникальность имени среди соседей обеспечивается частичными
+  // индексами в миграции: для корневых узлов parentId IS NULL,
+  // а в SQL NULL <> NULL, поэтому обычный @@unique не сработал бы.
+  @@index([parentId])
+  @@index([path])
+  @@map("departments")
+}
+
+/// Расписания доступа: название и временные интервалы по дням недели.
+model Schedule {
+  id String @id @default(uuid()) @db.Uuid
+
+  name        String  @unique
+  description String?
+
+  intervals        ScheduleInterval[]
+  accessGroupItems AccessGroupItem[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("schedules")
+}
+
+/// Интервал расписания в пределах одного дня недели.
+///
+/// Время хранится в минутах от полуночи, а не строкой: так сравнение
+/// и проверка пересечений выполняются арифметикой, без разбора текста.
+model ScheduleInterval {
+  id String @id @default(uuid()) @db.Uuid
+
+  scheduleId String   @map("schedule_id") @db.Uuid
+  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  /// День недели: 1 — понедельник, 7 — воскресенье (ISO 8601).
+  weekday Int
+
+  /// Минуты от полуночи: 0–1440.
+  startMinute Int @map("start_minute")
+  endMinute   Int @map("end_minute")
+
+  @@index([scheduleId, weekday])
+  @@map("schedule_intervals")
+}
+
+/// Устройства. На этапе 1 — заглушка для целостности ссылок;
+/// поля подключения и синхронизации добавятся вместе с ISAPI.
+model Device {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  accessGroupItems AccessGroupItem[]
+
+  @@map("devices")
+}
+
+/// Группы доступа: набор пар «устройство + расписание».
+/// Максимум 128 — ограничение устройств Hikvision.
+model AccessGroup {
+  id String @id @default(uuid()) @db.Uuid
+
+  name        String  @unique
+  description String?
+
+  items AccessGroupItem[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("access_groups")
+}
+
+/// Пара «устройство + расписание» внутри группы доступа.
+model AccessGroupItem {
+  id String @id @default(uuid()) @db.Uuid
+
+  accessGroupId String      @map("access_group_id") @db.Uuid
+  accessGroup   AccessGroup @relation(fields: [accessGroupId], references: [id], onDelete: Cascade)
+
+  deviceId String @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+
+  scheduleId String @map("schedule_id") @db.Uuid
+  // Restrict: расписание, использованное в группе, удалить нельзя.
+  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  /// Устройство встречается в группе не более одного раза:
+  /// два расписания на одно устройство не имели бы смысла.
+  @@unique([accessGroupId, deviceId])
+  @@index([scheduleId])
+  @@map("access_group_items")
 }

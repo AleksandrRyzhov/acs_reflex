@@ -1,0 +1,143 @@
+/**
+ * Реестр прав — единственный источник правды.
+ *
+ * Используется guard-ом на сервере, гейтами в интерфейсе и матричным
+ * тестом, который падает, если у эндпоинта забыли указать право.
+ *
+ * Модель плоская, без ролей: при 1–7 операторах роли добавили бы слой
+ * абстракции без выигрыша. Их можно ввести позже как шаблоны наборов
+ * прав, не меняя схему.
+ *
+ * Правило выдачи: оператор не может выдать право, которого нет у него
+ * самого. Иначе любой, кто умеет создавать пользователей, повысил бы
+ * себе привилегии через подставное лицо.
+ */
+
+export const PERMISSION_GROUPS = {
+  personas: 'Сотрудники',
+  positions: 'Должности',
+  departments: 'Подразделения',
+  schedules: 'Расписания',
+  accessGroups: 'Группы доступа',
+  devices: 'Устройства',
+  users: 'Пользователи системы',
+  journal: 'Журнал событий',
+} as const;
+
+export type PermissionGroup = keyof typeof PERMISSION_GROUPS;
+
+interface PermissionDefinition {
+  readonly group: PermissionGroup;
+  readonly title: string;
+  /**
+   * Права, которые это право включает автоматически.
+   * Возможность изменять запись бессмысленна без возможности её видеть.
+   */
+  readonly implies?: readonly string[];
+}
+
+export const PERMISSION_CATALOG = {
+  // --- Сотрудники ---
+  'personas.view': { group: 'personas', title: 'Просмотр сотрудников' },
+  'personas.create': { group: 'personas', title: 'Создание сотрудников', implies: ['personas.view'] },
+  'personas.update': { group: 'personas', title: 'Изменение сотрудников', implies: ['personas.view'] },
+  'personas.delete': { group: 'personas', title: 'Удаление сотрудников', implies: ['personas.view'] },
+  'personas.bulk': {
+    group: 'personas',
+    title: 'Массовые операции',
+    implies: ['personas.view', 'personas.update'],
+  },
+  'personas.history': {
+    group: 'personas',
+    title: 'Просмотр истории изменений',
+    implies: ['personas.view'],
+  },
+
+  // --- Должности ---
+  'positions.view': { group: 'positions', title: 'Просмотр должностей' },
+  'positions.manage': {
+    group: 'positions',
+    title: 'Управление должностями',
+    implies: ['positions.view'],
+  },
+
+  // --- Подразделения ---
+  'departments.view': { group: 'departments', title: 'Просмотр подразделений' },
+  'departments.manage': {
+    group: 'departments',
+    title: 'Управление подразделениями',
+    implies: ['departments.view'],
+  },
+
+  // --- Расписания ---
+  'schedules.view': { group: 'schedules', title: 'Просмотр расписаний' },
+  'schedules.manage': {
+    group: 'schedules',
+    title: 'Управление расписаниями',
+    implies: ['schedules.view'],
+  },
+
+  // --- Группы доступа ---
+  'accessGroups.view': { group: 'accessGroups', title: 'Просмотр групп доступа' },
+  'accessGroups.manage': {
+    group: 'accessGroups',
+    title: 'Управление группами доступа',
+    implies: ['accessGroups.view'],
+  },
+
+  // --- Устройства ---
+  'devices.view': { group: 'devices', title: 'Просмотр устройств' },
+  'devices.manage': { group: 'devices', title: 'Управление устройствами', implies: ['devices.view'] },
+
+  // --- Пользователи системы ---
+  'users.view': { group: 'users', title: 'Просмотр пользователей' },
+  'users.create': { group: 'users', title: 'Создание пользователей', implies: ['users.view'] },
+  'users.update': { group: 'users', title: 'Изменение пользователей', implies: ['users.view'] },
+  'users.delete': { group: 'users', title: 'Удаление пользователей', implies: ['users.view'] },
+
+  // --- Журнал событий ---
+  'journal.view': { group: 'journal', title: 'Просмотр журнала событий' },
+} as const satisfies Record<string, PermissionDefinition>;
+
+export type Permission = keyof typeof PERMISSION_CATALOG;
+
+export const ALL_PERMISSIONS = Object.keys(PERMISSION_CATALOG) as Permission[];
+
+/**
+ * Раскрывает права вместе со всем, что они включают.
+ *
+ * Транзитивно: если A включает B, а B включает C, то выдача A
+ * даёт все три. Циклы в каталоге невозможны, но обход всё равно
+ * защищён от повторного посещения.
+ */
+export function expandPermissions(permissions: readonly string[]): Set<Permission> {
+  const expanded = new Set<Permission>();
+
+  const visit = (permission: string): void => {
+    if (!isPermission(permission) || expanded.has(permission)) return;
+
+    expanded.add(permission);
+    const definition = PERMISSION_CATALOG[permission] as PermissionDefinition;
+    definition.implies?.forEach(visit);
+  };
+
+  permissions.forEach(visit);
+  return expanded;
+}
+
+/** Проверяет, что строка — известное право. */
+export function isPermission(value: string): value is Permission {
+  return value in PERMISSION_CATALOG;
+}
+
+/**
+ * Проверяет, что выдаваемые права не выходят за пределы имеющихся.
+ * Возвращает список недопустимых прав — он попадает в текст ошибки,
+ * чтобы оператор понимал, чего именно ему не хватает.
+ */
+export function findExcessPermissions(
+  granted: readonly string[],
+  available: ReadonlySet<Permission>,
+): Permission[] {
+  return [...expandPermissions(granted)].filter((permission) => !available.has(permission));
+}

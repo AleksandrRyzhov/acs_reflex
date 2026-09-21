@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
+import { AllowWithoutLicense } from '../license/allow-without-license.decorator';
 
 interface HealthResponse {
   status: 'ok';
@@ -18,7 +19,10 @@ interface HealthResponse {
 export class HealthController {
   constructor(private readonly config: AppConfigService) {}
 
+  // Доступен без лицензии: systemd и nginx должны видеть,
+  // что процесс жив, в том числе до активации.
   @Get()
+  @AllowWithoutLicense()
   check(): HealthResponse {
     return {
       status: 'ok',
