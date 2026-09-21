@@ -38,7 +38,7 @@
 
 - [x] 19. Модели User и Session
 - [x] 20. Хэширование паролей через Bun.password
-- [ ] 21. AuthService: login/logout
+- [x] 21. AuthService: login/logout
 - [ ] 22. SessionGuard и кэш сессий
 - [ ] 23. CSRF: токен + проверка Origin
 - [ ] 24. Rate limiting на логин
