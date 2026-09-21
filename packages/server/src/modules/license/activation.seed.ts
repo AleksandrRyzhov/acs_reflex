@@ -1,4 +1,5 @@
 
+import type { PasswordService } from '../auth/password.service';
 import type { TransactionClient } from '../../database/transaction.types';
 
 interface SuperadminInput {
@@ -28,21 +29,24 @@ const INITIAL_CHILD_DEPARTMENTS = ['Администрация', 'Основно
  */
 export async function seedInitialData(
   tx: TransactionClient,
+  passwords: PasswordService,
   superadmin: SuperadminInput,
 ): Promise<void> {
-  await createSuperadmin(tx, superadmin);
+  await createSuperadmin(tx, passwords, superadmin);
   await createDepartments(tx);
   await createPositions(tx);
   await createDefaultAccessGroup(tx);
 }
 
-async function createSuperadmin(tx: TransactionClient, input: SuperadminInput): Promise<void> {
+async function createSuperadmin(
+  tx: TransactionClient,
+  passwords: PasswordService,
+  input: SuperadminInput,
+): Promise<void> {
   await tx.user.create({
     data: {
       login: input.login,
-      // Bun.password.hash по умолчанию использует argon2id —
-      // отдельная библиотека не нужна.
-      passwordHash: await Bun.password.hash(input.password),
+      passwordHash: await passwords.hash(input.password),
       displayName: 'Главный администратор',
       isSuperadmin: true,
       isActive: true,

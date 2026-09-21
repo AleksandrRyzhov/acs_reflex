@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AuthModule } from '../auth/auth.module';
 import { ActivationController } from './activation.controller';
 import { ActivationGuard } from './activation.guard';
 import { ActivationService } from './activation.service';
@@ -14,6 +15,7 @@ import { LicenseService } from './license.service';
  */
 @Global()
 @Module({
+  imports: [AuthModule],
   controllers: [ActivationController],
   providers: [
     HwidService,

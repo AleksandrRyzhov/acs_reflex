@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppException, type ActivateDto, type SetupDto, type SystemStage } from '@reflex/shared';
 import { PrismaService } from '../../database/prisma.service';
+import { PasswordService } from '../auth/password.service';
 import { LicenseService } from './license.service';
 import { seedInitialData } from './activation.seed';
 
@@ -11,6 +12,7 @@ export class ActivationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly license: LicenseService,
+    private readonly passwords: PasswordService,
   ) {}
 
   /**
@@ -54,7 +56,7 @@ export class ActivationService {
         throw new AppException('license.alreadyActivated');
       }
 
-      await seedInitialData(tx, { login: dto.login, password: dto.password });
+      await seedInitialData(tx, this.passwords, { login: dto.login, password: dto.password });
     });
 
     this.logger.log('Система настроена: создан главный администратор');
@@ -82,7 +84,7 @@ export class ActivationService {
       }
 
       await this.license.activate(dto.licenseKey, tx);
-      await seedInitialData(tx, { login: dto.login, password: dto.password });
+      await seedInitialData(tx, this.passwords, { login: dto.login, password: dto.password });
     });
 
     // Состояние перечитывается после коммита: до него в БД

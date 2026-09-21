@@ -3,11 +3,12 @@ import { APP_FILTER } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
 
 @Module({
-  imports: [AppConfigModule, DatabaseModule, LicenseModule, HealthModule],
+  imports: [AppConfigModule, DatabaseModule, LicenseModule, AuthModule, HealthModule],
   providers: [
     {
       provide: APP_FILTER,
