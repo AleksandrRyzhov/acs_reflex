@@ -1,0 +1,47 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../database/prisma.service';
+import type { Session } from '../../../generated/prisma/client';
+
+/** Кэш живёт 5 минут — дольше нет смысла: lastSeenAt всё равно нужно обновлять. */
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CacheEntry {
+  session: Session;
+  cachedAt: number;
+}
+
+/**
+ * Кэш сессий в памяти процесса.
+ *
+ * На каждый запрос ходить в БД накладно (SD-карта, латентность), а
+ * сессия почти всегда не меняется между запросами одного оператора.
+ * Кэшируется только сама сессия, не пользователь: права должны
+ * перечитываться отдельно, если понадобится их актуальность.
+ */
+@Injectable()
+export class SessionCacheService {
+  private readonly cache = new Map<string, CacheEntry>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getSession(tokenHash: string): Promise<Session | null> {
+    const cached = this.cache.get(tokenHash);
+    if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
+      return cached.session;
+    }
+
+    const session = await this.prisma.session.findUnique({ where: { tokenHash } });
+    if (session) {
+      this.cache.set(tokenHash, { session, cachedAt: Date.now() });
+    } else {
+      this.cache.delete(tokenHash);
+    }
+
+    return session;
+  }
+
+  /** Сбрасывает кэш одной сессии — нужно при logout, чтобы отозванный токен не жил ещё 5 минут. */
+  invalidateCache(tokenHash: string): void {
+    this.cache.delete(tokenHash);
+  }
+}

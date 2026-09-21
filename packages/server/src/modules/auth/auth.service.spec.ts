@@ -4,6 +4,7 @@ import { isAppException } from '@reflex/shared';
 import { PrismaClient } from '../../../generated/prisma/client';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
+import { SessionCacheService } from './session-cache.service';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -20,7 +21,8 @@ describe('AuthService', () => {
       throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
     }
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-    authService = new AuthService(prisma as never, passwordService);
+    const sessionCache = new SessionCacheService(prisma as never);
+    authService = new AuthService(prisma as never, passwordService, sessionCache);
   });
 
   afterAll(async () => {

@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import { PrismaService } from '../../database/prisma.service';
 import { PasswordService } from './password.service';
+import { SessionCacheService } from './session-cache.service';
 
 /** Сессия живёт сутки — дольше рабочей смены, но не бессрочно. */
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +31,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordService: PasswordService,
+    private readonly sessionCache: SessionCacheService,
   ) {}
 
   async login(login: string, password: string, context: LoginContext = {}): Promise<LoginResult> {
@@ -70,7 +72,10 @@ export class AuthService {
   async logout(sessionId: string): Promise<void> {
     // sessionId — тот же случайный токен, что вернул login, а не id
     // строки в БД: ищем по хэшу, как и при проверке сессии.
-    await this.prisma.session.deleteMany({ where: { tokenHash: hashToken(sessionId) } });
+    const tokenHash = hashToken(sessionId);
+    await this.prisma.session.deleteMany({ where: { tokenHash } });
+    // Иначе SessionGuard ещё до 5 минут пускал бы по кэшу уже отозванный токен.
+    this.sessionCache.invalidateCache(tokenHash);
   }
 }
 
