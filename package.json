@@ -6,8 +6,8 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --filter @reflex/server dev & bun run --filter @reflex/client dev",
-    "dev:server": "bun run --filter @reflex/server dev",
+    "dev": "bun run --parallel 'dev:server' 'dev:client'",
+    "dev:server": "bun --watch packages/server/src/main.ts",
     "dev:client": "bun run --filter @reflex/client dev",
     "build": "bun run --filter @reflex/client build",
     "typecheck": "bun run --filter '*' typecheck",

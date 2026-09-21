@@ -106,8 +106,10 @@ throw new AppException('persona.cardTaken', {
 
 ```bash
 bun install
+docker compose up -d                        # только postgres (нужен для тестов)
+bun run dev                                 # сервер :3000 + клиент :5173
 bun test
-docker compose up -d                        # только postgres
+bun run typecheck
 
 # Prisma — ВСЕГДА с флагом --bun и из packages/server
 cd packages/server
@@ -138,6 +140,10 @@ await expect(async () => { await prisma.position.create({ data }); }).toThrow();
 **Том Postgres 18** монтируется в `/var/lib/postgresql`, а **не** в `/var/lib/postgresql/data` как в 17 и раньше. Иначе контейнер перезапускается по кругу. См. `docs/adr/0004`.
 
 **`URL.pathname` на Windows** даёт `/D:/...` с ведущим слэшем. Для путей используй `fileURLToPath`.
+
+**Оператор `&` в npm-скриптах не работает** — раннер Bun отвечает `Background commands "&" are not supported yet`. Для параллельного запуска: `bun run --parallel 'скрипт1' 'скрипт2'`.
+
+**`dev:server` запускается из корня**, а не через `--filter`. Иначе `bun --watch` следит только за `packages/server`, и правки в `shared` не перезапускают сервер (`warn: File ... is not in the project directory and will not be watched`). Флаг `--cwd` требует абсолютный путь и для монорепозитория не подходит.
 
 ## Целевое железо
 
