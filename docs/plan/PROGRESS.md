@@ -36,7 +36,7 @@
 
 ## Фаза C. Аутентификация
 
-- [ ] 19. Модели User и Session
+- [x] 19. Модели User и Session
 - [ ] 20. Хэширование паролей через Bun.password
 - [ ] 21. AuthService: login/logout
 - [ ] 22. SessionGuard и кэш сессий
