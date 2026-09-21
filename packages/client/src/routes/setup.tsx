@@ -85,7 +85,7 @@ function SetupPage() {
 
             <PasswordInput
               label="Пароль"
-              description="6–15 символов, заглавная буква, цифра и спецсимвол"
+              description="6–15 символов"
               autoComplete="new-password"
               {...form.getInputProps('password')}
             />
