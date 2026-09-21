@@ -1,5 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { type ActivateDto, type ActivationStatus, activateSchema } from '@reflex/shared';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
+import {
+  type ActivateDto,
+  type ActivationStatus,
+  type UpdateOrganizationDto,
+  activateSchema,
+  updateOrganizationSchema,
+} from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AllowWithoutLicense } from './allow-without-license.decorator';
 import { ActivationService } from './activation.service';
@@ -43,6 +49,20 @@ export class ActivationController {
     }
 
     return response;
+  }
+
+  /**
+   * Изменение названия организации.
+   *
+   * Доступно после активации. Права появятся вместе с модулем
+   * пользователей — до тех пор эндпоинт закрыт только лицензией.
+   */
+  @Put('organization')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setOrganization(
+    @Body(new ZodValidationPipe(updateOrganizationSchema)) dto: UpdateOrganizationDto,
+  ): Promise<void> {
+    await this.license.setOrganization(dto.organization);
   }
 
   /** Активация: ключ, учётная запись администратора, сидирование. */

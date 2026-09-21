@@ -32,7 +32,6 @@ function issueKey(overrides: Partial<LicensePayload> = {}): string {
       id: 'LIC-TEST-0001',
       hwid: DEV_HWID,
       issued: new Date().toISOString(),
-      org: 'ООО «Тест»',
       ...overrides,
     },
     vendor.privateKey,
@@ -161,7 +160,8 @@ describe('Активация системы (e2e)', () => {
 
       const status = (await (await fetch(`${baseUrl}/activation/status`)).json()) as ActivationStatus;
       expect(status.activated).toBe(true);
-      expect(status.organization).toBe('ООО «Тест»');
+      // Название организации в ключе не передаётся — задаётся отдельно.
+      expect(status.organization).toBeUndefined();
       // Активированная система не публикует отпечаток.
       expect(status.hwid).toBeUndefined();
 

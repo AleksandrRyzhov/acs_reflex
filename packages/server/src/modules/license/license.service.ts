@@ -140,6 +140,23 @@ export class LicenseService implements OnModuleInit {
   }
 
   /**
+   * Меняет название организации.
+   *
+   * Название живёт в БД, а не в подписанном ключе: переименование
+   * не должно требовать обращения к поставщику.
+   */
+  async setOrganization(organization: string): Promise<void> {
+    const trimmed = organization.trim();
+
+    await this.prisma.license.update({
+      where: { id: 1 },
+      data: { organization: trimmed === '' ? null : trimmed },
+    });
+
+    await this.refresh();
+  }
+
+  /**
    * Проверяет ключ и сохраняет лицензию.
    *
    * Вызывается из транзакции активации: сюда передаётся tx, чтобы
@@ -177,7 +194,6 @@ export class LicenseService implements OnModuleInit {
         id: 1,
         licenseKey,
         licenseId: payload.id,
-        organization: payload.org ?? null,
         hwidCpuSerial: payload.hwid.cpuSerial,
         hwidMac: payload.hwid.mac,
         hwidSdCid: payload.hwid.sdCid,

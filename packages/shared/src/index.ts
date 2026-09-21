@@ -11,4 +11,5 @@ export const CONTRACT_VERSION = '1' as const;
 export * from './errors';
 export * from './permissions/catalog';
 export * from './schemas/activation';
+export * from './schemas/organization';
 export { setupZodLocale } from './schemas/setup';

@@ -1,0 +1,47 @@
+[Unit]
+Description=СКУД «Рефлекс» — сервер
+Documentation=https://github.com/
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=reflex
+Group=reflex
+WorkingDirectory=/opt/reflex
+EnvironmentFile=/opt/reflex/.env
+
+ExecStart=/usr/local/bin/bun packages/server/src/main.ts
+
+# Даём базе подняться после перезагрузки устройства.
+ExecStartPre=/bin/sh -c 'cd /opt/reflex && docker compose up -d && sleep 5'
+
+Restart=always
+RestartSec=5
+
+# Логи уходят в journald: собственная запись в файл изнашивала бы SD-карту.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=reflex
+
+# Время на завершение: при остановке нужно дописать события
+# и закрыть соединения с базой.
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Ограничение прав процесса.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Каталоги, куда приложению нужно писать: фотографии сотрудников.
+ReadWritePaths=/opt/reflex/data /opt/reflex/photos
+# /proc и /sys остаются доступными для чтения — из них берётся
+# отпечаток оборудования при проверке лицензии.
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

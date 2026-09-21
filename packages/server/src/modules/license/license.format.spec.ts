@@ -21,7 +21,6 @@ const payload: LicensePayload = {
     sdCid: '035344534c33324780a1b2c3d400e1f2',
   },
   issued: '2026-09-21T00:00:00.000Z',
-  org: 'ООО «Пример»',
 };
 
 describe('формат лицензионного ключа', () => {
@@ -43,9 +42,14 @@ describe('формат лицензионного ключа', () => {
     expect(key).toMatch(/^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/);
   });
 
-  it('сохраняет русские символы в названии организации', () => {
-    const key = signLicense(payload, vendor.privateKey);
-    expect(verifyLicense(key, vendor.publicKey).org).toBe('ООО «Пример»');
+  it('не содержит названия организации', () => {
+    // Название меняется при перепродаже и ребрендинге, поэтому живёт
+    // в БД и редактируется в интерфейсе, а не в подписанном ключе.
+    const decoded = JSON.parse(
+      Buffer.from(signLicense(payload, vendor.privateKey).split('.')[0]!, 'base64url').toString(),
+    ) as Record<string, unknown>;
+
+    expect(Object.keys(decoded).sort()).toEqual(['hwid', 'id', 'issued', 'v']);
   });
 
   it('работает через экспорт и восстановление публичного ключа', () => {
