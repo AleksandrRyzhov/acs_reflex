@@ -3,9 +3,16 @@ import { activationRoute } from './routes/activation';
 import { indexRoute } from './routes/index';
 import { loginRoute } from './routes/login';
 import { rootRoute } from './routes/root';
+import { sessionsRoute } from './routes/sessions';
 import { setupRoute } from './routes/setup';
 
-const routeTree = rootRoute.addChildren([indexRoute, activationRoute, setupRoute, loginRoute]);
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  activationRoute,
+  setupRoute,
+  loginRoute,
+  sessionsRoute,
+]);
 
 export const router = createRouter({ routeTree });
 

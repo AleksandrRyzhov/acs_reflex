@@ -110,6 +110,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Недействительный CSRF-токен. Обновите страницу',
   },
+  'auth.sessionNotOwned': {
+    status: ErrorStatus.forbidden,
+    template: 'Сессия принадлежит другому пользователю',
+  },
 
   // --- Права ---
   'permission.denied': {

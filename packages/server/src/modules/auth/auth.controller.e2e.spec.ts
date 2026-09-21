@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -238,5 +238,98 @@ describe('AuthController (e2e)', () => {
 
     expect(logoutResponse.status).toBe(204);
     expect(await prisma.session.count()).toBe(0);
+  });
+
+  function hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  /**
+   * Сессия в БД напрямую, минуя /auth/login — SessionGuard и CsrfGuard
+   * проверяют куки и заголовок по данным из БД, реальный вход тут не нужен,
+   * а RateLimitService считает попытки входа по IP в памяти процесса на
+   * весь прогон тестов файла: лишний /auth/login мог бы исчерпать лимит.
+   */
+  async function createSession(userId: string) {
+    const token = randomUUID();
+    const csrfToken = randomUUID();
+    const session = await prisma.session.create({
+      data: {
+        userId,
+        tokenHash: hashToken(token),
+        csrfToken,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+    return { session, sessionCookie: token, csrfToken };
+  }
+
+  it('/auth/sessions: свои сессии, чужая, несуществующая и текущая', async () => {
+    const user = await createOperator();
+    const other = await createOperator();
+
+    const mine = await createSession(user.id);
+    const myOtherSession = await createSession(user.id);
+    const theirs = await createSession(other.id);
+
+    const currentSessionId = mine.session.id;
+
+    // Список: только свои сессии, текущая помечена, чувствительные поля не отданы.
+    const listResponse = await fetch(`${baseUrl}/auth/sessions`, {
+      headers: { cookie: `Authorization=${mine.sessionCookie}` },
+    });
+    expect(listResponse.status).toBe(200);
+    const list = (await listResponse.json()) as Array<Record<string, unknown>>;
+    expect(list).toHaveLength(2);
+    for (const session of list) {
+      expect(session).not.toHaveProperty('tokenHash');
+      expect(session).not.toHaveProperty('csrfToken');
+    }
+    expect(list.filter((session) => session.current === true)).toHaveLength(1);
+
+    // Закрытие чужой (другого пользователя) сессии → auth.sessionNotOwned.
+    const revokeTheirs = await fetch(`${baseUrl}/auth/sessions/${theirs.session.id}`, {
+      method: 'DELETE',
+      headers: {
+        cookie: `Authorization=${mine.sessionCookie}`,
+        origin: 'http://localhost:5173',
+        'x-csrf-token': mine.csrfToken,
+      },
+    });
+    expect(revokeTheirs.status).toBe(403);
+    expect(((await revokeTheirs.json()) as ErrorResponse).code).toBe('auth.sessionNotOwned');
+
+    // Закрытие несуществующего id → common.notFound.
+    const revokeMissing = await fetch(
+      `${baseUrl}/auth/sessions/00000000-0000-0000-0000-000000000000`,
+      {
+        method: 'DELETE',
+        headers: {
+          cookie: `Authorization=${mine.sessionCookie}`,
+          origin: 'http://localhost:5173',
+          'x-csrf-token': mine.csrfToken,
+        },
+      },
+    );
+    expect(revokeMissing.status).toBe(404);
+    expect(((await revokeMissing.json()) as ErrorResponse).code).toBe('common.notFound');
+
+    // Закрытие текущей сессии этим методом запрещено (для этого logout).
+    const revokeCurrent = await fetch(`${baseUrl}/auth/sessions/${currentSessionId}`, {
+      method: 'DELETE',
+      headers: {
+        cookie: `Authorization=${mine.sessionCookie}`,
+        origin: 'http://localhost:5173',
+        'x-csrf-token': mine.csrfToken,
+      },
+    });
+    expect(revokeCurrent.status).toBe(403);
+    expect(((await revokeCurrent.json()) as ErrorResponse).code).toBe('auth.sessionNotOwned');
+    expect(await prisma.session.findUnique({ where: { id: currentSessionId } })).not.toBeNull();
+
+    // Другая своя сессия (myOtherSession) осталась нетронутой всеми этими вызовами.
+    expect(
+      await prisma.session.findUnique({ where: { id: myOtherSession.session.id } }),
+    ).not.toBeNull();
   });
 });

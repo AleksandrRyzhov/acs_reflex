@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { AppException, isAppException } from '@reflex/shared';
+import { AppException, isAppException, type SessionInfo } from '@reflex/shared';
+import type { Session } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { PasswordService } from './password.service';
@@ -99,6 +100,46 @@ export class AuthService {
     // Иначе SessionGuard ещё до 5 минут пускал бы по кэшу уже отозванный токен.
     this.sessionCache.invalidateCache(tokenHash);
   }
+
+  /** Сессии пользователя, отсортированные по последней активности. Без tokenHash и csrfToken. */
+  async listSessions(userId: string, currentSessionId: string): Promise<SessionInfo[]> {
+    const sessions = await this.prisma.session.findMany({
+      where: { userId },
+      orderBy: { lastSeenAt: 'desc' },
+    });
+
+    return sessions.map((session) => toSessionInfo(session, session.id === currentSessionId));
+  }
+
+  /** Закрывает чужую (в смысле «другую свою») сессию. Закрытие текущей — через logout. */
+  async revokeSession(userId: string, sessionId: string, currentSessionId: string): Promise<void> {
+    if (sessionId === currentSessionId) {
+      throw new AppException('auth.sessionNotOwned');
+    }
+
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId } });
+    if (!session) {
+      throw new AppException('common.notFound');
+    }
+    if (session.userId !== userId) {
+      throw new AppException('auth.sessionNotOwned');
+    }
+
+    await this.prisma.session.delete({ where: { id: sessionId } });
+    this.sessionCache.invalidateCache(session.tokenHash);
+  }
+}
+
+function toSessionInfo(session: Session, current: boolean): SessionInfo {
+  return {
+    id: session.id,
+    userAgent: session.userAgent,
+    ipAddress: session.ipAddress,
+    createdAt: session.createdAt.toISOString(),
+    lastSeenAt: session.lastSeenAt.toISOString(),
+    expiresAt: session.expiresAt.toISOString(),
+    current,
+  };
 }
 
 /**

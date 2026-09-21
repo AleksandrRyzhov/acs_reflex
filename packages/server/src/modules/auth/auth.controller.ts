@@ -1,5 +1,23 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from '@nestjs/common';
-import { type CurrentUser, type LoginRequestDto, type LoginResponse, loginRequestSchema } from '@reflex/shared';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  type CurrentUser,
+  type LoginRequestDto,
+  type LoginResponse,
+  type SessionInfo,
+  loginRequestSchema,
+} from '@reflex/shared';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthService } from './auth.service';
@@ -65,6 +83,21 @@ export class AuthController {
       await this.auth.logout(sessionId);
     }
     response.clearCookie(SESSION_COOKIE);
+  }
+
+  /** Список сессий текущего пользователя, отсортирован по последней активности. */
+  @Get('sessions')
+  @UseGuards(SessionGuard)
+  sessions(@Req() request: AuthenticatedRequest): Promise<SessionInfo[]> {
+    return this.auth.listSessions(request.user.id, request.session.id);
+  }
+
+  /** Закрывает другую свою сессию. Закрытие текущей — через /auth/logout. */
+  @Delete('sessions/:id')
+  @UseGuards(SessionGuard, CsrfGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeSession(@Req() request: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
+    return this.auth.revokeSession(request.user.id, id, request.session.id);
   }
 }
 

@@ -1,8 +1,12 @@
-import { Alert, AppShell, Center, Group, Loader, Text } from '@mantine/core';
+import { Alert, AppShell, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { authApi } from '../api/auth';
+import { csrfStorage } from '../api/csrf';
+import { notify } from '../lib/notify';
 import { useActivationStatus } from '../hooks/useActivationStatus';
-import { useCurrentUser } from '../hooks/useCurrentUser';
+import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
 
 /**
  * Экран, соответствующий этапу работы системы.
@@ -98,16 +102,27 @@ function RootLayout() {
     );
   }
 
+  // На /login шапки быть не должно (там ещё нет ни пользователя, ни его
+  // сессий — показывать нечего). /activation и /setup, хоть тоже без
+  // авторизации, держат собственную центрированную разметку внутри
+  // AppShell.Main — им обёртка нужна как и раньше.
+  if (location.pathname === '/login') {
+    return <Outlet />;
+  }
+
   return (
     <AppShell header={{ height: 56 }} padding="md">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Text fw={600}>Рефлекс</Text>
-          {status.data?.organization && (
-            <Text size="sm" c="dimmed">
-              {status.data.organization}
-            </Text>
-          )}
+          <Group gap="md">
+            {status.data?.organization && (
+              <Text size="sm" c="dimmed">
+                {status.data.organization}
+              </Text>
+            )}
+            {isAuthenticated && <UserMenu displayName={currentUser.data.displayName} />}
+          </Group>
         </Group>
       </AppShell.Header>
 
@@ -116,6 +131,38 @@ function RootLayout() {
         <Outlet />
       </AppShell.Main>
     </AppShell>
+  );
+}
+
+/** Меню текущего пользователя в шапке: переход к сессиям и выход. */
+function UserMenu({ displayName }: { displayName: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const logout = useMutation({
+    mutationFn: () => authApi.logout(),
+    onSuccess: async () => {
+      csrfStorage.clear();
+      await queryClient.invalidateQueries({ queryKey: CURRENT_USER_KEY });
+      notify.info('Вы вышли из системы');
+    },
+  });
+
+  return (
+    <Menu position="bottom-end" withArrow>
+      <Menu.Target>
+        <UnstyledButton>
+          <Text size="sm" fw={500}>
+            {displayName}
+          </Text>
+        </UnstyledButton>
+      </Menu.Target>
+
+      <Menu.Dropdown>
+        <Menu.Item onClick={() => void navigate({ to: '/sessions' })}>Мои сессии</Menu.Item>
+        <Menu.Item onClick={() => logout.mutate()}>Выйти</Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
   );
 }
 

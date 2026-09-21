@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import type { Request } from 'express';
-import type { User } from '../../../generated/prisma/client';
+import type { Session, User } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { SessionCacheService } from './session-cache.service';
 
 /** Запрос с сессией, подставленной SessionGuard. */
 export interface AuthenticatedRequest extends Request {
   user: User;
+  session: Session;
 }
 
 /**
@@ -46,9 +47,13 @@ export class SessionGuard implements CanActivate {
       throw new AppException('auth.sessionExpired');
     }
 
-    await this.prisma.session.update({ where: { tokenHash }, data: { lastSeenAt: new Date() } });
+    const updatedSession = await this.prisma.session.update({
+      where: { tokenHash },
+      data: { lastSeenAt: new Date() },
+    });
 
     request.user = user;
+    request.session = updatedSession;
     return true;
   }
 }

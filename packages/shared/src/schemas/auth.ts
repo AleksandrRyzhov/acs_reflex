@@ -21,3 +21,14 @@ export interface CurrentUser {
   displayName: string;
   isSuperadmin: boolean;
 }
+
+/** Сессия в списке `/auth/sessions` — без tokenHash и csrfToken. */
+export interface SessionInfo {
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
