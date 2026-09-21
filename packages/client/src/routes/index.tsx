@@ -2,6 +2,7 @@ import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/
 import { useQuery } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { api } from '../api/client';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import { rootRoute } from './root';
 
 interface HealthResponse {
@@ -21,10 +22,13 @@ function IndexPage() {
     queryKey: ['health'],
     queryFn: () => api.get<HealthResponse>('/health'),
   });
+  const currentUser = useCurrentUser();
 
   return (
     <Stack gap="md">
-      <Title order={2}>Система контроля доступа</Title>
+      <Title order={2}>
+        {currentUser.data ? `Добро пожаловать, ${currentUser.data.displayName}!` : 'Система контроля доступа'}
+      </Title>
 
       <Card withBorder padding="md">
         <Stack gap="sm">

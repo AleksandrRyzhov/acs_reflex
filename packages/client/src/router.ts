@@ -1,10 +1,11 @@
 import { createRouter } from '@tanstack/react-router';
 import { activationRoute } from './routes/activation';
 import { indexRoute } from './routes/index';
+import { loginRoute } from './routes/login';
 import { rootRoute } from './routes/root';
 import { setupRoute } from './routes/setup';
 
-const routeTree = rootRoute.addChildren([indexRoute, activationRoute, setupRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, activationRoute, setupRoute, loginRoute]);
 
 export const router = createRouter({ routeTree });
 

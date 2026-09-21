@@ -1,4 +1,5 @@
 import { type ErrorResponse, isErrorResponse } from '@reflex/shared';
+import { csrfStorage } from './csrf';
 
 /**
  * Ошибка запроса к API.
@@ -56,6 +57,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const { body, query, headers, ...rest } = options;
 
   const url = buildUrl(path, query);
+  const method = (rest.method ?? 'GET').toUpperCase();
+  const csrfToken = method !== 'GET' && method !== 'HEAD' ? csrfStorage.get() : null;
 
   const response = await fetch(url, {
     ...rest,
@@ -63,6 +66,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     credentials: 'include',
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      // CsrfGuard проверяет заголовок только когда сессия уже есть
+      // (см. CsrfGuard) — до логина токена ещё нет, и это ожидаемо.
+      ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
       ...headers,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

@@ -1,0 +1,242 @@
+import 'reflect-metadata';
+
+import { generateKeyPairSync } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { type ErrorResponse, setupZodLocale } from '@reflex/shared';
+import cookieParser from 'cookie-parser';
+import { AppModule } from '../../app.module';
+import { AppConfigService } from '../../config/app-config.service';
+import { PrismaService } from '../../database/prisma.service';
+import { LicenseService } from '../license/license.service';
+import { signLicense, type LicensePayload } from '../license/license.format';
+import { PasswordService } from './password.service';
+
+setupZodLocale();
+
+// Отпечаток совпадает с .hwid.dev.json, который читает HwidService
+// в режиме разработки.
+const DEV_HWID = {
+  cpuSerial: '10000000abcd1234',
+  mac: 'dc:a6:32:11:22:33',
+  sdCid: '035344534c33324780a1b2c3d400e1f2',
+};
+
+const vendor = generateKeyPairSync('ed25519');
+const vendorPublicBase64 = (
+  vendor.publicKey.export({ type: 'spki', format: 'der' }) as Buffer
+).toString('base64');
+
+function issueKey(overrides: Partial<LicensePayload> = {}): string {
+  return signLicense(
+    { v: 1, id: 'LIC-TEST-0001', hwid: DEV_HWID, issued: new Date().toISOString(), ...overrides },
+    vendor.privateKey,
+  );
+}
+
+function readCookie(response: Response, name: string): string | undefined {
+  // undici объединяет несколько Set-Cookie в одну строку через запятую —
+  // здесь на ответ приходит только cookie сессии, этого достаточно.
+  const header = response.headers.get('set-cookie');
+  if (!header) return undefined;
+  const match = header.split(';').find((part) => part.trim().startsWith(`${name}=`));
+  return match?.trim().slice(name.length + 1);
+}
+
+describe('AuthController (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let baseUrl: string;
+  const passwordService = new PasswordService();
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      // Подменяем провайдер, а не process.env: ConfigModule читает .env
+      // при старте, и переменная окружения его уже не переопределит.
+      .overrideProvider(AppConfigService)
+      .useValue(
+        new (class {
+          readonly licensePublicKey = vendorPublicBase64;
+          readonly nodeEnv = 'test';
+          readonly isProduction = false;
+          readonly isTest = true;
+          readonly databaseUrl = process.env.DATABASE_URL ?? '';
+          readonly port = 0;
+          readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
+          readonly allowedOrigins = ['http://localhost:5173'];
+        })(),
+      )
+      .compile();
+
+    app = moduleRef.createNestApplication({ logger: false });
+    app.use(cookieParser());
+    app.setGlobalPrefix('api');
+    await app.init();
+    await app.listen(0);
+
+    baseUrl = `${await app.getUrl()}/api`;
+    prisma = moduleRef.get(PrismaService);
+
+    // Активация нужна один раз: ActivationGuard закрывает /auth/login
+    // на неактивированной системе.
+    const activationResponse = await fetch(`${baseUrl}/activation`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        licenseKey: issueKey(),
+        // Логин отличается от других e2e-файлов (activation.e2e.spec.ts):
+        // Bun запускает файлы параллельно на одной БД, одинаковый логин
+        // администратора дал бы гонку за уникальный индекс.
+        login: `admin-auth-${Date.now()}`,
+        password: 'Passw0rd!',
+        passwordConfirm: 'Passw0rd!',
+      }),
+    });
+    if (!activationResponse.ok) {
+      throw new Error(`Активация не удалась: ${activationResponse.status} ${await activationResponse.text()}`);
+    }
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await app?.close();
+  });
+
+  beforeEach(async () => {
+    await prisma.session.deleteMany();
+    await prisma.loginAttempt.deleteMany();
+  });
+
+  afterEach(async () => {
+    await prisma.session.deleteMany();
+    await prisma.loginAttempt.deleteMany();
+  });
+
+  async function cleanup(): Promise<void> {
+    await prisma.session.deleteMany();
+    await prisma.loginAttempt.deleteMany();
+    await prisma.userPermission.deleteMany();
+    await prisma.user.deleteMany();
+    await prisma.license.deleteMany();
+  }
+
+  async function createOperator(overrides: { isActive?: boolean } = {}) {
+    return prisma.user.create({
+      data: {
+        login: `operator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        passwordHash: await passwordService.hash('Passw0rd!'),
+        displayName: 'Тестовый оператор',
+        isActive: overrides.isActive ?? true,
+      },
+    });
+  }
+
+  it('верные логин и пароль ставят cookie сессии и возвращают csrfToken', async () => {
+    const user = await createOperator();
+
+    const response = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { csrfToken: string };
+    expect(body.csrfToken).toBeString();
+    // sessionId в тело не попадает — только в httpOnly cookie.
+    expect(body).not.toHaveProperty('sessionId');
+
+    const sessionCookie = readCookie(response, 'Authorization');
+    expect(sessionCookie).toBeString();
+    expect(response.headers.get('set-cookie')).toContain('HttpOnly');
+  });
+
+  it('неверный пароль отклоняется с auth.invalidCredentials и без cookie', async () => {
+    const user = await createOperator();
+
+    const response = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'НеверныйПароль1!' }),
+    });
+
+    expect(response.status).toBe(401);
+    const body = (await response.json()) as ErrorResponse;
+    expect(body.code).toBe('auth.invalidCredentials');
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('отключённый пользователь отклоняется с auth.userDeactivated', async () => {
+    const user = await createOperator({ isActive: false });
+
+    const response = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+
+    expect(response.status).toBe(403);
+    const body = (await response.json()) as ErrorResponse;
+    expect(body.code).toBe('auth.userDeactivated');
+  });
+
+  it('/auth/me возвращает пользователя без passwordHash при валидной сессии', async () => {
+    const user = await createOperator();
+
+    const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+    const sessionCookie = readCookie(loginResponse, 'Authorization');
+
+    const meResponse = await fetch(`${baseUrl}/auth/me`, {
+      headers: { cookie: `Authorization=${sessionCookie}` },
+    });
+
+    expect(meResponse.status).toBe(200);
+    const body = (await meResponse.json()) as Record<string, unknown>;
+    expect(body.id).toBe(user.id);
+    expect(body.login).toBe(user.login);
+    expect(body).not.toHaveProperty('passwordHash');
+  });
+
+  it('/auth/me без сессии отклоняется с auth.sessionExpired', async () => {
+    const response = await fetch(`${baseUrl}/auth/me`);
+
+    expect(response.status).toBe(401);
+    const body = (await response.json()) as ErrorResponse;
+    expect(body.code).toBe('auth.sessionExpired');
+  });
+
+  it('logout без сессии отклоняется как неаутентифицированный запрос', async () => {
+    const response = await fetch(`${baseUrl}/auth/logout`, { method: 'POST' });
+
+    expect(response.status).toBe(401);
+  });
+
+  it('logout с валидной сессией и csrf-токеном снимает cookie', async () => {
+    const user = await createOperator();
+
+    const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+    const { csrfToken } = (await loginResponse.json()) as { csrfToken: string };
+    const sessionCookie = readCookie(loginResponse, 'Authorization');
+
+    const logoutResponse = await fetch(`${baseUrl}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        cookie: `Authorization=${sessionCookie}`,
+        origin: 'http://localhost:5173',
+        'x-csrf-token': csrfToken,
+      },
+    });
+
+    expect(logoutResponse.status).toBe(204);
+    expect(await prisma.session.count()).toBe(0);
+  });
+});

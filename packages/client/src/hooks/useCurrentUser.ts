@@ -1,0 +1,29 @@
+import { useQuery } from '@tanstack/react-query';
+import { authApi } from '../api/auth';
+import { ApiError } from '../api/client';
+
+export const CURRENT_USER_KEY = ['auth', 'currentUser'] as const;
+
+/**
+ * Текущий пользователь по мнению сервера.
+ *
+ * Источник истины о состоянии сессии — не sessionStorage: сервер
+ * узнаёт об истечении и принудительном отзыве сессии, клиентское
+ * хранилище нет.
+ *
+ * `enabled` — запрос имеет смысл только когда система активирована
+ * (stage === 'ready'): до этого /auth/me закрыт ActivationGuard и
+ * ответил бы 403 license.notActivated, а не 401 «нет сессии».
+ */
+export function useCurrentUser(enabled = true) {
+  return useQuery({
+    queryKey: CURRENT_USER_KEY,
+    queryFn: () => authApi.me(),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    // 401 здесь — обычное состояние «не вошёл», а не сбой: без сессии
+    // запрос будет падать всегда, до логина.
+    throwOnError: (error) => !(error instanceof ApiError && error.status === 401),
+  });
+}

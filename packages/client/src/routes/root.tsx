@@ -2,6 +2,7 @@ import { Alert, AppShell, Center, Group, Loader, Text } from '@mantine/core';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useActivationStatus } from '../hooks/useActivationStatus';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 /**
  * Экран, соответствующий этапу работы системы.
@@ -25,28 +26,49 @@ const STAGE_PATH = {
  */
 function RootLayout() {
   const status = useActivationStatus();
+  const stage = status.data?.stage;
+  const currentUser = useCurrentUser(stage === 'ready');
   const navigate = useNavigate();
   const location = useLocation();
 
-  const stage = status.data?.stage;
+  // currentUser.isError означает «сессии нет» (401) — это обычное
+  // состояние для незалогиненного посетителя, не сбой (см. useCurrentUser).
+  const isAuthenticated = currentUser.isSuccess;
 
   useEffect(() => {
     if (!stage) return;
 
-    const expectedPath = STAGE_PATH[stage];
     const onSetupScreen =
       location.pathname === STAGE_PATH.activation || location.pathname === STAGE_PATH.setup;
 
-    if (stage === 'ready') {
-      // Настроенную систему уводим с экранов активации и настройки.
-      if (onSetupScreen) void navigate({ to: '/', replace: true });
+    if (stage !== 'ready') {
+      const expectedPath = STAGE_PATH[stage];
+      if (location.pathname !== expectedPath) {
+        void navigate({ to: expectedPath, replace: true });
+      }
       return;
     }
 
-    if (location.pathname !== expectedPath) {
-      void navigate({ to: expectedPath, replace: true });
+    // Настроенную систему уводим с экранов активации и настройки.
+    if (onSetupScreen) {
+      void navigate({ to: '/', replace: true });
+      return;
     }
-  }, [stage, location.pathname, navigate]);
+
+    // Состояние сессии ещё не пришло — рано решать, редиректить ли.
+    if (currentUser.isPending) return;
+
+    const onLoginScreen = location.pathname === '/login';
+
+    if (!isAuthenticated && !onLoginScreen) {
+      void navigate({ to: '/login', replace: true });
+      return;
+    }
+
+    if (isAuthenticated && onLoginScreen) {
+      void navigate({ to: '/', replace: true });
+    }
+  }, [stage, isAuthenticated, currentUser.isPending, location.pathname, navigate]);
 
   if (status.isPending) {
     return (
@@ -62,6 +84,16 @@ function RootLayout() {
         <Alert color="red" title="Нет связи с сервером" maw={480}>
           {status.error.message}
         </Alert>
+      </Center>
+    );
+  }
+
+  // Готовая система, но состояние сессии ещё не пришло: не показываем
+  // ни форму входа, ни защищённый контент, пока не знаем точно.
+  if (stage === 'ready' && currentUser.isPending) {
+    return (
+      <Center h="100vh">
+        <Loader />
       </Center>
     );
   }
