@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../database/database.module';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuthService } from './auth.service';
 import { CsrfGuard } from './csrf.guard';
 import { PasswordService } from './password.service';
@@ -9,7 +10,7 @@ import { SessionGuard } from './session.guard';
 // AppConfigModule подключать не нужно — он @Global() (см. config/config.module.ts).
 @Module({
   imports: [DatabaseModule],
-  providers: [PasswordService, AuthService, SessionCacheService, SessionGuard, CsrfGuard],
-  exports: [PasswordService, AuthService, SessionCacheService, SessionGuard, CsrfGuard],
+  providers: [PasswordService, AuthService, SessionCacheService, SessionGuard, CsrfGuard, RateLimitService],
+  exports: [PasswordService, AuthService, SessionCacheService, SessionGuard, CsrfGuard, RateLimitService],
 })
 export class AuthModule {}

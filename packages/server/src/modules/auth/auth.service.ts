@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { AppException } from '@reflex/shared';
+import { AppException, isAppException } from '@reflex/shared';
 import { PrismaService } from '../../database/prisma.service';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
 
@@ -32,41 +33,62 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly passwordService: PasswordService,
     private readonly sessionCache: SessionCacheService,
+    private readonly rateLimit: RateLimitService,
   ) {}
 
   async login(login: string, password: string, context: LoginContext = {}): Promise<LoginResult> {
-    const user = await this.prisma.user.findUnique({ where: { login } });
-    if (!user) {
-      throw new AppException('auth.invalidCredentials');
+    // Сначала проверка лимита — иначе неудачная попытка не защитит от атаки.
+    await this.rateLimit.checkLogin(context.ipAddress);
+
+    try {
+      const user = await this.prisma.user.findUnique({ where: { login } });
+      if (!user) {
+        throw new AppException('auth.invalidCredentials');
+      }
+
+      if (!user.isActive) {
+        throw new AppException('auth.userDeactivated');
+      }
+
+      const passwordValid = await this.passwordService.verify(password, user.passwordHash);
+      if (!passwordValid) {
+        throw new AppException('auth.invalidCredentials');
+      }
+
+      // Случайный токен уходит клиенту (в cookie), в БД остаётся только
+      // его хэш — как с паролями: утечка таблицы sessions не должна
+      // давать действующие сессии.
+      const sessionToken = randomUUID();
+      const csrfToken = randomUUID();
+
+      await this.prisma.session.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(sessionToken),
+          csrfToken,
+          userAgent: context.userAgent,
+          ipAddress: context.ipAddress,
+          expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+        },
+      });
+
+      // Успешный вход — попытка засчитывается последней, после создания
+      // сессии: login может вызываться повторно на тех же данных
+      // (перезагрузка браузера, двойной клик), и запись попытки раньше
+      // сожгла бы лимит впустую на идемпотентном повторе успешного логина.
+      await this.rateLimit.recordAttempt(context.ipAddress);
+
+      return { sessionId: sessionToken, csrfToken };
+    } catch (error) {
+      // Неудачная попытка (неверный пароль/логин, отключённый пользователь)
+      // засчитывается сразу — иначе от неё и не было бы защиты brute-force.
+      // Повторный клик с тем же неверным паролем — это по сути новая
+      // попытка атакующего, её тоже стоит учитывать.
+      if (isAppException(error) && (error.code === 'auth.invalidCredentials' || error.code === 'auth.userDeactivated')) {
+        await this.rateLimit.recordAttempt(context.ipAddress);
+      }
+      throw error;
     }
-
-    if (!user.isActive) {
-      throw new AppException('auth.userDeactivated');
-    }
-
-    const passwordValid = await this.passwordService.verify(password, user.passwordHash);
-    if (!passwordValid) {
-      throw new AppException('auth.invalidCredentials');
-    }
-
-    // Случайный токен уходит клиенту (в cookie), в БД остаётся только
-    // его хэш — как с паролями: утечка таблицы sessions не должна
-    // давать действующие сессии.
-    const sessionToken = randomUUID();
-    const csrfToken = randomUUID();
-
-    await this.prisma.session.create({
-      data: {
-        userId: user.id,
-        tokenHash: hashToken(sessionToken),
-        csrfToken,
-        userAgent: context.userAgent,
-        ipAddress: context.ipAddress,
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
-      },
-    });
-
-    return { sessionId: sessionToken, csrfToken };
   }
 
   async logout(sessionId: string): Promise<void> {

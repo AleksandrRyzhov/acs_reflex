@@ -121,6 +121,22 @@ model Session {
   @@map("sessions")
 }
 
+/// Попытка входа — для rate limiting на логине (защита от перебора паролей).
+///
+/// lastAttempt обновляется на каждый запрос, отдельного createdAt не нужно:
+/// лимит проверяется по «попытки за последние 15 минут», не по дате создания.
+model LoginAttempt {
+  id String @id @default(cuid())
+
+  /// NULL — локальная разработка, лимит не применяется.
+  ipAddress String? @map("ip_address")
+
+  lastAttempt DateTime @default(now()) @updatedAt @map("last_attempt")
+
+  @@index([ipAddress])
+  @@map("login_attempts")
+}
+
 /// Должности. Плоский список, удаляются свободно —
 /// у сотрудников поле обнуляется (SetNull).
 model Position {

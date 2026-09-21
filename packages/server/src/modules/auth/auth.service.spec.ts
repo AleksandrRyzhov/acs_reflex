@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { isAppException } from '@reflex/shared';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -22,7 +23,8 @@ describe('AuthService', () => {
     }
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
     const sessionCache = new SessionCacheService(prisma as never);
-    authService = new AuthService(prisma as never, passwordService, sessionCache);
+    const rateLimit = new RateLimitService(prisma as never);
+    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit);
   });
 
   afterAll(async () => {
@@ -32,6 +34,7 @@ describe('AuthService', () => {
   afterEach(async () => {
     await prisma.session.deleteMany();
     await prisma.user.deleteMany();
+    await prisma.loginAttempt.deleteMany();
   });
 
   async function createUser(overrides: { isActive?: boolean } = {}) {
@@ -117,5 +120,38 @@ describe('AuthService', () => {
     await expect(async () => {
       await authService.logout('несуществующий-токен');
     }).not.toThrow();
+  });
+
+  it('recordAttempt пишет в БД, checkLogin читает оттуда', async () => {
+    const user = await createUser();
+    const ipAddress = `10.0.0.${Math.floor(Math.random() * 254) + 1}`;
+
+    // 5 неудачных попыток — лимит исчерпан, но проверяем это на новом
+    // экземпляре сервиса, читающем состояние из БД, а не из его памяти.
+    for (let i = 0; i < 5; i++) {
+      await expect(async () => {
+        await authService.login(user.login, 'НеверныйПароль1!', { ipAddress });
+      }).toThrow();
+    }
+    expect(await prisma.loginAttempt.count({ where: { ipAddress } })).toBe(5);
+
+    // Новый экземпляр сервисов — имитирует перезапуск процесса: память
+    // пуста, checkLogin должен восстановить счётчик из БД.
+    const freshRateLimit = new RateLimitService(prisma as never);
+    const freshSessionCache = new SessionCacheService(prisma as never);
+    const freshAuthService = new AuthService(prisma as never, passwordService, freshSessionCache, freshRateLimit);
+
+    // 6-я попытка (уже на новом экземпляре) должна упереться в блокировку,
+    // восстановленную из БД, а не пройти валидацию пароля заново.
+    try {
+      await freshAuthService.login(user.login, 'НеверныйПароль1!', { ipAddress });
+      throw new Error('ожидалась блокировка');
+    } catch (error) {
+      expect(isAppException(error)).toBe(true);
+      if (isAppException(error)) {
+        expect(error.code).toBe('auth.tooManyAttempts');
+        expect(error.params?.seconds).toBe(300);
+      }
+    }
   });
 });

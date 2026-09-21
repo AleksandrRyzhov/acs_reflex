@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -22,7 +23,8 @@ describe('SessionCacheService', () => {
     }
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
     sessionCache = new SessionCacheService(prisma as never);
-    authService = new AuthService(prisma as never, passwordService, sessionCache);
+    const rateLimit = new RateLimitService(prisma as never);
+    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit);
   });
 
   afterAll(async () => {

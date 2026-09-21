@@ -41,7 +41,7 @@
 - [x] 21. AuthService: login/logout
 - [x] 22. SessionGuard и кэш сессий
 - [x] 23. CSRF: токен + проверка Origin
-- [ ] 24. Rate limiting на логин
+- [x] 24. [Rate limiting на логин](steps/024-rate-limiting.md)
 - [ ] 25. **[UI]** Страница входа
 - [ ] 26. **[UI]** Шапка приложения и список сессий
 
