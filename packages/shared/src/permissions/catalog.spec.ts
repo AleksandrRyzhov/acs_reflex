@@ -3,6 +3,7 @@ import {
   ALL_PERMISSIONS,
   expandPermissions,
   findExcessPermissions,
+  groupPermissionsByCategory,
   isPermission,
   PERMISSION_CATALOG,
   PERMISSION_GROUPS,
@@ -144,5 +145,37 @@ describe('findExcessPermissions', () => {
     const available = expandPermissions(['personas.bulk']);
 
     expect(findExcessPermissions(['personas.view', 'personas.update'], available)).toEqual([]);
+  });
+});
+
+describe('groupPermissionsByCategory', () => {
+  it('представляет каждую группу каталога', () => {
+    const groups = groupPermissionsByCategory();
+
+    const actual: string[] = groups.map((entry) => entry.group).sort();
+    const expected = Object.keys(PERMISSION_GROUPS).sort();
+    expect(actual).toEqual(expected);
+  });
+
+  it('заголовок группы совпадает с PERMISSION_GROUPS', () => {
+    for (const entry of groupPermissionsByCategory()) {
+      expect(entry.title).toBe(PERMISSION_GROUPS[entry.group]);
+    }
+  });
+
+  it('ни одно право не потеряно и не продублировано', () => {
+    const flattened = groupPermissionsByCategory().flatMap((entry) => entry.permissions);
+
+    expect(flattened).toHaveLength(ALL_PERMISSIONS.length);
+    expect(new Set(flattened).size).toBe(ALL_PERMISSIONS.length);
+    expect(new Set(flattened)).toEqual(new Set(ALL_PERMISSIONS));
+  });
+
+  it('каждое право лежит в группе, соответствующей его определению', () => {
+    for (const entry of groupPermissionsByCategory()) {
+      for (const permission of entry.permissions) {
+        expect(PERMISSION_CATALOG[permission].group).toBe(entry.group);
+      }
+    }
   });
 });

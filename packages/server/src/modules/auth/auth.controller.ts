@@ -20,6 +20,7 @@ import {
 } from '@reflex/shared';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { PermissionsService } from '../permissions/permissions.service';
 import { AuthService } from './auth.service';
 import { CsrfGuard } from './csrf.guard';
 import type { AuthenticatedRequest } from './session.guard';
@@ -32,7 +33,10 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly permissions: PermissionsService,
+  ) {}
 
   /**
    * Вход. CSRF ещё не проверяем — на момент запроса сессии (а значит
@@ -62,12 +66,24 @@ export class AuthController {
    * Текущий пользователь. Источник истины для клиента о том, что
    * сессия действует — не полагаемся на клиентское хранилище,
    * которое не узнает об истечении или принудительном отзыве сессии.
+   *
+   * Права отдаются вместе с пользователем одним запросом, а не отдельным
+   * эндпоинтом: личность и права всегда нужны клиенту вместе, а два
+   * запроса означали бы два разных момента времени и окно, в котором
+   * клиент уже знает пользователя, но ещё не знает его прав.
+   *
+   * Отдаём эффективные права (раскрытые по implies) — клиент не должен
+   * повторять логику раскрытия, иначе она разойдётся с серверной.
    */
   @Get('me')
   @UseGuards(SessionGuard)
-  me(@Req() request: AuthenticatedRequest): CurrentUser {
+  async me(@Req() request: AuthenticatedRequest): Promise<CurrentUser> {
     const { id, login, displayName, isSuperadmin } = request.user;
-    return { id, login, displayName, isSuperadmin };
+    const effective = await this.permissions.getEffectivePermissions(request.user);
+    // Сортировка — иначе TanStack Query считал бы ответ изменившимся
+    // при каждом запросе из-за произвольного порядка Set.
+    const permissions = [...effective].sort();
+    return { id, login, displayName, isSuperadmin, permissions };
   }
 
   /** Выход. Требует действующей сессии — иначе нечего отзывать. */

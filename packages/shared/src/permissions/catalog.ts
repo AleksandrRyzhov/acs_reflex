@@ -141,3 +141,29 @@ export function findExcessPermissions(
 ): Permission[] {
   return [...expandPermissions(granted)].filter((permission) => !available.has(permission));
 }
+
+/** Одна группа каталога вместе с правами, которые в неё входят. */
+export interface PermissionGroupEntry {
+  readonly group: PermissionGroup;
+  readonly title: string;
+  readonly permissions: readonly Permission[];
+}
+
+/**
+ * Каталог, сгруппированный по `PERMISSION_GROUPS`, в порядке их объявления.
+ *
+ * Нужен там, где права показываются человеку: отладочный вывод и форма
+ * выдачи прав (шаг 32) — обоим одинаково не подходит плоский список
+ * без заголовков разделов.
+ */
+export function groupPermissionsByCategory(): PermissionGroupEntry[] {
+  return (Object.entries(PERMISSION_GROUPS) as [PermissionGroup, string][]).map(
+    ([group, title]) => ({
+      group,
+      title,
+      permissions: ALL_PERMISSIONS.filter(
+        (permission) => PERMISSION_CATALOG[permission].group === group,
+      ),
+    }),
+  );
+}

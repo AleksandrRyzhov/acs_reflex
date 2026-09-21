@@ -225,6 +225,56 @@ describe('AuthController (e2e)', () => {
     expect(body).not.toHaveProperty('passwordHash');
   });
 
+  it('/auth/me: у оператора без прав пустой массив permissions, а не отсутствие поля', async () => {
+    const user = await createOperator();
+    const { sessionCookie } = await createSession(user.id);
+
+    const response = await fetch(`${baseUrl}/auth/me`, {
+      headers: { cookie: `Authorization=${sessionCookie}` },
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { permissions: unknown };
+    expect(body.permissions).toEqual([]);
+  });
+
+  it('/auth/me: право, выданное через implies, присутствует в ответе', async () => {
+    const user = await createOperator();
+    await prisma.userPermission.create({
+      data: { userId: user.id, permission: 'personas.bulk' },
+    });
+    const { sessionCookie } = await createSession(user.id);
+
+    const response = await fetch(`${baseUrl}/auth/me`, {
+      headers: { cookie: `Authorization=${sessionCookie}` },
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { permissions: string[] };
+    // personas.bulk → personas.update → personas.view — все три раскрыты.
+    expect(body.permissions).toContain('personas.bulk');
+    expect(body.permissions).toContain('personas.update');
+    expect(body.permissions).toContain('personas.view');
+  });
+
+  it('/auth/me: суперадмин получает весь каталог прав', async () => {
+    // Второго суперадмина завести нельзя (users_single_superadmin) —
+    // используем администратора, созданного в beforeAll при активации.
+    const admin = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
+    const { sessionCookie } = await createSession(admin.id);
+
+    const response = await fetch(`${baseUrl}/auth/me`, {
+      headers: { cookie: `Authorization=${sessionCookie}` },
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { permissions: string[]; isSuperadmin: boolean };
+    expect(body.isSuperadmin).toBe(true);
+    expect(body.permissions).toContain('users.delete');
+    expect(body.permissions).toContain('personas.bulk');
+    expect(body.permissions).toContain('journal.view');
+  });
+
   it('/auth/me без сессии отклоняется с auth.sessionExpired', async () => {
     const response = await fetch(`${baseUrl}/auth/me`);
 

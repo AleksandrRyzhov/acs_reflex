@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { loginSchema } from './activation';
+import type { Permission } from '../permissions/catalog';
 
 /** Данные для входа. Пароль не ограничиваем по формату — только наличием. */
 export const loginRequestSchema = z.object({
@@ -20,6 +21,12 @@ export interface CurrentUser {
   login: string;
   displayName: string;
   isSuperadmin: boolean;
+  /**
+   * Эффективные права (уже раскрытые по implies), отсортированные —
+   * иначе TanStack Query считал бы ответ изменившимся при каждом запросе.
+   * У суперадмина здесь весь каталог, у оператора без прав — пустой массив.
+   */
+  permissions: Permission[];
 }
 
 /** Сессия в списке `/auth/sessions` — без tokenHash и csrfToken. */

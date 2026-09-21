@@ -143,7 +143,9 @@ function UserMenu({ displayName }: { displayName: string }) {
     mutationFn: () => authApi.logout(),
     onSuccess: async () => {
       csrfStorage.clear();
-      await queryClient.invalidateQueries({ queryKey: CURRENT_USER_KEY });
+      // resetQueries, а не invalidateQueries — см. комментарий в LoginForm:
+      // иначе права вышедшего пользователя ненадолго остаются в кэше.
+      await queryClient.resetQueries({ queryKey: CURRENT_USER_KEY });
       notify.info('Вы вышли из системы');
     },
   });

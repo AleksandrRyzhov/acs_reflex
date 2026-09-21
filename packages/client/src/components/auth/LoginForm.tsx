@@ -35,7 +35,12 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       // sessionId в ответе нет — он уже лёг в httpOnly cookie на сервере
       // (см. AuthController.login). Клиенту нужен только csrfToken.
       csrfStorage.set(result.csrfToken);
-      await queryClient.invalidateQueries({ queryKey: CURRENT_USER_KEY });
+      // resetQueries, а не invalidateQueries: инвалидация помечает запрос
+      // устаревшим, но данные предыдущего пользователя (включая его
+      // permissions) остаются в кэше видимыми, пока не придёт ответ на
+      // рефетч — usePermissions в этом окне отдал бы чужие права. reset
+      // сразу очищает кэш и переводит запрос в isPending.
+      await queryClient.resetQueries({ queryKey: CURRENT_USER_KEY });
       onSuccess?.();
     },
     onError: (error) => {
