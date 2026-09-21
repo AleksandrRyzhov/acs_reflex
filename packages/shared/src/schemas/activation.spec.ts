@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { activateSchema, licenseKeySchema } from './activation';
+import { activateSchema, licenseKeySchema, passwordSchema } from './activation';
 import { setupZodLocale } from './setup';
 
 setupZodLocale();
@@ -41,12 +41,67 @@ describe('licenseKeySchema', () => {
   });
 });
 
+describe('passwordSchema', () => {
+  it('принимает пароль со всеми требованиями', () => {
+    expect(passwordSchema.safeParse('Passw0rd!').success).toBe(true);
+    expect(passwordSchema.safeParse('Ab1!cd').success).toBe(true);
+  });
+
+  it('требует не короче 6 символов', () => {
+    const result = passwordSchema.safeParse('Ab1!c');
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('6 символов');
+  });
+
+  it('требует не длиннее 15 символов', () => {
+    const result = passwordSchema.safeParse('Abcdefgh1234567!');
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('15 символов');
+  });
+
+  it('требует заглавную букву', () => {
+    const result = passwordSchema.safeParse('passw0rd!');
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('заглавную');
+  });
+
+  it('требует цифру', () => {
+    const result = passwordSchema.safeParse('Password!');
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('цифру');
+  });
+
+  it('требует спецсимвол', () => {
+    const result = passwordSchema.safeParse('Passw0rd');
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('спецсимвол');
+  });
+
+  it('принимает кириллические заглавные буквы', () => {
+    // Пароль вводит русскоязычный администратор — раскладку он может
+    // не переключать.
+    expect(passwordSchema.safeParse('Пароль1!').success).toBe(true);
+  });
+
+  it('называет конкретную нехватку, а не общий отказ', () => {
+    // Сообщение «пароль не подходит» заставляет гадать, чего не хватает.
+    const result = passwordSchema.safeParse('password');
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const messages = result.error.issues.map((i) => i.message).join(' ');
+      expect(messages).toContain('заглавную');
+      expect(messages).toContain('цифру');
+      expect(messages).toContain('спецсимвол');
+    }
+  });
+});
+
 describe('activateSchema', () => {
   const valid = {
     licenseKey: 'eyJ2IjoxfQ.c2lnbmF0dXJl',
     login: 'admin',
-    password: 'НадёжныйПароль',
-    passwordConfirm: 'НадёжныйПароль',
+    password: 'Passw0rd!',
+    passwordConfirm: 'Passw0rd!',
   };
 
   it('принимает корректные данные', () => {
@@ -63,7 +118,7 @@ describe('activateSchema', () => {
   });
 
   it('отвергает короткий пароль', () => {
-    expect(activateSchema.safeParse({ ...valid, password: 'коротк', passwordConfirm: 'коротк' }).success).toBe(false);
+    expect(activateSchema.safeParse({ ...valid, password: 'abc', passwordConfirm: 'abc' }).success).toBe(false);
   });
 
   it('отвергает логин с недопустимыми символами', () => {

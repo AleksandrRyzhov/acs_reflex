@@ -143,7 +143,7 @@ function ActivationPage() {
 
             <PasswordInput
               label="Пароль"
-              description="Не короче 10 символов"
+              description="6–15 символов, заглавная буква, цифра и спецсимвол"
               autoComplete="new-password"
               {...form.getInputProps('password')}
             />

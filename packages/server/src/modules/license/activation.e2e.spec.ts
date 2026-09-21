@@ -114,8 +114,8 @@ describe('Активация системы (e2e)', () => {
   const validBody = {
     licenseKey: issueKey(),
     login: 'admin',
-    password: 'НадёжныйПароль123',
-    passwordConfirm: 'НадёжныйПароль123',
+    password: 'Passw0rd!',
+    passwordConfirm: 'Passw0rd!',
   };
 
   describe('до активации', () => {
@@ -170,7 +170,7 @@ describe('Активация системы (e2e)', () => {
       // Главный администратор создан и может войти.
       const admin = await prisma.user.findUnique({ where: { login: 'admin' } });
       expect(admin?.isSuperadmin).toBe(true);
-      expect(await Bun.password.verify('НадёжныйПароль123', admin!.passwordHash)).toBe(true);
+      expect(await Bun.password.verify('Passw0rd!', admin!.passwordHash)).toBe(true);
 
       // Справочники засеяны — первого сотрудника можно завести сразу.
       expect(await prisma.department.count()).toBeGreaterThan(0);
@@ -242,19 +242,19 @@ describe('Активация системы (e2e)', () => {
     it('требует пароль достаточной длины', async () => {
       const body = await postActivation({
         ...validBody,
-        password: 'коротк',
-        passwordConfirm: 'коротк',
+        password: 'abc',
+        passwordConfirm: 'abc',
       });
 
       expect(body.code).toBe('common.validation');
-      expect(body.fieldErrors?.password).toContain('10');
+      expect(body.fieldErrors?.password).toContain('6 символов');
     });
 
     it('не сохраняет пароль в открытом виде', async () => {
       await activate();
 
       const admin = await prisma.user.findUnique({ where: { login: 'admin' } });
-      expect(admin?.passwordHash).not.toContain('НадёжныйПароль123');
+      expect(admin?.passwordHash).not.toContain('Passw0rd!');
       // Bun.password.hash по умолчанию использует argon2id.
       expect(admin?.passwordHash).toStartWith('$argon2id$');
     });
@@ -328,8 +328,8 @@ describe('Активация системы (e2e)', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           login: 'operator',
-          password: 'НадёжныйПароль123',
-          passwordConfirm: 'НадёжныйПароль123',
+          password: 'Passw0rd!',
+          passwordConfirm: 'Passw0rd!',
         }),
       });
 
@@ -356,8 +356,8 @@ describe('Активация системы (e2e)', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           login: 'operator',
-          password: 'НадёжныйПароль123',
-          passwordConfirm: 'НадёжныйПароль123',
+          password: 'Passw0rd!',
+          passwordConfirm: 'Passw0rd!',
         }),
       });
 
@@ -370,8 +370,8 @@ describe('Активация системы (e2e)', () => {
 
       const body = JSON.stringify({
         login: 'operator',
-        password: 'НадёжныйПароль123',
-        passwordConfirm: 'НадёжныйПароль123',
+        password: 'Passw0rd!',
+        passwordConfirm: 'Passw0rd!',
       });
       const headers = { 'content-type': 'application/json' };
 
@@ -388,8 +388,8 @@ describe('Активация системы (e2e)', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           login: 'operator',
-          password: 'НадёжныйПароль123',
-          passwordConfirm: 'НадёжныйПароль123',
+          password: 'Passw0rd!',
+          passwordConfirm: 'Passw0rd!',
         }),
       });
       const body = (await response.json()) as ErrorResponse;
