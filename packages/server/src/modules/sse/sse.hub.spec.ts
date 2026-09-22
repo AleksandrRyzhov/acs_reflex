@@ -10,6 +10,7 @@ function fakeConnection(overrides: Partial<SseConnection> = {}): SseConnection {
     permissions: overrides.permissions ?? new Set(),
     response: overrides.response ?? ({ end: mock(() => undefined) } as unknown as Response),
     connectedAt: overrides.connectedAt ?? new Date(),
+    minBroadcastId: overrides.minBroadcastId ?? 0n,
   };
 }
 
@@ -118,6 +119,25 @@ describe('SseHub', () => {
   it('broadcast без подключений не бросает исключение', () => {
     const hub = new SseHub();
     expect(() => hub.broadcast({ id: '1', type: 'user.created', entityIds: {} })).not.toThrow();
+  });
+
+  it('broadcast не отправляет соединению сообщение с id не больше minBroadcastId', () => {
+    const hub = new SseHub();
+    const write = mock(() => true);
+    hub.register(
+      fakeConnection({
+        permissions: new Set(['users.view']),
+        response: { write } as unknown as Response,
+        minBroadcastId: 5n,
+      }),
+    );
+
+    hub.broadcast({ id: '5', type: 'user.created', entityIds: {} });
+    hub.broadcast({ id: '3', type: 'user.created', entityIds: {} });
+    expect(write).not.toHaveBeenCalled();
+
+    hub.broadcast({ id: '6', type: 'user.created', entityIds: {} });
+    expect(write).toHaveBeenCalledTimes(1);
   });
 
   it('падение записи в одно соединение не прерывает рассылку остальным', () => {

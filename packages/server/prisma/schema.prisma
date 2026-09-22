@@ -399,3 +399,21 @@ model EventOutbox {
   @@index([eventId, occurredAt])
   @@map("event_outbox")
 }
+
+/// Нижняя граница истории event_outbox для Last-Event-ID (шаг 40).
+///
+/// Строка всегда ровно одна (id зафиксирован единицей, тот же приём,
+/// что у License) и хранит наибольший id, когда-либо удалённый очисткой
+/// event_outbox по возрасту. Нужна отдельно от самой таблицы: пустой
+/// event_outbox неотличим от только что всё разославшей таблицы без
+/// этой метки — а Last-Event-ID клиента, отставшего дальше этой границы,
+/// обязан получить sse.resyncRequired, а не тихо решить, что досылать нечего.
+model EventOutboxCursor {
+  id Int @id @default(1)
+
+  /// BigInt, не autoincrement: значение выставляется вручную при очистке,
+  /// а не растёт само — это снапшот состояния другой таблицы, не счётчик.
+  lastPurgedId BigInt @default(0) @map("last_purged_id")
+
+  @@map("event_outbox_cursor")
+}

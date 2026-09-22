@@ -10,6 +10,16 @@ export interface SseConnection {
   readonly permissions: ReadonlySet<Permission>;
   readonly response: Response;
   readonly connectedAt: Date;
+  /**
+   * Порог дедупликации на стыке догона и потока (шаг 40): broadcast()
+   * не отправляет этому соединению сообщения с id ≤ этого значения — они
+   * уже либо попали в ответ replay(), либо покрыты им по построению.
+   * Без порога событие, записанное ровно во время выполнения replay(),
+   * могло бы прийти клиенту дважды: один раз из replay(), второй раз
+   * из broadcast() диспетчера, который не знает, что догон уже идёт.
+   * `0n` для соединений без Last-Event-ID — ничего не отсекает.
+   */
+  readonly minBroadcastId: bigint;
 }
 
 /**
@@ -81,6 +91,7 @@ export class SseHub implements OnModuleDestroy {
 
     for (const connection of this.connections.values()) {
       if (!visibleEventTypes(connection.permissions).includes(message.type)) continue;
+      if (BigInt(message.id) <= connection.minBroadcastId) continue;
 
       try {
         connection.response.write(payload);

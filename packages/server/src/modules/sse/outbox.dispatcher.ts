@@ -1,9 +1,26 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { isEventType, type EventType } from '@reflex/shared';
+import { isEventType, visibleEventTypes, type EventType, type Permission } from '@reflex/shared';
 import { DomainEventsService, type Unsubscribe } from '../../common/events/domain-events.service';
 import { PrismaService } from '../../database/prisma.service';
-import { SSE_OUTBOX_BATCH_SIZE, SSE_OUTBOX_POLL_INTERVAL_MS } from './sse.constants';
+import {
+  SSE_OUTBOX_BATCH_SIZE,
+  SSE_OUTBOX_CLEANUP_INTERVAL_MS,
+  SSE_OUTBOX_POLL_INTERVAL_MS,
+  SSE_OUTBOX_RETENTION_MS,
+  SSE_REPLAY_LIMIT,
+} from './sse.constants';
 import { SseHub, type OutboxMessage } from './sse.hub';
+
+/**
+ * Результат догона по Last-Event-ID (шаг 40).
+ *
+ * `resyncRequired`, а не пустой список с флагом: явное разделение читается
+ * на месте вызова (SseController) — либо шлём догон, либо один служебный
+ * кадр, третьего не дано.
+ */
+export type ReplayResult =
+  | { readonly kind: 'ok'; readonly messages: readonly OutboxMessage[] }
+  | { readonly kind: 'resyncRequired' };
 
 /** Поля Event, из которых собираются идентификаторы затронутых сущностей сообщения. */
 const ENTITY_ID_FIELDS = [
@@ -30,22 +47,38 @@ const ENTITY_ID_FIELDS = [
 export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OutboxDispatcher.name);
   private timer: ReturnType<typeof setInterval> | undefined;
+  private cleanupTimer: ReturnType<typeof setInterval> | undefined;
   private unsubscribePermissionsChanged: Unsubscribe | undefined;
 
   /** Идёт обработка пачки прямо сейчас. */
   private processing = false;
   /** poke()/тик таймера пришли, пока предыдущая пачка ещё обрабатывалась — пройти ещё раз без пропуска. */
   private pending = false;
+  /**
+   * Курсор прогресса рассылки — последний уже разосланный id. Только
+   * в памяти процесса, не в БД: записи outbox больше не удаляются сразу
+   * после рассылки (шаг 40, они нужны для догона), поэтому без курсора
+   * run() рассылал бы одни и те же записи на каждом тике/poke() заново.
+   *
+   * Сброс на перезапуске (0n) безопасен и не противоречит запрету хранить
+   * в памяти историю для клиентов: заново разосланное — не дыра и не
+   * потеря для клиентов (broadcast() у каждого свой minBroadcastId), а
+   * не более чем лишний, идемпотентный invalidateQueries на уже открытых
+   * соединениях, переживших рестарт как раз мимо этого запрета.
+   */
+  private lastDispatchedId = 0n;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly hub: SseHub,
     private readonly domainEvents: DomainEventsService,
     @Inject(SSE_OUTBOX_POLL_INTERVAL_MS) private readonly pollIntervalMs: number,
+    @Inject(SSE_OUTBOX_CLEANUP_INTERVAL_MS) private readonly cleanupIntervalMs: number,
   ) {}
 
   onModuleInit(): void {
     this.timer = setInterval(() => this.poke(), this.pollIntervalMs);
+    this.cleanupTimer = setInterval(() => void this.cleanup(), this.cleanupIntervalMs);
 
     // Права соединения закэшированы с момента подключения (шаг 38) — это
     // окно, в котором отозванные права ещё действуют для уже открытого
@@ -66,6 +99,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
     this.unsubscribePermissionsChanged?.();
   }
 
@@ -95,6 +129,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
 
   private async run(): Promise<void> {
     const entries = await this.prisma.eventOutbox.findMany({
+      where: { id: { gt: this.lastDispatchedId } },
       take: SSE_OUTBOX_BATCH_SIZE,
       orderBy: { id: 'asc' },
       include: { event: true },
@@ -103,8 +138,9 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     if (entries.length === 0) return;
 
     // Рассылаем, даже если подключений сейчас нет: broadcast() на пустом
-    // реестре — no-op (см. SseHub), а очередь всё равно вычищается ниже —
-    // иначе она росла бы, пока никто не смотрит поток.
+    // реестре — no-op (см. SseHub). Запись не удаляется сразу — она нужна
+    // ещё некоторое время как источник догона по Last-Event-ID (шаг 40);
+    // её убирает cleanup() по возрасту, не эта функция.
     for (const entry of entries) {
       if (!isEventType(entry.type)) continue;
 
@@ -115,12 +151,114 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    // Удаление — после рассылки, не до: при падении процесса между ними
-    // лучше доставить дважды (клиент лишь повторно invalidateQueries),
-    // чем не доставить вовсе.
-    await this.prisma.eventOutbox.deleteMany({
-      where: { id: { in: entries.map((entry) => entry.id) } },
+    this.lastDispatchedId = entries[entries.length - 1]!.id;
+  }
+
+  /**
+   * Удаляет записи outbox старше SSE_OUTBOX_RETENTION_MS.
+   *
+   * Отдельный таймер, не часть run(): запись должна пережить рассылку —
+   * она ещё нужна как источник догона по Last-Event-ID (шаг 40) — и
+   * удаляться по возрасту независимо от того, идёт ли сейчас рассылка
+   * или подключён ли вообще кто-то.
+   *
+   * Публичный: интеграционные тесты вызывают его напрямую, не дожидаясь
+   * реального интервала таймера — тот же приём, что и у poke().
+   */
+  async cleanup(): Promise<void> {
+    try {
+      const threshold = new Date(Date.now() - SSE_OUTBOX_RETENTION_MS);
+      const stale = await this.prisma.eventOutbox.findMany({
+        where: { createdAt: { lt: threshold } },
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { id: true },
+      });
+      if (stale.length === 0) return;
+
+      // lastPurgedId двигается только вперёд: под одновременный вызов
+      // (таймер и ручной вызов из теста) GREATEST не даст записанной
+      // границе откатиться назад более свежим, но по случайности меньшим
+      // значением из параллельного прохода. upsert, а не update: строка
+      // курсора создаётся здесь же при первом вызове, а не INSERT'ом
+      // в миграции — тестовые изолированные схемы (testing/e2e-database.ts)
+      // снимают только DDL, данные миграций в них не попадают.
+      await this.prisma.$executeRaw`
+        INSERT INTO "event_outbox_cursor" (id, last_purged_id) VALUES (1, ${stale[0]!.id})
+        ON CONFLICT (id) DO UPDATE
+          SET last_purged_id = GREATEST("event_outbox_cursor".last_purged_id, EXCLUDED.last_purged_id)
+      `;
+      await this.prisma.eventOutbox.deleteMany({ where: { createdAt: { lt: threshold } } });
+    } catch (error) {
+      this.logger.error(
+        'Очистка event_outbox упала',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Догон пропущенного по Last-Event-ID (шаг 40).
+   *
+   * `lastEventId` — идентификатор последней записи outbox, полученной
+   * клиентом до разрыва. Порядок проверок важен:
+   *
+   * 1. Если история до этого id уже вычищена (lastPurgedId её перегнал) —
+   *    resyncRequired: докатывать нечего, часть событий безвозвратно ушла.
+   * 2. Если пропущенных больше SSE_REPLAY_LIMIT — тоже resyncRequired,
+   *    даже если формально можно было бы всё найти: смысл лимита —
+   *    не устраивать клиенту сотни последовательных invalidateQueries.
+   *
+   * Лимит и проверка "устарел ли id" считаются по ПОЛНОМУ набору
+   * пропущенного, до фильтрации по правам: право видеть меньше типов
+   * событий не должно занижать оценку того, сколько на самом деле
+   * пропущено — иначе узкие права давали бы догон там, где для admin'а
+   * тот же самый разрыв потребовал бы resync.
+   */
+  async replay(lastEventId: bigint, permissions: ReadonlySet<Permission>): Promise<ReplayResult> {
+    // Строку курсора создаёт cleanup() при первой же очистке (см. её
+    // комментарий) — до этого момента ничего ещё не вычищалось, поэтому
+    // отсутствие строки означает lastPurgedId = 0, не отдельную ошибку.
+    const cursor = await this.prisma.eventOutboxCursor.findUnique({ where: { id: 1 } });
+    const lastPurgedId = cursor?.lastPurgedId ?? 0n;
+    if (lastEventId < lastPurgedId) {
+      return { kind: 'resyncRequired' };
+    }
+
+    const newest = await this.prisma.eventOutbox.findFirst({
+      orderBy: { id: 'desc' },
+      select: { id: true },
     });
+    // lastEventId больше любого когда-либо выданного id — значение из
+    // другого процесса/будущей жизни сервера или подделанное клиентом.
+    // Сравниваем с lastPurgedId тоже: пустой outbox (всё разослано
+    // и вычищено) не должен читаться как "id из будущего".
+    const highestKnownId = newest ? newest.id : lastPurgedId;
+    if (lastEventId > highestKnownId) {
+      return { kind: 'resyncRequired' };
+    }
+
+    const entries = await this.prisma.eventOutbox.findMany({
+      where: { id: { gt: lastEventId } },
+      orderBy: { id: 'asc' },
+      take: SSE_REPLAY_LIMIT + 1,
+      include: { event: true },
+    });
+
+    if (entries.length > SSE_REPLAY_LIMIT) {
+      return { kind: 'resyncRequired' };
+    }
+
+    const visible = visibleEventTypes(permissions);
+    const messages = entries
+      .filter((entry) => isEventType(entry.type) && visible.includes(entry.type))
+      .map((entry) => ({
+        id: entry.id.toString(),
+        type: entry.type as EventType,
+        entityIds: this.extractEntityIds(entry.event),
+      }));
+
+    return { kind: 'ok', messages };
   }
 
   private extractEntityIds(event: Record<string, unknown>): Record<string, string> {

@@ -310,6 +310,19 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Выполнена ротация журнала событий',
   },
+  // Служебный сигнал reconnect (шаг 40): SseController отправляет его
+  // адресно одному переподключившемуся соединению, когда Last-Event-ID
+  // не удаётся догнать (лимит 500 или запись уже вычищена) — не через
+  // AuditWriter/broadcast(), поэтому requiredPermission здесь ни на что
+  // не фильтрует и никогда не пишется в events/event_outbox. Присутствует
+  // в каталоге только потому, что он — единый источник типов SSE-кадров,
+  // а тест каталога требует у каждого типа валидное requiredPermission.
+  'sse.resyncRequired': {
+    group: 'system',
+    title: 'Требуется полная перезагрузка данных',
+    requiredPermission: 'users.view',
+    template: 'Пропущено слишком много событий, требуется перезагрузка данных',
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_CATALOG;

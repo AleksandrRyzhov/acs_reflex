@@ -63,7 +63,7 @@
 - [x] 37. [Доменный EventEmitter](steps/037-domain-event-emitter.md)
 - [x] 38. [SSE-эндпоинт и хаб](steps/038-sse-endpoint-and-hub.md)
 - [x] 39. [OutboxDispatcher и фильтрация по правам](steps/039-outbox-dispatcher.md)
-- [ ] 40. [Last-Event-ID и reconnect](steps/040-last-event-id.md)
+- [x] 40. [Last-Event-ID и reconnect](steps/040-last-event-id.md)
 - [ ] 41. **[UI]** [Клиентский SseProvider](steps/041-client-sse-provider.md)
 - [ ] 42. [Партиционирование events и ротация](steps/042-events-partitioning.md)
 - [ ] 43. **[UI]** [Журнал событий](steps/043-events-journal-ui.md)

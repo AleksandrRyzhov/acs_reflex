@@ -7,8 +7,10 @@ import { SseController } from './sse.controller';
 import { SseHub } from './sse.hub';
 import {
   DEFAULT_SSE_HEARTBEAT_INTERVAL_MS,
+  DEFAULT_SSE_OUTBOX_CLEANUP_INTERVAL_MS,
   DEFAULT_SSE_OUTBOX_POLL_INTERVAL_MS,
   SSE_HEARTBEAT_INTERVAL_MS,
+  SSE_OUTBOX_CLEANUP_INTERVAL_MS,
   SSE_OUTBOX_POLL_INTERVAL_MS,
 } from './sse.constants';
 
@@ -25,6 +27,7 @@ import {
     OutboxDispatcher,
     { provide: SSE_HEARTBEAT_INTERVAL_MS, useValue: DEFAULT_SSE_HEARTBEAT_INTERVAL_MS },
     { provide: SSE_OUTBOX_POLL_INTERVAL_MS, useValue: DEFAULT_SSE_OUTBOX_POLL_INTERVAL_MS },
+    { provide: SSE_OUTBOX_CLEANUP_INTERVAL_MS, useValue: DEFAULT_SSE_OUTBOX_CLEANUP_INTERVAL_MS },
     // useExisting, не useClass: тот же экземпляр, что держит таймер —
     // с useClass Nest создал бы второй OutboxDispatcher со своим
     // интервалом, и записи рассылались бы дважды.

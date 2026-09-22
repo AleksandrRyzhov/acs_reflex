@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Controller, Get, Inject, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Headers, Inject, Req, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { SessionGuard, type AuthenticatedRequest } from '../auth/session.guard';
 import { PermissionsService } from '../permissions/permissions.service';
+import { OutboxDispatcher, type ReplayResult } from './outbox.dispatcher';
 import { SharedStream } from './shared-stream.decorator';
 import { DEFAULT_SSE_HEARTBEAT_INTERVAL_MS, SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
@@ -11,13 +12,12 @@ import { SseHub } from './sse.hub';
  * Общий поток событий приложения.
  *
  * `@RequirePermissions` здесь намеренно нет — см. `SharedStream`.
- * Соединение живёт, пока клиент его держит: доставки событий ещё нет
- * (шаг 39), только heartbeat, чтобы прокси не считал поток мёртвым.
  */
 @Controller('sse')
 export class SseController {
   constructor(
     private readonly hub: SseHub,
+    private readonly dispatcher: OutboxDispatcher,
     private readonly permissionsService: PermissionsService,
     @Inject(SSE_HEARTBEAT_INTERVAL_MS) private readonly heartbeatIntervalMs: number,
   ) {}
@@ -25,12 +25,43 @@ export class SseController {
   @Get()
   @UseGuards(SessionGuard)
   @SharedStream()
-  async stream(@Req() request: AuthenticatedRequest, @Res() response: Response): Promise<void> {
+  async stream(
+    @Req() request: AuthenticatedRequest,
+    @Res() response: Response,
+    @Headers('last-event-id') lastEventIdHeader: string | undefined,
+  ): Promise<void> {
     const permissions = await this.permissionsService.getEffectivePermissions(request.user);
+
+    // Догон (шаг 40) — до регистрации в hub: replay() и live-рассылка
+    // диспетчера не должны конкурировать за одни и те же записи, пока
+    // мы не знаем, что именно уже попало в ответ на Last-Event-ID.
+    //
+    // Заголовка нет вовсе → обычное новое подключение, без истории.
+    // Заголовок есть, но не парсится (клиент из прошлой жизни процесса,
+    // подделанное значение) → сразу resyncRequired, без похода в БД —
+    // такой Last-Event-ID не мог быть выдан этим сервером.
+    let lastEventId: bigint | undefined;
+    let replay: ReplayResult | undefined;
+    if (lastEventIdHeader !== undefined) {
+      lastEventId = parseLastEventId(lastEventIdHeader);
+      replay = lastEventId === undefined
+        ? { kind: 'resyncRequired' }
+        : await this.dispatcher.replay(lastEventId, permissions);
+    }
 
     // Регистрация — до заголовков: при превышении лимита hub бросает
     // AppException, и он должен уйти обычным JSON-ответом через
     // AllExceptionsFilter, а не попыткой записи в уже открытый поток.
+    //
+    // minBroadcastId — максимальный id, реально попавший в ответ replay(),
+    // а не сам lastEventId клиента: replay() мог найти и уже отдать записи
+    // с id больше lastEventId (включая самую свежую на момент своего
+    // запроса) — если оставить порог равным lastEventId, broadcast()
+    // диспетчера пропустит их фильтр и пришлёт клиенту второй раз.
+    // messages отсортированы по id (replay()), последний — наибольший.
+    const replayedUpTo = replay?.kind === 'ok' ? replay.messages.at(-1)?.id : undefined;
+    const minBroadcastId = replayedUpTo !== undefined ? BigInt(replayedUpTo) : (lastEventId ?? 0n);
+
     const connectionId = randomUUID();
     this.hub.register({
       id: connectionId,
@@ -38,6 +69,7 @@ export class SseController {
       permissions,
       response,
       connectedAt: new Date(),
+      minBroadcastId,
     });
 
     response.setHeader('Content-Type', 'text/event-stream');
@@ -52,6 +84,8 @@ export class SseController {
     // SSE-соединение живёт часами, поэтому таймаут отключается явно.
     request.socket.setTimeout(0);
 
+    if (replay) this.writeReplay(response, replay);
+
     const heartbeat = setInterval(() => {
       // Комментарий SSE (строка, начинающаяся с `:`) — часть протокола,
       // клиент его игнорирует, но соединение остаётся активным для прокси.
@@ -65,5 +99,38 @@ export class SseController {
 
     request.on('close', cleanup);
     response.on('error', cleanup);
+  }
+
+  /** Пишет догон в уже открытый поток: сообщения по порядку, либо один кадр resyncRequired при переполнении. */
+  private writeReplay(response: Response, replay: ReplayResult): void {
+    if (replay.kind === 'resyncRequired') {
+      // Без строки `id:` — EventSource в браузере не обновляет свой
+      // lastEventId на этот кадр (спецификация SSE), поэтому следующий
+      // reconnect снова пришлёт тот же устаревший Last-Event-ID и снова
+      // получит resyncRequired. Это не дыра и не зацикливание с потерей
+      // данных: клиент (шаг 41) сбрасывает кэш целиком на каждый такой кадр.
+      response.write(`event: sse.resyncRequired\ndata: {}\n\n`);
+      return;
+    }
+
+    for (const message of replay.messages) {
+      response.write(`id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.entityIds)}\n\n`);
+    }
+  }
+}
+
+/**
+ * Разбирает заголовок Last-Event-ID в BigInt id записи event_outbox.
+ *
+ * undefined — значение не похоже на id, который мог выдать event_outbox
+ * (не число, отрицательное, пустая строка): вызывающий код трактует это
+ * как resyncRequired, а не как отсутствие заголовка (тот проверяется отдельно).
+ */
+function parseLastEventId(header: string): bigint | undefined {
+  if (!/^\d+$/.test(header)) return undefined;
+  try {
+    return BigInt(header);
+  } catch {
+    return undefined;
   }
 }

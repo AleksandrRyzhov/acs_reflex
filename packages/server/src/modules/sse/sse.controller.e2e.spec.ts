@@ -8,10 +8,15 @@ import { type ErrorResponse, setupZodLocale } from '@reflex/shared';
 import cookieParser from 'cookie-parser';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
+import { DomainEventsService } from '../../common/events/domain-events.service';
+import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
+import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { signLicense, type LicensePayload } from '../license/license.format';
+import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
+import { OutboxDispatcher } from './outbox.dispatcher';
 import { SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
 
@@ -42,8 +47,13 @@ describe('SseController (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let hub: SseHub;
+  let dispatcher: OutboxDispatcher;
+  let domainEvents: DomainEventsService;
+  let outboxPoker: OutboxPoker;
   let baseUrl: string;
   let database: E2eDatabase;
+  let adminId: string;
+  const audit = new AuditWriter();
   const passwordService = new PasswordService();
   const openReaders: ReadableStreamDefaultReader[] = [];
 
@@ -77,6 +87,9 @@ describe('SseController (e2e)', () => {
     baseUrl = `${await app.getUrl()}/api`;
     prisma = moduleRef.get(PrismaService);
     hub = moduleRef.get(SseHub);
+    dispatcher = moduleRef.get(OutboxDispatcher);
+    domainEvents = moduleRef.get(DomainEventsService);
+    outboxPoker = moduleRef.get(OUTBOX_POKER);
 
     const activationResponse = await fetch(`${baseUrl}/activation`, {
       method: 'POST',
@@ -93,6 +106,10 @@ describe('SseController (e2e)', () => {
       const body = (await activationResponse.json()) as ErrorResponse;
       throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
     }
+
+    // Суперадмин — все права по умолчанию (PermissionsService), поэтому
+    // его сессия видит любые события в тестах reconnect ниже.
+    adminId = (await prisma.user.findUniqueOrThrow({ where: { login: 'admin-sse' } })).id;
   });
 
   afterAll(async () => {
@@ -107,6 +124,10 @@ describe('SseController (e2e)', () => {
       await reader.cancel().catch(() => undefined);
     }
     await prisma.session.deleteMany();
+    // Тесты reconnect ниже пишут события через AuditWriter — очередь
+    // и журнал одного теста не должны быть видны следующему.
+    await prisma.eventOutbox.deleteMany();
+    await prisma.event.deleteMany({ where: { actorUserId: adminId } });
   });
 
   function hashToken(token: string): string {
@@ -137,16 +158,105 @@ describe('SseController (e2e)', () => {
     });
   }
 
-  async function openStream(sessionCookie: string): Promise<{
+  async function openStream(
+    sessionCookie: string,
+    lastEventId?: string,
+  ): Promise<{
     response: Response;
     reader: ReadableStreamDefaultReader;
   }> {
-    const response = await fetch(`${baseUrl}/sse`, {
-      headers: { cookie: `Authorization=${sessionCookie}` },
-    });
+    const headers: Record<string, string> = { cookie: `Authorization=${sessionCookie}` };
+    if (lastEventId !== undefined) headers['last-event-id'] = lastEventId;
+    const response = await fetch(`${baseUrl}/sse`, { headers });
     const reader = response.body!.getReader() as unknown as ReadableStreamDefaultReader;
     openReaders.push(reader);
     return { response, reader };
+  }
+
+  /** Пишет одно событие user.created через AuditWriter/withDomainEvents — тот же путь, что и в бизнес-коде. */
+  async function writeUserCreatedEvent(login: string): Promise<void> {
+    await withDomainEvents(prisma, domainEvents, outboxPoker, async (tx) => {
+      await audit.write(tx, { type: 'user.created', actor: null, params: { login } });
+      return { result: undefined };
+    });
+  }
+
+  /** Читает кадры из потока, пока не наберётся `count` кадров с полем `id:` (heartbeat-комментарии пропускаются). */
+  async function readEventFrames(
+    reader: ReadableStreamDefaultReader,
+    count: number,
+    timeoutMs = 2000,
+  ): Promise<Array<{ id?: string; event?: string; data?: string }>> {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const frames: Array<{ id?: string; event?: string; data?: string }> = [];
+    const deadline = Date.now() + timeoutMs;
+
+    while (frames.length < count) {
+      if (Date.now() > deadline) {
+        throw new Error(`readEventFrames: не дождались ${count} кадров, получили ${frames.length}`);
+      }
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value as Uint8Array, { stream: true });
+
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+
+        if (raw.trim() === '' || raw.startsWith(':')) continue;
+        const frame: { id?: string; event?: string; data?: string } = {};
+        for (const line of raw.split('\n')) {
+          if (line.startsWith('id: ')) frame.id = line.slice(4);
+          else if (line.startsWith('event: ')) frame.event = line.slice(7);
+          else if (line.startsWith('data: ')) frame.data = line.slice(6);
+        }
+        if (frame.event) frames.push(frame);
+      }
+    }
+
+    return frames;
+  }
+
+  /** Собирает все кадры, пришедшие за окно `durationMs` — в отличие от readEventFrames, не останавливается на первом. */
+  async function readFramesForDuration(
+    reader: ReadableStreamDefaultReader,
+    durationMs: number,
+  ): Promise<Array<{ id?: string; event?: string; data?: string }>> {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const frames: Array<{ id?: string; event?: string; data?: string }> = [];
+    const deadline = Date.now() + durationMs;
+
+    while (Date.now() < deadline) {
+      const remaining = deadline - Date.now();
+      const timeout = new Promise<{ value: undefined; done: true }>((resolve) =>
+        setTimeout(() => resolve({ value: undefined, done: true }), remaining),
+      );
+      const { value, done } = await Promise.race([reader.read(), timeout]);
+      if (done || !value) break;
+      buffer += decoder.decode(value as Uint8Array, { stream: true });
+
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+
+        if (raw.trim() === '' || raw.startsWith(':')) continue;
+        const frame: { id?: string; event?: string; data?: string } = {};
+        for (const line of raw.split('\n')) {
+          if (line.startsWith('id: ')) frame.id = line.slice(4);
+          else if (line.startsWith('event: ')) frame.event = line.slice(7);
+          else if (line.startsWith('data: ')) frame.data = line.slice(6);
+        }
+        if (frame.event) frames.push(frame);
+      }
+    }
+
+    return frames;
   }
 
   it('без сессии — 401', async () => {
@@ -213,6 +323,142 @@ describe('SseController (e2e)', () => {
     expect(response.status).toBe(429);
     const body = (await response.json()) as ErrorResponse;
     expect(body.code).toBe('sse.tooManyConnections');
+  });
+
+  describe('Last-Event-ID и reconnect (шаг 40)', () => {
+    it('подключение без заголовка работает как раньше (регрессия шага 39)', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+      const { reader } = await openStream(sessionCookie);
+
+      await writeUserCreatedEvent('regression');
+
+      const [frame] = await readEventFrames(reader, 1);
+      expect(frame?.event).toBe('user.created');
+    });
+
+    it('клиент, переподключившийся с Last-Event-ID, получает пропущенные события по порядку', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+
+      // "Первое" подключение видит первое событие и узнаёт его id — как
+      // если бы клиент был на связи, а затем отключился (обрыв Wi-Fi).
+      const first = await openStream(sessionCookie);
+      await writeUserCreatedEvent('one');
+      const [firstFrame] = await readEventFrames(first.reader, 1);
+      await first.reader.cancel();
+
+      // Пока клиент отсутствовал, произошло ещё одно событие.
+      await writeUserCreatedEvent('two');
+
+      const reconnected = await openStream(sessionCookie, firstFrame!.id!);
+      const [replayFrame] = await readEventFrames(reconnected.reader, 1);
+
+      expect(replayFrame?.event).toBe('user.created');
+      expect(BigInt(replayFrame!.id!)).toBeGreaterThan(BigInt(firstFrame!.id!));
+    });
+
+    it('оператор без прав не получает в догоне то, чего не увидел бы в потоке', async () => {
+      const operator = await createOperator();
+      const operatorCookie = await createSessionFor(operator.id);
+      const adminCookie = await createSessionFor(adminId);
+
+      // lastEventId берём от соединения с правами — оператору он всё
+      // равно не мог достаться сам по себе (у него нет users.view), но
+      // важно проверить сам факт: тот же id, догон для оператора пуст.
+      const probe = await openStream(adminCookie);
+      await writeUserCreatedEvent('before');
+      const [probeFrame] = await readEventFrames(probe.reader, 1);
+      await probe.reader.cancel();
+
+      await writeUserCreatedEvent('after');
+
+      const { reader } = await openStream(operatorCookie, probeFrame!.id!);
+      // Ничего видимого оператору не приходит — проверяем отсутствием
+      // кадра за разумное время, а не ожиданием конкретного count.
+      await expect(readEventFrames(reader, 1, 300)).rejects.toThrow();
+    });
+
+    it('неизвестный Last-Event-ID даёт sse.resyncRequired, а не ошибку', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+
+      const { reader } = await openStream(sessionCookie, '999999999999');
+
+      const [frame] = await readEventFrames(reader, 1);
+      expect(frame?.event).toBe('sse.resyncRequired');
+    });
+
+    it('подделанный (нечисловой) Last-Event-ID даёт sse.resyncRequired, а не 500', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+
+      const { reader } = await openStream(sessionCookie, 'not-a-number');
+
+      const [frame] = await readEventFrames(reader, 1);
+      expect(frame?.event).toBe('sse.resyncRequired');
+    });
+
+    it('при превышении лимита догона приходит sse.resyncRequired, а не сотни событий', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+      const probe = await openStream(sessionCookie);
+      await writeUserCreatedEvent('baseline');
+      const [baseline] = await readEventFrames(probe.reader, 1);
+      await probe.reader.cancel();
+
+      for (let i = 0; i < 501; i += 1) {
+        await writeUserCreatedEvent(`bulk-${i}`);
+      }
+
+      const { reader } = await openStream(sessionCookie, baseline!.id!);
+      const [frame] = await readEventFrames(reader, 1);
+      expect(frame?.event).toBe('sse.resyncRequired');
+    }, 30_000);
+
+    it('нет дублей на стыке догона и потока: событие, записанное во время подписки, приходит ровно один раз', async () => {
+      const sessionCookie = await createSessionFor(adminId);
+      const probe = await openStream(sessionCookie);
+      await writeUserCreatedEvent('baseline');
+      const [baseline] = await readEventFrames(probe.reader, 1);
+      await probe.reader.cancel();
+
+      // Событие "во время подписки": записываем его сразу после открытия
+      // потока, не дожидаясь ничего — гонка между replay() и broadcast()
+      // именно тут, а не после установившегося соединения.
+      const reconnected = await openStream(sessionCookie, baseline!.id!);
+      await writeUserCreatedEvent('during-subscribe');
+
+      // Не останавливаемся на первом кадре: если бы был дубль, он пришёл
+      // бы вторым в течение этого же окна.
+      const frames = await readFramesForDuration(reconnected.reader, 1000);
+
+      expect(frames).toHaveLength(1);
+      const ids = frames.map((f) => f.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('событие, уже попавшее в сам ответ replay(), не приходит повторно через live-поток диспетчера', async () => {
+      // Отличие от предыдущего теста: здесь событие уже лежит в БД
+      // ДО открытия потока (значит именно replay() его найдёт и отдаст),
+      // а не создаётся во время уже открытого соединения. Ловит баг,
+      // при котором minBroadcastId соединения оставался равным исходному
+      // Last-Event-ID клиента, а не максимальному id из самого replay() —
+      // тогда broadcast() диспетчера присылал бы это же событие второй раз,
+      // как только доходил до него на своём следующем poll-тике.
+      const sessionCookie = await createSessionFor(adminId);
+      const probe = await openStream(sessionCookie);
+      await writeUserCreatedEvent('baseline');
+      const [baseline] = await readEventFrames(probe.reader, 1);
+      await probe.reader.cancel();
+
+      // Записываем событие и ждём, пока диспетчер её точно подберёт (poll
+      // раз в 500 мс) — реальный сценарий: пропущенное успело попасть
+      // в обычную рассылку раньше, чем клиент переподключился с догоном.
+      await writeUserCreatedEvent('missed-before-reconnect');
+      await new Promise((resolve) => setTimeout(resolve, 700));
+
+      const { reader } = await openStream(sessionCookie, baseline!.id!);
+      const frames = await readFramesForDuration(reader, 1500);
+
+      expect(frames).toHaveLength(1);
+      expect(frames[0]?.event).toBe('user.created');
+    });
   });
 });
 

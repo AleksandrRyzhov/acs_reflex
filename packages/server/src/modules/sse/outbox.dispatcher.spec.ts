@@ -38,10 +38,11 @@ describe('OutboxDispatcher', () => {
 
   function createDispatcher(hub: SseHub): OutboxDispatcher {
     domainEvents = new DomainEventsService();
-    // pollIntervalMs огромный и не используется напрямую: тесты вызывают
-    // poke() руками, а не ждут тик таймера, но onModuleInit всё равно
-    // должен быть вызван, чтобы включить подписку на user.permissionsChanged.
-    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000);
+    // pollIntervalMs и cleanupIntervalMs огромные и не используются
+    // напрямую: тесты вызывают poke()/cleanup() руками, а не ждут тик
+    // таймера, но onModuleInit всё равно должен быть вызван, чтобы
+    // включить подписку на user.permissionsChanged.
+    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000, 3_600_000);
     dispatcher.onModuleInit();
     return dispatcher;
   }
@@ -53,6 +54,7 @@ describe('OutboxDispatcher', () => {
       permissions: overrides.permissions ?? new Set(),
       response: overrides.response ?? ({ write: mock(() => true), end: mock(() => undefined) } as unknown as Response),
       connectedAt: overrides.connectedAt ?? new Date(),
+      minBroadcastId: overrides.minBroadcastId ?? 0n,
     };
   }
 
@@ -118,7 +120,7 @@ describe('OutboxDispatcher', () => {
     // Интервал таймера намеренно огромный — если бы доставка зависела
     // только от него, тест истёк бы по таймауту раньше первого тика.
     domainEvents = new DomainEventsService();
-    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000);
+    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000, 3_600_000);
     dispatcher.onModuleInit();
     const write = mock(() => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
@@ -156,23 +158,52 @@ describe('OutboxDispatcher', () => {
     dispatcher.onModuleDestroy();
   });
 
-  it('отправленные записи удаляются из outbox', async () => {
+  it('отправленные записи не удаляются сразу — остаются источником догона по Last-Event-ID', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
-    hub.register(fakeConnection({ permissions: expandPermissions(['users.view']) }));
+    const write = mock(() => true);
+    hub.register(
+      fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }),
+    );
 
     await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
       await audit.write(tx, { type: 'user.created', actor: null, params: { login: 'x' } });
       return { result: undefined };
     });
 
-    await waitUntil(async () => (await prisma.eventOutbox.count()) === 0);
-    expect(await prisma.eventOutbox.count()).toBe(0);
+    await waitUntil(() => write.mock.calls.length > 0);
+    expect(await prisma.eventOutbox.count()).toBe(1);
 
     dispatcher.onModuleDestroy();
   });
 
-  it('при отсутствии подключений очередь не растёт', async () => {
+  it('cleanup удаляет только записи старше срока удержания', async () => {
+    const hub = new SseHub();
+    const dispatcher = createDispatcher(hub);
+
+    await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
+      await audit.write(tx, { type: 'user.created', actor: null, params: { login: 'stale' } });
+      return { result: undefined };
+    });
+    await waitUntil(async () => (await prisma.eventOutbox.count()) === 1);
+
+    // Искусственно состариваем запись — реальный SSE_OUTBOX_RETENTION_MS (минуты) тест ждать не должен.
+    await prisma.eventOutbox.updateMany({ data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+
+    await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
+      await audit.write(tx, { type: 'user.created', actor: null, params: { login: 'fresh' } });
+      return { result: undefined };
+    });
+    await waitUntil(async () => (await prisma.eventOutbox.count()) === 2);
+
+    await dispatcher.cleanup();
+
+    expect(await prisma.eventOutbox.count()).toBe(1);
+
+    dispatcher.onModuleDestroy();
+  });
+
+  it('при отсутствии подключений очередь остаётся (не растёт сверх записанного) до cleanup', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
 
@@ -181,8 +212,11 @@ describe('OutboxDispatcher', () => {
       return { result: undefined };
     });
 
-    await waitUntil(async () => (await prisma.eventOutbox.count()) === 0);
-    expect(await prisma.eventOutbox.count()).toBe(0);
+    // poke() без подключений — рассылка no-op, но запись остаётся в outbox
+    // до cleanup(), а не растёт бесконечно: второй проход ничего не добавляет.
+    dispatcher.poke();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await prisma.eventOutbox.count()).toBe(1);
 
     dispatcher.onModuleDestroy();
   });
@@ -243,5 +277,122 @@ describe('OutboxDispatcher', () => {
     expect(hub.count()).toBe(1);
 
     dispatcher.onModuleDestroy();
+  });
+
+  describe('replay (шаг 40)', () => {
+    /** Пишет N событий подряд через AuditWriter и возвращает их outbox-id по порядку. */
+    async function writeEvents(dispatcher: OutboxDispatcher, count: number, login = 'x'): Promise<bigint[]> {
+      const ids: bigint[] = [];
+      for (let i = 0; i < count; i += 1) {
+        await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
+          await audit.write(tx, { type: 'user.created', actor: null, params: { login: `${login}-${i}` } });
+          return { result: undefined };
+        });
+      }
+      const rows = await prisma.eventOutbox.findMany({ orderBy: { id: 'asc' }, select: { id: true } });
+      for (const row of rows) ids.push(row.id);
+      return ids;
+    }
+
+    it('переподключившийся клиент получает пропущенные события в правильном порядке', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const ids = await writeEvents(dispatcher, 3);
+
+      const result = await dispatcher.replay(ids[0]!, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('ok');
+      if (result.kind === 'ok') {
+        expect(result.messages.map((m) => m.id)).toEqual([ids[1]!.toString(), ids[2]!.toString()]);
+      }
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('события, на которые нет прав, не попадают в догон', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const ids = await writeEvents(dispatcher, 1);
+
+      const result = await dispatcher.replay(ids[0]! - 1n, new Set());
+
+      expect(result.kind).toBe('ok');
+      if (result.kind === 'ok') expect(result.messages).toEqual([]);
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('при превышении лимита приходит resyncRequired, а не сотни событий', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const ids = await writeEvents(dispatcher, 501);
+
+      const result = await dispatcher.replay(ids[0]! - 1n, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('resyncRequired');
+
+      dispatcher.onModuleDestroy();
+    }, 20_000);
+
+    it('Last-Event-ID из будущего (никогда не выданный) даёт resyncRequired', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const ids = await writeEvents(dispatcher, 1);
+
+      const result = await dispatcher.replay(ids[0]! + 1000n, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('resyncRequired');
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('Last-Event-ID старше вычищенной cleanup() истории даёт resyncRequired', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      // Клиент видел первую запись, но не вторую — обе потом вычищены
+      // разом. lastPurgedId после cleanup() указывает на вторую (id[1]),
+      // а клиент называет первую (id[0] < id[1]) — то самое "часть
+      // истории между его позицией и текущим состоянием ушла безвозвратно".
+      const ids = await writeEvents(dispatcher, 2);
+      await prisma.eventOutbox.updateMany({ data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+      await dispatcher.cleanup();
+      expect(await prisma.eventOutbox.count()).toBe(0);
+
+      const result = await dispatcher.replay(ids[0]!, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('resyncRequired');
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('Last-Event-ID ровно на границе вычищенного остаётся валидным (ничего не потеряно)', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const staleIds = await writeEvents(dispatcher, 1, 'stale');
+      await prisma.eventOutbox.updateMany({ data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+      await dispatcher.cleanup();
+
+      const freshIds = await writeEvents(dispatcher, 1, 'fresh');
+
+      const result = await dispatcher.replay(staleIds[0]!, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('ok');
+      if (result.kind === 'ok') expect(result.messages.map((m) => m.id)).toEqual([freshIds[0]!.toString()]);
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('без пропущенных событий возвращает пустой список, а не resyncRequired', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const ids = await writeEvents(dispatcher, 1);
+
+      const result = await dispatcher.replay(ids[0]!, expandPermissions(['users.view']));
+
+      expect(result.kind).toBe('ok');
+      if (result.kind === 'ok') expect(result.messages).toEqual([]);
+
+      dispatcher.onModuleDestroy();
+    });
   });
 });

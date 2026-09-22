@@ -144,6 +144,10 @@ export const ERROR_CATALOG = {
   },
 } as const satisfies Record<string, ErrorDefinition>;
 
+// Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:
+// соединение всё равно открывается 200-м, клиент получает сигнал
+// sse.resyncRequired внутри потока, а не код из этого каталога.
+
 /** Все допустимые коды ошибок. */
 export type ErrorCode = keyof typeof ERROR_CATALOG;
 
