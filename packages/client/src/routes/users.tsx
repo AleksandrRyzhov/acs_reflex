@@ -163,7 +163,12 @@ function UserRow({
         </Badge>
       </Table.Td>
       <Table.Td>
-        <Group gap="xs" justify="flex-end">
+        {/* w="100%" обязателен: без него Group сжимается по контенту, и
+            у строки с меньшим числом кнопок (например, суперадмина без
+            «Удалить») правый край не совпадает с соседними строками —
+            justify="flex-end" выравнивает содержимое внутри Group, а не
+            саму Group внутри ячейки. */}
+        <Group gap="xs" justify="flex-end" wrap="nowrap" w="100%">
           {canShowEdit && (
             <PermissionGate permission="users.update">
               <Button size="xs" variant="light" onClick={onEdit}>
