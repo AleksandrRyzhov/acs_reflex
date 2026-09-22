@@ -12,6 +12,8 @@
  *    по ним UI строит ссылку на конфликтующую запись.
  */
 
+import { formatTemplate } from '../text/template';
+
 /** HTTP-статус, соответствующий коду ошибки. */
 export const ErrorStatus = {
   badRequest: 400,
@@ -150,13 +152,7 @@ export type ErrorParams = Record<string, string | number>;
  * молчаливой пустоты в тексте для пользователя.
  */
 export function formatErrorMessage(code: ErrorCode, params?: ErrorParams): string {
-  const { template } = ERROR_CATALOG[code];
-  if (!params) return template;
-
-  return template.replace(/\{(\w+)\}/g, (placeholder, key: string) => {
-    const value = params[key];
-    return value === undefined ? placeholder : String(value);
-  });
+  return formatTemplate(ERROR_CATALOG[code].template, params);
 }
 
 /** HTTP-статус для кода ошибки. */

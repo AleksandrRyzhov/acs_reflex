@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'bun:test';
+import { ALL_PERMISSIONS, isPermission, type Permission } from '../permissions/catalog';
+import {
+  ALL_EVENT_TYPES,
+  EVENT_CATALOG,
+  EVENT_GROUPS,
+  formatEventSummary,
+  isEventType,
+  visibleEventTypes,
+  type EventType,
+} from './catalog';
+
+/** Определение события без сужения union — каталог объявлен через `satisfies`. */
+interface Definition {
+  group: string;
+  title: string;
+  requiredPermission: string;
+  template: string;
+}
+
+const entries = Object.entries(EVENT_CATALOG) as [EventType, Definition][];
+
+describe('каталог событий', () => {
+  it('ключи следуют формату домен.чтоСлучилось', () => {
+    for (const type of ALL_EVENT_TYPES) {
+      expect(type, type).toMatch(/^[a-z][a-zA-Z]*\.[a-z][a-zA-Z]*$/);
+    }
+  });
+
+  it('каждый тип принадлежит объявленной группе', () => {
+    for (const [type, definition] of entries) {
+      expect(EVENT_GROUPS, type).toHaveProperty(definition.group);
+    }
+  });
+
+  it('у каждого типа непустой русский заголовок', () => {
+    for (const [type, definition] of entries) {
+      expect(definition.title.length, type).toBeGreaterThan(0);
+      expect(definition.title, type).toMatch(/[а-яА-ЯёЁ]/);
+    }
+  });
+
+  it('у каждого типа непустой русский шаблон', () => {
+    for (const [type, definition] of entries) {
+      expect(definition.template.length, type).toBeGreaterThan(0);
+      expect(definition.template, type).toMatch(/[а-яА-ЯёЁ]/);
+    }
+  });
+
+  it('requiredPermission ссылается на существующее право из PERMISSION_CATALOG', () => {
+    // Ловит опечатку в requiredPermission — например, лишнюю или
+    // отсутствующую букву в названии права.
+    for (const [type, definition] of entries) {
+      expect(isPermission(definition.requiredPermission), `${type} → ${definition.requiredPermission}`).toBe(
+        true,
+      );
+    }
+  });
+
+  it('в каждой группе есть хотя бы одно событие', () => {
+    for (const group of Object.keys(EVENT_GROUPS)) {
+      const found = entries.some(([, definition]) => definition.group === group);
+      expect(found, group).toBe(true);
+    }
+  });
+
+  it('пин-код нигде не фигурирует в шаблонах', () => {
+    // Запрет №6 в CLAUDE.md: пин-код нигде не логируется, в том числе
+    // в тексте события. persona.pinSet/pinCleared фиксируют только факт.
+    for (const [type, definition] of entries) {
+      expect(definition.template, type).not.toMatch(/пин.?код[а-яё]*\s*[:=]/i);
+    }
+    expect(EVENT_CATALOG['persona.pinSet'].template).not.toContain('{pin');
+    expect(EVENT_CATALOG['persona.pinCleared'].template).not.toContain('{pin');
+  });
+
+  it('ALL_EVENT_TYPES перечисляет весь каталог без дублей', () => {
+    expect(ALL_EVENT_TYPES).toHaveLength(entries.length);
+    expect(new Set(ALL_EVENT_TYPES).size).toBe(entries.length);
+  });
+});
+
+describe('isEventType', () => {
+  it('отличает известный тип события от произвольной строки', () => {
+    expect(isEventType('persona.created')).toBe(true);
+    expect(isEventType('persona.everything')).toBe(false);
+    expect(isEventType('')).toBe(false);
+  });
+});
+
+describe('visibleEventTypes', () => {
+  it('с пустым набором прав возвращает пусто', () => {
+    expect(visibleEventTypes(new Set())).toEqual([]);
+  });
+
+  it('с полным каталогом прав возвращает все типы', () => {
+    const allPermissions = new Set<Permission>(ALL_PERMISSIONS);
+
+    expect(visibleEventTypes(allPermissions)).toHaveLength(ALL_EVENT_TYPES.length);
+  });
+
+  it('отдаёт только события, доступные по конкретному праву', () => {
+    const visible = visibleEventTypes(new Set<Permission>(['positions.view']));
+
+    expect(visible).toContain('position.created');
+    expect(visible).not.toContain('persona.created');
+    expect(visible).not.toContain('auth.loginFailed');
+  });
+
+  it('auth.* и user.* видны только по users.view', () => {
+    const visible = visibleEventTypes(new Set<Permission>(['users.view']));
+
+    expect(visible).toContain('auth.loginFailed');
+    expect(visible).toContain('auth.loginSucceeded');
+    expect(visible).toContain('user.created');
+  });
+});
+
+describe('formatEventSummary', () => {
+  it('подставляет параметры в шаблон', () => {
+    expect(formatEventSummary('persona.cardAssigned', { fio: 'Иванов И.И.', cardNo: '0012345678' })).toBe(
+      'Сотруднику Иванов И.И. присвоена карта 0012345678',
+    );
+  });
+
+  it('возвращает шаблон как есть, когда параметров нет', () => {
+    expect(formatEventSummary('system.activated')).toBe('Система активирована');
+  });
+
+  it('оставляет плейсхолдер, если параметр забыт', () => {
+    expect(formatEventSummary('persona.created')).toContain('{fio}');
+  });
+});

@@ -1,0 +1,339 @@
+/**
+ * Реестр типов событий — единственный источник правды.
+ *
+ * На него опираются: AuditWriter (запись, шаг 35), фильтрация SSE по правам
+ * (шаг 39) и журнал событий в интерфейсе (шаг 43).
+ *
+ * Ключ `type` попадает как есть в колонку `events.type` (строка, не enum
+ * Prisma — см. комментарий к модели Event в schema.prisma): каталог
+ * пополняется по мере добавления модулей без миграции БД.
+ *
+ * `requiredPermission` — право, без которого событие не видно ни в журнале,
+ * ни в SSE-потоке. Это делает фильтрацию по правам (шаг 39) декларативной:
+ * диспетчер смотрит `EVENT_CATALOG[type].requiredPermission`, а не ведёт
+ * отдельную цепочку `if` на каждый тип события.
+ */
+
+import type { Permission } from '../permissions/catalog';
+import { formatTemplate } from '../text/template';
+
+export const EVENT_GROUPS = {
+  auth: 'Вход в систему',
+  users: 'Пользователи системы',
+  personas: 'Сотрудники',
+  positions: 'Должности',
+  departments: 'Подразделения',
+  schedules: 'Расписания',
+  accessGroups: 'Группы доступа',
+  devices: 'Устройства',
+  system: 'Система',
+} as const;
+
+export type EventGroup = keyof typeof EVENT_GROUPS;
+
+interface EventDefinition {
+  readonly group: EventGroup;
+  readonly title: string;
+  /** Право, без которого событие не видно ни в журнале, ни в SSE. */
+  readonly requiredPermission: Permission;
+  /** Шаблон summary на русском с плейсхолдерами `{имя}`. */
+  readonly template: string;
+}
+
+export const EVENT_CATALOG = {
+  // --- Вход в систему ---
+  // Видны только по users.view: журнал попыток входа — инструмент
+  // администратора, а не общая информация для всех операторов.
+  'auth.loginSucceeded': {
+    group: 'auth',
+    title: 'Успешный вход',
+    requiredPermission: 'users.view',
+    template: 'Пользователь {login} вошёл в систему',
+  },
+  'auth.loginFailed': {
+    group: 'auth',
+    title: 'Неудачная попытка входа',
+    requiredPermission: 'users.view',
+    template: 'Неудачная попытка входа под логином {login}',
+  },
+  'auth.logout': {
+    group: 'auth',
+    title: 'Выход из системы',
+    requiredPermission: 'users.view',
+    template: 'Пользователь {login} вышел из системы',
+  },
+  'auth.sessionRevoked': {
+    group: 'auth',
+    title: 'Завершение сессии',
+    requiredPermission: 'users.view',
+    template: 'Сессия пользователя {login} завершена принудительно',
+  },
+
+  // --- Пользователи системы ---
+  'user.created': {
+    group: 'users',
+    title: 'Создание пользователя',
+    requiredPermission: 'users.view',
+    template: 'Создан пользователь {login}',
+  },
+  'user.updated': {
+    group: 'users',
+    title: 'Изменение пользователя',
+    requiredPermission: 'users.view',
+    template: 'Изменён пользователь {login}',
+  },
+  'user.deleted': {
+    group: 'users',
+    title: 'Удаление пользователя',
+    requiredPermission: 'users.view',
+    template: 'Удалён пользователь {login}',
+  },
+  'user.permissionsChanged': {
+    group: 'users',
+    title: 'Изменение прав пользователя',
+    requiredPermission: 'users.view',
+    template: 'Изменены права пользователя {login}',
+  },
+  'user.passwordChanged': {
+    group: 'users',
+    title: 'Смена пароля',
+    requiredPermission: 'users.view',
+    template: 'Изменён пароль пользователя {login}',
+  },
+  'user.deactivated': {
+    group: 'users',
+    title: 'Отключение пользователя',
+    requiredPermission: 'users.view',
+    template: 'Отключена учётная запись пользователя {login}',
+  },
+
+  // --- Должности ---
+  'position.created': {
+    group: 'positions',
+    title: 'Создание должности',
+    requiredPermission: 'positions.view',
+    template: 'Создана должность {name}',
+  },
+  'position.updated': {
+    group: 'positions',
+    title: 'Изменение должности',
+    requiredPermission: 'positions.view',
+    template: 'Изменена должность {name}',
+  },
+  'position.deleted': {
+    group: 'positions',
+    title: 'Удаление должности',
+    requiredPermission: 'positions.view',
+    template: 'Удалена должность {name}',
+  },
+
+  // --- Подразделения ---
+  'department.created': {
+    group: 'departments',
+    title: 'Создание подразделения',
+    requiredPermission: 'departments.view',
+    template: 'Создано подразделение {name}',
+  },
+  'department.updated': {
+    group: 'departments',
+    title: 'Изменение подразделения',
+    requiredPermission: 'departments.view',
+    template: 'Изменено подразделение {name}',
+  },
+  'department.deleted': {
+    group: 'departments',
+    title: 'Удаление подразделения',
+    requiredPermission: 'departments.view',
+    template: 'Удалено подразделение {name}',
+  },
+
+  // --- Расписания ---
+  'schedule.created': {
+    group: 'schedules',
+    title: 'Создание расписания',
+    requiredPermission: 'schedules.view',
+    template: 'Создано расписание {name}',
+  },
+  'schedule.updated': {
+    group: 'schedules',
+    title: 'Изменение расписания',
+    requiredPermission: 'schedules.view',
+    template: 'Изменено расписание {name}',
+  },
+  'schedule.deleted': {
+    group: 'schedules',
+    title: 'Удаление расписания',
+    requiredPermission: 'schedules.view',
+    template: 'Удалено расписание {name}',
+  },
+
+  // --- Группы доступа ---
+  'accessGroup.created': {
+    group: 'accessGroups',
+    title: 'Создание группы доступа',
+    requiredPermission: 'accessGroups.view',
+    template: 'Создана группа доступа {name}',
+  },
+  'accessGroup.updated': {
+    group: 'accessGroups',
+    title: 'Изменение группы доступа',
+    requiredPermission: 'accessGroups.view',
+    template: 'Изменена группа доступа {name}',
+  },
+  'accessGroup.deleted': {
+    group: 'accessGroups',
+    title: 'Удаление группы доступа',
+    requiredPermission: 'accessGroups.view',
+    template: 'Удалена группа доступа {name}',
+  },
+
+  // --- Устройства ---
+  'device.created': {
+    group: 'devices',
+    title: 'Создание устройства',
+    requiredPermission: 'devices.view',
+    template: 'Создано устройство {name}',
+  },
+  'device.updated': {
+    group: 'devices',
+    title: 'Изменение устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменено устройство {name}',
+  },
+  'device.deleted': {
+    group: 'devices',
+    title: 'Удаление устройства',
+    requiredPermission: 'devices.view',
+    template: 'Удалено устройство {name}',
+  },
+
+  // --- Сотрудники ---
+  'persona.created': {
+    group: 'personas',
+    title: 'Создание сотрудника',
+    requiredPermission: 'personas.view',
+    template: 'Создан сотрудник {fio}',
+  },
+  'persona.updated': {
+    group: 'personas',
+    title: 'Изменение сотрудника',
+    requiredPermission: 'personas.view',
+    template: 'Изменён сотрудник {fio}',
+  },
+  'persona.deleted': {
+    group: 'personas',
+    title: 'Удаление сотрудника',
+    requiredPermission: 'personas.view',
+    template: 'Удалён сотрудник {fio}',
+  },
+  'persona.restored': {
+    group: 'personas',
+    title: 'Восстановление сотрудника',
+    requiredPermission: 'personas.view',
+    template: 'Восстановлен сотрудник {fio}',
+  },
+  'persona.bulkUpdated': {
+    group: 'personas',
+    title: 'Массовое изменение сотрудников',
+    requiredPermission: 'personas.view',
+    template: 'Массовое изменение: затронуто сотрудников — {count}',
+  },
+
+  // --- Идентификаторы ---
+  'persona.cardAssigned': {
+    group: 'personas',
+    title: 'Присвоение карты',
+    requiredPermission: 'personas.view',
+    template: 'Сотруднику {fio} присвоена карта {cardNo}',
+  },
+  'persona.cardRevoked': {
+    group: 'personas',
+    title: 'Отзыв карты',
+    requiredPermission: 'personas.view',
+    template: 'У сотрудника {fio} отозвана карта {cardNo}',
+  },
+  'persona.plateAssigned': {
+    group: 'personas',
+    title: 'Присвоение автономера',
+    requiredPermission: 'personas.view',
+    template: 'Сотруднику {fio} присвоен автономер {plateNo}',
+  },
+  'persona.plateRevoked': {
+    group: 'personas',
+    title: 'Отзыв автономера',
+    requiredPermission: 'personas.view',
+    template: 'У сотрудника {fio} отозван автономер {plateNo}',
+  },
+  // Пин-код нигде не фигурирует — ни в ключе, ни в шаблоне, ни в параметрах:
+  // фиксируется только факт установки/сброса (запрет №6 в CLAUDE.md).
+  'persona.pinSet': {
+    group: 'personas',
+    title: 'Установка пин-кода',
+    requiredPermission: 'personas.view',
+    template: 'Сотруднику {fio} установлен пин-код',
+  },
+  'persona.pinCleared': {
+    group: 'personas',
+    title: 'Сброс пин-кода',
+    requiredPermission: 'personas.view',
+    template: 'У сотрудника {fio} сброшен пин-код',
+  },
+  'persona.photoChanged': {
+    group: 'personas',
+    title: 'Изменение фото',
+    requiredPermission: 'personas.view',
+    template: 'У сотрудника {fio} изменена фотография',
+  },
+
+  // --- Система ---
+  'system.activated': {
+    group: 'system',
+    title: 'Активация системы',
+    requiredPermission: 'users.view',
+    template: 'Система активирована',
+  },
+  'system.started': {
+    group: 'system',
+    title: 'Запуск сервера',
+    requiredPermission: 'users.view',
+    template: 'Сервер запущен',
+  },
+  'system.eventsRotated': {
+    group: 'system',
+    title: 'Ротация журнала событий',
+    requiredPermission: 'users.view',
+    template: 'Выполнена ротация журнала событий',
+  },
+} as const satisfies Record<string, EventDefinition>;
+
+export type EventType = keyof typeof EVENT_CATALOG;
+
+export const ALL_EVENT_TYPES = Object.keys(EVENT_CATALOG) as EventType[];
+
+/** Проверяет, что строка — известный тип события. */
+export function isEventType(value: string): value is EventType {
+  return value in EVENT_CATALOG;
+}
+
+/**
+ * Типы событий, видимые с данным набором прав.
+ *
+ * Право должно быть передано уже раскрытым (см. `expandPermissions`
+ * из `permissions/catalog.ts`) — каталог событий сам импликации не считает.
+ */
+export function visibleEventTypes(permissions: ReadonlySet<Permission>): EventType[] {
+  return ALL_EVENT_TYPES.filter((type) => permissions.has(EVENT_CATALOG[type].requiredPermission));
+}
+
+/** Значения параметров, подставляемых в шаблон summary. */
+export type EventSummaryParams = Record<string, string | number>;
+
+/**
+ * Подставляет параметры в шаблон summary события.
+ *
+ * Плейсхолдер без соответствующего параметра остаётся как есть —
+ * то же поведение, что у `formatErrorMessage`.
+ */
+export function formatEventSummary(type: EventType, params?: EventSummaryParams): string {
+  return formatTemplate(EVENT_CATALOG[type].template, params);
+}

@@ -57,7 +57,7 @@
 ## Фаза E. События и SSE
 
 - [x] 33. [Модели Event и EventOutbox](steps/033-event-models.md)
-- [ ] 34. [Каталог типов событий](steps/034-event-catalog.md)
+- [x] 34. [Каталог типов событий](steps/034-event-catalog.md)
 - [ ] 35. [AuditWriter: запись в транзакции](steps/035-audit-writer.md)
 - [ ] 36. [Аудит аутентификации](steps/036-auth-audit.md)
 - [ ] 37. [Доменный EventEmitter](steps/037-domain-event-emitter.md)
