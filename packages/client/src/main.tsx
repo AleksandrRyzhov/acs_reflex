@@ -6,6 +6,7 @@ import { setupZodLocale } from '@reflex/shared';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './lib/query-client';
+import { SseProvider } from './lib/sse/SseProvider';
 import { theme } from './lib/theme';
 import { router } from './router';
 
@@ -31,7 +32,9 @@ createRoot(container).render(
     <MantineProvider theme={theme} defaultColorScheme="auto">
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <SseProvider>
+          <RouterProvider router={router} />
+        </SseProvider>
       </QueryClientProvider>
     </MantineProvider>
   </StrictMode>,

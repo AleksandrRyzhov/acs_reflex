@@ -1,8 +1,9 @@
 import type { ActivationStatus } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { queryKeys } from '../lib/query-keys';
 
-export const ACTIVATION_STATUS_KEY = ['activation', 'status'] as const;
+export const ACTIVATION_STATUS_KEY = queryKeys.activationStatus;
 
 /**
  * Состояние активации системы.

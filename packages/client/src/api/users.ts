@@ -5,9 +5,10 @@ import type {
   UserDetail,
   UserListItem,
 } from '@reflex/shared';
+import { queryKeys } from '../lib/query-keys';
 import { api } from './client';
 
-export const USERS_KEY = ['users'] as const;
+export const USERS_KEY = queryKeys.users.all;
 
 export const usersApi = {
   list: () => api.get<UserListItem[]>('/users'),

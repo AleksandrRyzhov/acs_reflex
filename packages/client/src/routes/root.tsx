@@ -1,4 +1,4 @@
-import { Alert, AppShell, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { Alert, AppShell, Badge, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Link, Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
 import { PermissionGate } from '../components/PermissionGate';
 import { notify } from '../lib/notify';
+import { useSseStatus } from '../lib/sse/SseProvider';
 import { useActivationStatus } from '../hooks/useActivationStatus';
 import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
 
@@ -123,6 +124,7 @@ function RootLayout() {
                 {status.data.organization}
               </Text>
             )}
+            {isAuthenticated && <SseStatusIndicator />}
             {isAuthenticated && (
               <PermissionGate permission="users.view">
                 <UnstyledButton component={Link} to="/users">
@@ -140,6 +142,26 @@ function RootLayout() {
         <Outlet />
       </AppShell.Main>
     </AppShell>
+  );
+}
+
+/**
+ * Индикатор состояния потока событий (шаг 41).
+ *
+ * Постоянно видимая зелёная точка была бы шумом — оператору важно
+ * заметить именно отклонение от нормы, поэтому в обычном режиме
+ * (`open`, а также `connecting` до первого подключения) индикатор
+ * не показывается вовсе.
+ */
+function SseStatusIndicator() {
+  const status = useSseStatus();
+
+  if (status !== 'reconnecting') return null;
+
+  return (
+    <Badge color="orange" variant="light">
+      {UI_MESSAGES.sse.reconnecting}
+    </Badge>
   );
 }
 

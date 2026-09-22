@@ -3,9 +3,10 @@ import { UI_MESSAGES, type SessionInfo } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { authApi } from '../api/auth';
+import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 
-const SESSIONS_KEY = ['auth', 'sessions'] as const;
+const SESSIONS_KEY = queryKeys.sessions.all;
 
 /**
  * Список сессий текущего пользователя.

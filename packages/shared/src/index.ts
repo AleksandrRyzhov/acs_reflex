@@ -10,6 +10,7 @@ export const CONTRACT_VERSION = '1' as const;
 
 export * from './errors';
 export * from './events/catalog';
+export * from './events/sse-timing';
 export * from './messages/ui';
 export * from './permissions/catalog';
 export * from './schemas/activation';

@@ -181,7 +181,7 @@ describe('SseController (e2e)', () => {
     });
   }
 
-  /** Читает кадры из потока, пока не наберётся `count` кадров с полем `id:` (heartbeat-комментарии пропускаются). */
+  /** Читает кадры из потока, пока не наберётся `count` кадров (SSE-комментарии и heartbeat пропускаются — см. ADR-0007). */
   async function readEventFrames(
     reader: ReadableStreamDefaultReader,
     count: number,
@@ -213,7 +213,7 @@ describe('SseController (e2e)', () => {
           else if (line.startsWith('event: ')) frame.event = line.slice(7);
           else if (line.startsWith('data: ')) frame.data = line.slice(6);
         }
-        if (frame.event) frames.push(frame);
+        if (frame.event && frame.event !== 'sse.heartbeat') frames.push(frame);
       }
     }
 
@@ -252,7 +252,7 @@ describe('SseController (e2e)', () => {
           else if (line.startsWith('event: ')) frame.event = line.slice(7);
           else if (line.startsWith('data: ')) frame.data = line.slice(6);
         }
-        if (frame.event) frames.push(frame);
+        if (frame.event && frame.event !== 'sse.heartbeat') frames.push(frame);
       }
     }
 
@@ -294,7 +294,7 @@ describe('SseController (e2e)', () => {
     expect(hub.count()).toBe(before);
   });
 
-  it('heartbeat приходит с настроенным интервалом', async () => {
+  it('heartbeat приходит с настроенным интервалом как именованное событие sse.heartbeat', async () => {
     const user = await createOperator();
     const sessionCookie = await createSessionFor(user.id);
 
@@ -303,7 +303,11 @@ describe('SseController (e2e)', () => {
     const { value, done } = await reader.read();
     expect(done).toBe(false);
     const chunk = new TextDecoder().decode(value);
-    expect(chunk).toContain(':');
+    // Именованное событие, а не SSE-комментарий (см. ADR-0007) — иначе
+    // клиентский watchdog не отличил бы heartbeat от тишины.
+    expect(chunk).toContain('event: sse.heartbeat');
+    // Без id: — heartbeat не должен сдвигать Last-Event-ID (шаг 40).
+    expect(chunk).not.toContain('id: ');
   });
 
   it('превышение лимита соединений на пользователя даёт sse.tooManyConnections', async () => {

@@ -87,9 +87,12 @@ export class SseController {
     if (replay) this.writeReplay(response, replay);
 
     const heartbeat = setInterval(() => {
-      // Комментарий SSE (строка, начинающаяся с `:`) — часть протокола,
-      // клиент его игнорирует, но соединение остаётся активным для прокси.
-      response.write(':\n\n');
+      // Именованное событие, а не SSE-комментарий (`:\n\n`): комментарии
+      // не порождают в EventSource API никаких колбэков, и клиентский
+      // watchdog (шаг 41) не смог бы отличить их от тишины на мёртвом
+      // соединении. Без `id:` — heartbeat не должен сдвигать Last-Event-ID
+      // и участвовать в догоне (шаг 40). См. ADR-0007.
+      response.write('event: sse.heartbeat\ndata: {}\n\n');
     }, this.heartbeatIntervalMs);
 
     const cleanup = (): void => {

@@ -323,6 +323,18 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Пропущено слишком много событий, требуется перезагрузка данных',
   },
+  // Именованный heartbeat (шаг 41, ADR-0007): без него клиентский watchdog
+  // не отличил бы «соединение живо, просто тихо» от «соединение мертво» —
+  // SSE-комментарии не порождают событий в EventSource API. Рассылается
+  // SseController каждому соединению напрямую, не через broadcast()/outbox
+  // (см. sse.resyncRequired выше) — requiredPermission здесь тоже ни на что
+  // не фильтрует, присутствует только ради общего источника типов SSE-кадров.
+  'sse.heartbeat': {
+    group: 'system',
+    title: 'Проверка активности соединения',
+    requiredPermission: 'users.view',
+    template: 'Проверка активности SSE-соединения',
+  },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_CATALOG;

@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/auth';
 import { ApiError } from '../api/client';
+import { queryKeys } from '../lib/query-keys';
 
-export const CURRENT_USER_KEY = ['auth', 'currentUser'] as const;
+export const CURRENT_USER_KEY = queryKeys.currentUser;
 
 /**
  * Текущий пользователь по мнению сервера.
