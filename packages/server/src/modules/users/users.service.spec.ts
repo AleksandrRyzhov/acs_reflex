@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { isAppException, type CreateUserDto, type ErrorCode } from '@reflex/shared';
-import { PrismaClient, type User } from '../../../generated/prisma/client';
+import type { PrismaClient, User } from '../../../generated/prisma/client';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
+import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { SessionCacheService } from '../auth/session-cache.service';
 import { PermissionsService } from '../permissions/permissions.service';
@@ -19,24 +20,33 @@ describe('UsersService', () => {
   let permissionsService: PermissionsService;
   let sessionCache: SessionCacheService;
   let usersService: UsersService;
+  let database: IsolatedPrisma;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя схема Postgres: afterEach чистит пользователей целиком,
+    // и в общей схеме это сносило бы данные параллельных файлов.
+    database = await createIsolatedPrisma('users-service');
+    prisma = database.prisma;
     permissionsService = new PermissionsService(prisma as never);
     sessionCache = new SessionCacheService(prisma as never);
-    const repository = new UsersRepository(prisma as never);
-    usersService = new UsersService(repository, passwordService, permissionsService, sessionCache);
+    const repository = new UsersRepository();
+    usersService = new UsersService(
+      prisma as never,
+      repository,
+      passwordService,
+      permissionsService,
+      sessionCache,
+      new AuditWriter(),
+    );
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.close();
   });
 
   afterEach(async () => {
+    await prisma.eventOutbox.deleteMany();
+    await prisma.event.deleteMany();
     await prisma.session.deleteMany();
     await prisma.userPermission.deleteMany();
     await prisma.user.deleteMany();
@@ -209,9 +219,12 @@ describe('UsersService', () => {
     const operator = await createActor();
     await grant(operator, 'users.delete');
 
-    await expectAppException(usersService.remove(superadmin.id), 'permission.superadminProtected');
-    // "Даже если запрос делает он сам" — remove ни от кого не принимает actor,
-    // проверка безусловна независимо от того, кто дёргает эндпоинт.
+    await expectAppException(
+      usersService.remove(superadmin.id, superadmin),
+      'permission.superadminProtected',
+    );
+    // "Даже если запрос делает он сам" — проверка в remove безусловна
+    // независимо от того, кто передан актором.
   });
 
   it('инвариант 2: чужой оператор не может изменить права суперадмина', async () => {
@@ -322,10 +335,109 @@ describe('UsersService', () => {
       },
     });
 
-    await usersService.remove(operator.id);
+    await usersService.remove(operator.id, superadmin);
 
     expect(await prisma.user.findUnique({ where: { id: operator.id } })).toBeNull();
     expect(await prisma.userPermission.count({ where: { userId: operator.id } })).toBe(0);
     expect(await prisma.session.count({ where: { userId: operator.id } })).toBe(0);
+  });
+
+  // --- Аудит операций с пользователями (шаг 36) ---
+
+  it('create пишет user.created', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+
+    const created = await usersService.create(
+      { login: `audited-${Date.now()}`, password: 'Passw0rd!', displayName: 'Аудит', permissions: [], isActive: true },
+      superadmin,
+    );
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'user.created' } });
+    expect(event.userId).toBe(created.id);
+    expect(event.actorUserId).toBe(superadmin.id);
+  });
+
+  it('откат создания пользователя (дублирующийся логин) откатывает и событие', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const login = `duplicate-audit-${Date.now()}`;
+
+    await usersService.create(
+      { login, password: 'Passw0rd!', displayName: 'Первый', permissions: [], isActive: true },
+      superadmin,
+    );
+    expect(await prisma.event.count({ where: { type: 'user.created' } })).toBe(1);
+
+    await expectAppException(
+      usersService.create(
+        { login, password: 'Passw0rd!', displayName: 'Второй', permissions: [], isActive: true },
+        superadmin,
+      ),
+      'user.loginTaken',
+    );
+
+    // Вторая (неудачная) попытка не должна была оставить своё событие —
+    // транзакция создания откатилась целиком вместе с аудитом.
+    expect(await prisma.event.count({ where: { type: 'user.created' } })).toBe(1);
+  });
+
+  it('update пишет user.updated, а изменение прав — отдельным user.permissionsChanged', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+
+    await usersService.update(operator.id, { displayName: 'Новое имя' }, superadmin);
+    const updatedEvent = await prisma.event.findFirstOrThrow({
+      where: { type: 'user.updated', userId: operator.id },
+    });
+    expect(updatedEvent.actorUserId).toBe(superadmin.id);
+
+    await usersService.update(operator.id, { permissions: ['devices.view'] }, superadmin);
+    const permissionsEvent = await prisma.event.findFirstOrThrow({
+      where: { type: 'user.permissionsChanged', userId: operator.id },
+    });
+    expect(permissionsEvent.actorUserId).toBe(superadmin.id);
+    // Изменение прав — не user.updated (задание шага 36: отдельный тип).
+    expect(await prisma.event.count({ where: { type: 'user.updated', userId: operator.id } })).toBe(1);
+  });
+
+  it('деактивация пишет user.deactivated, а не user.updated', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+
+    await usersService.update(operator.id, { isActive: false }, superadmin);
+
+    const event = await prisma.event.findFirstOrThrow({
+      where: { type: 'user.deactivated', userId: operator.id },
+    });
+    expect(event.actorUserId).toBe(superadmin.id);
+    expect(await prisma.event.count({ where: { type: 'user.updated', userId: operator.id } })).toBe(0);
+  });
+
+  it('changePassword пишет user.passwordChanged без пароля и хэша в событии', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+    const newPassword = 'НовыйСекретныйПароль1!';
+
+    await usersService.changePassword(operator.id, { password: newPassword }, superadmin);
+
+    const event = await prisma.event.findFirstOrThrow({
+      where: { type: 'user.passwordChanged', userId: operator.id },
+    });
+    expect(event.actorUserId).toBe(superadmin.id);
+    for (const [column, value] of Object.entries(event)) {
+      if (typeof value === 'string') {
+        expect(value, `${column} содержит пароль`).not.toContain(newPassword);
+      }
+    }
+  });
+
+  it('remove пишет user.deleted', async () => {
+    const superadmin = await createActor({ isSuperadmin: true });
+    const operator = await createActor();
+
+    await usersService.remove(operator.id, superadmin);
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'user.deleted' } });
+    expect(event.userLoginSnapshot).toBe(operator.login);
+    expect(event.actorUserId).toBe(superadmin.id);
   });
 });

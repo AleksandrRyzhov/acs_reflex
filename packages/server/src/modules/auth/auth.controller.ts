@@ -96,7 +96,7 @@ export class AuthController {
   ): Promise<void> {
     const sessionId: unknown = request.cookies?.[SESSION_COOKIE];
     if (typeof sessionId === 'string' && sessionId.length > 0) {
-      await this.auth.logout(sessionId);
+      await this.auth.logout(sessionId, request.user);
     }
     response.clearCookie(SESSION_COOKIE);
   }
@@ -113,7 +113,7 @@ export class AuthController {
   @UseGuards(SessionGuard, CsrfGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   revokeSession(@Req() request: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
-    return this.auth.revokeSession(request.user.id, id, request.session.id);
+    return this.auth.revokeSession(request.user, id, request.session.id);
   }
 }
 

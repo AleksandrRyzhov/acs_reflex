@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { isPermission, type CreateUserDto, type Permission, type UpdateUserDto } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
-import { PrismaService } from '../../database/prisma.service';
+import type { PrismaLike } from '../../database/transaction.types';
 
 /** Пользователь вместе с плоским списком выданных ему прав (без раскрытия по implies). */
 export interface UserWithPermissions extends User {
@@ -11,21 +11,18 @@ export interface UserWithPermissions extends User {
 /**
  * Доступ к таблицам users / user_permissions.
  *
- * У пользователей нет soft-delete (в отличие от персон), поэтому
- * репозиторий здесь не обязателен по правилу «мягкое удаление —
- * только через репозиторий», но структура модуля по `_PATTERNS.md`
- * держит Prisma-запросы отдельно от контроллера и бизнес-логики.
+ * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
+ * границу транзакции (и её видит `AuditWriter`) задаёт вызывающий сервис —
+ * см. «Транзакции и аудит» в `_PATTERNS.md`.
  */
 @Injectable()
 export class UsersRepository {
-  constructor(private readonly prisma: PrismaService) {}
-
-  async findAll(): Promise<User[]> {
-    return this.prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
+  async findAll(db: PrismaLike): Promise<User[]> {
+    return db.user.findMany({ orderBy: { createdAt: 'asc' } });
   }
 
-  async findById(id: string): Promise<UserWithPermissions | null> {
-    const user = await this.prisma.user.findUnique({
+  async findById(db: PrismaLike, id: string): Promise<UserWithPermissions | null> {
+    const user = await db.user.findUnique({
       where: { id },
       include: { permissions: { select: { permission: true } } },
     });
@@ -35,70 +32,68 @@ export class UsersRepository {
   }
 
   /**
-   * Создаёт пользователя вместе с его правами одной транзакцией:
-   * учётка без прав, появившаяся из-за сбоя на втором запросе, —
-   * рабочий пользователь с неопределённым доступом.
+   * Создаёт пользователя вместе с его правами: учётка без прав,
+   * появившаяся из-за сбоя на втором запросе, — рабочий пользователь
+   * с неопределённым доступом, поэтому оба запроса обязаны попасть
+   * в одну транзакцию вызывающего сервиса.
    */
   async createWithPermissions(
+    db: PrismaLike,
     data: Pick<CreateUserDto, 'displayName' | 'isActive'> & { login: string; passwordHash: string },
     permissions: readonly Permission[],
     createdById: string | null,
   ): Promise<User> {
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          login: data.login,
-          passwordHash: data.passwordHash,
-          displayName: data.displayName,
-          isActive: data.isActive,
-          createdById,
-        },
-      });
-
-      if (permissions.length > 0) {
-        await tx.userPermission.createMany({
-          data: permissions.map((permission) => ({ userId: user.id, permission })),
-        });
-      }
-
-      return user;
+    const user = await db.user.create({
+      data: {
+        login: data.login,
+        passwordHash: data.passwordHash,
+        displayName: data.displayName,
+        isActive: data.isActive,
+        createdById,
+      },
     });
+
+    if (permissions.length > 0) {
+      await db.userPermission.createMany({
+        data: permissions.map((permission) => ({ userId: user.id, permission })),
+      });
+    }
+
+    return user;
   }
 
   /**
    * Изменяет данные пользователя и (если переданы) целиком перезаписывает
-   * его права — одной транзакцией. Права перезаписываются целиком
-   * (deleteMany + createMany), а не дельтой: дельта — лишний код с теми
-   * же гонками.
+   * его права. Права перезаписываются целиком (deleteMany + createMany),
+   * а не дельтой: дельта — лишний код с теми же гонками.
    */
   async updateWithPermissions(
+    db: PrismaLike,
     id: string,
     data: Partial<Pick<UpdateUserDto, 'login' | 'displayName' | 'isActive'>>,
     permissions: readonly Permission[] | undefined,
   ): Promise<User> {
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.update({ where: { id }, data });
+    const user = await db.user.update({ where: { id }, data });
 
-      if (permissions !== undefined) {
-        await tx.userPermission.deleteMany({ where: { userId: id } });
-        if (permissions.length > 0) {
-          await tx.userPermission.createMany({
-            data: permissions.map((permission) => ({ userId: id, permission })),
-          });
-        }
+    if (permissions !== undefined) {
+      await db.userPermission.deleteMany({ where: { userId: id } });
+      if (permissions.length > 0) {
+        await db.userPermission.createMany({
+          data: permissions.map((permission) => ({ userId: id, permission })),
+        });
       }
+    }
 
-      return user;
-    });
+    return user;
   }
 
-  async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+  async updatePasswordHash(db: PrismaLike, id: string, passwordHash: string): Promise<void> {
+    await db.user.update({ where: { id }, data: { passwordHash } });
   }
 
-  async deleteById(id: string): Promise<void> {
+  async deleteById(db: PrismaLike, id: string): Promise<void> {
     // UserPermission и Session удаляются каскадом (onDelete: Cascade).
-    await this.prisma.user.delete({ where: { id } });
+    await db.user.delete({ where: { id } });
   }
 
   /**
@@ -106,8 +101,8 @@ export class UsersRepository {
    * SessionCacheService поштучно (он кэширует по tokenHash, не по userId)
    * перед тем, как сессии удалятся из БД.
    */
-  async findSessionTokenHashes(userId: string): Promise<string[]> {
-    const sessions = await this.prisma.session.findMany({
+  async findSessionTokenHashes(db: PrismaLike, userId: string): Promise<string[]> {
+    const sessions = await db.session.findMany({
       where: { userId },
       select: { tokenHash: true },
     });
@@ -115,8 +110,8 @@ export class UsersRepository {
   }
 
   /** Закрывает все сессии пользователя. */
-  async deleteSessions(userId: string): Promise<void> {
-    await this.prisma.session.deleteMany({ where: { userId } });
+  async deleteSessions(db: PrismaLike, userId: string): Promise<void> {
+    await db.session.deleteMany({ where: { userId } });
   }
 }
 

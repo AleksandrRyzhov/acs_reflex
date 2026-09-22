@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { isAppException } from '@reflex/shared';
-import { PrismaClient } from '../../../generated/prisma/client';
+import type { PrismaClient } from '../../../generated/prisma/client';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
+import { AuditWriter } from '../audit/audit.writer';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -15,23 +16,25 @@ describe('AuthService', () => {
   let prisma: PrismaClient;
   const passwordService = new PasswordService();
   let authService: AuthService;
+  let database: IsolatedPrisma;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя схема Postgres: afterEach чистит пользователей целиком,
+    // и в общей схеме это сносило бы данные параллельных файлов.
+    database = await createIsolatedPrisma('auth-service');
+    prisma = database.prisma;
     const sessionCache = new SessionCacheService(prisma as never);
     const rateLimit = new RateLimitService(prisma as never);
-    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit);
+    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit, new AuditWriter());
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.close();
   });
 
   afterEach(async () => {
+    await prisma.eventOutbox.deleteMany();
+    await prisma.event.deleteMany();
     await prisma.session.deleteMany();
     await prisma.user.deleteMany();
     await prisma.loginAttempt.deleteMany();
@@ -111,14 +114,15 @@ describe('AuthService', () => {
     const { sessionId } = await authService.login(user.login, 'Passw0rd!');
     expect(await prisma.session.count()).toBe(1);
 
-    await authService.logout(sessionId);
+    await authService.logout(sessionId, user);
 
     expect(await prisma.session.count()).toBe(0);
   });
 
   it('logout с неизвестным токеном ничего не ломает', async () => {
+    const user = await createUser();
     await expect(async () => {
-      await authService.logout('несуществующий-токен');
+      await authService.logout('несуществующий-токен', user);
     }).not.toThrow();
   });
 
@@ -139,7 +143,13 @@ describe('AuthService', () => {
     // пуста, checkLogin должен восстановить счётчик из БД.
     const freshRateLimit = new RateLimitService(prisma as never);
     const freshSessionCache = new SessionCacheService(prisma as never);
-    const freshAuthService = new AuthService(prisma as never, passwordService, freshSessionCache, freshRateLimit);
+    const freshAuthService = new AuthService(
+      prisma as never,
+      passwordService,
+      freshSessionCache,
+      freshRateLimit,
+      new AuditWriter(),
+    );
 
     // 6-я попытка (уже на новом экземпляре) должна упереться в блокировку,
     // восстановленную из БД, а не пройти валидацию пароля заново.
@@ -153,5 +163,99 @@ describe('AuthService', () => {
         expect(error.params?.seconds).toBe(300);
       }
     }
+  });
+
+  // --- Аудит аутентификации (шаг 36) ---
+
+  it('успешный вход создаёт auth.loginSucceeded с IP и User-Agent', async () => {
+    const user = await createUser();
+
+    await authService.login(user.login, 'Passw0rd!', {
+      ipAddress: '203.0.113.10',
+      userAgent: 'test-agent/1.0',
+    });
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.loginSucceeded' } });
+    expect(event.actorUserId).toBe(user.id);
+    expect(event.actorLoginSnapshot).toBe(user.login);
+    expect(event.ipAddress).toBe('203.0.113.10');
+    expect(event.userAgent).toBe('test-agent/1.0');
+  });
+
+  it('неудачный вход создаёт auth.loginFailed с введённым логином и actorUserId = null', async () => {
+    const user = await createUser();
+
+    await expect(async () => {
+      await authService.login(user.login, 'НеверныйПароль1!', { ipAddress: '203.0.113.11' });
+    }).toThrow();
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.loginFailed' } });
+    expect(event.actorUserId).toBeNull();
+    expect(event.summary).toContain(user.login);
+    // Существующий пользователь идёт как target (видно, кого пытались
+    // взломать), но не как actor — неудачная попытка не доказывает,
+    // что действовал именно он.
+    expect(event.userId).toBe(user.id);
+  });
+
+  it('вход несуществующим логином не падает мимо AppException и пишет событие с actorUserId = null', async () => {
+    await expect(async () => {
+      await authService.login('нет-такого-пользователя', 'что-угодно', { ipAddress: '203.0.113.12' });
+    }).toThrow();
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.loginFailed' } });
+    expect(event.actorUserId).toBeNull();
+    expect(event.summary).toContain('нет-такого-пользователя');
+  });
+
+  it('пароль не встречается ни в одном текстовом поле события', async () => {
+    const user = await createUser();
+    const secretPassword = 'СуперСекретныйПароль1!';
+
+    await expect(async () => {
+      await authService.login(user.login, secretPassword, { ipAddress: '203.0.113.13' });
+    }).toThrow();
+    await authService.login(user.login, 'Passw0rd!', { ipAddress: '203.0.113.13' });
+
+    const events = await prisma.event.findMany();
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      for (const [column, value] of Object.entries(event)) {
+        if (typeof value === 'string') {
+          expect(value, `${column} содержит пароль`).not.toContain(secretPassword);
+        }
+      }
+    }
+  });
+
+  it('десять неудач подряд с одного IP не создают десять событий auth.loginFailed', async () => {
+    const user = await createUser();
+    const ipAddress = `198.51.100.${Math.floor(Math.random() * 254) + 1}`;
+
+    for (let i = 0; i < 10; i++) {
+      await expect(async () => {
+        await authService.login(user.login, 'НеверныйПароль1!', { ipAddress });
+      }).toThrow();
+    }
+
+    const failedEvents = await prisma.event.count({ where: { type: 'auth.loginFailed' } });
+    // Первая неудача в окне — событие; со 2-й по 5-ю агрегируются молча;
+    // 6-я и далее уже упираются в auth.tooManyAttempts на этапе checkLogin
+    // (пароль не проверяется вовсе), новых loginFailed не добавляют.
+    expect(failedEvents).toBe(1);
+
+    const tooManyEvents = await prisma.event.count({ where: { type: 'auth.tooManyAttempts' } });
+    expect(tooManyEvents).toBe(1);
+  });
+
+  it('logout пишет auth.logout с актором', async () => {
+    const user = await createUser();
+    const { sessionId } = await authService.login(user.login, 'Passw0rd!');
+
+    await authService.logout(sessionId, user);
+
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.logout' } });
+    expect(event.actorUserId).toBe(user.id);
+    expect(event.actorLoginSnapshot).toBe(user.login);
   });
 });

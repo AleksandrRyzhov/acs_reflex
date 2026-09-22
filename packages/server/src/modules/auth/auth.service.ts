@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { AppException, isAppException, type SessionInfo } from '@reflex/shared';
-import type { Session } from '../../../generated/prisma/client';
+import type { Session, User } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
+import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
 
@@ -35,17 +36,21 @@ export class AuthService {
     private readonly passwordService: PasswordService,
     private readonly sessionCache: SessionCacheService,
     private readonly rateLimit: RateLimitService,
+    private readonly audit: AuditWriter,
   ) {}
 
   async login(login: string, password: string, context: LoginContext = {}): Promise<LoginResult> {
     // Сначала проверка лимита — иначе неудачная попытка не защитит от атаки.
     await this.rateLimit.checkLogin(context.ipAddress);
 
+    let foundUser: Pick<User, 'id' | 'login'> | null = null;
+
     try {
       const user = await this.prisma.user.findUnique({ where: { login } });
       if (!user) {
         throw new AppException('auth.invalidCredentials');
       }
+      foundUser = user;
 
       if (!user.isActive) {
         throw new AppException('auth.userDeactivated');
@@ -62,15 +67,25 @@ export class AuthService {
       const sessionToken = randomUUID();
       const csrfToken = randomUUID();
 
-      await this.prisma.session.create({
-        data: {
-          userId: user.id,
-          tokenHash: hashToken(sessionToken),
-          csrfToken,
-          userAgent: context.userAgent,
-          ipAddress: context.ipAddress,
-          expiresAt: new Date(Date.now() + SESSION_TTL_MS),
-        },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.session.create({
+          data: {
+            userId: user.id,
+            tokenHash: hashToken(sessionToken),
+            csrfToken,
+            userAgent: context.userAgent,
+            ipAddress: context.ipAddress,
+            expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+          },
+        });
+
+        await this.audit.write(tx, {
+          type: 'auth.loginSucceeded',
+          actor: user,
+          context,
+          target: { user: { id: user.id, login: user.login } },
+          params: { login: user.login },
+        });
       });
 
       // Успешный вход — попытка засчитывается последней, после создания
@@ -86,17 +101,77 @@ export class AuthService {
       // Повторный клик с тем же неверным паролем — это по сути новая
       // попытка атакующего, её тоже стоит учитывать.
       if (isAppException(error) && (error.code === 'auth.invalidCredentials' || error.code === 'auth.userDeactivated')) {
-        await this.rateLimit.recordAttempt(context.ipAddress);
+        await this.recordFailedAttempt(login, context, foundUser);
       }
       throw error;
     }
   }
 
-  async logout(sessionId: string): Promise<void> {
+  /**
+   * Регистрирует неудачную попытку и решает, нужно ли новое событие
+   * аудита — агрегация подряд идущих неудач одного IP (шаг 36).
+   *
+   * `UPDATE` по `events` запрещён (запрет №4 CLAUDE.md), поэтому счётчик
+   * в уже записанном событии не увеличить. Вместо этого: только первая
+   * неудача в окне 15 минут пишет `auth.loginFailed`, последующие
+   * (до истечения того же окна) — молча агрегируются в счётчике
+   * RateLimitService, а момент, когда попытки исчерпали лимит,
+   * фиксируется отдельным событием `auth.tooManyAttempts`. Это проще
+   * второго варианта (одно итоговое событие по истечении окна) и не
+   * требует отложенной записи после ответа клиенту.
+   */
+  private async recordFailedAttempt(
+    login: string,
+    context: LoginContext,
+    foundUser: Pick<User, 'id' | 'login'> | null,
+  ): Promise<void> {
+    const attemptsBefore = this.rateLimit.recentAttemptsCount(context.ipAddress);
+    await this.rateLimit.recordAttempt(context.ipAddress);
+
+    // Актор — null: неудачная попытка не означает, что действовал именно
+    // владелец этого логина (запрет ошибочно связывать чужую попытку
+    // с найденным пользователем). Если пользователь с таким логином
+    // существует — он идёт как target (по нему смотрят в журнале
+    // «кого пытались взломать»), но не как actor.
+    if (attemptsBefore === 0) {
+      await this.prisma.$transaction((tx) =>
+        this.audit.write(tx, {
+          type: 'auth.loginFailed',
+          actor: null,
+          context,
+          target: foundUser ? { user: foundUser } : undefined,
+          params: { login },
+        }),
+      );
+    }
+
+    if (this.rateLimit.isJustBlocked(context.ipAddress)) {
+      await this.prisma.$transaction((tx) =>
+        this.audit.write(tx, {
+          type: 'auth.tooManyAttempts',
+          actor: null,
+          context,
+          params: { ipAddress: context.ipAddress ?? '' },
+        }),
+      );
+    }
+  }
+
+  async logout(sessionId: string, actor: User): Promise<void> {
     // sessionId — тот же случайный токен, что вернул login, а не id
     // строки в БД: ищем по хэшу, как и при проверке сессии.
     const tokenHash = hashToken(sessionId);
-    await this.prisma.session.deleteMany({ where: { tokenHash } });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.session.deleteMany({ where: { tokenHash } });
+      await this.audit.write(tx, {
+        type: 'auth.logout',
+        actor,
+        target: { user: { id: actor.id, login: actor.login } },
+        params: { login: actor.login },
+      });
+    });
+
     // Иначе SessionGuard ещё до 5 минут пускал бы по кэшу уже отозванный токен.
     this.sessionCache.invalidateCache(tokenHash);
   }
@@ -112,7 +187,7 @@ export class AuthService {
   }
 
   /** Закрывает чужую (в смысле «другую свою») сессию. Закрытие текущей — через logout. */
-  async revokeSession(userId: string, sessionId: string, currentSessionId: string): Promise<void> {
+  async revokeSession(actor: User, sessionId: string, currentSessionId: string): Promise<void> {
     if (sessionId === currentSessionId) {
       throw new AppException('auth.sessionNotOwned');
     }
@@ -121,11 +196,20 @@ export class AuthService {
     if (!session) {
       throw new AppException('common.notFound');
     }
-    if (session.userId !== userId) {
+    if (session.userId !== actor.id) {
       throw new AppException('auth.sessionNotOwned');
     }
 
-    await this.prisma.session.delete({ where: { id: sessionId } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.session.delete({ where: { id: sessionId } });
+      await this.audit.write(tx, {
+        type: 'auth.sessionRevoked',
+        actor,
+        target: { user: { id: actor.id, login: actor.login } },
+        params: { login: actor.login },
+      });
+    });
+
     this.sessionCache.invalidateCache(session.tokenHash);
   }
 }

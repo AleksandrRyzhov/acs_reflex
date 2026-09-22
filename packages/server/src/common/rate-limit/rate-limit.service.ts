@@ -94,6 +94,31 @@ export class RateLimitService {
     );
   }
 
+  /**
+   * true — лимит превышен ровно этой попыткой (шаг 36: аудит пишет
+   * `auth.tooManyAttempts` один раз в момент блокировки, а не на каждую
+   * последующую попытку входа, пока блокировка ещё действует).
+   *
+   * Вызывать после `recordAttempt` текущей неудачной попытки.
+   */
+  isJustBlocked(ipAddress: string | undefined): boolean {
+    if (ipAddress === undefined) return false;
+    return this.countRecent(ipAddress) === MAX_ATTEMPTS;
+  }
+
+  /**
+   * Число попыток этого IP в текущем окне без побочных эффектов —
+   * нужно аудиту (шаг 36), чтобы отличить первую неудачу в окне
+   * (для неё пишется `auth.loginFailed`) от последующих (агрегируются
+   * молча, чтобы перебор пароля не писал по строке на попытку).
+   *
+   * Вызывать до `recordAttempt` текущей попытки.
+   */
+  recentAttemptsCount(ipAddress: string | undefined): number {
+    if (ipAddress === undefined) return 0;
+    return this.countRecent(ipAddress);
+  }
+
   /** Число попыток этого IP за последние 15 минут (не старше {@link WINDOW_MS}). */
   private countRecent(ipAddress: string): number {
     const now = Date.now();

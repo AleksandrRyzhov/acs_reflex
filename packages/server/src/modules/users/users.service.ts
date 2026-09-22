@@ -10,6 +10,8 @@ import {
   type UserListItem,
 } from '@reflex/shared';
 import { Prisma, type User } from '../../../generated/prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { SessionCacheService } from '../auth/session-cache.service';
 import { PermissionsService } from '../permissions/permissions.service';
@@ -21,19 +23,21 @@ const UNIQUE_VIOLATION = 'P2002';
 @Injectable()
 export class UsersService {
   constructor(
+    private readonly prisma: PrismaService,
     private readonly repository: UsersRepository,
     private readonly passwords: PasswordService,
     private readonly permissionsService: PermissionsService,
     private readonly sessionCache: SessionCacheService,
+    private readonly audit: AuditWriter,
   ) {}
 
   async list(): Promise<UserListItem[]> {
-    const users = await this.repository.findAll();
+    const users = await this.repository.findAll(this.prisma);
     return users.map(toListItem);
   }
 
   async get(id: string): Promise<UserDetail> {
-    const user = await this.repository.findById(id);
+    const user = await this.repository.findById(this.prisma, id);
     if (!user) throw new AppException('common.notFound');
     return toDetail(user);
   }
@@ -48,14 +52,28 @@ export class UsersService {
   async create(dto: CreateUserDto, actor: User): Promise<UserDetail> {
     await this.assertPermissionsGrantable(dto.permissions, actor);
 
+    // Хэширование — сотни миллисекунд (Bun.password), до транзакции:
+    // соединения пула на Pi дороги, держать их занятыми ради CPU-работы не нужно.
     const passwordHash = await this.passwords.hash(dto.password);
 
     const user = await this.wrapUniqueViolation(dto.login, () =>
-      this.repository.createWithPermissions(
-        { login: dto.login, passwordHash, displayName: dto.displayName, isActive: dto.isActive },
-        dto.permissions,
-        actor.id,
-      ),
+      this.prisma.$transaction(async (tx) => {
+        const created = await this.repository.createWithPermissions(
+          tx,
+          { login: dto.login, passwordHash, displayName: dto.displayName, isActive: dto.isActive },
+          dto.permissions,
+          actor.id,
+        );
+
+        await this.audit.write(tx, {
+          type: 'user.created',
+          actor,
+          target: { user: { id: created.id, login: created.login } },
+          params: { login: created.login },
+        });
+
+        return created;
+      }),
     );
 
     return this.get(user.id);
@@ -70,7 +88,7 @@ export class UsersService {
    * нельзя в принципе — этого схема не позволяет.
    */
   async update(id: string, dto: UpdateUserDto, actor: User): Promise<UserDetail> {
-    const existing = await this.repository.findById(id);
+    const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
     this.assertSuperadminNotTouched(actor, existing);
 
@@ -79,38 +97,94 @@ export class UsersService {
     }
 
     const { permissions, ...rest } = dto;
+    // isActive выделяется из "обычных" полей — его смена в false
+    // отмечена собственным событием (user.deactivated), а не user.updated,
+    // и не должна задваивать событие, если в теле запроса больше нет полей.
+    const { isActive, ...otherFields } = rest;
+    const deactivating = isActive === false;
+    let tokenHashesToInvalidate: string[] = [];
 
     await this.wrapUniqueViolation(dto.login ?? existing.login, () =>
-      this.repository.updateWithPermissions(id, rest, permissions),
+      this.prisma.$transaction(async (tx) => {
+        const updated = await this.repository.updateWithPermissions(tx, id, rest, permissions);
+
+        if (Object.keys(otherFields).length > 0) {
+          await this.audit.write(tx, {
+            type: 'user.updated',
+            actor,
+            target: { user: { id: updated.id, login: updated.login } },
+            params: { login: updated.login },
+          });
+        }
+
+        if (permissions !== undefined) {
+          await this.audit.write(tx, {
+            type: 'user.permissionsChanged',
+            actor,
+            target: { user: { id: updated.id, login: updated.login } },
+            params: { login: updated.login },
+          });
+        }
+
+        // Отключённый оператор обязан терять доступ немедленно — ради
+        // этого в проекте серверные сессии, а не JWT. Строки сессий
+        // удаляются в той же транзакции, что и событие; сброс
+        // SessionCacheService (in-memory) — уже после коммита.
+        if (deactivating) {
+          tokenHashesToInvalidate = await this.repository.findSessionTokenHashes(tx, id);
+          await this.repository.deleteSessions(tx, id);
+          await this.audit.write(tx, {
+            type: 'user.deactivated',
+            actor,
+            target: { user: { id: updated.id, login: updated.login } },
+            params: { login: updated.login },
+          });
+        }
+
+        return updated;
+      }),
     );
 
     // Отзыв прав должен действовать немедленно, а не через TTL кэша.
     if (permissions !== undefined) {
       this.permissionsService.invalidate(id);
     }
-
-    // Отключённый оператор обязан терять доступ немедленно — ради этого
-    // в проекте серверные сессии, а не JWT.
-    if (dto.isActive === false) {
-      await this.terminateSessions(id);
-    }
+    tokenHashesToInvalidate.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
 
     return this.get(id);
   }
 
   async changePassword(id: string, dto: ChangePasswordDto, actor: User): Promise<void> {
-    const existing = await this.repository.findById(id);
+    const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
     this.assertSuperadminNotTouched(actor, existing);
 
+    // Хэширование — до транзакции, см. комментарий в create().
     const passwordHash = await this.passwords.hash(dto.password);
-    await this.repository.updatePasswordHash(id, passwordHash);
-    // Смена пароля обязана обесценить уже открытые сессии немедленно.
-    await this.terminateSessions(id);
+
+    const tokenHashes = await this.prisma.$transaction(async (tx) => {
+      await this.repository.updatePasswordHash(tx, id, passwordHash);
+      // Смена пароля обязана обесценить уже открытые сессии немедленно.
+      const hashes = await this.repository.findSessionTokenHashes(tx, id);
+      await this.repository.deleteSessions(tx, id);
+
+      // Факт смены пароля фиксируется без самого пароля и без хэша
+      // (запрет №6 в CLAUDE.md).
+      await this.audit.write(tx, {
+        type: 'user.passwordChanged',
+        actor,
+        target: { user: { id: existing.id, login: existing.login } },
+        params: { login: existing.login },
+      });
+
+      return hashes;
+    });
+
+    tokenHashes.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
   }
 
-  async remove(id: string): Promise<void> {
-    const existing = await this.repository.findById(id);
+  async remove(id: string, actor: User): Promise<void> {
+    const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
     // Удаление суперадмина запрещено безусловно, даже ему самому:
     // отключённый или удалённый суперадмин при отсутствии других
@@ -119,12 +193,26 @@ export class UsersService {
       throw new AppException('permission.superadminProtected');
     }
 
-    // Сессии закрываются до удаления пользователя: после физического
-    // delete строки user уже нет, найти их по userId станет нельзя
-    // (хотя каскад и так их удалит) — а инвалидация кэша сессий должна
-    // произойти в любом случае.
-    await this.terminateSessions(id);
-    await this.repository.deleteById(id);
+    const tokenHashes = await this.prisma.$transaction(async (tx) => {
+      // Сессии закрываются до удаления пользователя: после физического
+      // delete строки user уже нет, найти их по userId станет нельзя
+      // (хотя каскад и так их удалит) — а инвалидация кэша сессий должна
+      // произойти в любом случае.
+      const hashes = await this.repository.findSessionTokenHashes(tx, id);
+      await this.repository.deleteSessions(tx, id);
+
+      await this.audit.write(tx, {
+        type: 'user.deleted',
+        actor,
+        target: { user: { id: existing.id, login: existing.login } },
+        params: { login: existing.login },
+      });
+
+      await this.repository.deleteById(tx, id);
+      return hashes;
+    });
+
+    tokenHashes.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
   }
 
   /**
@@ -163,19 +251,6 @@ export class UsersService {
     if (excess.length > 0) {
       throw new AppException('permission.notSubset', { permissions: excess.join(', ') });
     }
-  }
-
-  /**
-   * Закрывает все сессии пользователя и сбрасывает их из SessionCacheService.
-   *
-   * Кэш хранится по tokenHash, а не по userId, поэтому хэши нужно
-   * прочитать до удаления строк — иначе до 5 минут (CACHE_TTL_MS) отключённый
-   * оператор мог бы продолжать работать по уже закэшированной сессии.
-   */
-  private async terminateSessions(userId: string): Promise<void> {
-    const tokenHashes = await this.repository.findSessionTokenHashes(userId);
-    await this.repository.deleteSessions(userId);
-    tokenHashes.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
   }
 
   /**

@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../../../generated/prisma/client';
+import type { PrismaClient } from '../../../generated/prisma/client';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
+import { AuditWriter } from '../audit/audit.writer';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -15,20 +16,20 @@ describe('SessionCacheService', () => {
   const passwordService = new PasswordService();
   let sessionCache: SessionCacheService;
   let authService: AuthService;
+  let database: IsolatedPrisma;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя схема Postgres: afterEach чистит пользователей целиком,
+    // и в общей схеме это сносило бы данные параллельных файлов.
+    database = await createIsolatedPrisma('session-cache');
+    prisma = database.prisma;
     sessionCache = new SessionCacheService(prisma as never);
     const rateLimit = new RateLimitService(prisma as never);
-    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit);
+    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit, new AuditWriter());
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.close();
   });
 
   afterEach(async () => {
@@ -56,7 +57,7 @@ describe('SessionCacheService', () => {
     const cached = await sessionCache.getSession(tokenHash);
     expect(cached).not.toBeNull();
 
-    await authService.logout(sessionId);
+    await authService.logout(sessionId, user);
 
     // Сессии больше нет в БД, но если бы кэш не сбросился —
     // getSession всё ещё отдал бы старую запись из памяти.

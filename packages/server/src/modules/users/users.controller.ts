@@ -84,7 +84,7 @@ export class UsersController {
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('users.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.users.remove(id);
+  remove(@Param('id') id: string, @Req() request: AuthenticatedRequest): Promise<void> {
+    return this.users.remove(id, request.user);
   }
 }

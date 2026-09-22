@@ -68,6 +68,12 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Сессия пользователя {login} завершена принудительно',
   },
+  'auth.tooManyAttempts': {
+    group: 'auth',
+    title: 'Превышен лимит попыток входа',
+    requiredPermission: 'users.view',
+    template: 'С адреса {ipAddress} превышен лимит попыток входа',
+  },
 
   // --- Пользователи системы ---
   'user.created': {
