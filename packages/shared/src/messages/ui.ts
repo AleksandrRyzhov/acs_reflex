@@ -91,6 +91,45 @@ export const UI_MESSAGES = {
     submit: 'Начать работу',
     success: 'Система настроена',
   },
+
+  /** Управление пользователями системы. */
+  users: {
+    title: 'Пользователи',
+    navLink: 'Пользователи',
+    create: 'Создать',
+    edit: 'Изменить',
+    delete: 'Удалить',
+    changePassword: 'Сменить пароль',
+    columnLogin: 'Логин',
+    columnDisplayName: 'Отображаемое имя',
+    columnStatus: 'Статус',
+    statusActive: 'Активен',
+    statusDisabled: 'Отключён',
+    superadminBadge: 'Главный администратор',
+    empty: 'Пользователей пока нет',
+    /** Заголовок модального окна создания. */
+    createTitle: 'Новый пользователь',
+    /** Заголовок модального окна изменения. */
+    editTitle: 'Изменение пользователя',
+    displayName: 'Отображаемое имя',
+    isActive: 'Учётная запись активна',
+    permissionsTitle: 'Права',
+    permissionDisabledHint: 'Нет у вас самого',
+    superadminPermissionsHint: 'У главного администратора всегда все права',
+    save: 'Сохранить',
+    cancel: 'Отмена',
+    created: 'Пользователь создан',
+    updated: 'Пользователь изменён',
+    deleted: 'Пользователь удалён',
+    /** Заголовок модального окна смены пароля. */
+    changePasswordTitle: 'Смена пароля',
+    passwordChanged: 'Пароль изменён',
+    passwordMismatch: 'Пароли не совпадают',
+    /** Диалог подтверждения удаления пользователя. */
+    confirmDeleteTitle: 'Удалить пользователя?',
+    confirmDeleteMessage: (login: string) => `Пользователь «${login}» будет удалён без возможности восстановления.`,
+    confirmDeleteConfirm: 'Удалить',
+  },
 } as const;
 
 /**

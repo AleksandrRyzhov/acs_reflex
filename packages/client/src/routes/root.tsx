@@ -1,10 +1,11 @@
 import { Alert, AppShell, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
-import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
+import { Link, Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
+import { PermissionGate } from '../components/PermissionGate';
 import { notify } from '../lib/notify';
 import { useActivationStatus } from '../hooks/useActivationStatus';
 import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
@@ -121,6 +122,13 @@ function RootLayout() {
               <Text size="sm" c="dimmed">
                 {status.data.organization}
               </Text>
+            )}
+            {isAuthenticated && (
+              <PermissionGate permission="users.view">
+                <UnstyledButton component={Link} to="/users">
+                  <Text size="sm">{UI_MESSAGES.users.navLink}</Text>
+                </UnstyledButton>
+              </PermissionGate>
             )}
             {isAuthenticated && <UserMenu displayName={currentUser.data.displayName} />}
           </Group>

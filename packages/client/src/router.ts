@@ -5,6 +5,7 @@ import { loginRoute } from './routes/login';
 import { rootRoute } from './routes/root';
 import { sessionsRoute } from './routes/sessions';
 import { setupRoute } from './routes/setup';
+import { usersRoute } from './routes/users';
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -12,6 +13,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
   sessionsRoute,
+  usersRoute,
 ]);
 
 export const router = createRouter({ routeTree });

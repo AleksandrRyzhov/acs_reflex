@@ -52,7 +52,7 @@
 - [x] 29. **[UI]** [Отдача прав клиенту, PermissionGate](steps/029-permissions-to-client.md)
 - [x] 30. [CRUD пользователей, проверка подмножества прав](steps/030-users-crud.md)
 - [x] 31. [Защита главного администратора (6 инвариантов)](steps/031-superadmin-protection.md)
-- [ ] 32. **[UI]** [Управление пользователями](steps/032-users-ui.md)
+- [x] 32. **[UI]** [Управление пользователями](steps/032-users-ui.md)
 
 ## Фаза E. События и SSE
 
