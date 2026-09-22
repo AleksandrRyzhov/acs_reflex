@@ -70,11 +70,11 @@
 
 ## Фаза F. Справочники
 
-- [ ] 44. [Devices: модель-заглушка и CRUD](steps/044-devices-crud.md)
+- [ ] 44. [Devices: CRUD + общая тестовая инфраструктура](steps/044-devices-crud.md)
 - [ ] 45. **[UI]** [Экран устройств — эталон UX](steps/045-devices-ui.md)
 - [ ] 46. **[UI]** [Positions: модель, CRUD, экран](steps/046-positions.md)
 - [ ] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)
-- [ ] 48. [Departments: дерево и счётчики](steps/048-departments-tree.md)
+- [ ] 48. [Departments: дерево (CTE) и число вложенных](steps/048-departments-tree.md) — число сотрудников появится на шагах 58 и 60
 - [ ] 49. [Departments: перемещение с проверкой циклов](steps/049-departments-move.md)
 - [ ] 50. **[UI]** [Дерево с drag&drop](steps/050-departments-tree-ui.md)
 - [ ] 51. [Schedules: модель и CRUD](steps/051-schedules-crud.md)
@@ -86,17 +86,17 @@
 
 ## Фаза G. Персоны
 
-- [ ] 57. [Persona: модель и миграция](steps/057-persona-model.md)
+- [ ] 57. [Persona: модель, срок доступа, миграция](steps/057-persona-model.md)
 - [ ] 58. [Persona: CRUD и soft-delete](steps/058-persona-crud.md)
 - [ ] 59. [Persona: поиск, пагинация, сортировка](steps/059-persona-list-query.md)
-- [ ] 60. **[UI]** [Список персон](steps/060-personas-list-ui.md)
+- [ ] 60. **[UI]** [Список персон + число сотрудников в дереве](steps/060-personas-list-ui.md)
 - [ ] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
 - [ ] 62. **[UI]** [Форма персоны](steps/062-persona-form-ui.md)
-- [ ] 63. [Фильтры с отрицанием](steps/063-persona-filters.md)
+- [ ] 63. [Фильтры с отрицанием и по сроку доступа](steps/063-persona-filters.md)
 - [ ] 64. **[UI]** [Панель фильтров](steps/064-persona-filters-ui.md)
 - [ ] 65. [Карты доступа: слоты и уникальность](steps/065-persona-cards.md)
 - [ ] 66. [Автономера: нормализация](steps/066-persona-plates.md)
-- [ ] 67. [Пин-код: хэш и HMAC-lookup](steps/067-persona-pin.md)
+- [ ] 67. [Пин-код: шифрование и HMAC-lookup](steps/067-persona-pin.md)
 - [ ] 68. [Фото: валидация и хранение](steps/068-persona-photo.md)
 - [ ] 69. **[UI]** [Идентификаторы в карточке](steps/069-persona-identifiers-ui.md)
 - [ ] 70. **[UI]** [Карточка персоны](steps/070-persona-card-ui.md)
@@ -114,9 +114,11 @@
 
 ## Фаза I. Завершение этапа
 
+Что обязаны сделать шаги 81–84 по итогам фаз F–G — [README, «Обязательства фазы I»](README.md#обязательства-фазы-i-production).
+
 - [ ] 79. Матричный тест прав
 - [ ] 80. Полный прогон тестов целостности
-- [ ] 81. Health-check и graceful shutdown
-- [ ] 82. nginx и production-сборка
-- [ ] 83. Бэкап и восстановление
-- [ ] 84. Документация развёртывания и ADR
+- [ ] 81. Health-check (диск, ключ пин-кодов, часы) и graceful shutdown
+- [ ] 82. nginx, production-сборка, секреты и часовой пояс устройства
+- [ ] 83. Бэкап и восстановление: БД + фото + секреты
+- [ ] 84. Документация развёртывания, обновление ПО, синхронизация времени

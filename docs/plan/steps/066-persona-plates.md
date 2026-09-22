@@ -74,7 +74,7 @@ CHECK: `slot BETWEEN 1 AND 5` и `number ~ '^[A-Z0-9]{3,12}$'`. Констант
 - эндпоинты `POST /personas/:id/plates { number }` и `DELETE /personas/:id/plates/:plateId`, право `personas.update`;
 - код `persona.plateTaken`: шаблон `Автономер {plateNo} уже закреплён — владелец: {fio}`, в `params` — `plateNo` (**нормализованный**), `fio` и `personaId`, плюс `fieldErrors.number`;
 - код `persona.plateLimit`: шаблон `Не больше {max} автономеров на сотрудника`;
-- новые шаблоны событий: `{fio}: закреплён автономер {plateNo}` и `{fio}: откреплён автономер {plateNo}`. Здесь `plateNo` — исходная форма, как её ввели;
+- события `persona.plateAssigned` / `persona.plateRevoked` — шаблоны уже исправлены на шаге 57 (`{fio}: закреплён автономер {plateNo}`). В `plateNo` события клади исходную форму, как её ввели;
 - при мягком удалении сотрудника номера отзываются с событиями — так же, как карты;
 - в деталях сотрудника: `plates: Array<{ id, number, originalNumber, createdAt }>`; в списке: `plateNumbers: string[]` (нормализованные);
 - поиск в списке: если `normalizePlateNumber(q)` не `null`, добавь через `OR` условие `plates: { some: { number: { contains: <нормализованный> } } }`.

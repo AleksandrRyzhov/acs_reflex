@@ -28,7 +28,7 @@
 
 ```ts
 export const PERSONA_PAGE_SIZES = [25, 50, 100] as const;
-export const personaSortSchema = z.enum(['fio', 'personnelNumber', 'department', 'position', 'accessGroup', 'createdAt']);
+export const personaSortSchema = z.enum(['fio', 'personnelNumber', 'department', 'position', 'accessGroup', 'validUntil', 'createdAt']);
 
 export const personaListQuerySchema = z.object({
   q: z.string().trim().max(100).optional().transform((v) => v || undefined),
@@ -44,7 +44,7 @@ export const personaListQuerySchema = z.object({
 Типы ответа:
 
 - `PersonaListPage { items: PersonaListItem[]; total: number; page: number; pageSize: number }`;
-- `PersonaListItem { id, fio, personnelNumber, department: { id, name }, position: { id, name } | null, accessGroup: { id, name }, phone, createdAt }`.
+- `PersonaListItem { id, fio, personnelNumber, department: { id, name }, position: { id, name } | null, accessGroup: { id, name }, phone, validFrom, validUntil, createdAt }` — даты срока строками `ГГГГ-ММ-ДД` или `null`, через `fromDbDate` (шаг 58). Статус срока сервер не отдаёт: клиент вычисляет его сам функцией `validityStatus` — так он не устаревает в открытой вкладке после полуночи.
 
 ### 2. Поиск
 
@@ -66,6 +66,7 @@ export const personaListQuerySchema = z.object({
 | `department` | `department.name`, `searchName`, `id` |
 | `position` | `position.name`, `searchName`, `id` |
 | `accessGroup` | `accessGroup.name`, `searchName`, `id` |
+| `validUntil` | `validUntil` (`nulls: 'last'`), `searchName`, `id` — «у кого срок кончается раньше» |
 | `createdAt` | `createdAt`, `id` |
 
 Направление `order` применяется к первому полю строки таблицы.
@@ -86,7 +87,7 @@ export const personaListQuerySchema = z.object({
 
 - Пагинация: `total` верен, страницы не пересекаются и вместе покрывают всех сотрудников.
 - **«страницы не пересекаются при равных значениях сортировки»**: 30 сотрудников в одном подразделении, сортировка `department`, размер страницы 25. Объединение двух страниц — 30 уникальных id.
-- Каждая колонка сортировки — в обе стороны. При `position asc` сотрудники без должности — в конце.
+- Каждая колонка сортировки — в обе стороны. При `position asc` сотрудники без должности — в конце; при `validUntil` в обе стороны бессрочные — в конце.
 - Поиск: по части фамилии; по «Иван Иванов» (слова в другом порядке); без учёта регистра; «Федоров» находит «Фёдоров»; по табельному номеру; `%` не находит всех.
 - Удалённые не попадают ни в `items`, ни в `total`.
 - `sort=password` → 400; `pageSize=7` → 400; `page=0` → 400.

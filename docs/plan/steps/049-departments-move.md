@@ -8,7 +8,7 @@
 
 ## Контекст
 
-- Шаг 47: формат `path` (`descendantsPathPrefix`, `depthFromPath`), advisory-блокировка `DEPARTMENTS_TREE_LOCK_KEY`, коды `department.nameTaken` и `department.parentNotFound`.
+- Шаг 47: формат `path` (`descendantsPathPrefix`, `depthFromPath`), advisory-блокировка `ADVISORY_LOCKS.departmentsTree` (`common/database/advisory-locks.ts`), коды `department.nameTaken` и `department.parentNotFound`.
 - Шаг 48: `findSubtreeIds`, `findAncestorIds`, тестовый хелпер `assertTreeConsistent`.
 - [README](../README.md#дерево-подразделений): «при drag&drop это один UPDATE поддерева вместо сотен строк closure table».
 
