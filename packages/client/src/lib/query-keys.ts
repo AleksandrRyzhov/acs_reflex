@@ -13,4 +13,8 @@ export const queryKeys = {
   },
   currentUser: ['auth', 'currentUser'] as const,
   activationStatus: ['activation', 'status'] as const,
+  journal: {
+    /** Первая страница журнала — единственная, которую SSE вправе инвалидировать (см. invalidation-map.ts). */
+    firstPage: ['journal'] as const,
+  },
 } as const;

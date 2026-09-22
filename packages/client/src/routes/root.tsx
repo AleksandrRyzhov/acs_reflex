@@ -132,6 +132,13 @@ function RootLayout() {
                 </UnstyledButton>
               </PermissionGate>
             )}
+            {isAuthenticated && (
+              <PermissionGate permission="journal.view">
+                <UnstyledButton component={Link} to="/journal">
+                  <Text size="sm">{UI_MESSAGES.journal.navLink}</Text>
+                </UnstyledButton>
+              </PermissionGate>
+            )}
             {isAuthenticated && <UserMenu displayName={currentUser.data.displayName} />}
           </Group>
         </Group>

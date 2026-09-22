@@ -1,4 +1,4 @@
-import type { EventType } from '@reflex/shared';
+import { ALL_EVENT_TYPES, type EventType } from '@reflex/shared';
 import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
 
@@ -32,3 +32,16 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
 export function invalidationKeysFor(type: EventType): readonly QueryKey[] {
   return SSE_INVALIDATION_MAP[type] ?? [];
 }
+
+/**
+ * Любое видимое в журнале событие помечает его первую страницу
+ * устаревшей (шаг 43) — журнал не ведёт отдельный список типов-триггеров,
+ * это был бы третий источник правды рядом с EVENT_CATALOG.
+ *
+ * Только `sse.resyncRequired`/`sse.heartbeat` исключены: они не пишутся
+ * в events (см. комментарий к ним в events/catalog.ts) и в журнале
+ * появиться не могут.
+ */
+export const JOURNAL_TRIGGER_TYPES: readonly EventType[] = ALL_EVENT_TYPES.filter(
+  (type) => type !== 'sse.resyncRequired' && type !== 'sse.heartbeat',
+);

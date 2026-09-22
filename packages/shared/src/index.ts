@@ -15,6 +15,7 @@ export * from './messages/ui';
 export * from './permissions/catalog';
 export * from './schemas/activation';
 export * from './schemas/auth';
+export * from './schemas/journal';
 export * from './schemas/organization';
 export * from './schemas/user';
 export { setupZodLocale } from './schemas/setup';

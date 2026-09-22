@@ -1,6 +1,7 @@
 import { createRouter } from '@tanstack/react-router';
 import { activationRoute } from './routes/activation';
 import { indexRoute } from './routes/index';
+import { journalRoute } from './routes/journal';
 import { loginRoute } from './routes/login';
 import { rootRoute } from './routes/root';
 import { sessionsRoute } from './routes/sessions';
@@ -14,6 +15,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   sessionsRoute,
   usersRoute,
+  journalRoute,
 ]);
 
 export const router = createRouter({ routeTree });

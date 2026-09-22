@@ -136,6 +136,28 @@ export const UI_MESSAGES = {
     confirmDeleteMessage: (login: string) => `Пользователь «${login}» будет удалён без возможности восстановления.`,
     confirmDeleteConfirm: 'Удалить',
   },
+
+  /** Журнал событий (шаг 43). */
+  journal: {
+    title: 'Журнал событий',
+    navLink: 'Журнал',
+    columnTime: 'Время',
+    columnType: 'Событие',
+    columnActor: 'Кто',
+    columnSummary: 'Описание',
+    empty: 'Событий за выбранный период нет',
+    loadMore: 'Показать ещё',
+    systemActor: 'Система',
+    /** Фильтры над таблицей. */
+    filterFrom: 'С',
+    filterTo: 'По',
+    filterTypes: 'Тип события',
+    filterTypesPlaceholder: 'Все доступные типы',
+    filterSearch: 'Поиск по описанию',
+    filterSearchPlaceholder: 'Текст в описании события',
+    /** Кнопка подгрузки новых событий, пришедших по SSE, пока открыт журнал. */
+    newEventsAvailable: (count: number) => `Новых событий: ${count} — показать`,
+  },
 } as const;
 
 /**
