@@ -2,7 +2,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { DomainEventsService } from './domain-events.service';
+import type { OutboxPoker } from './outbox-poker';
 import { withDomainEvents } from './with-domain-events';
+
+function fakeOutbox(): OutboxPoker & { calls: number } {
+  return {
+    calls: 0,
+    poke() {
+      this.calls += 1;
+    },
+  };
+}
 
 /**
  * Интеграционный тест: реальная БД, чтобы проверить настоящий откат
@@ -31,8 +41,9 @@ describe('withDomainEvents', () => {
     events = new DomainEventsService();
     const received: string[] = [];
     events.on('user.permissionsChanged', ({ userId }) => received.push(userId));
+    const outbox = fakeOutbox();
 
-    const attempt = withDomainEvents(prisma as never, events, async (tx) => {
+    const attempt = withDomainEvents(prisma as never, events, outbox, async (tx) => {
       await tx.user.create({
         data: {
           login: `rollback-${Date.now()}`,
@@ -61,8 +72,9 @@ describe('withDomainEvents', () => {
       calls += 1;
       emittedUserId = userId;
     });
+    const outbox = fakeOutbox();
 
-    const result = await withDomainEvents(prisma as never, events, async (tx) => {
+    const result = await withDomainEvents(prisma as never, events, outbox, async (tx) => {
       const user = await tx.user.create({
         data: {
           login: `commit-${Date.now()}`,
@@ -84,5 +96,56 @@ describe('withDomainEvents', () => {
     // до коммита, строки здесь ещё не было бы видно (изоляция транзакций).
     const visible = await prisma.user.findUnique({ where: { id: result.id } });
     expect(visible?.id).toBe(result.id);
+  });
+
+  it('poke() вызывается после успешного коммита', async () => {
+    events = new DomainEventsService();
+    const outbox = fakeOutbox();
+
+    await withDomainEvents(prisma as never, events, outbox, async (tx) => {
+      await tx.user.create({
+        data: {
+          login: `poke-commit-${Date.now()}`,
+          passwordHash: 'x',
+          displayName: 'Пробуждение',
+          isActive: true,
+        },
+      });
+      return { result: undefined };
+    });
+
+    expect(outbox.calls).toBe(1);
+  });
+
+  it('poke() не вызывается при откате транзакции', async () => {
+    events = new DomainEventsService();
+    const outbox = fakeOutbox();
+
+    await expect(async () => {
+      await withDomainEvents(prisma as never, events, outbox, async () => {
+        throw new Error('имитация сбоя бизнес-операции');
+      });
+    }).toThrow();
+
+    expect(outbox.calls).toBe(0);
+  });
+
+  it('poke() вызывается безусловно, даже без доменных событий', async () => {
+    events = new DomainEventsService();
+    const outbox = fakeOutbox();
+
+    await withDomainEvents(prisma as never, events, outbox, async (tx) => {
+      await tx.user.create({
+        data: {
+          login: `poke-no-events-${Date.now()}`,
+          passwordHash: 'x',
+          displayName: 'Без доменных событий',
+          isActive: true,
+        },
+      });
+      return { result: undefined };
+    });
+
+    expect(outbox.calls).toBe(1);
   });
 });

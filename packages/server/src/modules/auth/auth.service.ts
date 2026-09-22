@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AppException, isAppException, type SessionInfo } from '@reflex/shared';
 import type { Session, User } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
+import { DomainEventsService } from '../../common/events/domain-events.service';
+import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
+import { withDomainEvents } from '../../common/events/with-domain-events';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -37,6 +40,8 @@ export class AuthService {
     private readonly sessionCache: SessionCacheService,
     private readonly rateLimit: RateLimitService,
     private readonly audit: AuditWriter,
+    private readonly domainEvents: DomainEventsService,
+    @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
 
   async login(login: string, password: string, context: LoginContext = {}): Promise<LoginResult> {
@@ -67,7 +72,7 @@ export class AuthService {
       const sessionToken = randomUUID();
       const csrfToken = randomUUID();
 
-      await this.prisma.$transaction(async (tx) => {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         await tx.session.create({
           data: {
             userId: user.id,
@@ -86,6 +91,8 @@ export class AuthService {
           target: { user: { id: user.id, login: user.login } },
           params: { login: user.login },
         });
+
+        return { result: undefined };
       });
 
       // Успешный вход — попытка засчитывается последней, после создания
@@ -134,26 +141,28 @@ export class AuthService {
     // существует — он идёт как target (по нему смотрят в журнале
     // «кого пытались взломать»), но не как actor.
     if (attemptsBefore === 0) {
-      await this.prisma.$transaction((tx) =>
-        this.audit.write(tx, {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        await this.audit.write(tx, {
           type: 'auth.loginFailed',
           actor: null,
           context,
           target: foundUser ? { user: foundUser } : undefined,
           params: { login },
-        }),
-      );
+        });
+        return { result: undefined };
+      });
     }
 
     if (this.rateLimit.isJustBlocked(context.ipAddress)) {
-      await this.prisma.$transaction((tx) =>
-        this.audit.write(tx, {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        await this.audit.write(tx, {
           type: 'auth.tooManyAttempts',
           actor: null,
           context,
           params: { ipAddress: context.ipAddress ?? '' },
-        }),
-      );
+        });
+        return { result: undefined };
+      });
     }
   }
 
@@ -162,7 +171,7 @@ export class AuthService {
     // строки в БД: ищем по хэшу, как и при проверке сессии.
     const tokenHash = hashToken(sessionId);
 
-    await this.prisma.$transaction(async (tx) => {
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       await tx.session.deleteMany({ where: { tokenHash } });
       await this.audit.write(tx, {
         type: 'auth.logout',
@@ -170,6 +179,7 @@ export class AuthService {
         target: { user: { id: actor.id, login: actor.login } },
         params: { login: actor.login },
       });
+      return { result: undefined };
     });
 
     // Иначе SessionGuard ещё до 5 минут пускал бы по кэшу уже отозванный токен.
@@ -200,7 +210,7 @@ export class AuthService {
       throw new AppException('auth.sessionNotOwned');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       await tx.session.delete({ where: { id: sessionId } });
       await this.audit.write(tx, {
         type: 'auth.sessionRevoked',
@@ -208,6 +218,7 @@ export class AuthService {
         target: { user: { id: actor.id, login: actor.login } },
         params: { login: actor.login },
       });
+      return { result: undefined };
     });
 
     this.sessionCache.invalidateCache(session.tokenHash);

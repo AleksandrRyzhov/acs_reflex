@@ -80,4 +80,94 @@ describe('SseHub', () => {
     expect(end).toHaveBeenCalledTimes(2);
     expect(hub.count()).toBe(0);
   });
+
+  it('broadcast отправляет сообщение только соединениям с нужным правом', () => {
+    const hub = new SseHub();
+    const write = mock(() => true);
+    const withPermission = fakeConnection({
+      permissions: new Set(['users.view']),
+      response: { write } as unknown as Response,
+    });
+    const withoutPermission = fakeConnection({
+      permissions: new Set(),
+      response: { write } as unknown as Response,
+    });
+    hub.register(withPermission);
+    hub.register(withoutPermission);
+
+    hub.broadcast({ id: '1', type: 'user.created', entityIds: { userId: 'u1' } });
+
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('broadcast формирует SSE-кадр с id, event и data', () => {
+    const hub = new SseHub();
+    const write = mock((_chunk: string) => true);
+    hub.register(
+      fakeConnection({ permissions: new Set(['users.view']), response: { write } as unknown as Response }),
+    );
+
+    hub.broadcast({ id: '42', type: 'user.created', entityIds: { userId: 'u1' } });
+
+    const payload = write.mock.calls[0]?.[0];
+    expect(payload).toContain('id: 42');
+    expect(payload).toContain('event: user.created');
+    expect(payload).toContain('"userId":"u1"');
+  });
+
+  it('broadcast без подключений не бросает исключение', () => {
+    const hub = new SseHub();
+    expect(() => hub.broadcast({ id: '1', type: 'user.created', entityIds: {} })).not.toThrow();
+  });
+
+  it('падение записи в одно соединение не прерывает рассылку остальным', () => {
+    const hub = new SseHub();
+    const failing = fakeConnection({
+      permissions: new Set(['users.view']),
+      response: {
+        write: () => {
+          throw new Error('сокет разорван');
+        },
+      } as unknown as Response,
+    });
+    const ok = mock(() => true);
+    const healthy = fakeConnection({
+      permissions: new Set(['users.view']),
+      response: { write: ok } as unknown as Response,
+    });
+    hub.register(failing);
+    hub.register(healthy);
+
+    expect(() =>
+      hub.broadcast({ id: '1', type: 'user.created', entityIds: {} }),
+    ).not.toThrow();
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+
+  it('connectionsOf возвращает соединения только указанного пользователя', () => {
+    const hub = new SseHub();
+    const connection = fakeConnection({ userId: 'user-1' });
+    hub.register(connection);
+    hub.register(fakeConnection({ userId: 'user-2' }));
+
+    expect(hub.connectionsOf('user-1')).toEqual([connection]);
+    expect(hub.connectionsOf('unknown')).toEqual([]);
+  });
+
+  it('disconnect завершает ответ и убирает соединение из реестра', () => {
+    const hub = new SseHub();
+    const end = mock(() => undefined);
+    const connection = fakeConnection({ response: { end } as unknown as Response });
+    hub.register(connection);
+
+    hub.disconnect(connection.id);
+
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(hub.count()).toBe(0);
+  });
+
+  it('disconnect неизвестного id не бросает исключение', () => {
+    const hub = new SseHub();
+    expect(() => hub.disconnect('unknown')).not.toThrow();
+  });
 });

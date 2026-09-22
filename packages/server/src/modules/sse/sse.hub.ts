@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { AppException, type Permission } from '@reflex/shared';
+import { AppException, visibleEventTypes, type EventType, type Permission } from '@reflex/shared';
 import type { Response } from 'express';
 
 /** Одно активное подключение к общему потоку. */
@@ -10,6 +10,20 @@ export interface SseConnection {
   readonly permissions: ReadonlySet<Permission>;
   readonly response: Response;
   readonly connectedAt: Date;
+}
+
+/**
+ * Сообщение для рассылки клиентам.
+ *
+ * Только тип события и идентификаторы затронутых сущностей — клиент в ответ
+ * вызывает invalidateQueries (запрет на setQueryData в CLAUDE.md), содержимое
+ * записи ему не нужно. `id` — идентификатор записи `event_outbox`: на нём
+ * строится Last-Event-ID (шаг 40), закладывается уже сейчас.
+ */
+export interface OutboxMessage {
+  readonly id: string;
+  readonly type: EventType;
+  readonly entityIds: Readonly<Record<string, string>>;
 }
 
 /** Соединений с одного пользователя — несколько вкладок нормальны, сотня нет. */
@@ -55,11 +69,44 @@ export class SseHub implements OnModuleDestroy {
   }
 
   /**
-   * Рассылка события подключениям. Пока заглушка без фильтрации по правам
-   * и без реального содержимого — наполняется на шаге 39 (OutboxDispatcher).
+   * Рассылка сообщения всем подключениям, которым позволено видеть его тип
+   * (`visibleEventTypes` — тот же каталог прав, что и у журнала событий,
+   * шаг 34). Сбой записи в одно соединение не должен прерывать рассылку
+   * остальным: сеть у одного клиента не связана с остальными.
    */
-  broadcast(): void {
-    // Намеренно пусто до шага 39.
+  broadcast(message: OutboxMessage): void {
+    if (this.connections.size === 0) return;
+
+    const payload = `id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.entityIds)}\n\n`;
+
+    for (const connection of this.connections.values()) {
+      if (!visibleEventTypes(connection.permissions).includes(message.type)) continue;
+
+      try {
+        connection.response.write(payload);
+      } catch {
+        // Соединение уже мертво — 'close' на request его уберёт из реестра;
+        // рассылку остальным это падение прерывать не должно.
+      }
+    }
+  }
+
+  /** Соединения конкретного пользователя — нужны при отзыве прав (см. OutboxDispatcher). */
+  connectionsOf(userId: string): SseConnection[] {
+    return [...this.connections.values()].filter((connection) => connection.userId === userId);
+  }
+
+  /**
+   * Разрывает соединение: клиент получит конец потока и переподключится
+   * заново — уже с актуальными правами (SseController перечитывает их
+   * при каждом новом подключении). Используется при немедленном отзыве прав.
+   */
+  disconnect(id: string): void {
+    const connection = this.connections.get(id);
+    if (!connection) return;
+
+    connection.response.end();
+    this.connections.delete(id);
   }
 
   private countByUser(userId: string): number {

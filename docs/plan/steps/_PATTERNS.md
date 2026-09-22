@@ -115,7 +115,7 @@ async createWithPermissions(
 }
 
 // service — владеет транзакцией и границей аудита
-const user = await this.prisma.$transaction(async (tx) => {
+const user = await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
   const created = await this.repository.createWithPermissions(tx, data, dto.permissions, actor.id);
   await this.audit.write(tx, {
     type: 'user.created',
@@ -123,9 +123,17 @@ const user = await this.prisma.$transaction(async (tx) => {
     target: { user: { id: created.id, login: created.login } },
     params: { login: created.login },
   });
-  return created;
+  return { result: created };
 });
 ```
+
+**Транзакция с `audit.write` внутри открывается через `withDomainEvents`,
+а не через `prisma.$transaction` напрямую** — даже когда доменных событий нет
+(как в примере выше: возвращается только `result`). `withDomainEvents` — это
+единственная в проекте точка «после коммита»: там эмитятся доменные события
+и будится диспетчер SSE (`poke()`, шаг 39). Прямой `$transaction` с
+`audit.write` внутри событие запишет, но клиенты узнают о нём только со
+следующим тиком polling'а — до полусекунды спустя. См. [ADR-0006](../../adr/0006-poke-in-with-domain-events.md).
 
 `PrismaLike` (`PrismaService | TransactionClient`) — из
 [`database/transaction.types.ts`](../../../packages/server/src/database/transaction.types.ts).
@@ -237,6 +245,7 @@ e2e-тест, поднимающий Nest, вместо этого подмен�
 | Новые зависимости без согласования | Сначала искать во встроенном в Bun |
 | `prisma.persona.findMany` вне репозитория | Обойдёт фильтр мягко удалённых записей |
 | `$transaction` внутри метода репозитория | Аудит не сможет попасть в ту же транзакцию — см. «Транзакции и аудит» |
+| `prisma.$transaction` с `audit.write` внутри | Мимо `withDomainEvents` — SSE не получит `poke()`, событие доедет на полсекунды позже (ADR-0006) |
 | Эндпоинт без `@RequirePermissions` | Уронит матричный тест прав (шаг 79) |
 | Проверка лимитов через `COUNT` в коде | Гонки; лимит обеспечивается `slot` + CHECK + unique |
 | Запись логов в файл | Износ SD-карты; вывод собирает journald |

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   findExcessPermissions,
@@ -11,6 +11,7 @@ import {
 } from '@reflex/shared';
 import { Prisma, type User } from '../../../generated/prisma/client';
 import { DomainEventsService, type PendingDomainEvent } from '../../common/events/domain-events.service';
+import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
@@ -32,6 +33,7 @@ export class UsersService {
     private readonly sessionCache: SessionCacheService,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
+    @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
 
   async list(): Promise<UserListItem[]> {
@@ -60,7 +62,7 @@ export class UsersService {
     const passwordHash = await this.passwords.hash(dto.password);
 
     const user = await this.wrapUniqueViolation(dto.login, () =>
-      this.prisma.$transaction(async (tx) => {
+      withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         const created = await this.repository.createWithPermissions(
           tx,
           { login: dto.login, passwordHash, displayName: dto.displayName, isActive: dto.isActive },
@@ -75,7 +77,7 @@ export class UsersService {
           params: { login: created.login },
         });
 
-        return created;
+        return { result: created };
       }),
     );
 
@@ -107,7 +109,7 @@ export class UsersService {
     const deactivating = isActive === false;
 
     await this.wrapUniqueViolation(dto.login ?? existing.login, () =>
-      withDomainEvents(this.prisma, this.domainEvents, async (tx) => {
+      withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         const updated = await this.repository.updateWithPermissions(tx, id, rest, permissions);
         const pending: PendingDomainEvent[] = [];
 
@@ -165,7 +167,7 @@ export class UsersService {
     // Хэширование — до транзакции, см. комментарий в create().
     const passwordHash = await this.passwords.hash(dto.password);
 
-    const tokenHashes = await this.prisma.$transaction(async (tx) => {
+    const tokenHashes = await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       await this.repository.updatePasswordHash(tx, id, passwordHash);
       // Смена пароля обязана обесценить уже открытые сессии немедленно.
       const hashes = await this.repository.findSessionTokenHashes(tx, id);
@@ -180,7 +182,7 @@ export class UsersService {
         params: { login: existing.login },
       });
 
-      return hashes;
+      return { result: hashes };
     });
 
     // Смена пароля не эмитит доменное событие: шаг 37 просит подписчиков
@@ -202,7 +204,7 @@ export class UsersService {
       throw new AppException('permission.superadminProtected');
     }
 
-    await withDomainEvents(this.prisma, this.domainEvents, async (tx) => {
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       // Сессии закрываются до удаления пользователя: после физического
       // delete строки user уже нет, найти их по userId станет нельзя
       // (хотя каскад и так их удалит) — а инвалидация кэша сессий должна

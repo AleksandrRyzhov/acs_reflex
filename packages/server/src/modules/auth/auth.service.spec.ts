@@ -2,12 +2,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { isAppException } from '@reflex/shared';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
+import type { OutboxPoker } from '../../common/events/outbox-poker';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuditWriter } from '../audit/audit.writer';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
+
+/** poke() не тестируется здесь — своя проверка в with-domain-events.spec.ts и outbox.dispatcher.spec.ts. */
+const noopOutbox: OutboxPoker = { poke: () => undefined };
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -26,7 +30,15 @@ describe('AuthService', () => {
     prisma = database.prisma;
     const sessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     const rateLimit = new RateLimitService(prisma as never);
-    authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit, new AuditWriter());
+    authService = new AuthService(
+      prisma as never,
+      passwordService,
+      sessionCache,
+      rateLimit,
+      new AuditWriter(),
+      new DomainEventsService(),
+      noopOutbox,
+    );
   });
 
   afterAll(async () => {
@@ -150,6 +162,8 @@ describe('AuthService', () => {
       freshSessionCache,
       freshRateLimit,
       new AuditWriter(),
+      new DomainEventsService(),
+      noopOutbox,
     );
 
     // 6-я попытка (уже на новом экземпляре) должна упереться в блокировку,

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { isAppException, type CreateUserDto, type ErrorCode } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
+import type { OutboxPoker } from '../../common/events/outbox-poker';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
@@ -37,6 +38,7 @@ describe('UsersService', () => {
     permissionsService.onModuleInit();
     sessionCache.onModuleInit();
     const repository = new UsersRepository();
+    const outbox: OutboxPoker = { poke: () => undefined };
     usersService = new UsersService(
       prisma as never,
       repository,
@@ -45,6 +47,7 @@ describe('UsersService', () => {
       sessionCache,
       new AuditWriter(),
       domainEvents,
+      outbox,
     );
   });
 
