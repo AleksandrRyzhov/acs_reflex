@@ -202,6 +202,8 @@ await expect(async () => { await prisma.position.create({ data }); }).toThrow();
 
 **`localhost` в `DATABASE_URL`** может не резолвиться: Docker Desktop иногда пробрасывает порт только на IPv6. Используй `127.0.0.1`. Симптом — `P1001 Can't reach database server`, при том что контейнер `healthy`.
 
+**`bun run ui:check` на защищённом маршруте раньше зависал на 30 секунд и падал по таймауту** (симптом: `TimeoutError: goto: Timeout 30000ms exceeded`, `waiting until "networkidle"`). Причина: после входа страница держит открытым SSE-соединение (`EventSource` к `/api/sse`), и сеть никогда не «затихает» — `waitUntil: 'networkidle'` в принципе недостижим на любом экране за `PermissionGate`. Исправлено в шаге 45: после навигации на маршрут скрипт ждёт `waitUntil: 'load'` + короткую фиксированную паузу вместо честного ожидания простоя. Если `ui:check` снова начнёт зависать на 30 с — ищи в другом месте `networkidle` рядом с залогиненной страницей, не в `--route`.
+
 **Опции декораторов в корневом `tsconfig.json`** нельзя удалять. Bun ищет tsconfig относительно текущего каталога, и без них запуск сервера из корня репозитория падает с `TypeError: undefined is not an object (evaluating 'descriptor.value')`. См. `docs/adr/0002`.
 
 **Том Postgres 18** монтируется в `/var/lib/postgresql`, а **не** в `/var/lib/postgresql/data` как в 17 и раньше. Иначе контейнер перезапускается по кругу. См. `docs/adr/0004`.

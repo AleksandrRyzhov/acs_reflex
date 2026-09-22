@@ -128,10 +128,13 @@ try {
   }
   signedIn = true;
 
+  // 'networkidle' здесь недостижим: после входа страница держит открытым
+  // SSE-соединение (EventSource к /api/sse), и сеть никогда не затихает.
+  // 'load' + короткая пауза на дорендер вместо честного ожидания простоя.
   if (route !== '/') {
-    await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE_URL}${route}`, { waitUntil: 'load' });
   }
-  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(500);
 
   await page.screenshot({ path: outPath, fullPage: true });
 
