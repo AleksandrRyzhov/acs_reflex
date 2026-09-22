@@ -10,6 +10,7 @@ interface DepartmentItemBody {
   path: string;
   depth: number;
   sortOrder: number;
+  childCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,7 +126,7 @@ describe('DepartmentsController (e2e)', () => {
     });
     expect(created.status).toBe(201);
     expect(Object.keys(created.body).sort()).toEqual(
-      ['id', 'name', 'parentId', 'path', 'depth', 'sortOrder', 'createdAt', 'updatedAt'].sort(),
+      ['id', 'name', 'parentId', 'path', 'depth', 'sortOrder', 'childCount', 'createdAt', 'updatedAt'].sort(),
     );
 
     const newName = `Изменено-${Date.now()}`;

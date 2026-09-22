@@ -27,6 +27,8 @@ export interface DepartmentItem {
   path: string;
   depth: number;
   sortOrder: number;
+  /** Число прямых детей. Число сотрудников считает модуль персон (шаги 58, 60). */
+  childCount: number;
   createdAt: string;
   updatedAt: string;
 }

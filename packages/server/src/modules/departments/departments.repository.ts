@@ -49,4 +49,67 @@ export class DepartmentsRepository {
   async deleteById(db: PrismaLike, id: string): Promise<void> {
     await db.department.delete({ where: { id } });
   }
+
+  /**
+   * id узла и всех его потомков — рекурсивный CTE, источник истины `parentId`.
+   *
+   * `UNION`, а не `UNION ALL`: если дерево повреждено и содержит цикл
+   * `A → B → A` (CHECK в БД ловит только прямое самородительство `A → A`),
+   * `UNION ALL` уйдёт в бесконечную рекурсию и повесит запрос. `UNION`
+   * отбрасывает повторные строки, и рекурсия обязана завершиться —
+   * узлов в базе конечное число.
+   */
+  async findSubtreeIds(db: PrismaLike, rootId: string): Promise<string[]> {
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE subtree AS (
+        SELECT id, parent_id FROM departments WHERE id = ${rootId}::uuid
+        UNION
+        SELECT d.id, d.parent_id FROM departments d JOIN subtree s ON d.parent_id = s.id
+      )
+      SELECT id FROM subtree
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /** То же для нескольких корней сразу, без дублей (фильтры «включая вложенные», шаг 63). */
+  async findSubtreeIdsMany(db: PrismaLike, rootIds: readonly string[]): Promise<string[]> {
+    if (rootIds.length === 0) return [];
+
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE subtree AS (
+        SELECT id, parent_id FROM departments WHERE id = ANY(${rootIds}::uuid[])
+        UNION
+        SELECT d.id, d.parent_id FROM departments d JOIN subtree s ON d.parent_id = s.id
+      )
+      SELECT DISTINCT id FROM subtree
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /** id предков от родителя до корня, без самого узла. Тот же приём UNION против циклов. */
+  async findAncestorIds(db: PrismaLike, id: string): Promise<string[]> {
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE ancestors AS (
+        SELECT parent_id AS id FROM departments WHERE id = ${id}::uuid
+        UNION
+        SELECT d.parent_id AS id FROM departments d JOIN ancestors a ON d.id = a.id
+      )
+      SELECT id FROM ancestors WHERE id IS NOT NULL
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /** childCount для всех узлов одним запросом — не по одному на узел. */
+  async countChildrenByParent(db: PrismaLike): Promise<Map<string, number>> {
+    const rows = await db.department.groupBy({
+      by: ['parentId'],
+      _count: { _all: true },
+    });
+
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.parentId !== null) counts.set(row.parentId, row._count._all);
+    }
+    return counts;
+  }
 }

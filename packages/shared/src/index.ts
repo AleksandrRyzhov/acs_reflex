@@ -8,6 +8,7 @@
 /** Версия контракта между клиентом и сервером. */
 export const CONTRACT_VERSION = '1' as const;
 
+export * from './departments/tree';
 export * from './errors';
 export * from './events/catalog';
 export * from './events/sse-timing';

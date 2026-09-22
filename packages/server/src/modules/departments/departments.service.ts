@@ -30,13 +30,15 @@ export class DepartmentsService {
 
   async list(): Promise<DepartmentItem[]> {
     const departments = await this.repository.findAll(this.prisma);
-    return departments.map(toDepartmentItem);
+    const childCounts = await this.repository.countChildrenByParent(this.prisma);
+    return departments.map((department) => toDepartmentItem(department, childCounts.get(department.id) ?? 0));
   }
 
   async get(id: string): Promise<DepartmentItem> {
     const department = await this.repository.findById(this.prisma, id);
     if (!department) throw new AppException('common.notFound');
-    return toDepartmentItem(department);
+    const childCount = await this.repository.countChildren(this.prisma, id);
+    return toDepartmentItem(department, childCount);
   }
 
   async create(dto: CreateDepartmentDto, actor: User): Promise<DepartmentItem> {
@@ -78,7 +80,8 @@ export class DepartmentsService {
     if (existing.name === dto.name) {
       // Без изменений — без записи в БД и без события: лишняя запись
       // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
-      return toDepartmentItem(existing);
+      const childCount = await this.repository.countChildren(this.prisma, id);
+      return toDepartmentItem(existing, childCount);
     }
 
     await this.wrapUniqueViolation(dto.name, () =>
@@ -174,7 +177,7 @@ export class DepartmentsService {
   }
 }
 
-function toDepartmentItem(department: Department): DepartmentItem {
+function toDepartmentItem(department: Department, childCount: number): DepartmentItem {
   return {
     id: department.id,
     name: department.name,
@@ -182,6 +185,7 @@ function toDepartmentItem(department: Department): DepartmentItem {
     path: department.path,
     depth: department.depth,
     sortOrder: department.sortOrder,
+    childCount,
     createdAt: department.createdAt.toISOString(),
     updatedAt: department.updatedAt.toISOString(),
   };
