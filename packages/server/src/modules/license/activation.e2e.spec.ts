@@ -8,6 +8,7 @@ import { type ActivationStatus, type ErrorResponse, setupZodLocale } from '@refl
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { LicenseService } from './license.service';
 import { signLicense, type LicensePayload } from './license.format';
 
@@ -56,8 +57,14 @@ describe('Активация системы (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let baseUrl: string;
+  let database: E2eDatabase;
 
   beforeAll(async () => {
+    // Своя схема Postgres: этот файл чистит лицензию и пользователей
+    // перед каждым тестом, и в общей схеме это сносило бы данные
+    // остальных e2e-файлов.
+    database = await createE2eDatabase('activation');
+
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [GuardProbeController],
@@ -72,7 +79,7 @@ describe('Активация системы (e2e)', () => {
           readonly nodeEnv = 'test';
           readonly isProduction = false;
           readonly isTest = true;
-          readonly databaseUrl = process.env.DATABASE_URL ?? '';
+          readonly databaseUrl = database.databaseUrl;
           readonly port = 0;
           readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
         })(),
@@ -89,8 +96,8 @@ describe('Активация системы (e2e)', () => {
   });
 
   afterAll(async () => {
-    await cleanup();
     await app?.close();
+    await database?.drop();
   });
 
   beforeEach(async () => {

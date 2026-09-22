@@ -82,6 +82,73 @@ const create = useMutation({
 
 Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../../../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
 
+## Транзакции и аудит
+
+Аудит пишется `AuditWriter` внутри той же транзакции, что и бизнес-операция
+(шаг 35). Отсюда следует правило о том, кто транзакцию открывает.
+
+**Транзакцию открывает сервис, а не репозиторий.** Границу транзакции задаёт
+бизнес-операция («создать оператора с правами и записать событие»), а её знает
+только сервис. Репозиторий, открывающий `$transaction` внутри себя, делает свою
+транзакцию недоступной снаружи: `AuditWriter` получить тот же `tx` уже не может,
+и событие уезжает в отдельную транзакцию — то самое состояние «операция прошла,
+события нет», ради исключения которого шаг 35 и сделан.
+
+Методы репозитория принимают `PrismaLike` первым параметром и никогда не берут
+клиент из `this.prisma`:
+
+```ts
+// repository — без $transaction внутри
+async createWithPermissions(
+  db: PrismaLike,
+  data: { login: string; passwordHash: string; displayName: string; isActive: boolean },
+  permissions: readonly Permission[],
+  createdById: string | null,
+): Promise<User> {
+  const user = await db.user.create({ data: { ...data, createdById } });
+  if (permissions.length > 0) {
+    await db.userPermission.createMany({
+      data: permissions.map((permission) => ({ userId: user.id, permission })),
+    });
+  }
+  return user;
+}
+
+// service — владеет транзакцией и границей аудита
+const user = await this.prisma.$transaction(async (tx) => {
+  const created = await this.repository.createWithPermissions(tx, data, dto.permissions, actor.id);
+  await this.audit.write(tx, {
+    type: 'user.created',
+    actor: toAuditActor(actor),
+    target: { user: { id: created.id, login: created.login } },
+    params: { login: created.login },
+  });
+  return created;
+});
+```
+
+`PrismaLike` (`PrismaService | TransactionClient`) — из
+[`database/transaction.types.ts`](../../../packages/server/src/database/transaction.types.ts).
+Параметр обязателен и для однозапросных методов (`findById`, `deleteById`): звать
+их и внутри транзакции, и снаружи приходится одинаково часто, а необязательный
+`db?` даёт молчаливый промах — забыли передать `tx`, чтение ушло мимо
+транзакции и не увидело её изменений. Чтение вне транзакции вызывается явно:
+`this.repository.findById(this.prisma, id)`.
+
+Так уже устроен [`LicenseService.activate(key, tx)`](../../../packages/server/src/modules/license/license.service.ts),
+вызываемый из транзакции [`ActivationService`](../../../packages/server/src/modules/license/activation.service.ts).
+
+Три следствия, о которые легко споткнуться:
+
+1. **Внутри транзакции — только БД.** Хэширование пароля (`Bun.password` — сотни
+   миллисекунд), вычисление HWID, HTTP-вызовы считаются до `$transaction`:
+   соединений в пуле немного, а на Pi они дороги.
+2. **Инвалидация кэшей и доменные события — после коммита**, за пределами
+   колбэка `$transaction`. Сброшенный кэш при откате транзакции — рассинхрон;
+   доменное событие при откате — сообщение о том, чего не случилось.
+3. **Перехват `P2002` — вокруг всей транзакции**, а не вокруг вызова
+   репозитория: нарушение уникального индекса может всплыть на коммите.
+
 ## Тексты интерфейса
 
 Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../../../packages/shared/src/messages/ui.ts), секцией на экран:
@@ -128,6 +195,38 @@ await expect(async () => {
 
 Каждое правило целостности из плана — отдельный именованный тест.
 
+### Тест с базой — своя схема, а не `public`
+
+`bun run test` запускает файлы в 4 потока. Файл, который чистит за собой
+(`user.deleteMany()` в `afterEach`) в общей схеме, снёс бы данные соседнего —
+а лицензия (`license.id = 1`) и суперадмин в проекте вообще существуют
+в единственном экземпляре и делиться не могут.
+
+Поэтому каждый файл с БД берёт себе отдельную схему Postgres
+([`testing/e2e-database.ts`](../../../packages/server/src/testing/e2e-database.ts)).
+Интеграционный тест, поднимающий `PrismaClient` сам:
+
+```ts
+let database: IsolatedPrisma;
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  database = await createIsolatedPrisma('users-service');
+  prisma = database.prisma;
+});
+
+afterAll(async () => {
+  await database.close();   // отключает клиент и удаляет схему
+});
+```
+
+e2e-тест, поднимающий Nest, вместо этого подменяет `databaseUrl`
+в `AppConfigService` на `database.databaseUrl` — образец:
+[`auth.controller.e2e.spec.ts`](../../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts).
+
+Схема живёт ровно один файл, поэтому активация внутри него всегда проходит
+с чистого листа: ветвлений «а вдруг лицензию уже занял сосед» быть не должно.
+
 ## Что запрещено
 
 | Запрет | Почему |
@@ -137,6 +236,7 @@ await expect(async () => {
 | Русские строки в компонентах и сервисах | Тексты живут в `shared/src/messages/ui.ts` — см. «Тексты интерфейса» выше |
 | Новые зависимости без согласования | Сначала искать во встроенном в Bun |
 | `prisma.persona.findMany` вне репозитория | Обойдёт фильтр мягко удалённых записей |
+| `$transaction` внутри метода репозитория | Аудит не сможет попасть в ту же транзакцию — см. «Транзакции и аудит» |
 | Эндпоинт без `@RequirePermissions` | Уронит матричный тест прав (шаг 79) |
 | Проверка лимитов через `COUNT` в коде | Гонки; лимит обеспечивается `slot` + CHECK + unique |
 | Запись логов в файл | Износ SD-карты; вывод собирает journald |

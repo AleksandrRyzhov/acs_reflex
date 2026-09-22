@@ -29,7 +29,7 @@ bun run dev
 | `bun run dev` | Сервер и клиент одновременно |
 | `bun run dev:server` | Только сервер (:3000) |
 | `bun run dev:client` | Только клиент (:5173) |
-| `bun test` | Тесты (требуется поднятый PostgreSQL) |
+| `bun run test` | Тесты (требуется поднятый PostgreSQL) |
 | `bun run typecheck` | Проверка типов |
 | `bun run build` | Production-сборка клиента |
 

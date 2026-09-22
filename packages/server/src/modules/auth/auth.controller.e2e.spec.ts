@@ -9,7 +9,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
-import { LicenseService } from '../license/license.service';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { PasswordService } from './password.service';
 
@@ -48,9 +48,15 @@ describe('AuthController (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let baseUrl: string;
+  let database: E2eDatabase;
   const passwordService = new PasswordService();
 
   beforeAll(async () => {
+    // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
+    // существуют в единственном экземпляре, и в общей схеме этот файл
+    // делил бы их с остальными e2e-файлами.
+    database = await createE2eDatabase('auth');
+
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       // Подменяем провайдер, а не process.env: ConfigModule читает .env
       // при старте, и переменная окружения его уже не переопределит.
@@ -61,7 +67,7 @@ describe('AuthController (e2e)', () => {
           readonly nodeEnv = 'test';
           readonly isProduction = false;
           readonly isTest = true;
-          readonly databaseUrl = process.env.DATABASE_URL ?? '';
+          readonly databaseUrl = database.databaseUrl;
           readonly port = 0;
           readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
           readonly allowedOrigins = ['http://localhost:5173'];
@@ -79,22 +85,14 @@ describe('AuthController (e2e)', () => {
     prisma = moduleRef.get(PrismaService);
 
     // Активация нужна один раз: ActivationGuard закрывает /auth/login
-    // на неактивированной системе. Bun запускает e2e-файлы параллельно
-    // в одном процессе на одной БД, а лицензия — одна строка (id: 1):
-    // activation.e2e.spec.ts пересоздаёт её перед каждым своим тестом,
-    // так что POST /activation отсюда может застать её уже занятой
-    // (license.alreadyActivated) или попасть под удаление в середине
-    // запроса (500). В этом случае система всё равно активирована —
-    // кем именно, не важно — и достаточно завести администратора
-    // напрямую через Prisma, минуя эндпоинт активации.
+    // на неактивированной системе. Схема своя, поэтому лицензия здесь
+    // заведомо свободна и результат не зависит от других файлов.
     const activationResponse = await fetch(`${baseUrl}/activation`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         licenseKey: issueKey(),
-        // Логин отличается от других e2e-файлов (activation.e2e.spec.ts):
-        // одинаковый логин администратора дал бы гонку за уникальный индекс.
-        login: `admin-auth-${Date.now()}`,
+        login: 'admin-auth',
         password: 'Passw0rd!',
         passwordConfirm: 'Passw0rd!',
       }),
@@ -102,28 +100,13 @@ describe('AuthController (e2e)', () => {
 
     if (!activationResponse.ok) {
       const body = (await activationResponse.json()) as ErrorResponse;
-      if (body.code !== 'license.alreadyActivated' && activationResponse.status !== 500) {
-        throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
-      }
-
-      // Параллельный файл уже держит лицензию — подхватываем её состояние
-      // и заводим своего администратора напрямую, без эндпоинта активации.
-      await app.get(LicenseService).refresh();
-      await prisma.user.create({
-        data: {
-          login: `admin-auth-${Date.now()}`,
-          passwordHash: await passwordService.hash('Passw0rd!'),
-          displayName: 'Test Administrator',
-          isSuperadmin: true,
-          isActive: true,
-        },
-      });
+      throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
     }
   });
 
   afterAll(async () => {
-    await cleanup();
     await app?.close();
+    await database?.drop();
   });
 
   beforeEach(async () => {
@@ -135,14 +118,6 @@ describe('AuthController (e2e)', () => {
     await prisma.session.deleteMany();
     await prisma.loginAttempt.deleteMany();
   });
-
-  async function cleanup(): Promise<void> {
-    await prisma.session.deleteMany();
-    await prisma.loginAttempt.deleteMany();
-    await prisma.userPermission.deleteMany();
-    await prisma.user.deleteMany();
-    await prisma.license.deleteMany();
-  }
 
   async function createOperator(overrides: { isActive?: boolean } = {}) {
     return prisma.user.create({
@@ -259,7 +234,7 @@ describe('AuthController (e2e)', () => {
 
   it('/auth/me: суперадмин получает весь каталог прав', async () => {
     // Второго суперадмина завести нельзя (users_single_superadmin) —
-    // используем администратора, созданного в beforeAll при активации.
+    // используем администратора, созданного активацией в beforeAll.
     const admin = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
     const { sessionCookie } = await createSession(admin.id);
 

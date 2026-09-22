@@ -9,7 +9,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
-import { LicenseService } from '../license/license.service';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { PasswordService } from '../auth/password.service';
 
@@ -38,9 +38,15 @@ describe('UsersController (e2e)', () => {
   let prisma: PrismaService;
   let baseUrl: string;
   let superadminId: string;
+  let database: E2eDatabase;
   const passwordService = new PasswordService();
 
   beforeAll(async () => {
+    // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
+    // существуют в единственном экземпляре, и в общей схеме этот файл
+    // делил бы их с остальными e2e-файлами.
+    database = await createE2eDatabase('users');
+
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AppConfigService)
       .useValue(
@@ -49,7 +55,7 @@ describe('UsersController (e2e)', () => {
           readonly nodeEnv = 'test';
           readonly isProduction = false;
           readonly isTest = true;
-          readonly databaseUrl = process.env.DATABASE_URL ?? '';
+          readonly databaseUrl = database.databaseUrl;
           readonly port = 0;
           readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
           readonly allowedOrigins = ['http://localhost:5173'];
@@ -72,7 +78,7 @@ describe('UsersController (e2e)', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         licenseKey: issueKey(),
-        login: `admin-users-${Date.now()}`,
+        login: 'admin-users',
         password: 'Passw0rd!',
         passwordConfirm: 'Passw0rd!',
       }),
@@ -80,20 +86,7 @@ describe('UsersController (e2e)', () => {
 
     if (!activationResponse.ok) {
       const body = (await activationResponse.json()) as ErrorResponse;
-      if (body.code !== 'license.alreadyActivated' && activationResponse.status !== 500) {
-        throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
-      }
-
-      await app.get(LicenseService).refresh();
-      await prisma.user.create({
-        data: {
-          login: `admin-users-${Date.now()}`,
-          passwordHash: await passwordService.hash('Passw0rd!'),
-          displayName: 'Test Administrator',
-          isSuperadmin: true,
-          isActive: true,
-        },
-      });
+      throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
     }
 
     const superadmin = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
@@ -101,8 +94,8 @@ describe('UsersController (e2e)', () => {
   });
 
   afterAll(async () => {
-    await cleanup();
     await app?.close();
+    await database?.drop();
   });
 
   afterEach(async () => {
@@ -111,12 +104,6 @@ describe('UsersController (e2e)', () => {
     // Не трогаем администратора, созданного в beforeAll — только операторов теста.
     await prisma.user.deleteMany({ where: { isSuperadmin: false } });
   });
-
-  async function cleanup(): Promise<void> {
-    await prisma.session.deleteMany();
-    await prisma.userPermission.deleteMany();
-    await prisma.loginAttempt.deleteMany();
-  }
 
   function hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');

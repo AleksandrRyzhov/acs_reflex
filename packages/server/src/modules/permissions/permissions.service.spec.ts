@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { ALL_PERMISSIONS } from '@reflex/shared';
-import { PrismaClient, type User } from '../../../generated/prisma/client';
+import type { PrismaClient, User } from '../../../generated/prisma/client';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { PermissionsService } from './permissions.service';
 
 /**
@@ -11,18 +11,18 @@ import { PermissionsService } from './permissions.service';
 describe('PermissionsService', () => {
   let prisma: PrismaClient;
   let permissions: PermissionsService;
+  let database: IsolatedPrisma;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя схема Postgres: afterEach чистит пользователей целиком,
+    // и в общей схеме это сносило бы данные параллельных файлов.
+    database = await createIsolatedPrisma('permissions-service');
+    prisma = database.prisma;
     permissions = new PermissionsService(prisma as never);
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.close();
   });
 
   afterEach(async () => {

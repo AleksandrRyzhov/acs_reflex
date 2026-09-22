@@ -4,6 +4,21 @@ import { AppConfigService } from '../config/app-config.service';
 import { PrismaClient } from '../../generated/prisma/client';
 
 /**
+ * Имя схемы из строки подключения.
+ *
+ * Берётся из `?schema=`, а при его отсутствии — из `options=-c search_path=`,
+ * которым схему задают e2e-спеки. По умолчанию public.
+ */
+function schemaFromUrl(url: string): string {
+  const params = new URL(url).searchParams;
+  const explicit = params.get('schema');
+  if (explicit) return explicit;
+
+  const searchPath = params.get('options')?.match(/-c\s+search_path=([^\s,]+)/)?.[1];
+  return searchPath ?? 'public';
+}
+
+/**
  * Клиент Prisma как провайдер NestJS.
  *
  * Соединение закрывается по сигналу остановки: при перезапуске
@@ -14,8 +29,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   private readonly logger = new Logger(PrismaService.name);
 
   constructor(config: AppConfigService) {
+    const url = config.databaseUrl;
     super({
-      adapter: new PrismaPg({ connectionString: config.databaseUrl }),
+      // Схему адаптеру нужно передать отдельно: строку подключения он
+      // отдаёт драйверу pg, который про `?schema=` ничего не знает,
+      // и без этой опции Prisma подставляет в запросы public.
+      // В обычном запуске это тот же public, а e2e-спеки так получают
+      // приватную схему на файл (src/testing/e2e-database.ts).
+      adapter: new PrismaPg({ connectionString: url }, { schema: schemaFromUrl(url) }),
     });
   }
 

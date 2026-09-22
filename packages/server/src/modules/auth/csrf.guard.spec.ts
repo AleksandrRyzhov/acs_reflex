@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { isAppException } from '@reflex/shared';
 import type { AppConfigService } from '../../config/app-config.service';
-import { PrismaClient } from '../../../generated/prisma/client';
+import type { PrismaClient } from '../../../generated/prisma/client';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { CsrfGuard } from './csrf.guard';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -23,20 +23,20 @@ describe('CsrfGuard', () => {
   const passwordService = new PasswordService();
   let sessionCache: SessionCacheService;
   let guard: CsrfGuard;
+  let database: IsolatedPrisma;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя схема Postgres: afterEach чистит пользователей целиком,
+    // и в общей схеме это сносило бы данные параллельных файлов.
+    database = await createIsolatedPrisma('csrf-guard');
+    prisma = database.prisma;
     sessionCache = new SessionCacheService(prisma as never);
     const config = { allowedOrigins: [ALLOWED_ORIGIN] } as AppConfigService;
     guard = new CsrfGuard(sessionCache, config, new Reflector());
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    await database?.close();
   });
 
   afterEach(async () => {
