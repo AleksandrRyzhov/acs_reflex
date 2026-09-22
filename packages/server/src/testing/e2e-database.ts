@@ -225,6 +225,11 @@ constraints AS (
   WHERE n.nspname = 'public' AND c.relname <> '_prisma_migrations'
     AND NOT c.relispartition
     AND con.contype IN ('p', 'u', 'c', 'f')
+    -- conislocal исключает constraint'ы, унаследованные от партиционированного
+    -- родителя (events): FK на такой родитель Postgres клонирует на каждую
+    -- партицию под собственным именем (…_fkey_1, _fkey_2, …) — их создавать
+    -- в снимке не нужно, они появятся сами при "PARTITION OF" ниже.
+    AND con.conislocal
 ),
 indexes AS (
   -- indexdef приходит без завершающей точки с запятой, в отличие от

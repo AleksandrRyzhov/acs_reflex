@@ -65,7 +65,7 @@
 - [x] 39. [OutboxDispatcher и фильтрация по правам](steps/039-outbox-dispatcher.md)
 - [x] 40. [Last-Event-ID и reconnect](steps/040-last-event-id.md)
 - [x] 41. **[UI]** [Клиентский SseProvider](steps/041-client-sse-provider.md)
-- [ ] 42. [Партиционирование events и ротация](steps/042-events-partitioning.md)
+- [x] 42. [Партиционирование events и ротация](steps/042-events-partitioning.md)
 - [ ] 43. **[UI]** [Журнал событий](steps/043-events-journal-ui.md)
 
 ## Фаза F. Справочники

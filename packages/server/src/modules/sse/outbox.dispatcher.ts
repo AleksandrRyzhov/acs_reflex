@@ -132,10 +132,11 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       where: { id: { gt: this.lastDispatchedId } },
       take: SSE_OUTBOX_BATCH_SIZE,
       orderBy: { id: 'asc' },
-      include: { event: true },
     });
 
     if (entries.length === 0) return;
+
+    const events = await this.loadEvents(entries.map((entry) => entry.eventId));
 
     // Рассылаем, даже если подключений сейчас нет: broadcast() на пустом
     // реестре — no-op (см. SseHub). Запись не удаляется сразу — она нужна
@@ -147,11 +148,21 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       this.hub.broadcast({
         id: entry.id.toString(),
         type: entry.type as EventType,
-        entityIds: this.extractEntityIds(entry.event),
+        entityIds: this.extractEntityIds(events.get(entry.eventId)),
       });
     }
 
     this.lastDispatchedId = entries[entries.length - 1]!.id;
+  }
+
+  /**
+   * event_outbox ссылается на events без физического FK (шаг 42,
+   * см. комментарий у модели EventOutbox в schema.prisma) — партия
+   * подгружается отдельным запросом вместо Prisma `include`.
+   */
+  private async loadEvents(eventIds: readonly string[]): Promise<Map<string, Record<string, unknown>>> {
+    const rows = await this.prisma.event.findMany({ where: { id: { in: [...eventIds] } } });
+    return new Map(rows.map((row) => [row.id, row]));
   }
 
   /**
@@ -242,26 +253,27 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       where: { id: { gt: lastEventId } },
       orderBy: { id: 'asc' },
       take: SSE_REPLAY_LIMIT + 1,
-      include: { event: true },
     });
 
     if (entries.length > SSE_REPLAY_LIMIT) {
       return { kind: 'resyncRequired' };
     }
 
+    const events = await this.loadEvents(entries.map((entry) => entry.eventId));
     const visible = visibleEventTypes(permissions);
     const messages = entries
       .filter((entry) => isEventType(entry.type) && visible.includes(entry.type))
       .map((entry) => ({
         id: entry.id.toString(),
         type: entry.type as EventType,
-        entityIds: this.extractEntityIds(entry.event),
+        entityIds: this.extractEntityIds(events.get(entry.eventId)),
       }));
 
     return { kind: 'ok', messages };
   }
 
-  private extractEntityIds(event: Record<string, unknown>): Record<string, string> {
+  private extractEntityIds(event: Record<string, unknown> | undefined): Record<string, string> {
+    if (!event) return {};
     const entityIds: Record<string, string> = {};
     for (const field of ENTITY_ID_FIELDS) {
       const value = event[field];

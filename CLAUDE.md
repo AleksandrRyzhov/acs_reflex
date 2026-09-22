@@ -101,7 +101,7 @@ throw new AppException('persona.cardTaken', {
 ## База данных
 
 - Схема: `packages/server/prisma/schema.prisma`. Изменения — только через `prisma migrate dev`, никогда `db push`.
-- Таблица `events` **партиционирована ручным SQL** и частично вне контроля Prisma. Перед `migrate dev` читай `docs/adr/` про партиционирование.
+- Таблица `events` **партиционирована ручным SQL** и частично вне контроля Prisma. Перед `migrate dev` читай [ADR-0008](docs/adr/0008-events-partitioning.md) про партиционирование.
 - Лимиты (5 карт, 5 номеров, 1 пин) обеспечиваются колонкой `slot` + CHECK + unique-индексом, **а не проверкой `COUNT` в коде** — иначе гонки.
 - Мягко удалённые персоны (`deletedAt`) фильтруются **только в репозитории**. Прямой `prisma.persona.findMany` вне репозитория — ошибка ревью.
 - `onDelete`: `Restrict` для подразделения и группы доступа, `SetNull` для должности.

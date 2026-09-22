@@ -360,7 +360,8 @@ model Event {
   entityId   String? @map("entity_id")
   entityType String? @map("entity_type")
 
-  outbox EventOutbox[]
+  // Обратной relation на EventOutbox нет: связь стала "мягкой" ссылкой
+  // (eventId/occurredAt без FK) на шаге 42 — см. комментарий у EventOutbox.
 
   // Модели Persona пока нет (появится в фазе G) — personaId остаётся
   // скалярной колонкой без relation и FK-constraint-а в БД до шага 57,
@@ -386,9 +387,20 @@ model EventOutbox {
   /// докатки пропущенного; UUID такого порядка не даёт.
   id BigInt @id @default(autoincrement())
 
+  /// Ссылка на Event БЕЗ физического FK (шаг 42, ADR-0008) — намеренно.
+  /// Postgres реализует внешний ключ на партиционированную таблицу как
+  /// отдельный constraint на КАЖДОЙ партиции; DROP TABLE партиции при
+  /// такой ссылке требует CASCADE, а CASCADE в Postgres для составного
+  /// FK на партиционированного родителя роняет весь constraint целиком
+  /// (проверено — обычный DROP TABLE партиции без CASCADE падает с
+  /// "other objects depend on it", а CASCADE удаляет сам constraint,
+  /// а не только его часть для одной партиции). Отдельного способа
+  /// снять FK-зависимость только с одной партиции у Postgres нет.
+  /// Ссылочная целостность здесь не теряется на практике: обе строки
+  /// пишет одна и та же транзакция (AuditWriter.write, шаг 35) —
+  /// осиротевшего eventId в event_outbox взяться неоткуда.
   eventId    String   @map("event_id")
   occurredAt DateTime @map("event_occurred_at")
-  event      Event    @relation(fields: [eventId, occurredAt], references: [id, occurredAt], onDelete: Cascade)
 
   /// Тип события — денормализован из Event, чтобы диспетчер (шаг 39)
   /// фильтровал по правам на каждую доставку без join к events.

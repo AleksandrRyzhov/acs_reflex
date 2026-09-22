@@ -45,6 +45,15 @@ export const envSchema = z.object({
         .map((origin) => origin.trim())
         .filter((origin) => origin.length > 0),
     ),
+
+  /**
+   * Срок хранения партиций `events` в днях — старше удаляются ротацией
+   * (шаг 42, DROP PARTITION). 365 по умолчанию: журнал доступа СКУД —
+   * это, как правило, требование безопасности хранить не менее года;
+   * ужесточать или ослаблять — решение конкретного объекта, поэтому
+   * значение вынесено в конфиг, а не зашито в код.
+   */
+  EVENTS_RETENTION_DAYS: z.coerce.number().int().min(1).default(365),
 });
 
 export type Env = z.infer<typeof envSchema>;

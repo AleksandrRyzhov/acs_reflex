@@ -308,7 +308,7 @@ export const EVENT_CATALOG = {
     group: 'system',
     title: 'Ротация журнала событий',
     requiredPermission: 'users.view',
-    template: 'Выполнена ротация журнала событий',
+    template: 'Удалено партиций журнала событий: {count}',
   },
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID

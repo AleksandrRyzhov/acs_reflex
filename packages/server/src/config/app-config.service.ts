@@ -41,6 +41,10 @@ export class AppConfigService {
     return this.config.get('ALLOWED_ORIGINS', { infer: true });
   }
 
+  get eventsRetentionDays(): number {
+    return this.config.get('EVENTS_RETENTION_DAYS', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

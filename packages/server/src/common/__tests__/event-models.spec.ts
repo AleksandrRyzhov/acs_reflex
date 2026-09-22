@@ -69,16 +69,25 @@ describe('Модели Event и EventOutbox', () => {
     expect(reloaded.actorLoginSnapshot).toBe(login);
   });
 
-  it('отклоняет запись в outbox с несуществующим eventId', async () => {
-    await expect(async () => {
-      await prisma.eventOutbox.create({
-        data: {
-          eventId: 'nonexistent-event-id',
-          occurredAt: new Date(),
-          type: 'user.created',
-        },
-      });
-    }).toThrow();
+  it('eventId в outbox — без физического FK (шаг 42, ADR-0008): БД запись не отклоняет', async () => {
+    // До шага 42 этот тест проверял, что БД отклоняет несуществующий
+    // eventId через REFERENCES. Партиционирование events сделало такой
+    // FK несовместимым с DROP PARTITION (см. комментарий у модели
+    // EventOutbox в schema.prisma и ADR-0008) — ссылка стала "мягкой".
+    // Целостность теперь обеспечивает транзакция AuditWriter.write
+    // (шаг 35): обе строки пишутся вместе, и осиротевшего eventId
+    // взяться неоткуда на практике, хотя формально БД его не запрещает.
+    const outboxEntry = await prisma.eventOutbox.create({
+      data: {
+        eventId: 'nonexistent-event-id',
+        occurredAt: new Date(),
+        type: 'user.created',
+      },
+    });
+
+    expect(outboxEntry.eventId).toBe('nonexistent-event-id');
+
+    await prisma.eventOutbox.delete({ where: { id: outboxEntry.id } });
   });
 
   it('запись в outbox с существующим eventId проходит и ссылается на событие', async () => {
