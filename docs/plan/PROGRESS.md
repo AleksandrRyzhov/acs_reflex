@@ -70,36 +70,36 @@
 
 ## Фаза F. Справочники
 
-- [ ] 44. Devices: модель-заглушка и CRUD
-- [ ] 45. **[UI]** Экран устройств — эталон UX
-- [ ] 46. **[UI]** Positions: модель, CRUD, экран
-- [ ] 47. Departments: модель и базовый CRUD
-- [ ] 48. Departments: дерево и счётчики
-- [ ] 49. Departments: перемещение с проверкой циклов
-- [ ] 50. **[UI]** Дерево с drag&drop
-- [ ] 51. Schedules: модель и CRUD
-- [ ] 52. Schedules: валидация интервалов
-- [ ] 53. **[UI]** Редактор расписаний
-- [ ] 54. AccessGroups: модель и CRUD
-- [ ] 55. AccessGroups: лимит 128
-- [ ] 56. **[UI]** Экран групп доступа
+- [ ] 44. [Devices: модель-заглушка и CRUD](steps/044-devices-crud.md)
+- [ ] 45. **[UI]** [Экран устройств — эталон UX](steps/045-devices-ui.md)
+- [ ] 46. **[UI]** [Positions: модель, CRUD, экран](steps/046-positions.md)
+- [ ] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)
+- [ ] 48. [Departments: дерево и счётчики](steps/048-departments-tree.md)
+- [ ] 49. [Departments: перемещение с проверкой циклов](steps/049-departments-move.md)
+- [ ] 50. **[UI]** [Дерево с drag&drop](steps/050-departments-tree-ui.md)
+- [ ] 51. [Schedules: модель и CRUD](steps/051-schedules-crud.md)
+- [ ] 52. [Schedules: валидация интервалов](steps/052-schedules-validation.md)
+- [ ] 53. **[UI]** [Редактор расписаний](steps/053-schedules-editor-ui.md)
+- [ ] 54. [AccessGroups: модель и CRUD](steps/054-access-groups-crud.md)
+- [ ] 55. [AccessGroups: лимит 128](steps/055-access-groups-limit.md)
+- [ ] 56. **[UI]** [Экран групп доступа](steps/056-access-groups-ui.md)
 
 ## Фаза G. Персоны
 
-- [ ] 57. Persona: модель и миграция
-- [ ] 58. Persona: CRUD и soft-delete
-- [ ] 59. Persona: поиск, пагинация, сортировка
-- [ ] 60. **[UI]** Список персон
-- [ ] 61. **[UI]** Выбор видимых колонок
-- [ ] 62. **[UI]** Форма персоны
-- [ ] 63. Фильтры с отрицанием
-- [ ] 64. **[UI]** Панель фильтров
-- [ ] 65. Карты доступа: слоты и уникальность
-- [ ] 66. Автономера: нормализация
-- [ ] 67. Пин-код: хэш и HMAC-lookup
-- [ ] 68. Фото: валидация и хранение
-- [ ] 69. **[UI]** Идентификаторы в карточке
-- [ ] 70. **[UI]** Карточка персоны
+- [ ] 57. [Persona: модель и миграция](steps/057-persona-model.md)
+- [ ] 58. [Persona: CRUD и soft-delete](steps/058-persona-crud.md)
+- [ ] 59. [Persona: поиск, пагинация, сортировка](steps/059-persona-list-query.md)
+- [ ] 60. **[UI]** [Список персон](steps/060-personas-list-ui.md)
+- [ ] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
+- [ ] 62. **[UI]** [Форма персоны](steps/062-persona-form-ui.md)
+- [ ] 63. [Фильтры с отрицанием](steps/063-persona-filters.md)
+- [ ] 64. **[UI]** [Панель фильтров](steps/064-persona-filters-ui.md)
+- [ ] 65. [Карты доступа: слоты и уникальность](steps/065-persona-cards.md)
+- [ ] 66. [Автономера: нормализация](steps/066-persona-plates.md)
+- [ ] 67. [Пин-код: хэш и HMAC-lookup](steps/067-persona-pin.md)
+- [ ] 68. [Фото: валидация и хранение](steps/068-persona-photo.md)
+- [ ] 69. **[UI]** [Идентификаторы в карточке](steps/069-persona-identifiers-ui.md)
+- [ ] 70. **[UI]** [Карточка персоны](steps/070-persona-card-ui.md)
 
 ## Фаза H. Массовые операции и история
 
