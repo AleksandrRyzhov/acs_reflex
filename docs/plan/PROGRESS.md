@@ -73,7 +73,7 @@
 - [x] 44. [Devices: CRUD + общая тестовая инфраструктура](steps/044-devices-crud.md)
 - [x] 45. **[UI]** [Экран устройств — эталон UX](steps/045-devices-ui.md)
 - [x] 46. **[UI]** [Positions: модель, CRUD, экран](steps/046-positions.md)
-- [ ] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)
+- [x] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)
 - [ ] 48. [Departments: дерево (CTE) и число вложенных](steps/048-departments-tree.md) — число сотрудников появится на шагах 58 и 60
 - [ ] 49. [Departments: перемещение с проверкой циклов](steps/049-departments-move.md)
 - [ ] 50. **[UI]** [Дерево с drag&drop](steps/050-departments-tree-ui.md)
