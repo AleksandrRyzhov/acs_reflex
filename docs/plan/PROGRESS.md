@@ -61,7 +61,7 @@
 - [x] 35. [AuditWriter: запись в транзакции](steps/035-audit-writer.md)
 - [x] 36. [Аудит аутентификации](steps/036-auth-audit.md)
 - [x] 37. [Доменный EventEmitter](steps/037-domain-event-emitter.md)
-- [ ] 38. [SSE-эндпоинт и хаб](steps/038-sse-endpoint-and-hub.md)
+- [x] 38. [SSE-эндпоинт и хаб](steps/038-sse-endpoint-and-hub.md)
 - [ ] 39. [OutboxDispatcher и фильтрация по правам](steps/039-outbox-dispatcher.md)
 - [ ] 40. [Last-Event-ID и reconnect](steps/040-last-event-id.md)
 - [ ] 41. **[UI]** [Клиентский SseProvider](steps/041-client-sse-provider.md)

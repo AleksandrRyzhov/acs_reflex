@@ -136,6 +136,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Логин {login} уже занят',
   },
+
+  // --- SSE ---
+  'sse.tooManyConnections': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Слишком много открытых соединений. Закройте лишние вкладки',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 /** Все допустимые коды ошибок. */

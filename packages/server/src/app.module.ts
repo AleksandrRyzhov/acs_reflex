@@ -9,6 +9,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
+import { SseModule } from './modules/sse/sse.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { UsersModule } from './modules/users/users.module';
     UsersModule,
     AuditModule,
     HealthModule,
+    SseModule,
   ],
   providers: [
     {
