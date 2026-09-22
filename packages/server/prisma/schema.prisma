@@ -72,6 +72,11 @@ model User {
   permissions UserPermission[]
   sessions    Session[]
 
+  /// События, где этот пользователь — актор (совершил действие).
+  eventsAsActor  Event[] @relation
+  /// События, где этот пользователь — цель операции (например, кому изменили права).
+  eventsAsTarget Event[] @relation("EventTargetUser")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -174,6 +179,8 @@ model Department {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  events Event[]
+
   // Уникальность имени среди соседей обеспечивается частичными
   // индексами в миграции: для корневых узлов parentId IS NULL,
   // а в SQL NULL <> NULL, поэтому обычный @@unique не сработал бы.
@@ -191,6 +198,7 @@ model Schedule {
 
   intervals        ScheduleInterval[]
   accessGroupItems AccessGroupItem[]
+  events           Event[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -229,6 +237,7 @@ model Device {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   accessGroupItems AccessGroupItem[]
+  events           Event[]
 
   @@map("devices")
 }
@@ -241,7 +250,8 @@ model AccessGroup {
   name        String  @unique
   description String?
 
-  items AccessGroupItem[]
+  items  AccessGroupItem[]
+  events Event[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -268,4 +278,124 @@ model AccessGroupItem {
   @@unique([accessGroupId, deviceId])
   @@index([scheduleId])
   @@map("access_group_items")
+}
+
+/// Журнал аудита — неизменяемая история действий в системе.
+///
+/// Широкая таблица с nullable FK и текстовыми снапшотами рядом,
+/// а не EAV (event_detail(key, value)): EAV — тот же JSON, переодетый,
+/// и он в 2–4 раза увеличивает запись на SD. NULL-колонка в Postgres
+/// стоит 1 бит. Обоснование — docs/plan/README.md#события.
+///
+/// UPDATE/DELETE по этой таблице из кода приложения запрещены
+/// (CLAUDE.md, запрет №4). Ротация (шаг 42) — DROP PARTITION.
+model Event {
+  /// Композитный PK (id, occurredAt), а не просто id: таблица будет
+  /// партиционирована по occurredAt (шаг 42), а первичный ключ
+  /// партиционированной таблицы Postgres обязан включать ключ
+  /// партиционирования. Закладывается сейчас, чтобы шаг 42 не потребовал
+  /// пересоздания таблицы. id — cuid: сортировка по времени не нужна
+  /// (для неё есть occurredAt), нужна только уникальность без обращения к БД.
+  id String @default(cuid())
+
+  /// Время события — ключ партиционирования (шаг 42).
+  occurredAt DateTime @default(now()) @map("occurred_at")
+
+  /// Тип события строкой из каталога shared/src/events/catalog.ts (шаг 34).
+  /// Не enum Prisma: каталог пополняется без миграции.
+  type String
+
+  /// Кто совершил действие. Nullable: события бывают системные
+  /// (запуск, ротация) и от неаутентифицированных запросов (неудачный вход).
+  /// SetNull, не Cascade: удаление оператора не должно стирать историю
+  /// его действий.
+  actorUserId        String? @map("actor_user_id") @db.Uuid
+  actor              User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorNameSnapshot  String? @map("actor_name_snapshot")
+  actorLoginSnapshot String? @map("actor_login_snapshot")
+
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+
+  /// Предметные поля — везде nullable FK + текстовый снапшот рядом:
+  /// событие должно читаться через годы после удаления самой сущности,
+  /// а FK нужен, только пока запись жива (по нему строится ссылка в UI).
+  personaId           String? @map("persona_id") @db.Uuid
+  personaNameSnapshot String? @map("persona_name_snapshot")
+
+  deviceId           String? @map("device_id") @db.Uuid
+  device             Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceNameSnapshot String? @map("device_name_snapshot")
+
+  /// Целевой пользователь операции (например, «кому изменили права») —
+  /// не путать с actorUserId, тем, кто это сделал.
+  userId            String? @map("user_id") @db.Uuid
+  targetUser        User?   @relation("EventTargetUser", fields: [userId], references: [id], onDelete: SetNull)
+  userLoginSnapshot String? @map("user_login_snapshot")
+
+  departmentId           String?     @map("department_id") @db.Uuid
+  department             Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  departmentNameSnapshot String?     @map("department_name_snapshot")
+
+  accessGroupId           String?      @map("access_group_id") @db.Uuid
+  accessGroup             AccessGroup? @relation(fields: [accessGroupId], references: [id], onDelete: SetNull)
+  accessGroupNameSnapshot String?      @map("access_group_name_snapshot")
+
+  scheduleId           String?   @map("schedule_id") @db.Uuid
+  schedule             Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  scheduleNameSnapshot String?   @map("schedule_name_snapshot")
+
+  /// Короткое человекочитаемое описание для журнала (уже готовая строка,
+  /// не собирается на клиенте из params — независимость от каталога сообщений).
+  summary String
+
+  /// Численная деталь массовых операций («изменено N персон» и т.п.) —
+  /// отдельной nullable-колонкой, а не строкой с разбором. Если колонок
+  /// такого рода наберётся больше десятка — повод остановиться, не плодить
+  /// EAV по частям.
+  affectedCount Int? @map("affected_count")
+
+  /// Универсальная ссылка на сущность без выделенной предметной колонки
+  /// выше (например, будущие типы событий, под которые ещё нет полей).
+  entityId   String? @map("entity_id")
+  entityType String? @map("entity_type")
+
+  outbox EventOutbox[]
+
+  // Модели Persona пока нет (появится в фазе G) — personaId остаётся
+  // скалярной колонкой без relation и FK-constraint-а в БД до шага 57,
+  // когда появится сама таблица personas.
+
+  @@id([id, occurredAt])
+  @@index([occurredAt(sort: Desc)])
+  @@index([type])
+  @@index([personaId])
+  @@index([actorUserId])
+  @@map("events")
+}
+
+/// Очередь доставки событий в SSE (шаг 38–39).
+///
+/// Отдельная таблица, а не флаг в events: журнал неизменяем (запрет №4
+/// в CLAUDE.md), а запись очереди нужно помечать доставленной и удалять.
+/// Не партиционируется — таблица маленькая и живёт минуты.
+model EventOutbox {
+  /// Монотонная последовательность (BigInt/autoincrement), а не UUID:
+  /// на ней держится Last-Event-ID (шаг 40) — клиент присылает последний
+  /// полученный id и ждёт от сервера строго возрастающий порядок для
+  /// докатки пропущенного; UUID такого порядка не даёт.
+  id BigInt @id @default(autoincrement())
+
+  eventId    String   @map("event_id")
+  occurredAt DateTime @map("event_occurred_at")
+  event      Event    @relation(fields: [eventId, occurredAt], references: [id, occurredAt], onDelete: Cascade)
+
+  /// Тип события — денормализован из Event, чтобы диспетчер (шаг 39)
+  /// фильтровал по правам на каждую доставку без join к events.
+  type String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([eventId, occurredAt])
+  @@map("event_outbox")
 }
