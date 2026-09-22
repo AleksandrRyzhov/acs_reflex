@@ -11,6 +11,7 @@ import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
+import { PositionsModule } from './modules/positions/positions.module';
 import { SseModule } from './modules/sse/sse.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -28,6 +29,7 @@ import { UsersModule } from './modules/users/users.module';
     SseModule,
     EventsModule,
     DevicesModule,
+    PositionsModule,
   ],
   providers: [
     {

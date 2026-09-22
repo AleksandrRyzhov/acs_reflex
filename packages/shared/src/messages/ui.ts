@@ -172,6 +172,7 @@ export const UI_MESSAGES = {
     directories: 'Справочники',
     administration: 'Администрирование',
     devices: 'Устройства',
+    positions: 'Должности',
     journal: 'Журнал',
     users: 'Пользователи',
   },
@@ -192,6 +193,24 @@ export const UI_MESSAGES = {
     updated: 'Устройство изменено',
     deleted: 'Устройство удалено',
     confirmDeleteMessage: (name: string) => `Устройство «${name}» будет удалено`,
+  },
+
+  /** Справочник должностей (шаг 46) — копия структуры экрана устройств. */
+  positions: {
+    title: 'Должности',
+    create: 'Добавить должность',
+    createTitle: 'Новая должность',
+    editTitle: 'Изменение должности',
+    confirmDeleteTitle: 'Удаление должности',
+    columnName: 'Название',
+    columnUpdatedAt: 'Изменено',
+    empty: 'Должностей пока нет',
+    name: 'Название',
+    created: 'Должность создана',
+    updated: 'Должность изменена',
+    deleted: 'Должность удалена',
+    confirmDeleteMessage: (name: string) =>
+      `Должность «${name}» будет удалена. У сотрудников с этой должностью поле «Должность» будет очищено`,
   },
 } as const;
 

@@ -4,10 +4,21 @@ import type {
   AccessGroup,
   Department,
   Device,
+  Position,
   Schedule,
   User,
 } from '../../../generated/prisma/client';
 import type { TransactionClient } from '../../database/transaction.types';
+
+/**
+ * Тип предметной сущности для универсальной пары entityType/entityId
+ * (нет выделенных колонок в events, как для user/device/... выше).
+ * Единая константа — чтобы новые типы такого рода не плодили россыпь
+ * строковых литералов по модулям.
+ */
+export const AUDIT_ENTITY_TYPES = {
+  position: 'position',
+} as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
 export type AuditActor = Pick<User, 'id' | 'login' | 'displayName'> | null;
@@ -33,6 +44,8 @@ export interface AuditTarget {
   readonly department?: Pick<Department, 'id' | 'name'>;
   readonly accessGroup?: Pick<AccessGroup, 'id' | 'name'>;
   readonly schedule?: Pick<Schedule, 'id' | 'name'>;
+  /** Без выделенной колонки в events — пишется в универсальную пару entityType/entityId. */
+  readonly position?: Pick<Position, 'id' | 'name'>;
 }
 
 export interface AuditWriteInput {
@@ -95,6 +108,9 @@ export class AuditWriter {
 
         scheduleId: target?.schedule?.id ?? null,
         scheduleNameSnapshot: target?.schedule?.name ?? null,
+
+        entityType: target?.position ? AUDIT_ENTITY_TYPES.position : null,
+        entityId: target?.position?.id ?? null,
       },
     });
 

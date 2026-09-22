@@ -152,6 +152,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» используется в группах доступа: {accessGroups}',
   },
+
+  // --- Должности ---
+  'position.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Должность «{name}» уже есть',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 // Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:

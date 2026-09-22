@@ -123,6 +123,24 @@ describe('AuditWriter', () => {
     expect(event.summary).toBe('Сервер запущен');
   });
 
+  it('событие о должности пишется в универсальные entityType/entityId', async () => {
+    const actor = await createUser();
+    const positionId = crypto.randomUUID();
+
+    await prisma.$transaction(async (tx) => {
+      await audit.write(tx, {
+        type: 'position.created',
+        actor,
+        target: { position: { id: positionId, name: 'Охранник' } },
+        params: { name: 'Охранник' },
+      });
+    });
+
+    const event = await prisma.event.findFirstOrThrow();
+    expect(event.entityType).toBe('position');
+    expect(event.entityId).toBe(positionId);
+  });
+
   it('событие о массовой операции содержит affectedCount и остаётся одной строкой', async () => {
     const actor = await createUser();
 

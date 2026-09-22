@@ -20,4 +20,7 @@ export const queryKeys = {
   devices: {
     all: ['devices'] as const,
   },
+  positions: {
+    all: ['positions'] as const,
+  },
 } as const;
