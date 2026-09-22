@@ -17,4 +17,7 @@ export const queryKeys = {
     /** Первая страница журнала — единственная, которую SSE вправе инвалидировать (см. invalidation-map.ts). */
     firstPage: ['journal'] as const,
   },
+  devices: {
+    all: ['devices'] as const,
+  },
 } as const;

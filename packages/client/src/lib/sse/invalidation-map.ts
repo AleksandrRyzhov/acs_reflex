@@ -26,6 +26,10 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'user.permissionsChanged': [queryKeys.users.all, queryKeys.currentUser],
   'user.passwordChanged': [queryKeys.users.all],
   'user.deactivated': [queryKeys.users.all, queryKeys.currentUser],
+
+  'device.created': [queryKeys.devices.all],
+  'device.updated': [queryKeys.devices.all],
+  'device.deleted': [queryKeys.devices.all],
 };
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */

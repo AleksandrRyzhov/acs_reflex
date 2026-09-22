@@ -220,6 +220,28 @@ Prisma 7 с адаптером `PrismaPg` не задокументирован�
   (`{accessGroups}`) нужно перечитать заново: то, что было в переменных
   до отката транзакции, устарело.
 
+## Экран справочника
+
+Эталон: [`routes/devices.tsx`](../../../packages/client/src/routes/devices.tsx) +
+[`components/devices/DeviceForm.tsx`](../../../packages/client/src/components/devices/DeviceForm.tsx)
+(шаг 45). Должности, подразделения, расписания и группы доступа копируют
+эту структуру без новых решений — общие куски (`PageHeader`, `NoAccess`,
+`GatedButton`, `ConfirmModal`, `zodFormValidator`, `applyServerFieldErrors`,
+`formatDateTime`) уже вынесены в `components/common/` и `lib/`, писать их
+заново не нужно.
+
+Чек-лист нового экрана справочника:
+
+- гейт страницы: вся страница внутри `<PermissionGate permission="..." fallback={<NoAccess />}>`;
+- `PageHeader` с заголовком и кнопкой добавления;
+- четыре состояния: загрузка (`Loader`), ошибка (`Alert` + кнопка «Повторить»), пусто, данные;
+- действия строки — `GatedButton`, а не `PermissionGate`: кнопка остаётся на месте, дизейблится и показывает тултип (сквозной сценарий приёмки №4), в отличие от `users.tsx` (шаг 32), который кнопки прячет;
+- форма в `Modal`, одна на создание и изменение, `zodFormValidator` + `applyServerFieldErrors`;
+- удаление — `ConfirmModal`;
+- ключ в `queryKeys`;
+- строки в `SSE_INVALIDATION_MAP` (`<entity>.created/updated/deleted` → ключ справочника) и в `NAV_SECTIONS` (`components/layout/nav-items.ts`) — это единственный список пунктов меню;
+- тексты — в `UI_MESSAGES.<экран>`, повторяющееся — в `UI_MESSAGES.common`.
+
 ## Тексты интерфейса
 
 Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../../../packages/shared/src/messages/ui.ts), секцией на экран:

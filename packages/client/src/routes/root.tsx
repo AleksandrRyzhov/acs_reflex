@@ -1,11 +1,12 @@
-import { Alert, AppShell, Badge, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { AppShell, Alert, Badge, Burger, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
 import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
-import { Link, Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
+import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
-import { PermissionGate } from '../components/PermissionGate';
+import { AppNavbar } from '../components/layout/AppNavbar';
 import { notify } from '../lib/notify';
 import { useSseStatus } from '../lib/sse/SseProvider';
 import { useActivationStatus } from '../hooks/useActivationStatus';
@@ -37,6 +38,7 @@ function RootLayout() {
   const currentUser = useCurrentUser(stage === 'ready');
   const navigate = useNavigate();
   const location = useLocation();
+  const [navbarOpened, { toggle: toggleNavbar }] = useDisclosure();
 
   // currentUser.isError означает «сессии нет» (401) — это обычное
   // состояние для незалогиненного посетителя, не сбой (см. useCurrentUser).
@@ -114,10 +116,19 @@ function RootLayout() {
   }
 
   return (
-    <AppShell header={{ height: 56 }} padding="md">
+    <AppShell
+      header={{ height: 56 }}
+      navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !navbarOpened } }}
+      padding="md"
+    >
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
-          <Text fw={600}>{UI_MESSAGES.common.appName}</Text>
+          <Group gap="sm">
+            {isAuthenticated && (
+              <Burger opened={navbarOpened} onClick={toggleNavbar} hiddenFrom="sm" size="sm" />
+            )}
+            <Text fw={600}>{UI_MESSAGES.common.appName}</Text>
+          </Group>
           <Group gap="md">
             {status.data?.organization && (
               <Text size="sm" c="dimmed">
@@ -125,24 +136,12 @@ function RootLayout() {
               </Text>
             )}
             {isAuthenticated && <SseStatusIndicator />}
-            {isAuthenticated && (
-              <PermissionGate permission="users.view">
-                <UnstyledButton component={Link} to="/users">
-                  <Text size="sm">{UI_MESSAGES.users.navLink}</Text>
-                </UnstyledButton>
-              </PermissionGate>
-            )}
-            {isAuthenticated && (
-              <PermissionGate permission="journal.view">
-                <UnstyledButton component={Link} to="/journal">
-                  <Text size="sm">{UI_MESSAGES.journal.navLink}</Text>
-                </UnstyledButton>
-              </PermissionGate>
-            )}
             {isAuthenticated && <UserMenu displayName={currentUser.data.displayName} />}
           </Group>
         </Group>
       </AppShell.Header>
+
+      {isAuthenticated && <AppNavbar />}
 
       <AppShell.Main>
         <DegradedBanner />

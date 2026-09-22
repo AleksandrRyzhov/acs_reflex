@@ -1,0 +1,33 @@
+import { UI_MESSAGES, type Permission } from '@reflex/shared';
+import type { LinkProps } from '@tanstack/react-router';
+
+export interface NavItem {
+  to: LinkProps['to'];
+  label: string;
+  permission: Permission;
+}
+
+export interface NavSection {
+  title?: string;
+  items: NavItem[];
+}
+
+/**
+ * Единственный список разделов меню (шаг 45).
+ *
+ * Следующие шаги (должности, подразделения, расписания, группы доступа)
+ * только добавляют строки сюда — своих меню не создают.
+ */
+export const NAV_SECTIONS: NavSection[] = [
+  {
+    title: UI_MESSAGES.nav.directories,
+    items: [{ to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view' }],
+  },
+  {
+    title: UI_MESSAGES.nav.administration,
+    items: [
+      { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view' },
+      { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view' },
+    ],
+  },
+];
