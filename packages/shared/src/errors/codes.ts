@@ -172,6 +172,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Нельзя удалить подразделение «{name}»: в нём есть вложенные подразделения',
   },
+  'department.moveCycle': {
+    status: ErrorStatus.conflict,
+    template: 'Нельзя переместить подразделение «{name}» внутрь самого себя или своего вложенного подразделения',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 // Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:

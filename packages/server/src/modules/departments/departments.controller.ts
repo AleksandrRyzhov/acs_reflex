@@ -2,9 +2,11 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, 
 import {
   createDepartmentSchema,
   entityIdSchema,
+  moveDepartmentSchema,
   renameDepartmentSchema,
   type CreateDepartmentDto,
   type DepartmentItem,
+  type MoveDepartmentDto,
   type RenameDepartmentDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -52,6 +54,17 @@ export class DepartmentsController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DepartmentItem> {
     return this.departments.rename(id, dto, request.user);
+  }
+
+  @Post(':id/move')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('departments.manage')
+  move(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(moveDepartmentSchema)) dto: MoveDepartmentDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DepartmentItem> {
+    return this.departments.move(id, dto, request.user);
   }
 
   @Delete(':id')

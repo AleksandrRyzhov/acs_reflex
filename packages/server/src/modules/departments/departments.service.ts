@@ -4,6 +4,7 @@ import {
   formatErrorMessage,
   type CreateDepartmentDto,
   type DepartmentItem,
+  type MoveDepartmentDto,
   type RenameDepartmentDto,
 } from '@reflex/shared';
 import type { Department, User } from '../../../generated/prisma/client';
@@ -102,6 +103,103 @@ export class DepartmentsService {
     return this.get(id);
   }
 
+  async move(id: string, dto: MoveDepartmentDto, actor: User): Promise<DepartmentItem> {
+    let nodeName = '';
+
+    // Имя проверяется заранее, но конфликт может возникнуть и на коммите
+    // (сосед добавлен между проверкой и записью) — поэтому оборачиваем
+    // всю транзакцию, а не только вызов moveNode внутри неё.
+    await this.wrapUniqueViolation(
+      () => nodeName,
+      () =>
+        withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+          await takeAdvisoryLock(tx, ADVISORY_LOCKS.departmentsTree);
+
+          const node = await this.repository.findById(tx, id);
+          if (!node) throw new AppException('common.notFound');
+          nodeName = node.name;
+
+          const newParent = await this.findParentOrThrow(tx, dto.parentId);
+
+          if (dto.parentId !== null) {
+            const subtreeIds = await this.repository.findSubtreeIds(tx, id);
+            if (subtreeIds.includes(dto.parentId)) {
+              throw new AppException('department.moveCycle', { name: node.name });
+            }
+          }
+
+          const parentChanged = node.parentId !== dto.parentId;
+
+          // oldPrefix — обязательно до обновления самого узла: посчитанный
+          // после, он совпадёт с newPrefix, и UPDATE поддерева не найдёт потомков.
+          const oldPrefix = descendantsPathPrefix(node);
+          const newPath = newParent ? descendantsPathPrefix(newParent) : '';
+          const newDepth = depthFromPath(newPath);
+
+          const siblings = await this.repository.findSiblings(tx, dto.parentId, id);
+          if (siblings.some((sibling) => sibling.name === node.name)) {
+            throw new AppException(
+              'department.nameTaken',
+              { name: node.name },
+              { fieldErrors: { name: formatErrorMessage('department.nameTaken', { name: node.name }) } },
+            );
+          }
+
+          const order = insertAtIndex(siblings, id, dto.index);
+          const sortOrder = order.indexOf(id);
+          const samePlace = !parentChanged && node.sortOrder === sortOrder;
+
+          if (!samePlace) {
+            await this.repository.moveNode(tx, id, {
+              parentId: dto.parentId,
+              path: newPath,
+              depth: newDepth,
+              sortOrder,
+            });
+          }
+
+          if (parentChanged) {
+            const newPrefix = descendantsPathPrefix({ id, path: newPath });
+            await this.repository.reparentSubtree(tx, oldPrefix, newPrefix, newDepth - node.depth);
+          }
+
+          // Перенумеровать только соседей, у которых позиция реально сдвинулась —
+          // лишняя запись изнашивает SD-карту.
+          for (const [index, siblingId] of order.entries()) {
+            if (siblingId === id) continue;
+            const sibling = siblings.find((candidate) => candidate.id === siblingId)!;
+            if (sibling.sortOrder !== index) {
+              await this.repository.updateSortOrder(tx, siblingId, index);
+            }
+          }
+
+          if (samePlace) {
+            return { result: undefined };
+          }
+
+          if (parentChanged) {
+            await this.audit.write(tx, {
+              type: newParent ? 'department.moved' : 'department.movedToRoot',
+              actor,
+              target: { department: { id: node.id, name: node.name } },
+              params: newParent ? { name: node.name, parentName: newParent.name } : { name: node.name },
+            });
+          } else {
+            await this.audit.write(tx, {
+              type: 'department.updated',
+              actor,
+              target: { department: { id: node.id, name: node.name } },
+              params: { name: node.name },
+            });
+          }
+
+          return { result: undefined };
+        }),
+    );
+
+    return this.get(id);
+  }
+
   async remove(id: string, actor: User): Promise<void> {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
@@ -161,20 +259,29 @@ export class DepartmentsService {
    * fieldErrors.name дублирует текст сообщения: форма подсвечивает
    * поле сама, без отдельной обработки этого кода на клиенте.
    */
-  private async wrapUniqueViolation<T>(name: string, operation: () => Promise<T>): Promise<T> {
+  private async wrapUniqueViolation<T>(name: string | (() => string), operation: () => Promise<T>): Promise<T> {
     try {
       return await operation();
     } catch (error) {
       if (isUniqueViolation(error)) {
+        const resolvedName = typeof name === 'function' ? name() : name;
         throw new AppException(
           'department.nameTaken',
-          { name },
-          { fieldErrors: { name: formatErrorMessage('department.nameTaken', { name }) }, cause: error },
+          { name: resolvedName },
+          { fieldErrors: { name: formatErrorMessage('department.nameTaken', { name: resolvedName }) }, cause: error },
         );
       }
       throw error;
     }
   }
+}
+
+/** Вставляет id узла на позицию index среди id соседей (index больше длины — в конец). */
+function insertAtIndex(siblings: readonly Department[], id: string, index: number): string[] {
+  const ids = siblings.map((sibling) => sibling.id);
+  const position = Math.min(index, ids.length);
+  ids.splice(position, 0, id);
+  return ids;
 }
 
 function toDepartmentItem(department: Department, childCount: number): DepartmentItem {

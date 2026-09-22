@@ -19,6 +19,14 @@ export const renameDepartmentSchema = z.object({
 
 export type RenameDepartmentDto = z.infer<typeof renameDepartmentSchema>;
 
+/** Перемещение узла: новый родитель (`null` — верхний уровень) и позиция среди его соседей. */
+export const moveDepartmentSchema = z.object({
+  parentId: entityIdSchema.nullable(),
+  index: z.number().int().min(0),
+});
+
+export type MoveDepartmentDto = z.infer<typeof moveDepartmentSchema>;
+
 /** Подразделение в плоском списке. */
 export interface DepartmentItem {
   id: string;

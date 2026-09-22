@@ -152,6 +152,18 @@ export const EVENT_CATALOG = {
     requiredPermission: 'departments.view',
     template: 'Удалено подразделение {name}',
   },
+  'department.moved': {
+    group: 'departments',
+    title: 'Перемещение подразделения',
+    requiredPermission: 'departments.view',
+    template: 'Подразделение {name} перемещено в «{parentName}»',
+  },
+  'department.movedToRoot': {
+    group: 'departments',
+    title: 'Перемещение подразделения',
+    requiredPermission: 'departments.view',
+    template: 'Подразделение {name} перемещено на верхний уровень',
+  },
 
   // --- Расписания ---
   'schedule.created': {

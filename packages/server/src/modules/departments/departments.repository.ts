@@ -99,6 +99,44 @@ export class DepartmentsRepository {
     return rows.map((row) => row.id);
   }
 
+  /** Соседи узла (без него самого), отсортированные так же, как при сборке дерева. */
+  async findSiblings(db: PrismaLike, parentId: string | null, excludeId: string): Promise<Department[]> {
+    return db.department.findMany({
+      where: { parentId, NOT: { id: excludeId } },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  /** Перемещение узла к новому родителю: parentId, path, depth и sortOrder за один update. */
+  async moveNode(
+    db: PrismaLike,
+    id: string,
+    data: { parentId: string | null; path: string; depth: number; sortOrder: number },
+  ): Promise<Department> {
+    return db.department.update({ where: { id }, data });
+  }
+
+  /** Позиция узла среди соседей без смены родителя. */
+  async updateSortOrder(db: PrismaLike, id: string, sortOrder: number): Promise<void> {
+    await db.department.update({ where: { id }, data: { sortOrder } });
+  }
+
+  /**
+   * Пересчитывает path/depth всего поддерева одним UPDATE, заменяя префикс
+   * пути у самого узла (уже перемещённого) и у всех его потомков.
+   *
+   * `%`/`_` — спецсимволы LIKE, но в UUID они не встречаются, поэтому
+   * `oldPrefix` можно подставлять в LIKE без экранирования.
+   */
+  async reparentSubtree(db: PrismaLike, oldPrefix: string, newPrefix: string, depthDelta: number): Promise<void> {
+    await db.$executeRaw`
+      UPDATE departments
+      SET path  = ${newPrefix}::text || substring(path FROM ${oldPrefix.length + 1}::int),
+          depth = depth + ${depthDelta}::int
+      WHERE path = ${oldPrefix} OR path LIKE ${oldPrefix + '/%'}
+    `;
+  }
+
   /** childCount для всех узлов одним запросом — не по одному на узел. */
   async countChildrenByParent(db: PrismaLike): Promise<Map<string, number>> {
     const rows = await db.department.groupBy({

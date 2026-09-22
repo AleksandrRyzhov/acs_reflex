@@ -141,6 +141,52 @@ describe('DepartmentsController (e2e)', () => {
     expect(afterDelete.status).toBe(404);
   });
 
+  it('POST /departments/:id/move без departments.manage — 403 permission.denied', async () => {
+    const noPermissions = await e2e.operator([]);
+
+    const res = await noPermissions.post<ErrorResponse>(`/departments/${randomUUID()}/move`, {
+      parentId: null,
+      index: 0,
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('permission.denied');
+  });
+
+  it('POST /departments/:id/move с невалидным телом — 400 common.validation', async () => {
+    const manager = await e2e.operator(['departments.manage']);
+
+    const res = await manager.post<ErrorResponse>(`/departments/${randomUUID()}/move`, {
+      parentId: null,
+      index: -1,
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('common.validation');
+  });
+
+  it('POST /departments/:id/move перемещает узел на верхний уровень', async () => {
+    const manager = await e2e.operator(['departments.manage']);
+
+    const root = await manager.post<DepartmentItemBody>('/departments', {
+      name: `MoveRoot-${Date.now()}`,
+      parentId: null,
+    });
+    const child = await manager.post<DepartmentItemBody>('/departments', {
+      name: `MoveChild-${Date.now()}`,
+      parentId: root.body.id,
+    });
+
+    const moved = await manager.post<DepartmentItemBody>(`/departments/${child.body.id}/move`, {
+      parentId: null,
+      index: 0,
+    });
+
+    expect(moved.status).toBe(201);
+    expect(moved.body.parentId).toBeNull();
+    expect(moved.body.path).toBe('');
+  });
+
   it('DELETE подразделения с вложенными — 409 department.hasChildren', async () => {
     const manager = await e2e.operator(['departments.manage']);
 

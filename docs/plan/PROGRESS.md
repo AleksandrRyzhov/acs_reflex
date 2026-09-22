@@ -75,7 +75,7 @@
 - [x] 46. **[UI]** [Positions: модель, CRUD, экран](steps/046-positions.md)
 - [x] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)
 - [x] 48. [Departments: дерево (CTE) и число вложенных](steps/048-departments-tree.md) — число сотрудников появится на шагах 58 и 60
-- [ ] 49. [Departments: перемещение с проверкой циклов](steps/049-departments-move.md)
+- [x] 49. [Departments: перемещение с проверкой циклов](steps/049-departments-move.md)
 - [ ] 50. **[UI]** [Дерево с drag&drop](steps/050-departments-tree-ui.md)
 - [ ] 51. [Schedules: модель и CRUD](steps/051-schedules-crud.md)
 - [ ] 52. [Schedules: валидация интервалов](steps/052-schedules-validation.md)
