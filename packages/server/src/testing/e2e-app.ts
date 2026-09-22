@@ -1,0 +1,230 @@
+import 'reflect-metadata';
+
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
+import { type ErrorResponse, setupZodLocale } from '@reflex/shared';
+import { AppModule } from '../app.module';
+import { configureApp } from '../app.setup';
+import { AppConfigService } from '../config/app-config.service';
+import { PrismaService } from '../database/prisma.service';
+import { signLicense, type LicensePayload } from '../modules/license/license.format';
+import { PasswordService } from '../modules/auth/password.service';
+import { createE2eDatabase, type E2eDatabase } from './e2e-database';
+import { createTestAppConfig, type TestAppConfig } from './test-app-config';
+
+/** Отпечаток совпадает с .hwid.dev.json, который читает HwidService в режиме разработки. */
+const DEV_HWID = {
+  cpuSerial: '10000000abcd1234',
+  mac: 'dc:a6:32:11:22:33',
+  sdCid: '035344534c33324780a1b2c3d400e1f2',
+};
+
+export interface E2eResponse<T = unknown> {
+  readonly status: number;
+  readonly body: T;
+}
+
+/** HTTP-клиент от имени одного пользователя (с сессией или без неё). */
+export interface E2eClient {
+  get<T = unknown>(path: string, query?: Record<string, string>): Promise<E2eResponse<T>>;
+  post<T = unknown>(path: string, body?: unknown): Promise<E2eResponse<T>>;
+  put<T = unknown>(path: string, body?: unknown): Promise<E2eResponse<T>>;
+  patch<T = unknown>(path: string, body?: unknown): Promise<E2eResponse<T>>;
+  delete<T = unknown>(path: string): Promise<E2eResponse<T>>;
+  /** Для случаев, не покрытых остальными методами (загрузка файлов на шаге 68). */
+  raw(path: string, init?: RequestInit): Promise<Response>;
+}
+
+export interface E2eApp {
+  readonly prisma: PrismaService;
+  /** Клиент от имени суперадмина, созданного при активации. */
+  superadmin(): E2eClient;
+  /** Клиент от имени нового оператора с заданными правами. */
+  operator(permissions?: string[]): Promise<E2eClient>;
+  /** Клиент без сессии. */
+  anonymous(): E2eClient;
+  /** Закрывает приложение и удаляет схему БД. Вызывать в afterAll. */
+  close(): Promise<void>;
+}
+
+export interface CreateE2eAppOptions {
+  readonly config?: Partial<TestAppConfig>;
+  readonly override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+}
+
+/**
+ * Поднимает приложение для e2e-теста модуля одной строкой: своя схема
+ * Postgres, активация лицензии, суперадмин, готовые клиенты.
+ *
+ * ```ts
+ * const e2e = await createE2eApp('devices');
+ * const viewer = await e2e.operator(['devices.view']);
+ * const res = await viewer.post('/devices', { name: 'Проходная 1' });
+ * await e2e.close();
+ * ```
+ */
+export async function createE2eApp(label: string, options: CreateE2eAppOptions = {}): Promise<E2eApp> {
+  // Русские сообщения валидации по умолчанию, как в main.ts — иначе
+  // fieldErrors в e2e будут английскими, а в боевом сервере русскими.
+  setupZodLocale();
+
+  const passwordService = new PasswordService();
+
+  // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
+  // существуют в единственном экземпляре и не могут делиться между файлами.
+  const database: E2eDatabase = await createE2eDatabase(label);
+
+  const vendor = generateKeyPairSync('ed25519');
+  const vendorPublicBase64 = (vendor.publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString(
+    'base64',
+  );
+
+  let builder = Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(AppConfigService)
+    .useValue(
+      createTestAppConfig(
+        { databaseUrl: database.databaseUrl, licensePublicKey: vendorPublicBase64 },
+        options.config,
+      ),
+    );
+
+  if (options.override) {
+    builder = options.override(builder);
+  }
+
+  const moduleRef = await builder.compile();
+
+  const app: INestApplication = moduleRef.createNestApplication({ logger: false });
+  configureApp(app);
+  await app.init();
+  await app.listen(0);
+
+  const baseUrl = `${await app.getUrl()}/api`;
+  const prisma = moduleRef.get(PrismaService);
+
+  const licenseKey = signLicense(
+    { v: 1, id: `LIC-TEST-${label.toUpperCase()}-0001`, hwid: DEV_HWID, issued: new Date().toISOString() },
+    vendor.privateKey,
+  );
+
+  const activationResponse = await fetch(`${baseUrl}/activation`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      licenseKey,
+      login: `admin-${label}`,
+      password: 'Passw0rd!',
+      passwordConfirm: 'Passw0rd!',
+    }),
+  });
+
+  if (!activationResponse.ok) {
+    const body = (await activationResponse.json()) as ErrorResponse;
+    throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
+  }
+
+  const superadminUser = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
+
+  function hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  async function createSessionFor(userId: string): Promise<{ cookie: string; csrfToken: string }> {
+    const token = randomUUID();
+    const csrfToken = randomUUID();
+    await prisma.session.create({
+      data: {
+        userId,
+        tokenHash: hashToken(token),
+        csrfToken,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+    return { cookie: token, csrfToken };
+  }
+
+  function buildClient(session?: { cookie: string; csrfToken: string }): E2eClient {
+    async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+      const headers = new Headers(init.headers);
+      if (session) {
+        headers.set('cookie', `Authorization=${session.cookie}`);
+      }
+      return fetch(`${baseUrl}${path}`, { ...init, headers });
+    }
+
+    async function parse<T>(response: Response): Promise<E2eResponse<T>> {
+      const body = response.status === 204 ? undefined : ((await response.json()) as T);
+      return { status: response.status, body: body as T };
+    }
+
+    function mutationHeaders(): Record<string, string> {
+      if (!session) return { 'content-type': 'application/json' };
+      return {
+        'content-type': 'application/json',
+        origin: 'http://localhost:5173',
+        'x-csrf-token': session.csrfToken,
+      };
+    }
+
+    return {
+      async get<T>(path: string, query?: Record<string, string>): Promise<E2eResponse<T>> {
+        const search = query ? `?${new URLSearchParams(query).toString()}` : '';
+        return parse<T>(await raw(`${path}${search}`));
+      },
+      async post<T>(path: string, body?: unknown): Promise<E2eResponse<T>> {
+        return parse<T>(
+          await raw(path, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(body) }),
+        );
+      },
+      async put<T>(path: string, body?: unknown): Promise<E2eResponse<T>> {
+        return parse<T>(
+          await raw(path, { method: 'PUT', headers: mutationHeaders(), body: JSON.stringify(body) }),
+        );
+      },
+      async patch<T>(path: string, body?: unknown): Promise<E2eResponse<T>> {
+        return parse<T>(
+          await raw(path, { method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify(body) }),
+        );
+      },
+      async delete<T>(path: string): Promise<E2eResponse<T>> {
+        return parse<T>(await raw(path, { method: 'DELETE', headers: mutationHeaders() }));
+      },
+      raw,
+    };
+  }
+
+  const superadminSession = await createSessionFor(superadminUser.id);
+  const superadminClient = buildClient(superadminSession);
+
+  return {
+    prisma,
+    superadmin(): E2eClient {
+      return superadminClient;
+    },
+    async operator(permissions: string[] = []): Promise<E2eClient> {
+      const user = await prisma.user.create({
+        data: {
+          login: `operator-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          passwordHash: await passwordService.hash('Passw0rd!'),
+          displayName: 'Тестовый оператор',
+          isActive: true,
+        },
+      });
+      if (permissions.length > 0) {
+        await prisma.userPermission.createMany({
+          data: permissions.map((permission) => ({ userId: user.id, permission })),
+        });
+      }
+      const session = await createSessionFor(user.id);
+      return buildClient(session);
+    },
+    anonymous(): E2eClient {
+      return buildClient();
+    },
+    async close(): Promise<void> {
+      await app.close();
+      await database.drop();
+    },
+  };
+}

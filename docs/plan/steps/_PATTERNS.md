@@ -159,6 +159,67 @@ const user = await withDomainEvents(this.prisma, this.domainEvents, this.outbox,
 3. **Перехват `P2002` — вокруг всей транзакции**, а не вокруг вызова
    репозитория: нарушение уникального индекса может всплыть на коммите.
 
+## e2e-тест модуля
+
+`createTestAppConfig` — единственная подделка `AppConfigService` для всех
+e2e: тип выведен из класса, поэтому новый геттер без значения в подделке
+даёт ошибку компиляции, а не `undefined` в рантайме (шаг 44). `createE2eApp`
+поднимает приложение поверх неё одной строкой: своя схема Postgres,
+активация лицензии, суперадмин, готовые клиенты.
+
+```ts
+import { createE2eApp, type E2eApp } from '../../testing/e2e-app';
+
+describe('DevicesController (e2e)', () => {
+  let e2e: E2eApp;
+
+  beforeAll(async () => { e2e = await createE2eApp('devices'); });
+  afterAll(async () => { await e2e.close(); });
+
+  it('без права — 403', async () => {
+    const viewer = await e2e.operator(['devices.view']);
+    const res = await viewer.post('/devices', { name: 'Проходная 1' });
+    expect(res.status).toBe(403);
+  });
+
+  it('POST -> PUT -> DELETE с devices.manage', async () => {
+    const manager = await e2e.operator(['devices.manage']);
+    const created = await manager.post('/devices', { name: 'Проходная 1' });
+    // ...
+  });
+});
+```
+
+`e2e.superadmin()` — клиент от имени суперадмина, созданного при
+активации; `e2e.anonymous()` — без сессии; `e2e.prisma` — `PrismaService`
+приложения для подготовки данных. `createE2eApp(label, { override })`
+принимает колбэк над `TestingModuleBuilder`, когда нужно подменить что-то
+ещё (интервал SSE-heartbeat, генератор превью) — образец в
+`sse.controller.e2e.spec.ts`.
+
+## Нарушение ограничений БД
+
+`common/database/prisma-errors.ts` — `isUniqueViolation`,
+`isForeignKeyViolation`, `violatedConstraint`. Форма `error.meta` у
+Prisma 7 с адаптером `PrismaPg` не задокументирована и отличается от
+классического клиента — установлена экспериментально
+(`prisma-errors.spec.ts`, шаг 44), там же зафиксирована JSDoc-ом.
+
+Два способа обработки, оба нужны одновременно:
+
+- **предварительная проверка** (например, `findAccessGroupsUsing` перед
+  удалением устройства) — даёт понятную ошибку с полным списком
+  конфликтующих записей;
+- **перехват вокруг `withDomainEvents`** (`P2002`/`P2003`) — защищает от
+  гонки: конфликт мог возникнуть между проверкой и коммитом транзакции.
+  Перехватывать нужно вокруг всей транзакции, а не внутри колбэка:
+  нарушение может всплыть на коммите, а после ошибки внутри транзакции
+  Postgres не выполнит в ней ни одного следующего запроса. Если перехвачен
+  `P2003` там, где ожидалась предварительная проверка (устройство добавили
+  в группу между проверкой и удалением), — данные для сообщения
+  (`{accessGroups}`) нужно перечитать заново: то, что было в переменных
+  до отката транзакции, устарело.
+
 ## Тексты интерфейса
 
 Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../../../packages/shared/src/messages/ui.ts), секцией на экран:

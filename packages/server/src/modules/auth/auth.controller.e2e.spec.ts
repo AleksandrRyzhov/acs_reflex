@@ -10,6 +10,7 @@ import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
+import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { PasswordService } from './password.service';
 
@@ -62,16 +63,7 @@ describe('AuthController (e2e)', () => {
       // при старте, и переменная окружения его уже не переопределит.
       .overrideProvider(AppConfigService)
       .useValue(
-        new (class {
-          readonly licensePublicKey = vendorPublicBase64;
-          readonly nodeEnv = 'test';
-          readonly isProduction = false;
-          readonly isTest = true;
-          readonly databaseUrl = database.databaseUrl;
-          readonly port = 0;
-          readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
-          readonly allowedOrigins = ['http://localhost:5173'];
-        })(),
+        createTestAppConfig({ databaseUrl: database.databaseUrl, licensePublicKey: vendorPublicBase64 }),
       )
       .compile();
 

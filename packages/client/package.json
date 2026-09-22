@@ -17,7 +17,6 @@
     "@reflex/shared": "workspace:*",
     "@tanstack/react-query": "5.103.1",
     "@tanstack/react-router": "1.170.38",
-    "@tanstack/react-table": "9.2.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zod": "4.6.5"

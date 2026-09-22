@@ -13,6 +13,7 @@ import { AuthModule } from '../auth/auth.module';
 import { PasswordService } from '../auth/password.service';
 import { SessionGuard } from '../auth/session.guard';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
+import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { PermissionsGuard } from './permissions.guard';
 import { PermissionsModule } from './permissions.module';
@@ -85,16 +86,7 @@ describe('PermissionsGuard (e2e)', () => {
     })
       .overrideProvider(AppConfigService)
       .useValue(
-        new (class {
-          readonly licensePublicKey = vendorPublicBase64;
-          readonly nodeEnv = 'test';
-          readonly isProduction = false;
-          readonly isTest = true;
-          readonly databaseUrl = database.databaseUrl;
-          readonly port = 0;
-          readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
-          readonly allowedOrigins = ['http://localhost:5173'];
-        })(),
+        createTestAppConfig({ databaseUrl: database.databaseUrl, licensePublicKey: vendorPublicBase64 }),
       )
       .compile();
 

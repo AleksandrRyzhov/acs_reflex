@@ -2,7 +2,7 @@ import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
 import { setupZodLocale } from '@reflex/shared';
-import cookieParser from 'cookie-parser';
+import { configureApp } from './app.setup';
 import { AppModule } from './app.module';
 import { createAppLogger } from './common/logging/app-logger';
 import { AppConfigService } from './config/app-config.service';
@@ -15,12 +15,7 @@ async function bootstrap(): Promise<void> {
   const logger = createAppLogger();
   const app = await NestFactory.create(AppModule, { logger });
 
-  // Cookie сессии подписывать не нужно: значение — случайный токен,
-  // подделать его нельзя, а хранится в БД только хэш (см. AuthService).
-  app.use(cookieParser());
-
-  // Префикс /api — весь остальной путь nginx отдаёт под статику клиента.
-  app.setGlobalPrefix('api');
+  configureApp(app);
 
   // Обработка SIGTERM и SIGINT: при остановке сервиса нужно
   // закрыть соединения с БД и дождаться завершения записи событий.

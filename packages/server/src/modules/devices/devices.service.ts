@@ -1,0 +1,157 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppException, formatErrorMessage, type DeviceItem, type SaveDeviceDto } from '@reflex/shared';
+import type { User } from '../../../generated/prisma/client';
+import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
+import { DomainEventsService } from '../../common/events/domain-events.service';
+import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
+import { withDomainEvents } from '../../common/events/with-domain-events';
+import { PrismaService } from '../../database/prisma.service';
+import { AuditWriter } from '../audit/audit.writer';
+import { DevicesRepository, type DeviceWithAccessGroupCount } from './devices.repository';
+
+@Injectable()
+export class DevicesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly repository: DevicesRepository,
+    private readonly audit: AuditWriter,
+    private readonly domainEvents: DomainEventsService,
+    @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
+  ) {}
+
+  async list(): Promise<DeviceItem[]> {
+    const devices = await this.repository.findAll(this.prisma);
+    return devices.map(toDeviceItem);
+  }
+
+  async get(id: string): Promise<DeviceItem> {
+    const device = await this.repository.findById(this.prisma, id);
+    if (!device) throw new AppException('common.notFound');
+    return toDeviceItem(device);
+  }
+
+  async create(dto: SaveDeviceDto, actor: User): Promise<DeviceItem> {
+    const created = await this.wrapUniqueViolation(dto.name, () =>
+      withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        const device = await this.repository.create(tx, dto.name);
+
+        await this.audit.write(tx, {
+          type: 'device.created',
+          actor,
+          target: { device: { id: device.id, name: device.name } },
+          params: { name: device.name },
+        });
+
+        return { result: device };
+      }),
+    );
+
+    return this.get(created.id);
+  }
+
+  async update(id: string, dto: SaveDeviceDto, actor: User): Promise<DeviceItem> {
+    const existing = await this.repository.findById(this.prisma, id);
+    if (!existing) throw new AppException('common.notFound');
+
+    if (existing.name === dto.name) {
+      // Без изменений — без записи в БД и без события: лишняя запись
+      // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
+      return toDeviceItem(existing);
+    }
+
+    await this.wrapUniqueViolation(dto.name, () =>
+      withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        const updated = await this.repository.update(tx, id, dto.name);
+
+        await this.audit.write(tx, {
+          type: 'device.updated',
+          actor,
+          target: { device: { id: updated.id, name: updated.name } },
+          params: { name: updated.name },
+        });
+
+        return { result: updated };
+      }),
+    );
+
+    return this.get(id);
+  }
+
+  async remove(id: string, actor: User): Promise<void> {
+    const existing = await this.repository.findById(this.prisma, id);
+    if (!existing) throw new AppException('common.notFound');
+
+    await this.assertNotInUse(existing);
+
+    try {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Событие пишется до удаления: после delete строки device уже
+        // нет, и вставка события с deviceId упала бы на FK. До удаления
+        // SetNull ещё не применился — deviceId ссылается на существующую
+        // строку, а снапшот имени сохранится и после того, как её не станет.
+        await this.audit.write(tx, {
+          type: 'device.deleted',
+          actor,
+          target: { device: { id: existing.id, name: existing.name } },
+          params: { name: existing.name },
+        });
+
+        await this.repository.deleteById(tx, id);
+
+        return { result: undefined };
+      });
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        // Устройство включили в группу между проверкой и удалением —
+        // перечитываем группы заново, иначе в сообщении останется
+        // плейсхолдер {accessGroups} без значения.
+        const fresh = await this.repository.findById(this.prisma, id);
+        if (fresh) await this.assertNotInUse(fresh);
+      }
+      throw error;
+    }
+  }
+
+  private async assertNotInUse(device: DeviceWithAccessGroupCount): Promise<void> {
+    const accessGroups = await this.repository.findAccessGroupsUsing(this.prisma, device.id);
+    if (accessGroups.length === 0) return;
+
+    const accessGroupNames = accessGroups.map((group) => group.name).join(', ');
+    throw new AppException('device.inUse', {
+      name: device.name,
+      deviceId: device.id,
+      accessGroups: accessGroupNames,
+      accessGroupId: accessGroups[0]!.id,
+    });
+  }
+
+  /**
+   * Переводит нарушение уникального индекса имени в доменную ошибку.
+   * fieldErrors.name дублирует текст сообщения: форма подсвечивает
+   * поле сама, без отдельной обработки этого кода на клиенте.
+   */
+  private async wrapUniqueViolation<T>(name: string, operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new AppException(
+          'device.nameTaken',
+          { name },
+          { fieldErrors: { name: formatErrorMessage('device.nameTaken', { name }) }, cause: error },
+        );
+      }
+      throw error;
+    }
+  }
+}
+
+function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
+  return {
+    id: device.id,
+    name: device.name,
+    accessGroupCount: device.accessGroupCount,
+    createdAt: device.createdAt.toISOString(),
+    updatedAt: device.updatedAt.toISOString(),
+  };
+}

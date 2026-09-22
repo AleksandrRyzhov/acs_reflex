@@ -9,6 +9,7 @@ import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
+import { createTestAppConfig } from '../../testing/test-app-config';
 import { LicenseService } from './license.service';
 import { signLicense, type LicensePayload } from './license.format';
 
@@ -74,15 +75,7 @@ describe('Активация системы (e2e)', () => {
       // Тест не должен зависеть от ключа в локальном .env разработчика.
       .overrideProvider(AppConfigService)
       .useValue(
-        new (class {
-          readonly licensePublicKey = vendorPublicBase64;
-          readonly nodeEnv = 'test';
-          readonly isProduction = false;
-          readonly isTest = true;
-          readonly databaseUrl = database.databaseUrl;
-          readonly port = 0;
-          readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
-        })(),
+        createTestAppConfig({ databaseUrl: database.databaseUrl, licensePublicKey: vendorPublicBase64 }),
       )
       .compile();
 

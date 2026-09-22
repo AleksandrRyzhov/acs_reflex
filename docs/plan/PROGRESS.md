@@ -70,7 +70,7 @@
 
 ## Фаза F. Справочники
 
-- [ ] 44. [Devices: CRUD + общая тестовая инфраструктура](steps/044-devices-crud.md)
+- [x] 44. [Devices: CRUD + общая тестовая инфраструктура](steps/044-devices-crud.md)
 - [ ] 45. **[UI]** [Экран устройств — эталон UX](steps/045-devices-ui.md)
 - [ ] 46. **[UI]** [Positions: модель, CRUD, экран](steps/046-positions.md)
 - [ ] 47. [Departments: модель и базовый CRUD](steps/047-departments-crud.md)

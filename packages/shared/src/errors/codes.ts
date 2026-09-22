@@ -142,6 +142,16 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.tooManyRequests,
     template: 'Слишком много открытых соединений. Закройте лишние вкладки',
   },
+
+  // --- Устройства ---
+  'device.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» уже есть',
+  },
+  'device.inUse': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» используется в группах доступа: {accessGroups}',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 // Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:

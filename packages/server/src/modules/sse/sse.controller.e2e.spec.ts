@@ -13,6 +13,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
+import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
@@ -63,16 +64,7 @@ describe('SseController (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AppConfigService)
       .useValue(
-        new (class {
-          readonly licensePublicKey = vendorPublicBase64;
-          readonly nodeEnv = 'test';
-          readonly isProduction = false;
-          readonly isTest = true;
-          readonly databaseUrl = database.databaseUrl;
-          readonly port = 0;
-          readonly devHwidFile = process.env.DEV_HWID_FILE ?? '.hwid.dev.json';
-          readonly allowedOrigins = ['http://localhost:5173'];
-        })(),
+        createTestAppConfig({ databaseUrl: database.databaseUrl, licensePublicKey: vendorPublicBase64 }),
       )
       .overrideProvider(SSE_HEARTBEAT_INTERVAL_MS)
       .useValue(TEST_HEARTBEAT_MS)

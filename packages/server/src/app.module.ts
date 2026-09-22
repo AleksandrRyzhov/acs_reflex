@@ -6,6 +6,7 @@ import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { DevicesModule } from './modules/devices/devices.module';
 import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
@@ -26,6 +27,7 @@ import { UsersModule } from './modules/users/users.module';
     HealthModule,
     SseModule,
     EventsModule,
+    DevicesModule,
   ],
   providers: [
     {
