@@ -5,6 +5,7 @@ import { Reflector } from '@nestjs/core';
 import { isAppException } from '@reflex/shared';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaClient } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { CsrfGuard } from './csrf.guard';
 import { PasswordService } from './password.service';
@@ -30,7 +31,7 @@ describe('CsrfGuard', () => {
     // и в общей схеме это сносило бы данные параллельных файлов.
     database = await createIsolatedPrisma('csrf-guard');
     prisma = database.prisma;
-    sessionCache = new SessionCacheService(prisma as never);
+    sessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     const config = { allowedOrigins: [ALLOWED_ORIGIN] } as AppConfigService;
     guard = new CsrfGuard(sessionCache, config, new Reflector());
   });

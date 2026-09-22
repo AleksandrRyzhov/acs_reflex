@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
 import { isAppException } from '@reflex/shared';
 import type { PrismaClient } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
@@ -25,7 +26,7 @@ describe('SessionGuard', () => {
     // и в общей схеме это сносило бы данные параллельных файлов.
     database = await createIsolatedPrisma('session-guard');
     prisma = database.prisma;
-    sessionCache = new SessionCacheService(prisma as never);
+    sessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     guard = new SessionGuard(prisma as never, sessionCache);
   });
 

@@ -10,6 +10,8 @@ import {
   type UserListItem,
 } from '@reflex/shared';
 import { Prisma, type User } from '../../../generated/prisma/client';
+import { DomainEventsService, type PendingDomainEvent } from '../../common/events/domain-events.service';
+import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
@@ -29,6 +31,7 @@ export class UsersService {
     private readonly permissionsService: PermissionsService,
     private readonly sessionCache: SessionCacheService,
     private readonly audit: AuditWriter,
+    private readonly domainEvents: DomainEventsService,
   ) {}
 
   async list(): Promise<UserListItem[]> {
@@ -102,11 +105,11 @@ export class UsersService {
     // и не должна задваивать событие, если в теле запроса больше нет полей.
     const { isActive, ...otherFields } = rest;
     const deactivating = isActive === false;
-    let tokenHashesToInvalidate: string[] = [];
 
     await this.wrapUniqueViolation(dto.login ?? existing.login, () =>
-      this.prisma.$transaction(async (tx) => {
+      withDomainEvents(this.prisma, this.domainEvents, async (tx) => {
         const updated = await this.repository.updateWithPermissions(tx, id, rest, permissions);
+        const pending: PendingDomainEvent[] = [];
 
         if (Object.keys(otherFields).length > 0) {
           await this.audit.write(tx, {
@@ -124,14 +127,19 @@ export class UsersService {
             target: { user: { id: updated.id, login: updated.login } },
             params: { login: updated.login },
           });
+          // Отзыв прав должен подействовать немедленно, а не через TTL
+          // кэша PermissionsService — сброс подписан на это событие
+          // (шаг 37) и сработает после коммита, за пределами withDomainEvents.
+          pending.push({ event: 'user.permissionsChanged', payload: { userId: updated.id } });
         }
 
         // Отключённый оператор обязан терять доступ немедленно — ради
         // этого в проекте серверные сессии, а не JWT. Строки сессий
         // удаляются в той же транзакции, что и событие; сброс
-        // SessionCacheService (in-memory) — уже после коммита.
+        // SessionCacheService (in-memory) — подписчик на user.deactivated,
+        // сработает после коммита.
         if (deactivating) {
-          tokenHashesToInvalidate = await this.repository.findSessionTokenHashes(tx, id);
+          const sessionTokenHashes = await this.repository.findSessionTokenHashes(tx, id);
           await this.repository.deleteSessions(tx, id);
           await this.audit.write(tx, {
             type: 'user.deactivated',
@@ -139,17 +147,12 @@ export class UsersService {
             target: { user: { id: updated.id, login: updated.login } },
             params: { login: updated.login },
           });
+          pending.push({ event: 'user.deactivated', payload: { userId: updated.id, sessionTokenHashes } });
         }
 
-        return updated;
+        return { result: updated, events: pending };
       }),
     );
-
-    // Отзыв прав должен действовать немедленно, а не через TTL кэша.
-    if (permissions !== undefined) {
-      this.permissionsService.invalidate(id);
-    }
-    tokenHashesToInvalidate.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
 
     return this.get(id);
   }
@@ -180,6 +183,12 @@ export class UsersService {
       return hashes;
     });
 
+    // Смена пароля не эмитит доменное событие: шаг 37 просит подписчиков
+    // только на user.deactivated/user.deleted, а заводить третье
+    // (user.passwordChanged) под единственного текущего подписчика —
+    // это и есть "событие на будущее" из ограничений шага. Прямой вызов
+    // здесь честнее: он один, локальный, и не прячет действие за
+    // событие с единственным слушателем.
     tokenHashes.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
   }
 
@@ -193,12 +202,12 @@ export class UsersService {
       throw new AppException('permission.superadminProtected');
     }
 
-    const tokenHashes = await this.prisma.$transaction(async (tx) => {
+    await withDomainEvents(this.prisma, this.domainEvents, async (tx) => {
       // Сессии закрываются до удаления пользователя: после физического
       // delete строки user уже нет, найти их по userId станет нельзя
       // (хотя каскад и так их удалит) — а инвалидация кэша сессий должна
       // произойти в любом случае.
-      const hashes = await this.repository.findSessionTokenHashes(tx, id);
+      const sessionTokenHashes = await this.repository.findSessionTokenHashes(tx, id);
       await this.repository.deleteSessions(tx, id);
 
       await this.audit.write(tx, {
@@ -209,10 +218,12 @@ export class UsersService {
       });
 
       await this.repository.deleteById(tx, id);
-      return hashes;
-    });
 
-    tokenHashes.forEach((tokenHash) => this.sessionCache.invalidateCache(tokenHash));
+      return {
+        result: undefined,
+        events: [{ event: 'user.deleted', payload: { userId: id, sessionTokenHashes } }],
+      };
+    });
   }
 
   /**

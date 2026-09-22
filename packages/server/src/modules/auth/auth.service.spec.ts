@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { isAppException } from '@reflex/shared';
 import type { PrismaClient } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuditWriter } from '../audit/audit.writer';
@@ -23,7 +24,7 @@ describe('AuthService', () => {
     // и в общей схеме это сносило бы данные параллельных файлов.
     database = await createIsolatedPrisma('auth-service');
     prisma = database.prisma;
-    const sessionCache = new SessionCacheService(prisma as never);
+    const sessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     const rateLimit = new RateLimitService(prisma as never);
     authService = new AuthService(prisma as never, passwordService, sessionCache, rateLimit, new AuditWriter());
   });
@@ -142,7 +143,7 @@ describe('AuthService', () => {
     // Новый экземпляр сервисов — имитирует перезапуск процесса: память
     // пуста, checkLogin должен восстановить счётчик из БД.
     const freshRateLimit = new RateLimitService(prisma as never);
-    const freshSessionCache = new SessionCacheService(prisma as never);
+    const freshSessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     const freshAuthService = new AuthService(
       prisma as never,
       passwordService,

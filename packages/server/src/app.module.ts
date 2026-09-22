@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { DomainEventsModule } from './common/events/domain-events.module';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -14,6 +15,7 @@ import { UsersModule } from './modules/users/users.module';
   imports: [
     AppConfigModule,
     DatabaseModule,
+    DomainEventsModule,
     LicenseModule,
     AuthModule,
     PermissionsModule,

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { ALL_PERMISSIONS } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { PermissionsService } from './permissions.service';
 
@@ -11,6 +12,7 @@ import { PermissionsService } from './permissions.service';
 describe('PermissionsService', () => {
   let prisma: PrismaClient;
   let permissions: PermissionsService;
+  let domainEvents: DomainEventsService;
   let database: IsolatedPrisma;
 
   beforeAll(async () => {
@@ -18,7 +20,9 @@ describe('PermissionsService', () => {
     // и в общей схеме это сносило бы данные параллельных файлов.
     database = await createIsolatedPrisma('permissions-service');
     prisma = database.prisma;
-    permissions = new PermissionsService(prisma as never);
+    domainEvents = new DomainEventsService();
+    permissions = new PermissionsService(prisma as never, domainEvents);
+    permissions.onModuleInit();
   });
 
   afterAll(async () => {
@@ -116,5 +120,18 @@ describe('PermissionsService', () => {
     const effective = await permissions.getEffectivePermissions(user);
 
     expect(effective).toEqual(new Set(['devices.view']));
+  });
+
+  it('подписан на user.permissionsChanged: эмиссия события сбрасывает кэш (шаг 37)', async () => {
+    const user = await createUser();
+    await grant(user, 'devices.view');
+
+    expect(await permissions.has(user, 'journal.view')).toBe(false);
+    await grant(user, 'journal.view');
+    expect(await permissions.has(user, 'journal.view')).toBe(false);
+
+    domainEvents.emit('user.permissionsChanged', { userId: user.id });
+
+    expect(await permissions.has(user, 'journal.view')).toBe(true);
   });
 });

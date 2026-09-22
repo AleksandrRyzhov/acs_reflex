@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { DomainEventsService, type Unsubscribe } from '../../common/events/domain-events.service';
 import { PrismaService } from '../../database/prisma.service';
 import type { Session } from '../../../generated/prisma/client';
 
@@ -19,10 +20,33 @@ interface CacheEntry {
  * перечитываться отдельно, если понадобится их актуальность.
  */
 @Injectable()
-export class SessionCacheService {
+export class SessionCacheService implements OnModuleInit, OnModuleDestroy {
   private readonly cache = new Map<string, CacheEntry>();
+  private unsubscribeDeactivated: Unsubscribe | undefined;
+  private unsubscribeDeleted: Unsubscribe | undefined;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly domainEvents: DomainEventsService,
+  ) {}
+
+  // Деактивация и удаление пользователя закрывают его сессии в БД внутри
+  // той же транзакции (см. UsersService); сброс этого in-memory кэша —
+  // побочный эффект после коммита, поэтому он подписчик на доменное
+  // событие (шаг 37), а не вызов, зашитый в UsersService.
+  onModuleInit(): void {
+    const invalidateAll = ({ sessionTokenHashes }: { sessionTokenHashes: readonly string[] }): void => {
+      sessionTokenHashes.forEach((tokenHash) => this.invalidateCache(tokenHash));
+    };
+
+    this.unsubscribeDeactivated = this.domainEvents.on('user.deactivated', invalidateAll);
+    this.unsubscribeDeleted = this.domainEvents.on('user.deleted', invalidateAll);
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribeDeactivated?.();
+    this.unsubscribeDeleted?.();
+  }
 
   async getSession(tokenHash: string): Promise<Session | null> {
     const cached = this.cache.get(tokenHash);

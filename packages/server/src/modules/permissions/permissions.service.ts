@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ALL_PERMISSIONS, expandPermissions, type Permission } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
+import { DomainEventsService, type Unsubscribe } from '../../common/events/domain-events.service';
 import { PrismaService } from '../../database/prisma.service';
 
 /**
@@ -23,10 +24,28 @@ interface CacheEntry {
  * живёт в shared и здесь не дублируется.
  */
 @Injectable()
-export class PermissionsService {
+export class PermissionsService implements OnModuleInit, OnModuleDestroy {
   private readonly cache = new Map<string, CacheEntry>();
+  private unsubscribe: Unsubscribe | undefined;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly domainEvents: DomainEventsService,
+  ) {}
+
+  // Подписка на доменное событие (шаг 37), а не прямой вызов из UsersService:
+  // сброс кэша прав — это реакция на изменение прав, а не часть операции
+  // "изменить пользователя" сама по себе, и модулю users не нужно знать,
+  // что PermissionsService вообще существует.
+  onModuleInit(): void {
+    this.unsubscribe = this.domainEvents.on('user.permissionsChanged', ({ userId }) => {
+      this.invalidate(userId);
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribe?.();
+  }
 
   async getEffectivePermissions(user: User): Promise<ReadonlySet<Permission>> {
     // У суперадмина строк в user_permissions нет и быть не может

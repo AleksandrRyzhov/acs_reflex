@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { isAppException, type CreateUserDto, type ErrorCode } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
@@ -27,8 +28,14 @@ describe('UsersService', () => {
     // и в общей схеме это сносило бы данные параллельных файлов.
     database = await createIsolatedPrisma('users-service');
     prisma = database.prisma;
-    permissionsService = new PermissionsService(prisma as never);
-    sessionCache = new SessionCacheService(prisma as never);
+    const domainEvents = new DomainEventsService();
+    permissionsService = new PermissionsService(prisma as never, domainEvents);
+    sessionCache = new SessionCacheService(prisma as never, domainEvents);
+    // В production это делает Nest при старте модулей (OnModuleInit);
+    // здесь сервисы собираются вручную, без DI-контейнера, поэтому
+    // подписка на доменные события включается тем же вызовом руками.
+    permissionsService.onModuleInit();
+    sessionCache.onModuleInit();
     const repository = new UsersRepository();
     usersService = new UsersService(
       prisma as never,
@@ -37,6 +44,7 @@ describe('UsersService', () => {
       permissionsService,
       sessionCache,
       new AuditWriter(),
+      domainEvents,
     );
   });
 
