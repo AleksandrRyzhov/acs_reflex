@@ -7,6 +7,7 @@ interface AccessGroupDetailBody {
   id: string;
   name: string;
   description: string | null;
+  slot: number;
   items: Array<{ deviceId: string; deviceName: string; scheduleId: string; scheduleName: string }>;
   createdAt: string;
   updatedAt: string;
@@ -198,7 +199,7 @@ describe('AccessGroupsController (e2e)', () => {
     });
     expect(created.status).toBe(201);
     expect(Object.keys(created.body).sort()).toEqual(
-      ['id', 'name', 'description', 'items', 'createdAt', 'updatedAt'].sort(),
+      ['id', 'name', 'description', 'slot', 'items', 'createdAt', 'updatedAt'].sort(),
     );
     expect(created.body.items).toHaveLength(1);
     expect(created.body.items[0]).toEqual({

@@ -172,6 +172,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Устройство или расписание не найдено — обновите страницу',
   },
+  'accessGroup.limitReached': {
+    status: ErrorStatus.conflict,
+    template: 'Достигнут предел: не больше {max} групп доступа — ограничение терминалов',
+  },
 
   // --- Должности ---
   'position.nameTaken': {

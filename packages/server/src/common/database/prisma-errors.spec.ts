@@ -45,7 +45,7 @@ describe('prisma-errors', () => {
   it('удаление устройства, на которое ссылается access_group_items — FK Restrict', async () => {
     const device = await prisma.device.create({ data: { name: 'Устройство с FK' } });
     const schedule = await prisma.schedule.create({ data: { name: 'Расписание' } });
-    const accessGroup = await prisma.accessGroup.create({ data: { name: 'Группа' } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: 'Группа', slot: 1 } });
     await prisma.accessGroupItem.create({
       data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
     });

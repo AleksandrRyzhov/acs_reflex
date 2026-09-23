@@ -131,7 +131,7 @@ describe('SchedulesService', () => {
       actor,
     );
     const device = await prisma.device.create({ data: { name: `Устройство-${Date.now()}` } });
-    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}` } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await prisma.accessGroupItem.create({
       data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
     });

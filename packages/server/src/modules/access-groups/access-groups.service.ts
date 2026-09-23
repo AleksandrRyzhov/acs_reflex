@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  ACCESS_GROUPS_LIMIT,
   AppException,
   formatErrorMessage,
   type AccessGroupDetail,
@@ -8,10 +9,12 @@ import {
   type SaveAccessGroupDto,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
+import { ADVISORY_LOCKS, takeAdvisoryLock } from '../../common/database/advisory-locks';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
+import { firstFreeSlot } from '../../common/slots/first-free-slot';
 import { PrismaService } from '../../database/prisma.service';
 import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
@@ -65,11 +68,23 @@ export class AccessGroupsService {
   async create(dto: SaveAccessGroupDto, actor: User): Promise<AccessGroupDetail> {
     const created = await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Блокировка выстраивает параллельные создания в очередь — иначе
+        // два запроса могли бы прочитать одни и те же занятые номера
+        // и выбрать один и тот же свободный slot.
+        await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessGroupsCreate);
+
         await this.assertItemsReferenceExisting(tx, dto.items);
+
+        const usedSlots = await this.repository.findUsedSlots(tx);
+        const slot = firstFreeSlot(usedSlots, ACCESS_GROUPS_LIMIT);
+        if (slot === null) {
+          throw new AppException('accessGroup.limitReached', { max: ACCESS_GROUPS_LIMIT });
+        }
 
         const group = await this.repository.create(tx, {
           name: dto.name,
           description: dto.description,
+          slot,
           items: dto.items,
         });
 
@@ -224,6 +239,7 @@ function toAccessGroupListItem(group: AccessGroupWithCount): AccessGroupListItem
     id: group.id,
     name: group.name,
     description: group.description,
+    slot: group.slot,
     itemCount: group.itemCount,
     updatedAt: group.updatedAt.toISOString(),
   };
@@ -234,6 +250,7 @@ function toAccessGroupDetail(group: AccessGroupWithItems): AccessGroupDetail {
     id: group.id,
     name: group.name,
     description: group.description,
+    slot: group.slot,
     items: group.items,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),

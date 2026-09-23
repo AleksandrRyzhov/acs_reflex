@@ -255,6 +255,12 @@ model AccessGroup {
   name        String  @unique
   description String?
 
+  /// Номер группы, 1..128 — ограничение терминалов Hikvision. Назначается
+  /// один раз при создании (наименьший свободный) и не меняется при
+  /// переименовании; освобождается при удалении группы. Лимит держит
+  /// CHECK + уникальный индекс, а не проверка COUNT в коде.
+  slot Int @unique
+
   items  AccessGroupItem[]
   events Event[]
 

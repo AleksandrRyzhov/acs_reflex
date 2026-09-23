@@ -104,6 +104,7 @@ async function createDefaultAccessGroup(tx: TransactionClient): Promise<void> {
     data: {
       name: 'Всегда',
       description: 'Доступ на все устройства без ограничений по времени',
+      slot: 1,
     },
   });
 }

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { directoryNameSchema, entityIdSchema } from './common';
 
+/** Ограничение терминалов Hikvision: не более 128 групп доступа. */
+export const ACCESS_GROUPS_LIMIT = 128;
+
 export const accessGroupItemSchema = z.object({
   deviceId: entityIdSchema,
   scheduleId: entityIdSchema,
@@ -46,6 +49,8 @@ export interface AccessGroupListItem {
   id: string;
   name: string;
   description: string | null;
+  /** Номер группы (1..128) для терминалов. Наружу — для диагностики, экран не показывает. */
+  slot: number;
   itemCount: number;
   updatedAt: string;
 }
@@ -63,6 +68,8 @@ export interface AccessGroupDetail {
   id: string;
   name: string;
   description: string | null;
+  /** Номер группы (1..128) для терминалов. Наружу — для диагностики, экран не показывает. */
+  slot: number;
   items: AccessGroupDetailItem[];
   createdAt: string;
   updatedAt: string;

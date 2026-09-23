@@ -81,7 +81,7 @@
 - [x] 52. [Schedules: валидация интервалов](steps/052-schedules-validation.md)
 - [x] 53. **[UI]** [Редактор расписаний](steps/053-schedules-editor-ui.md)
 - [x] 54. [AccessGroups: модель и CRUD](steps/054-access-groups-crud.md)
-- [ ] 55. [AccessGroups: лимит 128](steps/055-access-groups-limit.md)
+- [x] 55. [AccessGroups: лимит 128](steps/055-access-groups-limit.md)
 - [ ] 56. **[UI]** [Экран групп доступа](steps/056-access-groups-ui.md)
 
 ## Фаза G. Персоны

@@ -104,7 +104,7 @@ describe('DevicesService', () => {
   it('устройство из группы доступа удалить нельзя', async () => {
     const device = await devicesService.create({ name: `В группе-${Date.now()}` }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
-    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}` } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await prisma.accessGroupItem.create({
       data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
     });

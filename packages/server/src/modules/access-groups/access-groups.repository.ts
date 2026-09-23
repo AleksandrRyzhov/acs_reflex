@@ -72,12 +72,18 @@ export class AccessGroupsRepository {
     };
   }
 
+  /** Занятые номера групп — для выбора наименьшего свободного при создании. */
+  async findUsedSlots(db: PrismaLike): Promise<number[]> {
+    const groups = await db.accessGroup.findMany({ select: { slot: true } });
+    return groups.map((group) => group.slot);
+  }
+
   async create(
     db: PrismaLike,
-    data: { name: string; description: string | null; items: AccessGroupItemInput[] },
+    data: { name: string; description: string | null; slot: number; items: AccessGroupItemInput[] },
   ): Promise<AccessGroup> {
     const group = await db.accessGroup.create({
-      data: { name: data.name, description: data.description },
+      data: { name: data.name, description: data.description, slot: data.slot },
     });
     if (data.items.length > 0) {
       await db.accessGroupItem.createMany({
