@@ -131,6 +131,23 @@ describe('SchedulesController (e2e)', () => {
     expect(res.body.code).toBe('common.validation');
   });
 
+  it('пересекающиеся интервалы отклоняются схемой — 400, fieldErrors указывает на второй интервал', async () => {
+    const manager = await e2e.operator(['schedules.manage']);
+
+    const res = await manager.post<ErrorResponse>('/schedules', {
+      name: `Пересечение-${Date.now()}`,
+      description: null,
+      intervals: [
+        { weekday: 1, startMinute: 480, endMinute: 720 },
+        { weekday: 1, startMinute: 600, endMinute: 840 },
+      ],
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('common.validation');
+    expect(res.body.fieldErrors?.['intervals.1.startMinute']).toBeTruthy();
+  });
+
   it('полный цикл с schedules.manage: POST -> PUT -> DELETE, тело ответа — ровно поля ScheduleDetail', async () => {
     const manager = await e2e.operator(['schedules.manage']);
 

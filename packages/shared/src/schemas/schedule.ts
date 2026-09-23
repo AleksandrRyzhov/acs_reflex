@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { findIntervalIssues, formatTimeOfDay } from '../schedules/intervals';
 import { directoryNameSchema } from './common';
 
 /**
@@ -23,16 +24,30 @@ export type ScheduleInterval = z.infer<typeof scheduleIntervalSchema>;
  * Создание и изменение расписания — одна схема на оба случая:
  * расписание всегда сохраняется целиком (полная замена интервалов).
  */
-export const saveScheduleSchema = z.object({
-  name: directoryNameSchema,
-  description: z
-    .string()
-    .trim()
-    .max(500)
-    .nullish()
-    .transform((value) => value || null),
-  intervals: z.array(scheduleIntervalSchema).max(56),
-});
+export const saveScheduleSchema = z
+  .object({
+    name: directoryNameSchema,
+    description: z
+      .string()
+      .trim()
+      .max(500)
+      .nullish()
+      .transform((value) => value || null),
+    intervals: z.array(scheduleIntervalSchema).max(56),
+  })
+  .superRefine((schedule, ctx) => {
+    for (const issue of findIntervalIssues(schedule.intervals)) {
+      const message =
+        issue.kind === 'overlap'
+          ? overlapMessage(schedule.intervals[issue.otherIndex!]!)
+          : 'Не больше 8 интервалов в день';
+      ctx.addIssue({ code: 'custom', path: ['intervals', issue.index, issue.field], message });
+    }
+  });
+
+function overlapMessage(other: ScheduleInterval): string {
+  return `Пересекается с интервалом ${formatTimeOfDay(other.startMinute)}–${formatTimeOfDay(other.endMinute)}`;
+}
 
 export type SaveScheduleDto = z.infer<typeof saveScheduleSchema>;
 

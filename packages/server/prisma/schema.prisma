@@ -223,7 +223,12 @@ model ScheduleInterval {
   startMinute Int @map("start_minute")
   endMinute   Int @map("end_minute")
 
-  @@index([scheduleId, weekday])
+  /// Номер интервала внутри (расписание, день), 1..8. Ограничение терминалов
+  /// Hikvision (weekPlan — 7 дней × 8 периодов); лимит держит уникальный
+  /// индекс + CHECK, а не проверка COUNT в коде. Наружу в API не выходит.
+  slot Int
+
+  @@unique([scheduleId, weekday, slot])
   @@map("schedule_intervals")
 }
 

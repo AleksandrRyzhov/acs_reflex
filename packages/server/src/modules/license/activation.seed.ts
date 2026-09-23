@@ -89,10 +89,12 @@ async function createDefaultAccessGroup(tx: TransactionClient): Promise<void> {
       name: '24/7',
       description: 'Круглосуточный доступ во все дни недели',
       intervals: {
+        // По одному интервалу на день — slot всегда 1.
         create: ALL_WEEKDAYS.map((weekday) => ({
           weekday,
           startMinute: ALL_DAY_MINUTES.start,
           endMinute: ALL_DAY_MINUTES.end,
+          slot: 1,
         })),
       },
     },

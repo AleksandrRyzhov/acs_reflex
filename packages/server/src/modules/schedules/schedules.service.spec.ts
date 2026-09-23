@@ -160,6 +160,61 @@ describe('SchedulesService', () => {
     expect(await prisma.scheduleInterval.count({ where: { scheduleId: created.id } })).toBe(0);
   });
 
+  it('сохранение через сервис назначает slot в порядке времени начала', async () => {
+    const created = await schedulesService.create(
+      {
+        name: `Слоты-${Date.now()}`,
+        description: null,
+        intervals: [
+          { weekday: 1, startMinute: 600, endMinute: 700 },
+          { weekday: 1, startMinute: 0, endMinute: 60 },
+          { weekday: 2, startMinute: 100, endMinute: 200 },
+        ],
+      },
+      actor,
+    );
+
+    const intervals = await prisma.scheduleInterval.findMany({
+      where: { scheduleId: created.id },
+      orderBy: { startMinute: 'asc' },
+    });
+
+    const monday = intervals.filter((interval) => interval.weekday === 1);
+    expect(monday.find((interval) => interval.startMinute === 0)?.slot).toBe(1);
+    expect(monday.find((interval) => interval.startMinute === 600)?.slot).toBe(2);
+    const tuesday = intervals.find((interval) => interval.weekday === 2);
+    expect(tuesday?.slot).toBe(1);
+  });
+
+  it('БД не допускает девятый интервал в день — CHECK на диапазон slot', async () => {
+    const created = await schedulesService.create(
+      { name: `Лимит-${Date.now()}`, description: null, intervals: [] },
+      actor,
+    );
+
+    await expect(async () => {
+      await prisma.scheduleInterval.create({
+        data: { scheduleId: created.id, weekday: 1, startMinute: 0, endMinute: 10, slot: 9 },
+      });
+    }).toThrow();
+  });
+
+  it('номер интервала внутри дня уникален', async () => {
+    const created = await schedulesService.create(
+      { name: `Уникальность-${Date.now()}`, description: null, intervals: [] },
+      actor,
+    );
+    await prisma.scheduleInterval.create({
+      data: { scheduleId: created.id, weekday: 1, startMinute: 0, endMinute: 10, slot: 1 },
+    });
+
+    await expect(async () => {
+      await prisma.scheduleInterval.create({
+        data: { scheduleId: created.id, weekday: 1, startMinute: 20, endMinute: 30, slot: 1 },
+      });
+    }).toThrow();
+  });
+
   it('параллельные изменения одного расписания не смешивают интервалы', async () => {
     const created = await schedulesService.create(
       { name: `Гонка-${Date.now()}`, description: null, intervals: [{ weekday: 1, startMinute: 0, endMinute: 60 }] },

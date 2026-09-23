@@ -65,7 +65,7 @@ export class SchedulesRepository {
     });
     if (data.intervals.length > 0) {
       await db.scheduleInterval.createMany({
-        data: data.intervals.map((interval) => ({ ...interval, scheduleId: schedule.id })),
+        data: withSlots(data.intervals).map((interval) => ({ ...interval, scheduleId: schedule.id })),
       });
     }
     return schedule;
@@ -89,7 +89,7 @@ export class SchedulesRepository {
     await db.scheduleInterval.deleteMany({ where: { scheduleId: id } });
     if (data.intervals.length > 0) {
       await db.scheduleInterval.createMany({
-        data: data.intervals.map((interval) => ({ ...interval, scheduleId: id })),
+        data: withSlots(data.intervals).map((interval) => ({ ...interval, scheduleId: id })),
       });
     }
     return schedule;
@@ -107,6 +107,29 @@ export class SchedulesRepository {
     });
     return items.map((item) => item.accessGroup);
   }
+}
+
+/**
+ * Присваивает `slot` — номер интервала внутри (день недели), 1..n —
+ * группировкой по дню и сортировкой по времени начала. Наружу в API
+ * `slot` не выходит и не принимается: это деталь хранения.
+ */
+function withSlots(
+  intervals: ScheduleIntervalInput[],
+): Array<ScheduleIntervalInput & { slot: number }> {
+  const byWeekday = new Map<number, ScheduleIntervalInput[]>();
+  for (const interval of intervals) {
+    const group = byWeekday.get(interval.weekday) ?? [];
+    group.push(interval);
+    byWeekday.set(interval.weekday, group);
+  }
+
+  const result: Array<ScheduleIntervalInput & { slot: number }> = [];
+  for (const group of byWeekday.values()) {
+    const sorted = [...group].sort((a, b) => a.startMinute - b.startMinute);
+    sorted.forEach((interval, index) => result.push({ ...interval, slot: index + 1 }));
+  }
+  return result;
 }
 
 function toScheduleWithCounts(
