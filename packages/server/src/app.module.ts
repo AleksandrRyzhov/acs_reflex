@@ -4,6 +4,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DomainEventsModule } from './common/events/domain-events.module';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
+import { AccessGroupsModule } from './modules/access-groups/access-groups.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DepartmentsModule } from './modules/departments/departments.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './modules/users/users.module';
     PositionsModule,
     DepartmentsModule,
     SchedulesModule,
+    AccessGroupsModule,
   ],
   providers: [
     {

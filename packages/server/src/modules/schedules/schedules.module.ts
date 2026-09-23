@@ -14,6 +14,6 @@ import { SchedulesService } from './schedules.service';
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [SchedulesController],
   providers: [SchedulesRepository, SchedulesService],
-  exports: [SchedulesService],
+  exports: [SchedulesService, SchedulesRepository],
 })
 export class SchedulesModule {}

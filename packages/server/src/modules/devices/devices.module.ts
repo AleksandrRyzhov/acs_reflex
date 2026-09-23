@@ -14,6 +14,6 @@ import { DevicesService } from './devices.service';
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [DevicesController],
   providers: [DevicesRepository, DevicesService],
-  exports: [DevicesService],
+  exports: [DevicesService, DevicesRepository],
 })
 export class DevicesModule {}

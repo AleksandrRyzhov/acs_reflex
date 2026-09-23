@@ -163,6 +163,16 @@ export const ERROR_CATALOG = {
     template: 'Расписание «{name}» используется в группах доступа: {accessGroups}',
   },
 
+  // --- Группы доступа ---
+  'accessGroup.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Группа доступа «{name}» уже есть',
+  },
+  'accessGroup.itemReferenceMissing': {
+    status: ErrorStatus.unprocessable,
+    template: 'Устройство или расписание не найдено — обновите страницу',
+  },
+
   // --- Должности ---
   'position.nameTaken': {
     status: ErrorStatus.conflict,

@@ -13,8 +13,10 @@ describe('каталог ошибок', () => {
   });
 
   it('коды следуют формату домен.чтоСлучилось', () => {
+    // Домен может быть составным словом (accessGroup) — как и в каталоге
+    // событий (events/catalog.spec.ts), первая буква домена строчная.
     for (const code of Object.keys(ERROR_CATALOG)) {
-      expect(code, code).toMatch(/^[a-z]+\.[a-zA-Z]+$/);
+      expect(code, code).toMatch(/^[a-z][a-zA-Z]*\.[a-zA-Z]+$/);
     }
   });
 
