@@ -1,4 +1,5 @@
 import { createRouter } from '@tanstack/react-router';
+import { accessGroupsRoute } from './routes/access-groups';
 import { activationRoute } from './routes/activation';
 import { departmentsRoute } from './routes/departments';
 import { devicesRoute } from './routes/devices';
@@ -27,6 +28,7 @@ const routeTree = rootRoute.addChildren([
   schedulesRoute,
   scheduleNewRoute,
   scheduleEditRoute,
+  accessGroupsRoute,
 ]);
 
 export const router = createRouter({ routeTree });

@@ -82,7 +82,7 @@
 - [x] 53. **[UI]** [Редактор расписаний](steps/053-schedules-editor-ui.md)
 - [x] 54. [AccessGroups: модель и CRUD](steps/054-access-groups-crud.md)
 - [x] 55. [AccessGroups: лимит 128](steps/055-access-groups-limit.md)
-- [ ] 56. **[UI]** [Экран групп доступа](steps/056-access-groups-ui.md)
+- [x] 56. **[UI]** [Экран групп доступа](steps/056-access-groups-ui.md)
 
 ## Фаза G. Персоны
 

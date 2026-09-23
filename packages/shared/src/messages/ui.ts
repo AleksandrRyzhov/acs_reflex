@@ -175,6 +175,7 @@ export const UI_MESSAGES = {
     positions: 'Должности',
     departments: 'Подразделения',
     schedules: 'Расписания',
+    accessGroups: 'Группы доступа',
     journal: 'Журнал',
     users: 'Пользователи',
   },
@@ -297,6 +298,41 @@ export const UI_MESSAGES = {
     invalidTimeFormat: 'Формат ЧЧ:ММ',
     /** Текст совпадает с overlapMessage в saveScheduleSchema — та же формулировка для клиентской и серверной проверки. */
     overlapMessage: (start: string, end: string) => `Пересекается с интервалом ${start}–${end}`,
+  },
+
+  /** Группы доступа: список (шаг 56, по образцу шага 45) и форма состава. */
+  accessGroups: {
+    title: 'Группы доступа',
+    create: 'Добавить группу',
+    createTitle: 'Новая группа доступа',
+    editTitle: 'Изменение группы доступа',
+    confirmDeleteTitle: 'Удаление группы доступа',
+    columnName: 'Название',
+    columnDescription: 'Описание',
+    columnItemCount: 'Устройств',
+    columnUpdatedAt: 'Изменено',
+    empty: 'Групп доступа пока нет',
+    emptyDescription: '—',
+    name: 'Название',
+    description: 'Описание',
+    created: 'Группа доступа создана',
+    updated: 'Группа доступа изменена',
+    deleted: 'Группа доступа удалена',
+    confirmDeleteMessage: (name: string) => `Группа доступа «${name}» будет удалена`,
+    /** Счётчик рядом с кнопкой добавления — лимит терминалов Hikvision (128 групп). */
+    usage: (n: number, max: number) => `Групп: ${n} из ${max}`,
+    limitReachedHint: 'Достигнут предел количества групп',
+    /** Состав группы — таблица «устройство + расписание». */
+    itemsTitle: 'Состав',
+    addItem: 'Добавить устройство',
+    columnDevice: 'Устройство',
+    columnSchedule: 'Расписание',
+    removeItem: 'Удалить строку',
+    /** Подсказки при пустых справочниках устройств/расписаний — со ссылкой, если есть право на раздел. */
+    noDevicesHint: 'Сначала добавьте устройство в разделе «Устройства»',
+    noDevicesHintLink: 'Перейти к устройствам',
+    noSchedulesHint: 'Сначала добавьте расписание в разделе «Расписания»',
+    noSchedulesHintLink: 'Перейти к расписаниям',
   },
 } as const;
 

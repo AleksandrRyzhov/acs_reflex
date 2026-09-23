@@ -26,6 +26,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view' },
       { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view' },
       { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view' },
+      { to: '/access-groups', label: UI_MESSAGES.nav.accessGroups, permission: 'accessGroups.view' },
     ],
   },
   {

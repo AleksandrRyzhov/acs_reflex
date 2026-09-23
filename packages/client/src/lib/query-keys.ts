@@ -30,4 +30,9 @@ export const queryKeys = {
     all: ['schedules'] as const,
     detail: (id: string) => ['schedules', id] as const,
   },
+  accessGroups: {
+    all: ['accessGroups'] as const,
+    detail: (id: string) => ['accessGroups', id] as const,
+    reference: ['accessGroups', 'reference'] as const,
+  },
 } as const;
