@@ -174,6 +174,7 @@ export const UI_MESSAGES = {
     devices: 'Устройства',
     positions: 'Должности',
     departments: 'Подразделения',
+    schedules: 'Расписания',
     journal: 'Журнал',
     users: 'Пользователи',
   },
@@ -239,6 +240,63 @@ export const UI_MESSAGES = {
     moveTarget: 'Новый родитель',
     moveToRoot: 'Верхний уровень',
     moveSubmit: 'Переместить',
+  },
+
+  /**
+   * Названия дней недели, понедельник первым (шаг 53) — порядок совпадает
+   * с `weekday` в интервалах расписания (1 = понедельник, 7 = воскресенье).
+   */
+  weekdays: {
+    short: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
+    full: [
+      'Понедельник',
+      'Вторник',
+      'Среда',
+      'Четверг',
+      'Пятница',
+      'Суббота',
+      'Воскресенье',
+    ],
+  },
+
+  /** Расписания: список (шаг 53, по образцу шага 45) и редактор недели. */
+  schedules: {
+    title: 'Расписания',
+    create: 'Добавить расписание',
+    createTitle: 'Новое расписание',
+    editTitle: 'Изменение расписания',
+    confirmDeleteTitle: 'Удаление расписания',
+    columnName: 'Название',
+    columnDescription: 'Описание',
+    columnIntervalCount: 'Интервалов',
+    columnAccessGroupCount: 'В группах доступа',
+    columnUpdatedAt: 'Изменено',
+    empty: 'Расписаний пока нет',
+    /** Заглушка для пустого описания в таблице. */
+    emptyDescription: '—',
+    name: 'Название',
+    description: 'Описание',
+    created: 'Расписание создано',
+    updated: 'Расписание изменено',
+    deleted: 'Расписание удалено',
+    confirmDeleteMessage: (name: string) => `Расписание «${name}» будет удалено`,
+    save: 'Сохранить',
+    cancel: 'Отмена',
+    /** Быстрые действия над всей неделей. */
+    allDay: 'Круглосуточно',
+    clearAll: 'Очистить всё',
+    /** Меню и поля строки дня. */
+    addInterval: 'Добавить интервал',
+    maxIntervalsReached: (max: number) => `Не больше ${max} интервалов в день`,
+    dayMenu: 'Меню дня',
+    copyToWeekdays: 'Копировать на будни',
+    copyToAllDays: 'Копировать на все дни',
+    clearDay: 'Очистить день',
+    removeInterval: 'Удалить интервал',
+    timePlaceholder: 'ЧЧ:ММ',
+    invalidTimeFormat: 'Формат ЧЧ:ММ',
+    /** Текст совпадает с overlapMessage в saveScheduleSchema — та же формулировка для клиентской и серверной проверки. */
+    overlapMessage: (start: string, end: string) => `Пересекается с интервалом ${start}–${end}`,
   },
 } as const;
 

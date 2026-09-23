@@ -7,6 +7,8 @@ import { journalRoute } from './routes/journal';
 import { loginRoute } from './routes/login';
 import { positionsRoute } from './routes/positions';
 import { rootRoute } from './routes/root';
+import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
+import { schedulesRoute } from './routes/schedules';
 import { sessionsRoute } from './routes/sessions';
 import { setupRoute } from './routes/setup';
 import { usersRoute } from './routes/users';
@@ -22,6 +24,9 @@ const routeTree = rootRoute.addChildren([
   devicesRoute,
   positionsRoute,
   departmentsRoute,
+  schedulesRoute,
+  scheduleNewRoute,
+  scheduleEditRoute,
 ]);
 
 export const router = createRouter({ routeTree });

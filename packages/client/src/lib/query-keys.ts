@@ -26,4 +26,8 @@ export const queryKeys = {
   departments: {
     all: ['departments'] as const,
   },
+  schedules: {
+    all: ['schedules'] as const,
+    detail: (id: string) => ['schedules', id] as const,
+  },
 } as const;
