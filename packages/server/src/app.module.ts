@@ -13,6 +13,7 @@ import { HealthModule } from './modules/health/health.module';
 import { LicenseModule } from './modules/license/license.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { PositionsModule } from './modules/positions/positions.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SseModule } from './modules/sse/sse.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -32,6 +33,7 @@ import { UsersModule } from './modules/users/users.module';
     DevicesModule,
     PositionsModule,
     DepartmentsModule,
+    SchedulesModule,
   ],
   providers: [
     {

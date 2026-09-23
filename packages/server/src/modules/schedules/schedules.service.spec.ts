@@ -1,0 +1,182 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import type { PrismaClient, User } from '../../../generated/prisma/client';
+import { DomainEventsService } from '../../common/events/domain-events.service';
+import type { OutboxPoker } from '../../common/events/outbox-poker';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
+import { expectAppException } from '../../testing/expect-app-exception';
+import { AuditWriter } from '../audit/audit.writer';
+import { PasswordService } from '../auth/password.service';
+import { SchedulesRepository } from './schedules.repository';
+import { SchedulesService } from './schedules.service';
+
+/**
+ * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
+ * уникальный индекс имени, полная замена интервалов и запрет удаления
+ * расписания из группы доступа.
+ */
+describe('SchedulesService', () => {
+  let prisma: PrismaClient;
+  const passwordService = new PasswordService();
+  let schedulesService: SchedulesService;
+  let database: IsolatedPrisma;
+  let actor: User;
+
+  beforeAll(async () => {
+    database = await createIsolatedPrisma('schedules-service');
+    prisma = database.prisma;
+    const domainEvents = new DomainEventsService();
+    const repository = new SchedulesRepository();
+    const outbox: OutboxPoker = { poke: () => undefined };
+    schedulesService = new SchedulesService(prisma as never, repository, new AuditWriter(), domainEvents, outbox);
+
+    actor = await prisma.user.create({
+      data: {
+        login: `actor-schedules-${Date.now()}`,
+        passwordHash: await passwordService.hash('Passw0rd!'),
+        displayName: 'Тестовый актёр',
+        isActive: true,
+        isSuperadmin: true,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await database?.close();
+  });
+
+  afterEach(async () => {
+    await prisma.eventOutbox.deleteMany();
+    await prisma.event.deleteMany();
+    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroup.deleteMany();
+    await prisma.device.deleteMany();
+    await prisma.schedule.deleteMany();
+  });
+
+  it('создание сохраняет интервалы и записывает событие schedule.created', async () => {
+    const created = await schedulesService.create(
+      {
+        name: `Рабочее-${Date.now()}`,
+        description: null,
+        intervals: [
+          { weekday: 1, startMinute: 540, endMinute: 1080 },
+          { weekday: 2, startMinute: 540, endMinute: 1080 },
+        ],
+      },
+      actor,
+    );
+
+    expect(created.intervals).toHaveLength(2);
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'schedule.created' } });
+    expect(event.scheduleId).toBe(created.id);
+  });
+
+  it('изменение заменяет интервалы целиком — старых в таблице не осталось', async () => {
+    const created = await schedulesService.create(
+      { name: `Было-${Date.now()}`, description: null, intervals: [{ weekday: 1, startMinute: 0, endMinute: 60 }] },
+      actor,
+    );
+
+    await schedulesService.update(
+      created.id,
+      {
+        name: created.name,
+        description: null,
+        intervals: [
+          { weekday: 3, startMinute: 100, endMinute: 200 },
+          { weekday: 4, startMinute: 300, endMinute: 400 },
+        ],
+      },
+      actor,
+    );
+
+    const intervals = await prisma.scheduleInterval.findMany({ where: { scheduleId: created.id } });
+    expect(intervals).toHaveLength(2);
+    expect(intervals.some((interval) => interval.weekday === 1)).toBe(false);
+  });
+
+  it('сохранение без изменений событий не пишет', async () => {
+    const intervals = [{ weekday: 1, startMinute: 0, endMinute: 60 }];
+    const created = await schedulesService.create(
+      { name: `Неизменное-${Date.now()}`, description: null, intervals },
+      actor,
+    );
+    expect(await prisma.event.count({ where: { type: 'schedule.updated' } })).toBe(0);
+
+    await schedulesService.update(created.id, { name: created.name, description: null, intervals }, actor);
+
+    expect(await prisma.event.count({ where: { type: 'schedule.updated' } })).toBe(0);
+  });
+
+  it('дубль названия отклоняется с schedule.nameTaken, в fieldErrors.name есть текст', async () => {
+    const name = `Дубль-${Date.now()}`;
+    await schedulesService.create({ name, description: null, intervals: [] }, actor);
+
+    await expectAppException(
+      schedulesService.create({ name, description: null, intervals: [] }, actor),
+      'schedule.nameTaken',
+    );
+
+    try {
+      await schedulesService.create({ name, description: null, intervals: [] }, actor);
+    } catch (error) {
+      const appError = error as { fieldErrors?: Record<string, string> };
+      expect(appError.fieldErrors?.name).toBeTruthy();
+    }
+  });
+
+  it('расписание из группы доступа удалить нельзя', async () => {
+    const schedule = await schedulesService.create(
+      { name: `В группе-${Date.now()}`, description: null, intervals: [] },
+      actor,
+    );
+    const device = await prisma.device.create({ data: { name: `Устройство-${Date.now()}` } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}` } });
+    await prisma.accessGroupItem.create({
+      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
+    });
+
+    await expectAppException(schedulesService.remove(schedule.id, actor), 'schedule.inUse');
+
+    try {
+      await schedulesService.remove(schedule.id, actor);
+    } catch (error) {
+      const appError = error as { params?: { accessGroups?: string } };
+      expect(appError.params?.accessGroups).toBe(accessGroup.name);
+    }
+
+    expect(await prisma.schedule.findUnique({ where: { id: schedule.id } })).not.toBeNull();
+  });
+
+  it('удаление неиспользуемого расписания удаляет и его интервалы (каскад)', async () => {
+    const created = await schedulesService.create(
+      { name: `Удаляемое-${Date.now()}`, description: null, intervals: [{ weekday: 1, startMinute: 0, endMinute: 60 }] },
+      actor,
+    );
+
+    await schedulesService.remove(created.id, actor);
+
+    expect(await prisma.schedule.findUnique({ where: { id: created.id } })).toBeNull();
+    expect(await prisma.scheduleInterval.count({ where: { scheduleId: created.id } })).toBe(0);
+  });
+
+  it('параллельные изменения одного расписания не смешивают интервалы', async () => {
+    const created = await schedulesService.create(
+      { name: `Гонка-${Date.now()}`, description: null, intervals: [{ weekday: 1, startMinute: 0, endMinute: 60 }] },
+      actor,
+    );
+
+    const setA = [{ weekday: 2, startMinute: 10, endMinute: 20 }];
+    const setB = [{ weekday: 3, startMinute: 30, endMinute: 40 }];
+
+    await Promise.all([
+      schedulesService.update(created.id, { name: created.name, description: null, intervals: setA }, actor),
+      schedulesService.update(created.id, { name: created.name, description: null, intervals: setB }, actor),
+    ]);
+
+    const intervals = await prisma.scheduleInterval.findMany({ where: { scheduleId: created.id } });
+    expect(intervals).toHaveLength(1);
+    const weekdays = intervals.map((interval) => interval.weekday);
+    expect(weekdays[0] === 2 || weekdays[0] === 3).toBe(true);
+  });
+});

@@ -20,6 +20,7 @@ export * from './schemas/common';
 export * from './schemas/department';
 export * from './schemas/device';
 export * from './schemas/position';
+export * from './schemas/schedule';
 export * from './schemas/journal';
 export * from './schemas/organization';
 export * from './schemas/user';

@@ -153,6 +153,16 @@ export const ERROR_CATALOG = {
     template: 'Устройство «{name}» используется в группах доступа: {accessGroups}',
   },
 
+  // --- Расписания ---
+  'schedule.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Расписание «{name}» уже есть',
+  },
+  'schedule.inUse': {
+    status: ErrorStatus.conflict,
+    template: 'Расписание «{name}» используется в группах доступа: {accessGroups}',
+  },
+
   // --- Должности ---
   'position.nameTaken': {
     status: ErrorStatus.conflict,
