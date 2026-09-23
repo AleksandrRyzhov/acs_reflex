@@ -23,4 +23,7 @@ export const queryKeys = {
   positions: {
     all: ['positions'] as const,
   },
+  departments: {
+    all: ['departments'] as const,
+  },
 } as const;

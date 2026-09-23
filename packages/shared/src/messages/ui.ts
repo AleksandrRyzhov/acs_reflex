@@ -173,6 +173,7 @@ export const UI_MESSAGES = {
     administration: 'Администрирование',
     devices: 'Устройства',
     positions: 'Должности',
+    departments: 'Подразделения',
     journal: 'Журнал',
     users: 'Пользователи',
   },
@@ -211,6 +212,33 @@ export const UI_MESSAGES = {
     deleted: 'Должность удалена',
     confirmDeleteMessage: (name: string) =>
       `Должность «${name}» будет удалена. У сотрудников с этой должностью поле «Должность» будет очищено`,
+  },
+
+  /** Дерево подразделений (шаг 50). */
+  departments: {
+    title: 'Подразделения',
+    create: 'Добавить подразделение',
+    createTitle: 'Новое подразделение',
+    createChildTitle: 'Новое вложенное подразделение',
+    editTitle: 'Переименование подразделения',
+    confirmDeleteTitle: 'Удаление подразделения',
+    empty: 'Подразделений пока нет',
+    name: 'Название',
+    created: 'Подразделение создано',
+    updated: 'Подразделение переименовано',
+    deleted: 'Подразделение удалено',
+    moved: 'Подразделение перемещено',
+    confirmDeleteMessage: (name: string) => `Подразделение «${name}» будет удалено`,
+    /** Пункты меню узла дерева. */
+    menuAddChild: 'Добавить вложенное',
+    menuRename: 'Переименовать',
+    menuMove: 'Переместить в…',
+    menuDelete: 'Удалить',
+    /** Модалка перемещения без мыши. */
+    moveTitle: 'Переместить подразделение',
+    moveTarget: 'Новый родитель',
+    moveToRoot: 'Верхний уровень',
+    moveSubmit: 'Переместить',
   },
 } as const;
 

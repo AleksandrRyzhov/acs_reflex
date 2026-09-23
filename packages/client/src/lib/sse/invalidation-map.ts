@@ -34,6 +34,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'position.created': [queryKeys.positions.all],
   'position.updated': [queryKeys.positions.all],
   'position.deleted': [queryKeys.positions.all],
+
+  'department.created': [queryKeys.departments.all],
+  'department.updated': [queryKeys.departments.all],
+  'department.deleted': [queryKeys.departments.all],
+  'department.moved': [queryKeys.departments.all],
+  'department.movedToRoot': [queryKeys.departments.all],
 };
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */
