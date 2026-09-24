@@ -1,5 +1,11 @@
 import {
   encodePersonaFilter,
+  type AssignCardDto,
+  type AssignPlateDto,
+  type PersonaCardInfo,
+  type PersonaPhotoInfo,
+  type PersonaPlateInfo,
+  type SetPinDto,
   type PersonaDepartmentCounts,
   type PersonaDetail,
   type PersonaListPage,
@@ -20,4 +26,15 @@ export const personasApi = {
   create: (dto: SavePersonaDto) => api.post<PersonaDetail>('/personas', dto),
   update: (id: string, dto: SavePersonaDto) => api.put<PersonaDetail>(`/personas/${id}`, dto),
   remove: (id: string) => api.delete<void>(`/personas/${id}`),
+
+  // Идентификаторы (шаги 65–68, экран — шаг 69).
+  assignCard: (id: string, dto: AssignCardDto) => api.post<PersonaCardInfo>(`/personas/${id}/cards`, dto),
+  revokeCard: (id: string, cardId: string) => api.delete<void>(`/personas/${id}/cards/${cardId}`),
+  assignPlate: (id: string, dto: AssignPlateDto) => api.post<PersonaPlateInfo>(`/personas/${id}/plates`, dto),
+  revokePlate: (id: string, plateId: string) => api.delete<void>(`/personas/${id}/plates/${plateId}`),
+  // Ответ 204 без тела: о пине клиент узнаёт только hasPin из перечитанных деталей.
+  setPin: (id: string, dto: SetPinDto) => api.put<void>(`/personas/${id}/pin`, dto),
+  clearPin: (id: string) => api.delete<void>(`/personas/${id}/pin`),
+  uploadPhoto: (id: string, file: File) => api.upload<PersonaPhotoInfo>(`/personas/${id}/photo`, file),
+  removePhoto: (id: string) => api.delete<void>(`/personas/${id}/photo`),
 };

@@ -358,6 +358,10 @@ export const UI_MESSAGES = {
     columnValidity: 'Срок доступа',
     columnPhone: 'Телефон',
     columnCreatedAt: 'Добавлен',
+    /** Колонки идентификаторов (шаг 69). */
+    columnCards: 'Карты',
+    columnPlates: 'Автономера',
+    columnPhoto: 'Фото',
     /**
      * Текст диапазона срока доступа. `from`/`until` — уже отформатированные
      * строки 'ДД.ММ.ГГГГ' (см. formatDateOnly в client/lib/format.ts) или
@@ -409,6 +413,68 @@ export const UI_MESSAGES = {
     duplicateTitle: 'Это другой человек?',
     duplicateCount: (n: number) => `Найдено совпадений: ${n}`,
     duplicateConfirm: 'Это другой человек, сохранить',
+  },
+
+  /**
+   * Карточка сотрудника и блок «Идентификаторы» (шаг 69). Тексты ошибок сюда
+   * не входят: они приходят с сервера, а на клиенте берутся из formatErrorMessage.
+   */
+  personaIdentifiers: {
+    notFound: 'Сотрудник не найден или удалён',
+    backToList: '← К списку',
+    sectionTitle: 'Идентификаторы',
+    counter: (count: number, max: number) => `${count} из ${max}`,
+    assign: 'Выдать',
+
+    cardsTitle: 'Карты доступа',
+    cardPlaceholder: 'Номер карты',
+    cardsEmpty: 'Карт нет',
+    cardIssuedAt: (date: string) => `выдана ${date}`,
+    cardsLimitHint: (max: number) => `Выдано ${max} карт — больше нельзя. Чтобы выдать новую, отзовите одну из выданных`,
+    revokeCard: 'Отозвать',
+    confirmRevokeCardTitle: 'Отозвать карту?',
+    confirmRevokeCardMessage: (number: string) => `Карта ${number} перестанет открывать двери.`,
+    cardAssigned: 'Карта выдана',
+    cardRevoked: 'Карта отозвана',
+
+    platesTitle: 'Автономера',
+    platePlaceholder: 'Номер автомобиля',
+    platesEmpty: 'Автономеров нет',
+    plateAddedAt: (date: string) => `закреплён ${date}`,
+    /** Нормализованная форма, если отличается от введённой: по ней идёт поиск. */
+    plateInSystem: (number: string) => `в системе: ${number}`,
+    platesLimitHint: (max: number) =>
+      `Закреплено ${max} автономеров — больше нельзя. Чтобы добавить новый, открепите один из закреплённых`,
+    revokePlate: 'Открепить',
+    confirmRevokePlateTitle: 'Открепить автономер?',
+    confirmRevokePlateMessage: (number: string) => `Автономер ${number} перестанет открывать шлагбаум.`,
+    plateAssigned: 'Автономер закреплён',
+    plateRevoked: 'Автономер откреплён',
+
+    pinTitle: 'Пин-код',
+    pinIsSet: 'Установлен',
+    pinNotSet: 'Не установлен',
+    pinSetAction: 'Установить',
+    pinChangeAction: 'Сменить',
+    pinClearAction: 'Сбросить',
+    pinModalTitle: 'Пин-код сотрудника',
+    pin: 'Пин-код',
+    pinConfirm: 'Повторите пин-код',
+    pinMismatch: 'Пин-коды не совпадают',
+    confirmClearPinTitle: 'Сбросить пин-код?',
+    confirmClearPinMessage: 'Сотрудник не сможет пройти по пин-коду, пока не установят новый.',
+    pinSaved: 'Пин-код установлен',
+    pinCleared: 'Пин-код сброшен',
+
+    photoTitle: 'Фото',
+    photoUpload: 'Загрузить',
+    photoReplace: 'Заменить',
+    photoDelete: 'Удалить фото',
+    photoAlt: (fio: string) => `Фото: ${fio}`,
+    confirmDeletePhotoTitle: 'Удалить фото?',
+    confirmDeletePhotoMessage: 'Фото сотрудника будет удалено.',
+    photoUploaded: 'Фото загружено',
+    photoDeleted: 'Фото удалено',
   },
 
   /** Панель фильтров списка сотрудников и плашки-сводка (шаг 64). */

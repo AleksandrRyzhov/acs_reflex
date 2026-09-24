@@ -59,19 +59,21 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const url = buildUrl(path, query);
   const method = (rest.method ?? 'GET').toUpperCase();
   const csrfToken = method !== 'GET' && method !== 'HEAD' ? csrfStorage.get() : null;
+  // Файл (api.upload, шаг 68–69) уходит сырым телом со своим типом, не JSON и не FormData.
+  const isFile = body instanceof Blob;
 
   const response = await fetch(url, {
     ...rest,
     // Cookie сессии HttpOnly — без этого сервер не узнает пользователя.
     credentials: 'include',
     headers: {
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(isFile ? { 'content-type': body.type } : body !== undefined ? { 'content-type': 'application/json' } : {}),
       // CsrfGuard проверяет заголовок только когда сессия уже есть
       // (см. CsrfGuard) — до логина токена ещё нет, и это ожидаемо.
       ...(csrfToken ? { 'x-csrf-token': csrfToken } : {}),
       ...headers,
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(isFile ? { body } : body !== undefined ? { body: JSON.stringify(body) } : {}),
   }).catch((cause: unknown) => {
     // Сеть недоступна или сервер не отвечает: ответа нет вовсе,
     // поэтому собираем ошибку в том же формате сами.
@@ -139,4 +141,11 @@ export const api = {
 
   delete: <T>(path: string, options?: RequestOptions) =>
     apiRequest<T>(path, { ...options, method: 'DELETE' }),
+
+  /**
+   * Отправка файла: тело — сам файл, `content-type` — его тип. Не FormData:
+   * сервер ждёт сырое тело (шаг 68). CSRF и разбор ошибок — общие, из apiRequest.
+   */
+  upload: <T>(path: string, file: Blob, options?: RequestOptions) =>
+    apiRequest<T>(path, { method: 'PUT', ...options, body: file }),
 };

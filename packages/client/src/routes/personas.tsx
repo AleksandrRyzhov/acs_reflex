@@ -258,11 +258,23 @@ function PersonasPage() {
             </Table.Thead>
             <Table.Tbody>
               {personas.data.items.map((item) => (
-                <Table.Tr key={item.id}>
+                <Table.Tr
+                  key={item.id}
+                  // Вся строка ведёт в карточку (шаг 69); ФИО — ещё и ссылка
+                  // для открытия в новой вкладке (см. колонку fio).
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => void navigate({ to: '/personas/$personaId', params: { personaId: item.id } })}
+                >
                   {visibleColumns.map((column) => (
                     <Table.Td key={column.id}>{column.render(item)}</Table.Td>
                   ))}
-                  <Table.Td>
+                  <Table.Td
+                    onClick={(event) => {
+                      // Меню действий не открывает карточку. Клики из его портала всплывают
+                      // по дереву React сюда же — и здесь же останавливаются.
+                      event.stopPropagation();
+                    }}
+                  >
                     <Menu withinPortal position="bottom-end">
                       <Menu.Target>
                         <Button variant="subtle" size="compact-sm">

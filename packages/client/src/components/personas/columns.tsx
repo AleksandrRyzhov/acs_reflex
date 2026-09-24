@@ -1,4 +1,4 @@
-import { Badge, Group, Text } from '@mantine/core';
+import { Anchor, Avatar, Badge, Group, Text } from '@mantine/core';
 import {
   UI_MESSAGES,
   localDateString,
@@ -6,6 +6,7 @@ import {
   type PersonaListItem,
   type PersonaSort,
 } from '@reflex/shared';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { formatDateOnly } from '../../lib/format';
 
@@ -17,7 +18,10 @@ export type PersonaColumnId =
   | 'accessGroup'
   | 'validity'
   | 'phone'
-  | 'createdAt';
+  | 'createdAt'
+  | 'cards'
+  | 'plates'
+  | 'photo';
 
 export interface PersonaColumn {
   id: PersonaColumnId;
@@ -52,7 +56,18 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     id: 'fio',
     label: UI_MESSAGES.personas.columnFio,
     sort: 'fio',
-    render: (item) => item.fio,
+    // Ссылка, а не просто текст: карточку можно открыть в новой вкладке средней
+    // кнопкой (шаг 69). Клик по всей строке обрабатывает список; здесь его
+    // останавливаем, иначе переход сработал бы дважды.
+    render: (item) => (
+      <Anchor
+        // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+        renderRoot={(props) => <Link {...props} to="/personas/$personaId" params={{ personaId: item.id }} />}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {item.fio}
+      </Anchor>
+    ),
     defaultVisible: true,
     required: true,
   },
@@ -111,6 +126,26 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     label: UI_MESSAGES.personas.columnCreatedAt,
     sort: 'createdAt',
     render: (item) => new Date(item.createdAt).toLocaleDateString('ru-RU'),
+    defaultVisible: false,
+  },
+  {
+    id: 'cards',
+    label: UI_MESSAGES.personas.columnCards,
+    render: (item) => (item.cardNumbers.length > 0 ? <Text ff="monospace">{item.cardNumbers.join(', ')}</Text> : EMPTY_VALUE),
+    defaultVisible: true,
+  },
+  {
+    id: 'plates',
+    label: UI_MESSAGES.personas.columnPlates,
+    render: (item) => (item.plateNumbers.length > 0 ? item.plateNumbers.join(', ') : EMPTY_VALUE),
+    defaultVisible: true,
+  },
+  {
+    id: 'photo',
+    label: UI_MESSAGES.personas.columnPhoto,
+    // Без фото Avatar показывает инициалы. Скрыта по умолчанию: 50 превью
+    // на странице — 50 запросов к Pi на каждую смену страницы.
+    render: (item) => <Avatar src={item.photoThumbUrl} name={item.fio} color="initials" size="md" />,
     defaultVisible: false,
   },
 ];
