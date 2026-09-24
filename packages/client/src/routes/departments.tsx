@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { departmentsApi } from '../api/departments';
+import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
@@ -12,6 +13,7 @@ import { DepartmentForm } from '../components/departments/DepartmentForm';
 import { DepartmentTree } from '../components/departments/DepartmentTree';
 import { MoveDepartmentModal } from '../components/departments/MoveDepartmentModal';
 import { PermissionGate } from '../components/PermissionGate';
+import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
@@ -21,10 +23,19 @@ type EditingState = { mode: 'create'; parentId: string | null } | { mode: 'renam
 /** Экран подразделений (шаг 50) — дерево со сборкой мышью и без неё. */
 function DepartmentsPage() {
   const queryClient = useQueryClient();
+  const canViewPersonas = usePermission('personas.view');
 
   const departments = useQuery({
     queryKey: queryKeys.departments.all,
     queryFn: () => departmentsApi.list(),
+  });
+
+  // Без personas.view запрос не делается вовсе (задание шага 60) — счётчики
+  // просто не показываются, а не остаются пустыми после отказа сервера.
+  const departmentCounts = useQuery({
+    queryKey: queryKeys.personas.departmentCounts,
+    queryFn: () => personasApi.departmentCounts(),
+    enabled: canViewPersonas,
   });
 
   const [editing, setEditing] = useState<EditingState>(null);
@@ -87,6 +98,7 @@ function DepartmentsPage() {
           onRename={(item) => setEditing({ mode: 'rename', item })}
           onMove={(item) => setMoving(item)}
           onDelete={(item) => setDeleting(item)}
+          personaDirectCounts={canViewPersonas ? departmentCounts.data : undefined}
         />
       )}
 

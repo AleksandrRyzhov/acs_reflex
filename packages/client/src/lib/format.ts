@@ -7,3 +7,14 @@ export function formatDateTime(iso: string): string {
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('ru-RU');
 }
+
+/**
+ * Дата срока доступа 'ГГГГ-ММ-ДД' → 'ДД.ММ.ГГГГ' разбором строки, без `new Date`
+ * (см. «Даты без времени» в _PATTERNS.md, шаг 58): `new Date('2026-12-31')`
+ * разбирается как полночь UTC и в часовых поясах восточнее Гринвича сдвигается
+ * на предыдущий день при выводе в локальном времени.
+ */
+export function formatDateOnly(value: string): string {
+  const [year, month, day] = value.split('-');
+  return `${day}.${month}.${year}`;
+}

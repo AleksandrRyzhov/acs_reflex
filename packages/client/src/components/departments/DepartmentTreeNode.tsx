@@ -1,7 +1,8 @@
-import { ActionIcon, Badge, Box, Group, Menu, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Badge, Box, Group, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem, type DepartmentNode } from '@reflex/shared';
 import { type DragEvent, type ReactNode, useState } from 'react';
 import { usePermission } from '../../hooks/usePermission';
+import type { PersonaCount } from './persona-counts';
 
 /** Данные, которые `dataTransfer` переносит между узлами дерева. */
 export const DEPARTMENT_DRAG_MIME = 'application/x-reflex-department';
@@ -30,6 +31,8 @@ export interface DepartmentTreeNodeProps {
   onMove: (item: DepartmentItem) => void;
   onDelete: (item: DepartmentItem) => void;
   dragDisabled: boolean;
+  /** Число сотрудников узла (шаг 60) — null, если у оператора нет personas.view. */
+  personaCount: PersonaCount | null;
   children?: ReactNode;
 }
 
@@ -53,6 +56,7 @@ export function DepartmentTreeNode({
   onMove,
   onDelete,
   dragDisabled,
+  personaCount,
   children,
 }: DepartmentTreeNodeProps) {
   const canManage = usePermission('departments.manage');
@@ -123,6 +127,14 @@ export function DepartmentTreeNode({
             <Badge variant="light" color="gray">
               {item.childCount}
             </Badge>
+          )}
+
+          {personaCount !== null && personaCount.subtree > 0 && (
+            <Tooltip label={UI_MESSAGES.departments.personaCountDirectHint(personaCount.direct)}>
+              <Badge variant="light" color="blue">
+                {personaCount.subtree}
+              </Badge>
+            </Tooltip>
           )}
 
           {canManage && (

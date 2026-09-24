@@ -6,6 +6,7 @@ import { devicesRoute } from './routes/devices';
 import { indexRoute } from './routes/index';
 import { journalRoute } from './routes/journal';
 import { loginRoute } from './routes/login';
+import { personasRoute } from './routes/personas';
 import { positionsRoute } from './routes/positions';
 import { rootRoute } from './routes/root';
 import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
@@ -21,6 +22,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   sessionsRoute,
   usersRoute,
+  personasRoute,
   journalRoute,
   devicesRoute,
   positionsRoute,

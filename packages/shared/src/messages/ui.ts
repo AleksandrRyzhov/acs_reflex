@@ -178,6 +178,7 @@ export const UI_MESSAGES = {
     accessGroups: 'Группы доступа',
     journal: 'Журнал',
     users: 'Пользователи',
+    personas: 'Сотрудники',
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
@@ -241,6 +242,8 @@ export const UI_MESSAGES = {
     moveTarget: 'Новый родитель',
     moveToRoot: 'Верхний уровень',
     moveSubmit: 'Переместить',
+    /** Число сотрудников у узла дерева (шаг 60) — бейдж считает поддерево, подсказка — прямых. */
+    personaCountDirectHint: (direct: number) => `Прямо в подразделении: ${direct}`,
   },
 
   /**
@@ -334,6 +337,37 @@ export const UI_MESSAGES = {
     noSchedulesHint: 'Сначала добавьте расписание в разделе «Расписания»',
     noSchedulesHintLink: 'Перейти к расписаниям',
   },
+
+  /** Список сотрудников (шаг 60) — поиск, сортировка и постраничный вывод, состояние в URL. */
+  personas: {
+    title: 'Сотрудники',
+    searchPlaceholder: 'ФИО или табельный номер',
+    found: (n: number) => `Найдено: ${n} ${pluralizeEmployees(n)}`,
+    empty: 'Сотрудников пока нет',
+    emptySearch: 'Никого не найдено',
+    columnFio: 'ФИО',
+    columnPersonnelNumber: 'Таб. номер',
+    columnDepartment: 'Подразделение',
+    columnPosition: 'Должность',
+    columnAccessGroup: 'Группа доступа',
+    columnValidity: 'Срок доступа',
+    columnPhone: 'Телефон',
+    columnCreatedAt: 'Добавлен',
+    /**
+     * Текст диапазона срока доступа. `from`/`until` — уже отформатированные
+     * строки 'ДД.ММ.ГГГГ' (см. formatDateOnly в client/lib/format.ts) или
+     * null — «без ограничения с этой стороны»; форматирование строке даты
+     * не место здесь, чтобы не тащить в shared разбор дат ради одной строки.
+     */
+    validityRange: (from: string | null, until: string | null) => {
+      if (from === null && until === null) return 'бессрочно';
+      if (from !== null && until !== null) return `с ${from} по ${until}`;
+      if (until !== null) return `по ${until}`;
+      return `с ${from}`;
+    },
+    validityExpired: 'Истёк',
+    validityPending: 'Ещё не начался',
+  },
 } as const;
 
 /**
@@ -350,6 +384,20 @@ export function pluralizeDays(count: number): string {
   if (last === 1) return 'день';
   if (last >= 2 && last <= 4) return 'дня';
   return 'дней';
+}
+
+/**
+ * Склоняет слово «сотрудник» по числу: 1 сотрудник, 2 сотрудника, 5 сотрудников.
+ * По образцу pluralizeDays — нужно строке «Найдено: N …» над списком (шаг 60).
+ */
+export function pluralizeEmployees(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'сотрудников';
+  if (last === 1) return 'сотрудник';
+  if (last >= 2 && last <= 4) return 'сотрудника';
+  return 'сотрудников';
 }
 
 /** Текст баннера о частичной замене оборудования. */

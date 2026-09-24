@@ -7,6 +7,7 @@ import { departmentsApi } from '../../api/departments';
 import { queryKeys } from '../../lib/query-keys';
 import { canDropOnTarget, resolveMoveTarget } from './drop-target';
 import { DepartmentTreeNode, type DropTarget } from './DepartmentTreeNode';
+import { sumPersonaCounts, type PersonaCount } from './persona-counts';
 
 export interface DepartmentTreeProps {
   items: readonly DepartmentItem[];
@@ -14,6 +15,8 @@ export interface DepartmentTreeProps {
   onRename: (item: DepartmentItem) => void;
   onMove: (item: DepartmentItem) => void;
   onDelete: (item: DepartmentItem) => void;
+  /** Прямые счётчики сотрудников по подразделению (шаг 60) — только с правом personas.view, иначе не запрашиваются. */
+  personaDirectCounts?: Record<string, number>;
 }
 
 const EXPANDED_STORAGE_KEY = 'reflex.departments.expanded';
@@ -29,9 +32,19 @@ function defaultExpanded(nodes: readonly DepartmentNode<DepartmentItem>[]): stri
 }
 
 /** Дерево подразделений с drag&drop (шаг 50). */
-export function DepartmentTree({ items, onAddChild, onRename, onMove, onDelete }: DepartmentTreeProps) {
+export function DepartmentTree({
+  items,
+  onAddChild,
+  onRename,
+  onMove,
+  onDelete,
+  personaDirectCounts,
+}: DepartmentTreeProps) {
   const queryClient = useQueryClient();
   const tree = buildDepartmentTree(items);
+  const personaCounts: Map<string, PersonaCount> | null = personaDirectCounts
+    ? sumPersonaCounts(tree, personaDirectCounts)
+    : null;
 
   const [expanded, setExpanded] = useLocalStorage<string[]>({
     key: EXPANDED_STORAGE_KEY,
@@ -80,6 +93,7 @@ export function DepartmentTree({ items, onAddChild, onRename, onMove, onDelete }
         onMove={onMove}
         onDelete={onDelete}
         dragDisabled={move.isPending}
+        personaCount={personaCounts?.get(node.item.id) ?? null}
       >
         {node.children.length > 0 && renderNodes(node.children, level + 1)}
       </DepartmentTreeNode>

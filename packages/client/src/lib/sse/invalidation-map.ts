@@ -31,23 +31,38 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all],
   'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all],
 
-  'position.created': [queryKeys.positions.all],
-  'position.updated': [queryKeys.positions.all],
-  'position.deleted': [queryKeys.positions.all],
+  // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
+  // показываются имена подразделения/должности/группы доступа.
+  'position.created': [queryKeys.positions.all, queryKeys.personas.all],
+  'position.updated': [queryKeys.positions.all, queryKeys.personas.all],
+  'position.deleted': [queryKeys.positions.all, queryKeys.personas.all],
 
-  'department.created': [queryKeys.departments.all],
-  'department.updated': [queryKeys.departments.all],
-  'department.deleted': [queryKeys.departments.all],
-  'department.moved': [queryKeys.departments.all],
-  'department.movedToRoot': [queryKeys.departments.all],
+  'department.created': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.updated': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.deleted': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.moved': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.movedToRoot': [queryKeys.departments.all, queryKeys.personas.all],
 
   'schedule.created': [queryKeys.schedules.all, queryKeys.accessGroups.all],
   'schedule.updated': [queryKeys.schedules.all, queryKeys.accessGroups.all],
   'schedule.deleted': [queryKeys.schedules.all, queryKeys.accessGroups.all],
 
-  'accessGroup.created': [queryKeys.accessGroups.all],
-  'accessGroup.updated': [queryKeys.accessGroups.all],
-  'accessGroup.deleted': [queryKeys.accessGroups.all],
+  'accessGroup.created': [queryKeys.accessGroups.all, queryKeys.personas.all],
+  'accessGroup.updated': [queryKeys.accessGroups.all, queryKeys.personas.all],
+  'accessGroup.deleted': [queryKeys.accessGroups.all, queryKeys.personas.all],
+
+  'persona.created': [queryKeys.personas.all],
+  'persona.updated': [queryKeys.personas.all],
+  'persona.deleted': [queryKeys.personas.all],
+  'persona.restored': [queryKeys.personas.all],
+  'persona.bulkUpdated': [queryKeys.personas.all],
+  'persona.cardAssigned': [queryKeys.personas.all],
+  'persona.cardRevoked': [queryKeys.personas.all],
+  'persona.plateAssigned': [queryKeys.personas.all],
+  'persona.plateRevoked': [queryKeys.personas.all],
+  'persona.pinSet': [queryKeys.personas.all],
+  'persona.pinCleared': [queryKeys.personas.all],
+  'persona.photoChanged': [queryKeys.personas.all],
 };
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */

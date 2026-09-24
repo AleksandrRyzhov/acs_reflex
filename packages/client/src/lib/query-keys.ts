@@ -1,3 +1,8 @@
+import type { PersonaListQueryDto } from '@reflex/shared';
+
+/** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
+type PersonaListParams = Partial<PersonaListQueryDto>;
+
 /**
  * Ключи запросов TanStack Query — общее место для хуков/api и карты
  * инвалидации SSE (`sse/invalidation-map.ts`), чтобы оба списка не могли
@@ -34,5 +39,12 @@ export const queryKeys = {
     all: ['accessGroups'] as const,
     detail: (id: string) => ['accessGroups', id] as const,
     reference: ['accessGroups', 'reference'] as const,
+  },
+  personas: {
+    all: ['personas'] as const,
+    list: (params: PersonaListParams) => ['personas', 'list', params] as const,
+    detail: (id: string) => ['personas', 'detail', id] as const,
+    reference: ['personas', 'reference'] as const,
+    departmentCounts: ['personas', 'departmentCounts'] as const,
   },
 } as const;

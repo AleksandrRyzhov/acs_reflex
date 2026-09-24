@@ -20,6 +20,9 @@ export interface NavSection {
  */
 export const NAV_SECTIONS: NavSection[] = [
   {
+    items: [{ to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view' }],
+  },
+  {
     title: UI_MESSAGES.nav.directories,
     items: [
       { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view' },
