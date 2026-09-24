@@ -229,6 +229,15 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Не больше {max} карт на сотрудника',
   },
+  'persona.plateTaken': {
+    status: ErrorStatus.conflict,
+    // {plateNo} — нормализованная форма: по ней стоит уникальный индекс.
+    template: 'Автономер {plateNo} уже закреплён — владелец: {fio}',
+  },
+  'persona.plateLimit': {
+    status: ErrorStatus.conflict,
+    template: 'Не больше {max} автономеров на сотрудника',
+  },
   'persona.referenceNotFound': {
     status: ErrorStatus.unprocessable,
     template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',

@@ -8,14 +8,13 @@ import {
   type PersonaCardInfo,
 } from '@reflex/shared';
 import type { PersonaCard, User } from '../../../../generated/prisma/client';
-import { isUniqueViolation, violatedConstraint } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
-import { firstFreeSlot } from '../../../common/slots/first-free-slot';
 import { PrismaService } from '../../../database/prisma.service';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { AuditWriter } from '../../audit/audit.writer';
+import { freeSlotOrThrow, withOwnerRecheck } from '../identifier-assignment';
 import { PersonasRepository } from '../personas.repository';
 import { PersonaCardsRepository } from './persona-cards.repository';
 
@@ -40,47 +39,44 @@ export class PersonaCardsService {
    * слот, занятый первой, а не выберет тот же.
    */
   async assign(personaId: string, dto: AssignCardDto, actor: User): Promise<PersonaCardInfo> {
-    try {
-      const card = await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        const persona = (await this.personas.lockById(tx, personaId))
-          ? await this.personas.findById(tx, personaId)
-          : null;
-        if (!persona) throw new AppException('common.notFound');
+    const card = await withOwnerRecheck(
+      CARD_NUMBER_INDEX,
+      () =>
+        withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+          const persona = (await this.personas.lockById(tx, personaId))
+            ? await this.personas.findById(tx, personaId)
+            : null;
+          if (!persona) throw new AppException('common.notFound');
 
-        // Владелец — и когда это сам сотрудник: клиент покажет «уже у него».
-        const taken = await this.cards.findByNumber(tx, dto.number);
-        if (taken) await this.throwIfOwned(tx, taken);
+          // Владелец — и когда это сам сотрудник: клиент покажет «уже у него».
+          const taken = await this.cards.findByNumber(tx, dto.number);
+          if (taken) await this.throwIfOwned(tx, taken);
 
-        const used = (await this.cards.findAllForPersona(tx, personaId)).map((existing) => existing.slot);
-        const slot = firstFreeSlot(used, PERSONA_CARD_LIMIT);
-        if (slot === null) throw new AppException('persona.cardLimit', { max: PERSONA_CARD_LIMIT });
+          const slot = freeSlotOrThrow(
+            await this.cards.findAllForPersona(tx, personaId),
+            PERSONA_CARD_LIMIT,
+            'persona.cardLimit',
+          );
 
-        const created = await this.cards.create(tx, { personaId, slot, number: dto.number });
-        const fio = personaFullName(persona);
+          const created = await this.cards.create(tx, { personaId, slot, number: dto.number });
+          const fio = personaFullName(persona);
 
-        await this.audit.write(tx, {
-          type: 'persona.cardAssigned',
-          actor,
-          target: { persona: { id: personaId, fio } },
-          params: { fio, cardNo: created.number },
-        });
+          await this.audit.write(tx, {
+            type: 'persona.cardAssigned',
+            actor,
+            target: { persona: { id: personaId, fio } },
+            params: { fio, cardNo: created.number },
+          });
 
-        return { result: created };
-      });
-
-      return toCardInfo(card);
-    } catch (error) {
-      // Карту выдали другому между проверкой и вставкой. Транзакция уже
-      // откатилась — владельца читаем заново, чтобы в ошибке был его id
-      // (по нему клиент строит ссылку, сценарий приёмки №2).
-      // Нарушение (personaId, slot) под блокировкой невозможно — его не
-      // маскируем, пусть будет 500.
-      if (isUniqueViolation(error) && violatedConstraint(error) === CARD_NUMBER_INDEX) {
+          return { result: created };
+        }),
+      async (cause) => {
         const taken = await this.cards.findByNumber(this.prisma, dto.number);
-        if (taken) await this.throwIfOwned(this.prisma, taken, error);
-      }
-      throw error;
-    }
+        if (taken) await this.throwIfOwned(this.prisma, taken, cause);
+      },
+    );
+
+    return toCardInfo(card);
   }
 
   /** Отзыв: карта ищется по паре (cardId, personaId) — через чужого сотрудника отозвать нельзя. */

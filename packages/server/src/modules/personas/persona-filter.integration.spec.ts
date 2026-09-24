@@ -20,6 +20,7 @@ import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
+import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
 /**
  * Шаг 63: фильтр сотрудников на реальных данных. Каждое правило —
@@ -50,6 +51,7 @@ describe('Фильтр сотрудников — на реальной БД', (
       new PositionsRepository(),
       filters,
       new PersonaCardsRepository(),
+      new PersonaPlatesRepository(),
       new AuditWriter(),
       new DomainEventsService(),
       outbox,

@@ -8,6 +8,7 @@ export interface PersonaWithReferences extends Persona {
   accessGroup: { id: string; name: string };
   position: { id: string; name: string } | null;
   cards: Array<{ id: string; number: string; createdAt: Date }>;
+  plates: Array<{ id: string; number: string; originalNumber: string; createdAt: Date }>;
 }
 
 const referenceInclude = {
@@ -15,6 +16,7 @@ const referenceInclude = {
   accessGroup: { select: { id: true, name: true } },
   position: { select: { id: true, name: true } },
   cards: { select: { id: true, number: true, createdAt: true }, orderBy: { slot: 'asc' } },
+  plates: { select: { id: true, number: true, originalNumber: true, createdAt: true }, orderBy: { slot: 'asc' } },
 } as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {

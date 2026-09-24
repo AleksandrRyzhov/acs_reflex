@@ -4,6 +4,7 @@ import {
   formatErrorMessage,
   normalizeCardNumber,
   normalizePersonaName,
+  normalizePlateNumber,
   normalizeSearchText,
   personaFullName,
   type PersonaDepartmentCounts,
@@ -28,6 +29,7 @@ import { PositionsRepository } from '../positions/positions.repository';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
+import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
 @Injectable()
 export class PersonasService {
@@ -39,6 +41,7 @@ export class PersonasService {
     private readonly positions: PositionsRepository,
     private readonly filters: PersonaFilterService,
     private readonly cards: PersonaCardsRepository,
+    private readonly plates: PersonaPlatesRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -176,17 +179,17 @@ export class PersonasService {
 
     const fio = personaFullName(existing);
 
-    // Метод короткий и линейный: шаги 66–67 допишут сюда отзыв автономеров
-    // и пин-кода — с событием отзыва на каждый, до события persona.deleted
+    // Метод короткий и линейный: шаг 67 допишет сюда отзыв пин-кода —
+    // с событием отзыва, до события persona.deleted
     // (см. README, «Мягкое удаление отзывает пропуска»).
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-      // Блокировка до чтения карт: выдача, идущая в эту же секунду, держит
-      // ту же строку — иначе её карта могла бы закоммититься после нашего
-      // чтения и остаться у удалённого сотрудника, занимая номер навсегда.
+      // Блокировка до чтения карт и номеров: выдача, идущая в эту же секунду,
+      // держит ту же строку — иначе её карта могла бы закоммититься после
+      // нашего чтения и остаться у удалённого сотрудника, занимая номер навсегда.
       if (!(await this.repository.lockById(tx, id))) throw new AppException('common.notFound');
 
-      // Карты уволенного отзываются: иначе номер навсегда занят уникальным
-      // индексом. Восстановленный сотрудник (шаг 78) возвращается без карт.
+      // Карты и автономера уволенного отзываются: иначе номер навсегда занят
+      // уникальным индексом. Восстановленный сотрудник (шаг 78) возвращается без них.
       const cards = await this.cards.findAllForPersona(tx, id);
       await this.cards.deleteAllForPersona(tx, id);
       for (const card of cards) {
@@ -195,6 +198,17 @@ export class PersonasService {
           actor,
           target: { persona: { id, fio } },
           params: { fio, cardNo: card.number },
+        });
+      }
+
+      const plates = await this.plates.findAllForPersona(tx, id);
+      await this.plates.deleteAllForPersona(tx, id);
+      for (const plate of plates) {
+        await this.audit.write(tx, {
+          type: 'persona.plateRevoked',
+          actor,
+          target: { persona: { id, fio } },
+          params: { fio, plateNo: plate.originalNumber },
         });
       }
 
@@ -339,6 +353,16 @@ function buildSearchWhere(q: string | undefined): Prisma.PersonaWhereInput {
     matches.push({ cards: { some: { number: { contains: digits } } } });
   }
 
+  // Часть автономера (шаг 66) — в нормальной форме, поэтому кириллица
+  // находит номер, введённый латиницей, и наоборот. Условие — только если
+  // `q` вообще нормализуется как номер (≥ 3 символов, буквы из таблицы):
+  // «Иванов» номером не станет, и лишнего подзапроса не будет. Нормальная форма —
+  // только [A-Z0-9], экранировать для LIKE нечего.
+  const plate = normalizePlateNumber(q);
+  if (plate !== null) {
+    matches.push({ plates: { some: { number: { contains: plate } } } });
+  }
+
   return { OR: matches };
 }
 
@@ -386,6 +410,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     validFrom: validity.validFrom,
     validUntil: validity.validUntil,
     cardNumbers: persona.cards.map((card) => card.number),
+    plateNumbers: persona.plates.map((plate) => plate.number),
     createdAt: persona.createdAt.toISOString(),
   };
 }
@@ -410,6 +435,12 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
       id: card.id,
       number: card.number,
       createdAt: card.createdAt.toISOString(),
+    })),
+    plates: persona.plates.map((plate) => ({
+      id: plate.id,
+      number: plate.number,
+      originalNumber: plate.originalNumber,
+      createdAt: plate.createdAt.toISOString(),
     })),
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),

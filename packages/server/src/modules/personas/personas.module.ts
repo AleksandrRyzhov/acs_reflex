@@ -13,14 +13,17 @@ import { PersonaFilterService } from './persona-filter.service';
 import { PersonasController } from './personas.controller';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
+import { PersonaPlatesController } from './plates/persona-plates.controller';
+import { PersonaPlatesRepository } from './plates/persona-plates.repository';
+import { PersonaPlatesService } from './plates/persona-plates.service';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
 // AuditModule — PersonasService пишет persona.* события.
 // DepartmentsModule/PositionsModule/AccessGroupsModule — их репозитории
 // нужны для проверки ссылок и для /personas/reference.
-// Карты (шаг 65) — в этом же модуле, а не в отдельном: им нужны
-// PersonasRepository.lockById, а PersonasService.remove отзывает карты.
+// Карты (шаг 65) и автономера (шаг 66) — в этом же модуле, а не в отдельных:
+// им нужны PersonasRepository.lockById, а PersonasService.remove их отзывает.
 @Module({
   imports: [
     DatabaseModule,
@@ -31,8 +34,16 @@ import { PersonasService } from './personas.service';
     PositionsModule,
     AccessGroupsModule,
   ],
-  controllers: [PersonasController, PersonaCardsController],
-  providers: [PersonasRepository, PersonasService, PersonaFilterService, PersonaCardsRepository, PersonaCardsService],
+  controllers: [PersonasController, PersonaCardsController, PersonaPlatesController],
+  providers: [
+    PersonasRepository,
+    PersonasService,
+    PersonaFilterService,
+    PersonaCardsRepository,
+    PersonaCardsService,
+    PersonaPlatesRepository,
+    PersonaPlatesService,
+  ],
   exports: [PersonasService, PersonasRepository, PersonaFilterService],
 })
 export class PersonasModule {}

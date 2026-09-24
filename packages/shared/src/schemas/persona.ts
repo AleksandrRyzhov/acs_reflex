@@ -3,6 +3,7 @@ import { assemblePersonaFilter, personaFilterQueryShape } from '../personas/filt
 import { VALIDITY_MAX_DATE, VALIDITY_MIN_DATE } from '../personas/validity';
 import { entityIdSchema } from './common';
 import type { PersonaCardInfo } from './persona-card';
+import type { PersonaPlateInfo } from './persona-plate';
 
 const namePart = (required: string) =>
   z
@@ -98,6 +99,8 @@ export interface PersonaDetail {
   validUntil: string | null;
   /** Карты доступа по возрастанию slot. */
   cards: PersonaCardInfo[];
+  /** Автономера по возрастанию slot. */
+  plates: PersonaPlateInfo[];
   createdAt: string;
   updatedAt: string;
 }
@@ -130,7 +133,8 @@ export type PersonaSort = z.infer<typeof personaSortSchema>;
 /**
  * Query-параметры `GET /personas` (шаг 59) плюс плоские параметры фильтра
  * (`dep`, `depSub`, `pos`, `grp`, `val` — шаг 63), собранные в `filter`.
- * `q` ищет и по части номера карты (шаг 65), если состоит только из цифр.
+ * `q` ищет и по части номера карты (шаг 65), если состоит только из цифр,
+ * и по части автономера (шаг 66), если нормализуется как номер.
  */
 export const personaListQuerySchema = z
   .object({
@@ -170,6 +174,8 @@ export interface PersonaListItem {
   validUntil: string | null;
   /** Номера карт доступа по возрастанию slot. */
   cardNumbers: string[];
+  /** Автономера в нормализованной форме по возрастанию slot. */
+  plateNumbers: string[];
   createdAt: string;
 }
 

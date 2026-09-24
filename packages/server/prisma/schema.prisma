@@ -348,6 +348,7 @@ model Persona {
 
   events Event[]
   cards  PersonaCard[]
+  plates PersonaPlate[]
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -370,6 +371,24 @@ model PersonaCard {
 
   @@unique([personaId, slot])
   @@map("persona_cards")
+}
+
+/// Автономер. Лимит 5 — тот же механизм, что у карт: slot 1..5 (CHECK) + unique (personaId, slot).
+/// `number` — нормализованная форма (normalizePlateNumber из shared: латиница, верхний регистр),
+/// уникальна глобально: А123ВС77 кириллицей и A123BC77 латиницей — один номер.
+/// `originalNumber` — обрезанный ввод оператора, только для показа.
+/// Cascade — как у карт: мягкое удаление отзывает номера явно (шаг 66).
+model PersonaPlate {
+  id             String   @id @default(uuid()) @db.Uuid
+  personaId      String   @map("persona_id") @db.Uuid
+  persona        Persona  @relation(fields: [personaId], references: [id], onDelete: Cascade)
+  slot           Int
+  number         String   @unique
+  originalNumber String   @map("original_number")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([personaId, slot])
+  @@map("persona_plates")
 }
 
 /// Журнал аудита — неизменяемая история действий в системе.
