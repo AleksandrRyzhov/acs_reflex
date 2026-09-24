@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { ErrorResponse, PersonaDetail, PersonaListPage } from '@reflex/shared';
+import { localDateString, type ErrorResponse, type PersonaDetail, type PersonaListPage } from '@reflex/shared';
 import { createE2eApp, type E2eApp } from '../../testing/e2e-app';
 
 interface DepartmentBody {
@@ -330,6 +330,78 @@ describe('PersonasController — список (e2e)', () => {
       const desc = await viewer.get<PersonaListPage>('/personas', { sort: 'fio', order: 'desc', pageSize: '100' });
       const descIds = desc.body.items.map((item) => item.id);
       expect(descIds.indexOf(omega.id)).toBeLessThan(descIds.indexOf(alpha.id));
+    });
+  });
+
+  describe('фильтр (шаг 63)', () => {
+    it('dep=ex:<id>&depSub=1 — total без всего поддерева', async () => {
+      const accessGroup = await createAccessGroup(`Группа-Фильтр-${Date.now()}`);
+      const root = await createDepartment(`Отдел-Фильтр-${Date.now()}`);
+      const childRes = await e2e
+        .superadmin()
+        .post<DepartmentBody>('/departments', { name: `Дочерний-Фильтр-${Date.now()}`, parentId: root.id });
+      expect(childRes.status).toBe(201);
+
+      await createPersona({ departmentId: root.id, accessGroupId: accessGroup.id });
+      await createPersona({ departmentId: childRes.body.id, accessGroupId: accessGroup.id });
+      await createPersona({ departmentId: childRes.body.id, accessGroupId: accessGroup.id });
+
+      const viewer = await e2e.operator(['personas.view']);
+      const all = await viewer.get<PersonaListPage>('/personas', { pageSize: '25' });
+      const filtered = await viewer.get<PersonaListPage>('/personas', {
+        dep: `ex:${root.id}`,
+        depSub: '1',
+        pageSize: '25',
+      });
+
+      expect(all.status).toBe(200);
+      expect(filtered.status).toBe(200);
+      expect(filtered.body.total).toBe(all.body.total - 3);
+    });
+
+    it('val=expired находит сотрудника со сроком «по вчера»', async () => {
+      const department = await createDepartment(`Отдел-Истёк-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Группа-Истёк-${Date.now()}`);
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+
+      const expired = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Истёкший',
+        firstName: 'Срок',
+        middleName: null,
+        validUntil: localDateString(yesterday),
+      });
+      const active = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Истёкший',
+        firstName: 'Бессрочный',
+        middleName: null,
+      });
+
+      const viewer = await e2e.operator(['personas.view']);
+      const res = await viewer.get<PersonaListPage>('/personas', { q: 'Истёкший', val: 'expired' });
+
+      expect(res.status).toBe(200);
+      const ids = res.body.items.map((item) => item.id);
+      expect(ids).toContain(expired.id);
+      expect(ids).not.toContain(active.id);
+    });
+
+    it('dep=zz:1 — 400', async () => {
+      const viewer = await e2e.operator(['personas.view']);
+      const res = await viewer.get<ErrorResponse>('/personas', { dep: 'zz:1' });
+      expect(res.status).toBe(400);
+      expect(res.body.fieldErrors?.dep).toBeDefined();
+    });
+
+    it('val=soon — 400', async () => {
+      const viewer = await e2e.operator(['personas.view']);
+      const res = await viewer.get<ErrorResponse>('/personas', { val: 'soon' });
+      expect(res.status).toBe(400);
+      expect(res.body.fieldErrors?.val).toBeDefined();
     });
   });
 

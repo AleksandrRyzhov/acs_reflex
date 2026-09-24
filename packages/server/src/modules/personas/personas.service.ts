@@ -24,6 +24,7 @@ import { AccessGroupsRepository } from '../access-groups/access-groups.repositor
 import { AuditWriter } from '../audit/audit.writer';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { PositionsRepository } from '../positions/positions.repository';
+import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
 
 @Injectable()
@@ -34,6 +35,7 @@ export class PersonasService {
     private readonly departments: DepartmentsRepository,
     private readonly accessGroups: AccessGroupsRepository,
     private readonly positions: PositionsRepository,
+    private readonly filters: PersonaFilterService,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -71,11 +73,12 @@ export class PersonasService {
   /**
    * Страница списка сотрудников (шаг 59): поиск + обычная постраничная
    * выдача по номерам страниц (не keyset — набор стабилен, оператору
-   * нужны «страница N из M», см. задание шага). Фильтры (шаг 63)
-   * добавятся в `buildListWhere`, не меняя эту сигнатуру.
+   * нужны «страница N из M», см. задание шага). Фильтр (шаг 63) и поиск
+   * объединяются по И; `deletedAt: null` по-прежнему ставит репозиторий.
    */
   async list(query: PersonaListQueryDto): Promise<PersonaListPage> {
-    const where = buildListWhere(query);
+    const filterWhere = await this.filters.toWhere(this.prisma, query.filter);
+    const where: Prisma.PersonaWhereInput = { AND: [filterWhere, buildSearchWhere(query.q)] };
     const orderBy = buildOrderBy(query.sort, query.order);
     const skip = (query.page - 1) * query.pageSize;
 
@@ -285,17 +288,17 @@ function isUnchanged(existing: PersonaWithReferences, dto: SavePersonaDto): bool
 /**
  * Условие поиска (шаг 59): сотрудник попадает в выдачу, если совпадает
  * ФИО (каждое слово `q` входит в `searchName`) ИЛИ табельный номер
- * содержит `q` целиком. Вынесена отдельной функцией — на шаге 63 сюда
- * добавятся фильтры без изменения сигнатуры `list`.
+ * содержит `q` целиком. Фильтр (шаг 63) сюда не входит — он строится
+ * только PersonaFilterService и объединяется с поиском в `list`.
  *
  * `%`/`_` — спецсимволы Prisma `contains` (транслируется в `LIKE`),
  * экранируем их сами, иначе `q = '%'` находил бы любую непустую строку
  * вместо буквального символа (задание шага, «проверь тестом»).
  */
-function buildListWhere(query: PersonaListQueryDto): Prisma.PersonaWhereInput {
-  if (!query.q) return {};
+function buildSearchWhere(q: string | undefined): Prisma.PersonaWhereInput {
+  if (!q) return {};
 
-  const words = normalizeSearchText(query.q)
+  const words = normalizeSearchText(q)
     .split(' ')
     .filter(Boolean)
     .map(escapeLike);
@@ -303,7 +306,7 @@ function buildListWhere(query: PersonaListQueryDto): Prisma.PersonaWhereInput {
     words.length > 0 ? { AND: words.map((word) => ({ searchName: { contains: word } })) } : {};
 
   return {
-    OR: [nameMatch, { personnelNumber: { contains: escapeLike(query.q), mode: 'insensitive' } }],
+    OR: [nameMatch, { personnelNumber: { contains: escapeLike(q), mode: 'insensitive' } }],
   };
 }
 

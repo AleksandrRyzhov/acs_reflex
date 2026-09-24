@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module';
 import { DepartmentsModule } from '../departments/departments.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { PositionsModule } from '../positions/positions.module';
+import { PersonaFilterService } from './persona-filter.service';
 import { PersonasController } from './personas.controller';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
@@ -26,7 +27,7 @@ import { PersonasService } from './personas.service';
     AccessGroupsModule,
   ],
   controllers: [PersonasController],
-  providers: [PersonasRepository, PersonasService],
-  exports: [PersonasService, PersonasRepository],
+  providers: [PersonasRepository, PersonasService, PersonaFilterService],
+  exports: [PersonasService, PersonasRepository, PersonaFilterService],
 })
 export class PersonasModule {}

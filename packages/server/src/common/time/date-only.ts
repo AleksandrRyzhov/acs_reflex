@@ -10,6 +10,8 @@
  */
 
 /** 'ГГГГ-ММ-ДД' → Date в полночь UTC — ровно то, что Prisma пишет в колонку @db.Date. */
+export function toDbDate(value: string): Date;
+export function toDbDate(value: string | null): Date | null;
 export function toDbDate(value: string | null): Date | null {
   if (value === null) return null;
   return new Date(`${value}T00:00:00.000Z`);

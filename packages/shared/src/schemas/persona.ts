@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assemblePersonaFilter, personaFilterQueryShape } from '../personas/filter';
 import { VALIDITY_MAX_DATE, VALIDITY_MIN_DATE } from '../personas/validity';
 import { entityIdSchema } from './common';
 
@@ -123,23 +124,33 @@ export const personaSortSchema = z.enum([
 ]);
 export type PersonaSort = z.infer<typeof personaSortSchema>;
 
-/** Query-параметры `GET /personas` (шаг 59). Фильтры (шаг 63) и поиск по идентификаторам (шаги 65–66) добавятся позже. */
-export const personaListQuerySchema = z.object({
-  q: z
-    .string()
-    .trim()
-    .max(100)
-    .optional()
-    .transform((value) => value || undefined),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce
-    .number()
-    .int()
-    .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
-    .default(50),
-  sort: personaSortSchema.default('fio'),
-  order: z.enum(['asc', 'desc']).default('asc'),
-});
+/**
+ * Query-параметры `GET /personas` (шаг 59) плюс плоские параметры фильтра
+ * (`dep`, `depSub`, `pos`, `grp`, `val` — шаг 63), собранные в `filter`.
+ * Поиск по идентификаторам (шаги 65–66) добавится позже.
+ */
+export const personaListQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .transform((value) => value || undefined),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce
+      .number()
+      .int()
+      .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
+      .default(50),
+    sort: personaSortSchema.default('fio'),
+    order: z.enum(['asc', 'desc']).default('asc'),
+    ...personaFilterQueryShape,
+  })
+  .transform(({ dep, depSub, pos, grp, val, ...rest }, ctx) => ({
+    ...rest,
+    filter: assemblePersonaFilter({ dep, depSub, pos, grp, val }, ctx),
+  }));
 
 export type PersonaListQueryDto = z.infer<typeof personaListQuerySchema>;
 

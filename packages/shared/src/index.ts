@@ -17,6 +17,7 @@ export * from './messages/ui';
 export * from './permissions/catalog';
 export * from './personas/name';
 export * from './personas/validity';
+export * from './personas/filter';
 export * from './schemas/access-group';
 export * from './schemas/activation';
 export * from './schemas/auth';

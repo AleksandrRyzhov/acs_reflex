@@ -92,7 +92,7 @@
 - [x] 60. **[UI]** [Список персон + число сотрудников в дереве](steps/060-personas-list-ui.md)
 - [x] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
 - [x] 62. **[UI]** [Форма персоны](steps/062-persona-form-ui.md)
-- [ ] 63. [Фильтры с отрицанием и по сроку доступа](steps/063-persona-filters.md)
+- [x] 63. [Фильтры с отрицанием и по сроку доступа](steps/063-persona-filters.md)
 - [ ] 64. **[UI]** [Панель фильтров](steps/064-persona-filters-ui.md)
 - [ ] 65. [Карты доступа: слоты и уникальность](steps/065-persona-cards.md)
 - [ ] 66. [Автономера: нормализация](steps/066-persona-plates.md)

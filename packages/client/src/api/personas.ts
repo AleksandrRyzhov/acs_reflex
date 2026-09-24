@@ -9,7 +9,9 @@ import type {
 import { api } from './client';
 
 export const personasApi = {
-  list: (params: Partial<PersonaListQueryDto>) =>
+  // `filter` — уже разобранный сервером объект; в строку запроса он идёт
+  // плоскими параметрами через encodePersonaFilter (шаг 64), а не как есть.
+  list: (params: Partial<Omit<PersonaListQueryDto, 'filter'>>) =>
     api.get<PersonaListPage>('/personas', { query: params }),
   departmentCounts: () => api.get<PersonaDepartmentCounts>('/personas/department-counts'),
   reference: () => api.get<PersonaReference>('/personas/reference'),
