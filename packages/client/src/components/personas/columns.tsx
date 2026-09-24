@@ -25,6 +25,10 @@ export interface PersonaColumn {
   /** Задано, если колонку можно сортировать — значение уходит в query-параметр `sort`. */
   sort?: PersonaSort;
   render: (item: PersonaListItem) => ReactNode;
+  /** Видимость колонки по умолчанию, пока оператор не настроил список сам (шаг 61). */
+  defaultVisible: boolean;
+  /** Колонку нельзя скрыть — ФИО, без которого строка непонятна. */
+  required?: true;
 }
 
 const EMPTY_VALUE = '—';
@@ -38,8 +42,10 @@ function ValidityBadge({ item }: { item: PersonaListItem }) {
 }
 
 /**
- * Описание колонок списка сотрудников (шаг 60). На этом шаге видимы все —
- * выбор видимых колонок появится на шаге 61, который переиспользует этот массив.
+ * Описание колонок списка сотрудников (шаг 60). Видимость управляется
+ * шагом 61 (`useColumnVisibility`) — по умолчанию видимы ФИО, табельный
+ * номер, подразделение, должность, группа доступа и срок доступа; телефон
+ * и дата создания скрыты, пока оператор не включит их сам.
  */
 export const PERSONA_COLUMNS: PersonaColumn[] = [
   {
@@ -47,30 +53,36 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     label: UI_MESSAGES.personas.columnFio,
     sort: 'fio',
     render: (item) => item.fio,
+    defaultVisible: true,
+    required: true,
   },
   {
     id: 'personnelNumber',
     label: UI_MESSAGES.personas.columnPersonnelNumber,
     sort: 'personnelNumber',
     render: (item) => item.personnelNumber ?? EMPTY_VALUE,
+    defaultVisible: true,
   },
   {
     id: 'department',
     label: UI_MESSAGES.personas.columnDepartment,
     sort: 'department',
     render: (item) => item.department.name,
+    defaultVisible: true,
   },
   {
     id: 'position',
     label: UI_MESSAGES.personas.columnPosition,
     sort: 'position',
     render: (item) => item.position?.name ?? EMPTY_VALUE,
+    defaultVisible: true,
   },
   {
     id: 'accessGroup',
     label: UI_MESSAGES.personas.columnAccessGroup,
     sort: 'accessGroup',
     render: (item) => item.accessGroup.name,
+    defaultVisible: true,
   },
   {
     id: 'validity',
@@ -86,16 +98,19 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
         </Group>
       );
     },
+    defaultVisible: true,
   },
   {
     id: 'phone',
     label: UI_MESSAGES.personas.columnPhone,
     render: (item) => item.phone ?? EMPTY_VALUE,
+    defaultVisible: false,
   },
   {
     id: 'createdAt',
     label: UI_MESSAGES.personas.columnCreatedAt,
     sort: 'createdAt',
     render: (item) => new Date(item.createdAt).toLocaleDateString('ru-RU'),
+    defaultVisible: false,
   },
 ];

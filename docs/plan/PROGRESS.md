@@ -90,7 +90,7 @@
 - [x] 58. [Persona: CRUD и soft-delete](steps/058-persona-crud.md)
 - [x] 59. [Persona: поиск, пагинация, сортировка](steps/059-persona-list-query.md)
 - [x] 60. **[UI]** [Список персон + число сотрудников в дереве](steps/060-personas-list-ui.md)
-- [ ] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
+- [x] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
 - [ ] 62. **[UI]** [Форма персоны](steps/062-persona-form-ui.md)
 - [ ] 63. [Фильтры с отрицанием и по сроку доступа](steps/063-persona-filters.md)
 - [ ] 64. **[UI]** [Панель фильтров](steps/064-persona-filters-ui.md)

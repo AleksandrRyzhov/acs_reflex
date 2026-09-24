@@ -7,8 +7,10 @@ import { useEffect, useState } from 'react';
 import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { ColumnsMenu } from '../components/personas/ColumnsMenu';
 import { PERSONA_COLUMNS } from '../components/personas/columns';
 import { PermissionGate } from '../components/PermissionGate';
+import { useColumnVisibility } from '../hooks/useColumnVisibility';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 import { personaSearchSchema, type PersonaSearch } from './personas.search';
@@ -61,6 +63,11 @@ function PersonasPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Выбор видимых колонок (шаг 61) — личная настройка рабочего места,
+  // хранится в localStorage, а не в URL и не на сервере.
+  const columnVisibility = useColumnVisibility('personas', PERSONA_COLUMNS);
+  const visibleColumns = PERSONA_COLUMNS.filter((column) => columnVisibility.visible.has(column.id));
+
   function updateSort(nextSort: PersonaSort) {
     void navigate({
       search: (prev) => ({
@@ -94,11 +101,18 @@ function PersonasPage() {
           onChange={(event) => setInputValue(event.currentTarget.value)}
           w={320}
         />
-        {personas.isSuccess && (
-          <Text c="dimmed" size="sm">
-            {UI_MESSAGES.personas.found(personas.data.total)}
-          </Text>
-        )}
+        <Group gap="sm" wrap="nowrap">
+          {personas.isSuccess && (
+            <Text c="dimmed" size="sm">
+              {UI_MESSAGES.personas.found(personas.data.total)}
+            </Text>
+          )}
+          <ColumnsMenu
+            visible={columnVisibility.visible}
+            onToggle={columnVisibility.toggle}
+            onReset={columnVisibility.reset}
+          />
+        </Group>
       </Group>
 
       {personas.isPending && (
@@ -126,7 +140,7 @@ function PersonasPage() {
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                {PERSONA_COLUMNS.map((column) => (
+                {visibleColumns.map((column) => (
                   <Table.Th key={column.id}>
                     {column.sort ? (
                       <Button variant="subtle" size="compact-sm" px={0} onClick={() => updateSort(column.sort as PersonaSort)}>
@@ -143,7 +157,7 @@ function PersonasPage() {
             <Table.Tbody>
               {personas.data.items.map((item) => (
                 <Table.Tr key={item.id}>
-                  {PERSONA_COLUMNS.map((column) => (
+                  {visibleColumns.map((column) => (
                     <Table.Td key={column.id}>{column.render(item)}</Table.Td>
                   ))}
                 </Table.Tr>

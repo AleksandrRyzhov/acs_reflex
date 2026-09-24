@@ -367,6 +367,9 @@ export const UI_MESSAGES = {
     },
     validityExpired: 'Истёк',
     validityPending: 'Ещё не начался',
+    /** Меню выбора видимых колонок (шаг 61). */
+    columnsMenu: 'Колонки',
+    columnsReset: 'По умолчанию',
   },
 } as const;
 
