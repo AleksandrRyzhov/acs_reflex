@@ -25,6 +25,12 @@ export interface PersonaFormDrawerProps {
   opened: boolean;
   /** Отсутствует — форма создания, задано — форма изменения (данные из GET /personas/:id). */
   persona?: PersonaDetail;
+  /**
+   * Подразделение, подставляемое в форму создания (шаг 64): список
+   * отфильтрован ровно по одному подразделению — новый сотрудник, скорее
+   * всего, туда же. Для формы изменения не используется.
+   */
+  initialDepartmentId?: string;
   onClose: () => void;
 }
 
@@ -36,7 +42,7 @@ export interface PersonaFormDrawerProps {
  * запоминает начальные значения один раз, и группа доступа «по умолчанию»
  * (единственная) иначе не успела бы подставиться.
  */
-export function PersonaFormDrawer({ opened, persona, onClose }: PersonaFormDrawerProps) {
+export function PersonaFormDrawer({ opened, persona, initialDepartmentId, onClose }: PersonaFormDrawerProps) {
   const reference = useQuery({
     queryKey: queryKeys.personas.reference,
     queryFn: () => personasApi.reference(),
@@ -65,12 +71,23 @@ export function PersonaFormDrawer({ opened, persona, onClose }: PersonaFormDrawe
         </Alert>
       )}
 
-      {reference.isSuccess && <PersonaForm persona={persona} reference={reference.data} onDone={onClose} />}
+      {reference.isSuccess && (
+        <PersonaForm
+          persona={persona}
+          initialDepartmentId={initialDepartmentId}
+          reference={reference.data}
+          onDone={onClose}
+        />
+      )}
     </Drawer>
   );
 }
 
-function toFormValues(persona: PersonaDetail | undefined, reference: PersonaReference): SavePersonaDto {
+function toFormValues(
+  persona: PersonaDetail | undefined,
+  reference: PersonaReference,
+  initialDepartmentId: string | undefined,
+): SavePersonaDto {
   if (persona) {
     return {
       lastName: persona.lastName,
@@ -97,7 +114,7 @@ function toFormValues(persona: PersonaDetail | undefined, reference: PersonaRefe
     firstName: '',
     middleName: null,
     personnelNumber: null,
-    departmentId: '',
+    departmentId: initialDepartmentId ?? '',
     accessGroupId: onlyGroup?.id ?? '',
     positionId: null,
     phone: null,
@@ -109,6 +126,7 @@ function toFormValues(persona: PersonaDetail | undefined, reference: PersonaRefe
 
 interface PersonaFormProps {
   persona?: PersonaDetail;
+  initialDepartmentId?: string;
   reference: PersonaReference;
   onDone: () => void;
 }
@@ -117,12 +135,12 @@ interface PersonaFormProps {
  * Форма сотрудника — одна на создание и изменение. Идентификаторы (карты,
  * автономера, пин-код, фото) — шаги 65–69, здесь их нет.
  */
-function PersonaForm({ persona, reference, onDone }: PersonaFormProps) {
+function PersonaForm({ persona, initialDepartmentId, reference, onDone }: PersonaFormProps) {
   const queryClient = useQueryClient();
   const isEdit = persona !== undefined;
 
   const form = useForm<SavePersonaDto>({
-    initialValues: toFormValues(persona, reference),
+    initialValues: toFormValues(persona, reference, initialDepartmentId),
     validate: zodFormValidator(savePersonaSchema),
   });
 

@@ -1,7 +1,7 @@
 import type { PersonaListQueryDto } from '@reflex/shared';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
-type PersonaListParams = Partial<Omit<PersonaListQueryDto, 'filter'>>;
+type PersonaListParams = Partial<PersonaListQueryDto>;
 
 /**
  * Ключи запросов TanStack Query — общее место для хуков/api и карты

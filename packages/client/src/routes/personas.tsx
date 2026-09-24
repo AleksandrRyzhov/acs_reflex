@@ -1,9 +1,17 @@
 import { Alert, Button, Center, Group, Loader, Menu, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { PERSONA_PAGE_SIZES, UI_MESSAGES, type PersonaListItem, type PersonaSort } from '@reflex/shared';
+import {
+  PERSONA_PAGE_SIZES,
+  UI_MESSAGES,
+  encodePersonaFilter,
+  personaFilterQuerySchema,
+  type PersonaFilter,
+  type PersonaListItem,
+  type PersonaSort,
+} from '@reflex/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
@@ -11,6 +19,11 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { ColumnsMenu } from '../components/personas/ColumnsMenu';
 import { PERSONA_COLUMNS } from '../components/personas/columns';
+import {
+  PersonaFilterPanel,
+  PersonaFilterSummary,
+  countActiveDimensions,
+} from '../components/personas/PersonaFilterPanel';
 import { PersonaFormDrawer } from '../components/personas/PersonaFormDrawer';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
@@ -62,11 +75,49 @@ function PersonasPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced]);
 
+  // Фильтр (шаг 64) — производная от URL, а не отдельное состояние:
+  // разбирается той же функцией из shared, что и на сервере.
+  const filter = useMemo(
+    () => parsePersonaFilter(search),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [search.dep, search.depSub, search.pos, search.grp, search.val],
+  );
+  const activeDimensions = countActiveDimensions(filter);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+
+  function updateFilter(next: PersonaFilter) {
+    const params = encodePersonaFilter(next);
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        dep: params.dep,
+        depSub: params.depSub === '1' ? 1 : undefined,
+        pos: params.pos,
+        grp: params.grp,
+        val: params.val,
+        page: undefined,
+      }),
+    });
+  }
+
+  // Справочник — для опций панели и имён в плашках; тот же ключ, что у формы (шаг 62).
+  const reference = useQuery({
+    queryKey: queryKeys.personas.reference,
+    queryFn: () => personasApi.reference(),
+  });
+
   const personas = useQuery({
-    queryKey: queryKeys.personas.list({ q: search.q, page, pageSize, sort, order }),
-    queryFn: () => personasApi.list({ q: search.q, page, pageSize, sort, order }),
+    queryKey: queryKeys.personas.list({ q: search.q, page, pageSize, sort, order, filter }),
+    queryFn: () => personasApi.list({ q: search.q, page, pageSize, sort, order, filter }),
     placeholderData: keepPreviousData,
   });
+
+  // Фильтр — ровно одно подразделение в режиме «Только»: форма создания
+  // открывается с ним (шаг 64, п. 4) — кадровик заводит людей пачкой в один отдел.
+  const presetDepartmentId =
+    filter.departments?.mode === 'include' && filter.departments.ids.length === 1
+      ? filter.departments.ids[0]
+      : undefined;
 
   // Выбор видимых колонок (шаг 61) — личная настройка рабочего места,
   // хранится в localStorage, а не в URL и не на сервере.
@@ -117,7 +168,7 @@ function PersonasPage() {
   }
 
   const totalPages = personas.data ? Math.max(1, Math.ceil(personas.data.total / pageSize)) : 1;
-  const hasSearch = (search.q ?? '') !== '';
+  const hasSearch = (search.q ?? '') !== '' || activeDimensions > 0;
 
   return (
     <Stack gap="md">
@@ -138,6 +189,12 @@ function PersonasPage() {
           w={320}
         />
         <Group gap="sm" wrap="nowrap">
+          <Button
+            variant={activeDimensions > 0 ? 'light' : 'default'}
+            onClick={() => setFiltersExpanded((value) => !value)}
+          >
+            {UI_MESSAGES.personaFilters.toggle(activeDimensions)}
+          </Button>
           {personas.isSuccess && (
             <Text c="dimmed" size="sm">
               {UI_MESSAGES.personas.found(personas.data.total)}
@@ -150,6 +207,14 @@ function PersonasPage() {
           />
         </Group>
       </Group>
+
+      <PersonaFilterPanel
+        expanded={filtersExpanded}
+        filter={filter}
+        reference={reference.data}
+        onChange={updateFilter}
+      />
+      <PersonaFilterSummary filter={filter} reference={reference.data} onChange={updateFilter} />
 
       {personas.isPending && (
         <Center py="xl">
@@ -242,6 +307,7 @@ function PersonasPage() {
         // создания вместо изменения (в строке списка нет примечания и телефона).
         opened={editingId === 'new' || (editingId !== null && editingPersona.isSuccess)}
         persona={editingId !== null && editingId !== 'new' ? editingPersona.data : undefined}
+        initialDepartmentId={presetDepartmentId}
         onClose={() => setEditingId(null)}
       />
 
@@ -257,6 +323,23 @@ function PersonasPage() {
       />
     </Stack>
   );
+}
+
+/**
+ * Сырые параметры URL → PersonaFilter через personaFilterQuerySchema из
+ * shared. Испорченная ссылка (`dep=xx:1`) даёт пустой фильтр целиком,
+ * а не частично применённый: показывать «половину» фильтра, о которой
+ * оператор не просил, хуже, чем показать всех.
+ */
+function parsePersonaFilter(search: PersonaSearch): PersonaFilter {
+  const parsed = personaFilterQuerySchema.safeParse({
+    dep: search.dep,
+    depSub: search.depSub === 1 ? '1' : undefined,
+    pos: search.pos,
+    grp: search.grp,
+    val: search.val,
+  });
+  return parsed.success ? parsed.data : {};
 }
 
 export const personasRoute = createRoute({

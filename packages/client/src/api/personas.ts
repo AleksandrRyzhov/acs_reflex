@@ -1,18 +1,19 @@
-import type {
-  PersonaDepartmentCounts,
-  PersonaDetail,
-  PersonaListPage,
-  PersonaListQueryDto,
-  PersonaReference,
-  SavePersonaDto,
+import {
+  encodePersonaFilter,
+  type PersonaDepartmentCounts,
+  type PersonaDetail,
+  type PersonaListPage,
+  type PersonaListQueryDto,
+  type PersonaReference,
+  type SavePersonaDto,
 } from '@reflex/shared';
 import { api } from './client';
 
 export const personasApi = {
-  // `filter` — уже разобранный сервером объект; в строку запроса он идёт
-  // плоскими параметрами через encodePersonaFilter (шаг 64), а не как есть.
-  list: (params: Partial<Omit<PersonaListQueryDto, 'filter'>>) =>
-    api.get<PersonaListPage>('/personas', { query: params }),
+  // `filter` в строку запроса идёт плоскими параметрами через
+  // encodePersonaFilter (шаг 64) — тем же разбором, что и на сервере.
+  list: ({ filter, ...params }: Partial<PersonaListQueryDto>) =>
+    api.get<PersonaListPage>('/personas', { query: { ...params, ...(filter ? encodePersonaFilter(filter) : {}) } }),
   departmentCounts: () => api.get<PersonaDepartmentCounts>('/personas/department-counts'),
   reference: () => api.get<PersonaReference>('/personas/reference'),
   get: (id: string) => api.get<PersonaDetail>(`/personas/${id}`),

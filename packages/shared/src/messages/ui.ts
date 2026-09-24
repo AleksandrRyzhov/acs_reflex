@@ -13,6 +13,9 @@
  *    дублировать их на клиенте означало бы расхождение UI и внешнего API.
  */
 
+import type { FilterMode } from '../personas/filter';
+import type { ValidityStatus } from '../personas/validity';
+
 export const UI_MESSAGES = {
   /** Общее для нескольких экранов. */
   common: {
@@ -407,7 +410,57 @@ export const UI_MESSAGES = {
     duplicateCount: (n: number) => `Найдено совпадений: ${n}`,
     duplicateConfirm: 'Это другой человек, сохранить',
   },
+
+  /** Панель фильтров списка сотрудников и плашки-сводка (шаг 64). */
+  personaFilters: {
+    toggle: (activeCount: number) => (activeCount > 0 ? `Фильтры (${activeCount})` : 'Фильтры'),
+    modeInclude: 'Только',
+    modeExclude: 'Кроме',
+    departments: 'Подразделение',
+    positions: 'Должность',
+    accessGroups: 'Группа доступа',
+    validity: 'Срок доступа',
+    withDescendants: 'С вложенными',
+    noPosition: 'Без должности',
+    anyValue: 'Любые',
+    validityStatus: {
+      active: 'Действует',
+      pending: 'Ещё не начался',
+      expired: 'Истёк',
+    } satisfies Record<ValidityStatus, string>,
+    reset: 'Сбросить фильтры',
+    removeDimension: 'Снять фильтр',
+    /** Имя записи, которой уже нет в справочнике (удалили, пока ссылка лежала в закладках). */
+    unknownItem: '(удалено)',
+    departmentsSummary: (mode: FilterMode, names: readonly string[], withDescendants: boolean) =>
+      `Подразделение: ${filterModeWord(mode)} ${joinFilterNames(names)}${withDescendants ? ' (с вложенными)' : ''}`,
+    /** `withoutPosition` — выбрано «Без должности»; идёт первым, как и в списке выбора. */
+    positionsSummary: (mode: FilterMode, names: readonly string[], withoutPosition: boolean) =>
+      `Должность: ${filterModeWord(mode)} ${joinFilterNames(withoutPosition ? ['без должности', ...names] : names)}`,
+    accessGroupsSummary: (mode: FilterMode, names: readonly string[]) =>
+      `Группа доступа: ${filterModeWord(mode)} ${joinFilterNames(names)}`,
+    validitySummary: (statuses: readonly ValidityStatus[]) =>
+      `Срок доступа: ${statuses.map((status) => VALIDITY_SUMMARY_WORDS[status]).join(', ')}`,
+  },
 } as const;
+
+const VALIDITY_SUMMARY_WORDS: Record<ValidityStatus, string> = {
+  active: 'действует',
+  pending: 'ещё не начался',
+  expired: 'истёк',
+};
+
+function filterModeWord(mode: FilterMode): string {
+  return mode === 'include' ? 'только' : 'кроме';
+}
+
+/** Больше трёх имён в плашку не влезают — остаток сворачивается в «и ещё N». */
+const SUMMARY_NAMES_LIMIT = 3;
+
+function joinFilterNames(names: readonly string[]): string {
+  if (names.length <= SUMMARY_NAMES_LIMIT) return names.join(', ');
+  return `${names.slice(0, SUMMARY_NAMES_LIMIT).join(', ')} и ещё ${names.length - SUMMARY_NAMES_LIMIT}`;
+}
 
 /**
  * Склоняет слово «день» по числу: 1 день, 2 дня, 5 дней.
