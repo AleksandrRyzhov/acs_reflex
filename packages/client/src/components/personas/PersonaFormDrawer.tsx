@@ -1,0 +1,289 @@
+import { Alert, Button, Center, Drawer, Group, Loader, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { useForm } from '@mantine/form';
+import {
+  UI_MESSAGES,
+  VALIDITY_MAX_DATE,
+  VALIDITY_MIN_DATE,
+  buildDepartmentTree,
+  departmentPathNames,
+  flattenDepartmentTree,
+  savePersonaSchema,
+  type PersonaDetail,
+  type PersonaReference,
+  type SavePersonaDto,
+} from '@reflex/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ChangeEvent } from 'react';
+import { personasApi } from '../../api/personas';
+import { ConfirmModal } from '../common/ConfirmModal';
+import { isConfirmableError, useConfirmation } from '../../lib/confirmable';
+import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { notify } from '../../lib/notify';
+import { queryKeys } from '../../lib/query-keys';
+
+export interface PersonaFormDrawerProps {
+  opened: boolean;
+  /** Отсутствует — форма создания, задано — форма изменения (данные из GET /personas/:id). */
+  persona?: PersonaDetail;
+  onClose: () => void;
+}
+
+/**
+ * Drawer формы сотрудника (шаг 62) — справа от списка: полей больше, чем
+ * помещается в модалку, а список при этом остаётся на виду.
+ *
+ * Сама форма монтируется только после загрузки справочника: `useForm`
+ * запоминает начальные значения один раз, и группа доступа «по умолчанию»
+ * (единственная) иначе не успела бы подставиться.
+ */
+export function PersonaFormDrawer({ opened, persona, onClose }: PersonaFormDrawerProps) {
+  const reference = useQuery({
+    queryKey: queryKeys.personas.reference,
+    queryFn: () => personasApi.reference(),
+    enabled: opened,
+  });
+
+  return (
+    <Drawer
+      opened={opened}
+      onClose={onClose}
+      title={persona ? UI_MESSAGES.personaForm.editTitle : UI_MESSAGES.personaForm.createTitle}
+      position="right"
+      size="md"
+    >
+      {reference.isPending && (
+        <Center py="xl">
+          <Loader />
+        </Center>
+      )}
+
+      {reference.isError && (
+        <Alert color="red" title={reference.error.message}>
+          <Button variant="light" onClick={() => reference.refetch()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Alert>
+      )}
+
+      {reference.isSuccess && <PersonaForm persona={persona} reference={reference.data} onDone={onClose} />}
+    </Drawer>
+  );
+}
+
+function toFormValues(persona: PersonaDetail | undefined, reference: PersonaReference): SavePersonaDto {
+  if (persona) {
+    return {
+      lastName: persona.lastName,
+      firstName: persona.firstName,
+      middleName: persona.middleName,
+      personnelNumber: persona.personnelNumber,
+      departmentId: persona.department.id,
+      accessGroupId: persona.accessGroup.id,
+      positionId: persona.position?.id ?? null,
+      phone: persona.phone,
+      note: persona.note,
+      // Даты — строки 'ГГГГ-ММ-ДД' как есть, без new Date: иначе сдвиг на день по часовому поясу.
+      validFrom: persona.validFrom,
+      validUntil: persona.validUntil,
+    };
+  }
+
+  // Единственная группа доступа выбрана по умолчанию: в большинстве
+  // организаций она одна, и выбирать её для каждого нового сотрудника незачем.
+  const onlyGroup = reference.accessGroups.length === 1 ? reference.accessGroups[0] : undefined;
+
+  return {
+    lastName: '',
+    firstName: '',
+    middleName: null,
+    personnelNumber: null,
+    departmentId: '',
+    accessGroupId: onlyGroup?.id ?? '',
+    positionId: null,
+    phone: null,
+    note: null,
+    validFrom: null,
+    validUntil: null,
+  };
+}
+
+interface PersonaFormProps {
+  persona?: PersonaDetail;
+  reference: PersonaReference;
+  onDone: () => void;
+}
+
+/**
+ * Форма сотрудника — одна на создание и изменение. Идентификаторы (карты,
+ * автономера, пин-код, фото) — шаги 65–69, здесь их нет.
+ */
+function PersonaForm({ persona, reference, onDone }: PersonaFormProps) {
+  const queryClient = useQueryClient();
+  const isEdit = persona !== undefined;
+
+  const form = useForm<SavePersonaDto>({
+    initialValues: toFormValues(persona, reference),
+    validate: zodFormValidator(savePersonaSchema),
+  });
+
+  // persona.fioExists — сервер отвечает «можно, но уточните» (см. lib/confirmable.ts).
+  const duplicate = useConfirmation<SavePersonaDto>();
+
+  const departmentOptions = flattenDepartmentTree(buildDepartmentTree(reference.departments)).map(
+    ({ item, level }) => ({ value: item.id, label: item.name, level }),
+  );
+  const positionOptions = reference.positions.map((position) => ({ value: position.id, label: position.name }));
+  const accessGroupOptions = reference.accessGroups.map((group) => ({ value: group.id, label: group.name }));
+
+  // Полный путь выбранного подразделения — иначе два «Склада» в разных цехах не отличить.
+  const selectedDepartmentPath = form.values.departmentId
+    ? departmentPathNames(reference.departments, form.values.departmentId).join(' / ')
+    : null;
+
+  const submit = useMutation({
+    mutationFn: (dto: SavePersonaDto) => (isEdit ? personasApi.update(persona.id, dto) : personasApi.create(dto)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.personas.all });
+      notify.success(isEdit ? UI_MESSAGES.personas.updated : UI_MESSAGES.personas.created);
+      duplicate.clear();
+      onDone();
+    },
+    onError: (error, values) => {
+      if (isConfirmableError(error, 'persona.fioExists')) {
+        duplicate.ask(error, values);
+        return;
+      }
+      duplicate.clear();
+      if (applyServerFieldErrors(form, error)) return;
+      // Свой onError отключает общий показ ошибок в mutationCache — показываем сами.
+      notify.error(error);
+    },
+  });
+
+  const duplicateCount = duplicate.pending?.error.params?.count;
+
+  /** Поле, где пустая строка в форме означает null в DTO. */
+  function nullableText(field: 'middleName' | 'personnelNumber' | 'phone' | 'note' | 'validFrom' | 'validUntil') {
+    return {
+      ...form.getInputProps(field),
+      value: form.values[field] ?? '',
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+        form.setFieldValue(field, event.currentTarget.value),
+    };
+  }
+
+  return (
+    <>
+      <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+        <Stack gap="md">
+          <TextInput
+            label={UI_MESSAGES.personaForm.lastName}
+            withAsterisk
+            data-autofocus
+            {...form.getInputProps('lastName')}
+          />
+          <TextInput label={UI_MESSAGES.personaForm.firstName} withAsterisk {...form.getInputProps('firstName')} />
+          <TextInput label={UI_MESSAGES.personaForm.middleName} {...nullableText('middleName')} />
+          <TextInput label={UI_MESSAGES.personaForm.personnelNumber} {...nullableText('personnelNumber')} />
+
+          <Stack gap={4}>
+            <Select
+              label={UI_MESSAGES.personaForm.department}
+              placeholder={UI_MESSAGES.personaForm.departmentPlaceholder}
+              withAsterisk
+              searchable
+              data={departmentOptions}
+              value={form.values.departmentId || null}
+              onChange={(value) => form.setFieldValue('departmentId', value ?? '')}
+              error={form.errors.departmentId}
+              // Отступ по уровню — через renderOption, а не пробелами в label:
+              // пробелы в label сломали бы поиск по названию.
+              renderOption={({ option }) => {
+                const level = (option as { level?: number }).level ?? 0;
+                return <span style={{ paddingLeft: level * 16 }}>{option.label}</span>;
+              }}
+              comboboxProps={{ withinPortal: true }}
+            />
+            {selectedDepartmentPath && (
+              <Text size="xs" c="dimmed">
+                {selectedDepartmentPath}
+              </Text>
+            )}
+          </Stack>
+
+          <Select
+            label={UI_MESSAGES.personaForm.position}
+            placeholder={UI_MESSAGES.personaForm.noPosition}
+            clearable
+            data={positionOptions}
+            value={form.values.positionId}
+            onChange={(value) => form.setFieldValue('positionId', value)}
+            error={form.errors.positionId}
+          />
+
+          <Select
+            label={UI_MESSAGES.personaForm.accessGroup}
+            withAsterisk
+            data={accessGroupOptions}
+            value={form.values.accessGroupId || null}
+            onChange={(value) => form.setFieldValue('accessGroupId', value ?? '')}
+            error={form.errors.accessGroupId}
+          />
+
+          <Stack gap={4}>
+            <Group grow align="flex-start">
+              <TextInput
+                type="date"
+                label={UI_MESSAGES.personaForm.validFrom}
+                min={VALIDITY_MIN_DATE}
+                max={VALIDITY_MAX_DATE}
+                {...nullableText('validFrom')}
+              />
+              <TextInput
+                type="date"
+                label={UI_MESSAGES.personaForm.validUntil}
+                min={VALIDITY_MIN_DATE}
+                max={VALIDITY_MAX_DATE}
+                {...nullableText('validUntil')}
+              />
+            </Group>
+            <Text size="xs" c="dimmed">
+              {UI_MESSAGES.personaForm.validityHint}
+            </Text>
+          </Stack>
+
+          <TextInput label={UI_MESSAGES.personaForm.phone} {...nullableText('phone')} />
+          <Textarea label={UI_MESSAGES.personaForm.note} autosize minRows={2} {...nullableText('note')} />
+
+          <Group justify="flex-end" mt="xs">
+            <Button type="submit" loading={submit.isPending}>
+              {UI_MESSAGES.common.save}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+
+      <ConfirmModal
+        opened={duplicate.pending !== null}
+        title={UI_MESSAGES.personaForm.duplicateTitle}
+        message={
+          duplicate.pending
+            ? [
+                duplicate.pending.error.message,
+                typeof duplicateCount === 'number' ? UI_MESSAGES.personaForm.duplicateCount(duplicateCount) : null,
+              ]
+                .filter(Boolean)
+                .join('. ')
+            : ''
+        }
+        confirmLabel={UI_MESSAGES.personaForm.duplicateConfirm}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={submit.isPending}
+        onConfirm={() =>
+          duplicate.pending && submit.mutate({ ...duplicate.pending.values, confirmDuplicateFio: true })
+        }
+        onClose={duplicate.clear}
+      />
+    </>
+  );
+}

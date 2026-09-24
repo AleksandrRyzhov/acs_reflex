@@ -1,16 +1,21 @@
-import { Alert, Button, Center, Group, Loader, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Center, Group, Loader, Menu, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { PERSONA_PAGE_SIZES, UI_MESSAGES, type PersonaSort } from '@reflex/shared';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { PERSONA_PAGE_SIZES, UI_MESSAGES, type PersonaListItem, type PersonaSort } from '@reflex/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { personasApi } from '../api/personas';
+import { ConfirmModal } from '../components/common/ConfirmModal';
+import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { ColumnsMenu } from '../components/personas/ColumnsMenu';
 import { PERSONA_COLUMNS } from '../components/personas/columns';
+import { PersonaFormDrawer } from '../components/personas/PersonaFormDrawer';
 import { PermissionGate } from '../components/PermissionGate';
+import { usePermission } from '../hooks/usePermission';
 import { useColumnVisibility } from '../hooks/useColumnVisibility';
+import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 import { personaSearchSchema, type PersonaSearch } from './personas.search';
@@ -68,6 +73,30 @@ function PersonasPage() {
   const columnVisibility = useColumnVisibility('personas', PERSONA_COLUMNS);
   const visibleColumns = PERSONA_COLUMNS.filter((column) => columnVisibility.visible.has(column.id));
 
+  const queryClient = useQueryClient();
+  const canUpdate = usePermission('personas.update');
+  const canDelete = usePermission('personas.delete');
+
+  // 'new' — форма создания; id — изменение (форма открывается после загрузки
+  // PersonaDetail ниже, в строке списка нет примечания и телефона).
+  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<PersonaListItem | null>(null);
+
+  const editingPersona = useQuery({
+    queryKey: queryKeys.personas.detail(editingId ?? ''),
+    queryFn: () => personasApi.get(editingId as string),
+    enabled: editingId !== null && editingId !== 'new',
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => personasApi.remove(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.personas.all });
+      notify.success(UI_MESSAGES.personas.deleted);
+      setDeleting(null);
+    },
+  });
+
   function updateSort(nextSort: PersonaSort) {
     void navigate({
       search: (prev) => ({
@@ -92,7 +121,14 @@ function PersonasPage() {
 
   return (
     <Stack gap="md">
-      <PageHeader title={UI_MESSAGES.personas.title} />
+      <PageHeader
+        title={UI_MESSAGES.personas.title}
+        actions={
+          <GatedButton permission="personas.create" onClick={() => setEditingId('new')}>
+            {UI_MESSAGES.personas.addItem}
+          </GatedButton>
+        }
+      />
 
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <TextInput
@@ -152,6 +188,7 @@ function PersonasPage() {
                     )}
                   </Table.Th>
                 ))}
+                <Table.Th />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -160,6 +197,23 @@ function PersonasPage() {
                   {visibleColumns.map((column) => (
                     <Table.Td key={column.id}>{column.render(item)}</Table.Td>
                   ))}
+                  <Table.Td>
+                    <Menu withinPortal position="bottom-end">
+                      <Menu.Target>
+                        <Button variant="subtle" size="compact-sm">
+                          {UI_MESSAGES.common.actions}
+                        </Button>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item disabled={!canUpdate} onClick={() => setEditingId(item.id)}>
+                          {UI_MESSAGES.personas.editItem}
+                        </Menu.Item>
+                        <Menu.Item disabled={!canDelete} color="red" onClick={() => setDeleting(item)}>
+                          {UI_MESSAGES.personas.deleteItem}
+                        </Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -177,6 +231,30 @@ function PersonasPage() {
           </Group>
         </>
       )}
+
+      <PersonaFormDrawer
+        // key пересоздаёт форму при каждом открытии — иначе initialValues
+        // useForm, захваченные один раз, не подхватят другую персону или
+        // очищенные поля создания при повторном открытии Drawer.
+        key={editingId ?? 'closed'}
+        // «Изменить» открывает форму только после загрузки PersonaDetail —
+        // до этого момента drawer не открыт, чтобы не мигнуть пустой формой
+        // создания вместо изменения (в строке списка нет примечания и телефона).
+        opened={editingId === 'new' || (editingId !== null && editingPersona.isSuccess)}
+        persona={editingId !== null && editingId !== 'new' ? editingPersona.data : undefined}
+        onClose={() => setEditingId(null)}
+      />
+
+      <ConfirmModal
+        opened={deleting !== null}
+        title={UI_MESSAGES.personas.confirmDeleteTitle}
+        message={deleting ? UI_MESSAGES.personas.confirmDeleteMessage(deleting.fio) : ''}
+        confirmLabel={UI_MESSAGES.common.delete}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={remove.isPending}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onClose={() => setDeleting(null)}
+      />
     </Stack>
   );
 }

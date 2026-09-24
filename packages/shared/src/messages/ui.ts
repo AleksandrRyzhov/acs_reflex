@@ -34,6 +34,8 @@ export const UI_MESSAGES = {
     retry: 'Повторить',
     noPermission: 'Недостаточно прав',
     noAccess: 'Недостаточно прав для просмотра раздела',
+    /** Кнопка меню действий строки (⋯) — шаг 62. */
+    actions: '⋯',
   },
 
   /** Шапка приложения и меню пользователя. */
@@ -370,6 +372,40 @@ export const UI_MESSAGES = {
     /** Меню выбора видимых колонок (шаг 61). */
     columnsMenu: 'Колонки',
     columnsReset: 'По умолчанию',
+    /** Добавление и меню строки (шаг 62). */
+    addItem: 'Добавить сотрудника',
+    editItem: 'Изменить',
+    deleteItem: 'Удалить',
+    confirmDeleteTitle: 'Удалить сотрудника?',
+    confirmDeleteMessage: (fio: string) =>
+      `Сотрудник ${fio} будет перемещён в удалённые, его можно будет восстановить.`,
+    created: 'Сотрудник добавлен',
+    updated: 'Сотрудник изменён',
+    deleted: 'Сотрудник удалён',
+  },
+
+  /** Форма сотрудника — Drawer на экране списка, одна на создание и изменение (шаг 62). */
+  personaForm: {
+    createTitle: 'Новый сотрудник',
+    editTitle: 'Изменение сотрудника',
+    lastName: 'Фамилия',
+    firstName: 'Имя',
+    middleName: 'Отчество',
+    personnelNumber: 'Табельный номер',
+    department: 'Подразделение',
+    departmentPlaceholder: 'Выберите подразделение',
+    position: 'Должность',
+    noPosition: 'Без должности',
+    accessGroup: 'Группа доступа',
+    validFrom: 'Доступ с',
+    validUntil: 'Доступ по',
+    validityHint: 'Пустое поле — без ограничения',
+    phone: 'Телефон',
+    note: 'Примечание',
+    /** Диалог однофамильца — persona.fioExists (шаг 58), confirmable. */
+    duplicateTitle: 'Это другой человек?',
+    duplicateCount: (n: number) => `Найдено совпадений: ${n}`,
+    duplicateConfirm: 'Это другой человек, сохранить',
   },
 } as const;
 
