@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from './env.schema';
@@ -47,6 +48,16 @@ export class AppConfigService {
 
   get pinMasterKey(): string {
     return this.config.get('PIN_MASTER_KEY', { infer: true });
+  }
+
+  /** Абсолютный путь: иначе смысл пути зависел бы от каталога, из которого запущен сервер. */
+  get photoStorageDir(): string {
+    return resolve(this.config.get('PHOTO_STORAGE_DIR', { infer: true }));
+  }
+
+  /** `null` — сервер отдаёт файлы фото сам, без nginx. */
+  get photoXAccelPrefix(): string | null {
+    return this.config.get('PHOTO_X_ACCEL_PREFIX', { infer: true }) || null;
   }
 
   get isProduction(): boolean {

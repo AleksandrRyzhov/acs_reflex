@@ -27,7 +27,9 @@ echo "== 1. Обновление системы =="
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get upgrade -y
-apt-get install -y curl git unzip ca-certificates ufw
+# libvips-tools — vipsthumbnail для превью фото (шаг 68, ADR-0010). Без него
+# фото работают, но отдаются оригиналами.
+apt-get install -y curl git unzip ca-certificates ufw libvips-tools
 
 echo
 echo "== 2. Docker (для PostgreSQL) =="

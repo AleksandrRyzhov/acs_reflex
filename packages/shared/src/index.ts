@@ -31,6 +31,7 @@ export * from './schemas/journal';
 export * from './schemas/organization';
 export * from './schemas/persona';
 export * from './schemas/persona-card';
+export * from './schemas/persona-photo';
 export * from './schemas/persona-pin';
 export * from './schemas/persona-plate';
 export * from './schemas/user';

@@ -74,6 +74,13 @@ describe('parseEnv', () => {
     });
   });
 
+  it('фото: по умолчанию data/photos и без X-Accel', () => {
+    const env = parseEnv(valid);
+
+    expect(env.PHOTO_STORAGE_DIR).toBe('data/photos');
+    expect(env.PHOTO_X_ACCEL_PREFIX).toBe('');
+  });
+
   it('подсказывает про .env.example', () => {
     expect(() => parseEnv({})).toThrow(/\.env\.example/);
   });

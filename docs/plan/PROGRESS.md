@@ -97,7 +97,7 @@
 - [x] 65. [Карты доступа: слоты и уникальность](steps/065-persona-cards.md)
 - [x] 66. [Автономера: нормализация](steps/066-persona-plates.md)
 - [x] 67. [Пин-код: шифрование и HMAC-lookup](steps/067-persona-pin.md)
-- [ ] 68. [Фото: валидация и хранение](steps/068-persona-photo.md)
+- [x] 68. [Фото: валидация и хранение](steps/068-persona-photo.md)
 - [ ] 69. **[UI]** [Идентификаторы в карточке](steps/069-persona-identifiers-ui.md)
 - [ ] 70. **[UI]** [Карточка персоны](steps/070-persona-card-ui.md)
 

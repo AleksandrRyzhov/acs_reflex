@@ -254,6 +254,28 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',
   },
+
+  // --- Фото сотрудника ---
+  'photo.tooLarge': {
+    status: ErrorStatus.payloadTooLarge,
+    template: 'Файл больше {maxMb} МБ',
+  },
+  'photo.unsupportedType': {
+    status: ErrorStatus.unsupportedMediaType,
+    template: 'Поддерживаются только изображения JPEG и PNG',
+  },
+  'photo.invalidImage': {
+    status: ErrorStatus.unprocessable,
+    template: 'Файл повреждён или не является изображением JPEG или PNG',
+  },
+  'photo.tooManyPixels': {
+    status: ErrorStatus.unprocessable,
+    template: 'Изображение слишком большое: не больше {maxMegapixels} Мп',
+  },
+  'photo.tooSmall': {
+    status: ErrorStatus.unprocessable,
+    template: 'Изображение слишком маленькое: не меньше {minSide} пикселей по каждой стороне',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 // Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:

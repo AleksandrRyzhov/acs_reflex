@@ -65,6 +65,19 @@ export const envSchema = z.object({
     .refine(isBase64Of32Bytes, {
       message: 'PIN_MASTER_KEY: base64 от 32 случайных байт (openssl rand -base64 32)',
     }),
+
+  /**
+   * Каталог фото сотрудников (ADR-0010). Относительный путь считается от
+   * текущего каталога процесса и приводится к абсолютному в AppConfigService.
+   */
+  PHOTO_STORAGE_DIR: z.string().trim().min(1).default('data/photos'),
+
+  /**
+   * Префикс внутреннего location nginx, например `/_photos/`. Задан — сервер
+   * отвечает `X-Accel-Redirect`, и файл отдаёт nginx. Пуст — сервер отдаёт
+   * файл сам (режим разработки).
+   */
+  PHOTO_X_ACCEL_PREFIX: z.string().trim().default(''),
 });
 
 /**

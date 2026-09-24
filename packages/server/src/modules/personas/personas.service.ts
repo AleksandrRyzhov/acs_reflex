@@ -29,6 +29,7 @@ import { PositionsRepository } from '../positions/positions.repository';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
+import { photoThumbUrl, toPersonaPhotoInfo } from './photo/photo-info';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
@@ -424,6 +425,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     cardNumbers: persona.cards.map((card) => card.number),
     plateNumbers: persona.plates.map((plate) => plate.number),
     hasPin: persona._count.pins > 0,
+    photoThumbUrl: photoThumbUrl(persona.id, persona.photo),
     createdAt: persona.createdAt.toISOString(),
   };
 }
@@ -456,6 +458,7 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
       createdAt: plate.createdAt.toISOString(),
     })),
     hasPin: persona._count.pins > 0,
+    photo: toPersonaPhotoInfo(persona.id, persona.photo),
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),
   };

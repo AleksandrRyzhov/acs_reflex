@@ -149,6 +149,13 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
       const headers = new Headers(init.headers);
       if (session) {
         headers.set('cookie', `Authorization=${session.cookie}`);
+        // Изменяющий запрос через raw (загрузка файла, шаг 68) — с тем же
+        // Origin и CSRF-токеном, что у put/post, если тест не задал свои.
+        const method = (init.method ?? 'GET').toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD') {
+          if (!headers.has('origin')) headers.set('origin', 'http://localhost:5173');
+          if (!headers.has('x-csrf-token')) headers.set('x-csrf-token', session.csrfToken);
+        }
       }
       return fetch(`${baseUrl}${path}`, { ...init, headers });
     }

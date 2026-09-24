@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Persona, Prisma } from '../../../generated/prisma/client';
+import type { Persona, PersonaPhoto, Prisma } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 
@@ -11,6 +11,7 @@ export interface PersonaWithReferences extends Persona {
   plates: Array<{ id: string; number: string; originalNumber: string; createdAt: Date }>;
   /** Только число пинов (0 или 1) — сами строки persona_pins наружу не выходят (ADR-0009). */
   _count: { pins: number };
+  photo: Pick<PersonaPhoto, 'sha256' | 'width' | 'height' | 'uploadedAt'> | null;
 }
 
 const referenceInclude = {
@@ -21,6 +22,8 @@ const referenceInclude = {
   plates: { select: { id: true, number: true, originalNumber: true, createdAt: true }, orderBy: { slot: 'asc' } },
   // hasPin — через _count в том же запросе, без отдельного запроса на строку списка.
   _count: { select: { pins: true } },
+  // Фото (шаг 68) — одна строка 1:1, только поля для URL и размеров.
+  photo: { select: { sha256: true, width: true, height: true, uploadedAt: true } },
 } as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {
@@ -78,6 +81,15 @@ export class PersonasRepository {
       SELECT id FROM personas WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE
     `;
     return rows.length > 0;
+  }
+
+  /**
+   * Фото активного сотрудника (шаг 68): `null` — сотрудника нет или он удалён,
+   * `{ photo: null }` — сотрудник есть, фото нет. Отдельно от findById: отдача
+   * фото — запрос на каждую строку списка, карты и номера ей не нужны.
+   */
+  async findActivePhoto(db: PrismaLike, id: string): Promise<{ photo: PersonaPhoto | null } | null> {
+    return db.persona.findFirst({ where: { id, deletedAt: null }, select: { photo: true } });
   }
 
   async create(

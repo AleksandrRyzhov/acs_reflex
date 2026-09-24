@@ -350,6 +350,7 @@ model Persona {
   cards  PersonaCard[]
   plates PersonaPlate[]
   pins   PersonaPin[]
+  photo  PersonaPhoto?
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -421,6 +422,32 @@ model PersonaPin {
 
   @@unique([personaId, slot])
   @@map("persona_pins")
+}
+
+/// Фото сотрудника — метаданные; сам файл на диске под именем sha256 содержимого
+/// (content-addressable, ADR-0010): одинаковое фото двух сотрудников — один файл.
+/// Одно фото на сотрудника — personaId первичный ключ.
+/// Мягкое удаление сотрудника фото НЕ удаляет, в отличие от карт и пина: фото не
+/// пропуск, уникальностью не ограничено, а восстановленный сотрудник (шаг 78)
+/// возвращается с лицом. Cascade — только для физического удаления (тесты, обслуживание).
+model PersonaPhoto {
+  personaId String  @id @map("persona_id") @db.Uuid
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  /// sha256 содержимого, 64 hex-символа в нижнем регистре (CHECK в миграции) — имя файла.
+  sha256     String
+  /// Определён по сигнатуре файла, а не по заявленному Content-Type (CHECK в миграции).
+  mimeType   String   @map("mime_type")
+  sizeBytes  Int      @map("size_bytes")
+  width      Int
+  height     Int
+  /// Есть ли файл превью. Нет `vips` или он не справился — false, отдаётся оригинал.
+  hasPreview Boolean  @map("has_preview")
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  /// Поиск ссылок на файл перед его удалением.
+  @@index([sha256])
+  @@map("persona_photos")
 }
 
 /// Журнал аудита — неизменяемая история действий в системе.

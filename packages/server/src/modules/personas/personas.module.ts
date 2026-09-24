@@ -14,6 +14,11 @@ import { PersonaFilterService } from './persona-filter.service';
 import { PersonasController } from './personas.controller';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
+import { PersonaPhotosController } from './photo/persona-photos.controller';
+import { PersonaPhotosRepository } from './photo/persona-photos.repository';
+import { PersonaPhotosService } from './photo/persona-photos.service';
+import { PHOTO_PREVIEW_GENERATOR, VipsPreviewGenerator } from './photo/photo-preview';
+import { PhotoStorage } from './photo/photo-storage';
 import { PersonaPinsController } from './pin/persona-pins.controller';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPinsService } from './pin/persona-pins.service';
@@ -32,6 +37,8 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
 // им нужны PersonasRepository.lockById, а PersonasService.remove их отзывает.
 // Пин-код (шаг 67) — по той же причине. AppConfigModule глобальный, поэтому
 // фабрика PinCipher получает AppConfigService без импорта.
+// Фото (шаг 68) — тоже здесь: ему нужен lockById. Генератор превью — под
+// DI-токеном, e2e подменяет его, чтобы не зависеть от vips на машине.
 @Module({
   imports: [
     DatabaseModule,
@@ -42,8 +49,19 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PositionsModule,
     AccessGroupsModule,
   ],
-  controllers: [PersonasController, PersonaCardsController, PersonaPlatesController, PersonaPinsController],
+  controllers: [
+    PersonasController,
+    PersonaCardsController,
+    PersonaPlatesController,
+    PersonaPinsController,
+    PersonaPhotosController,
+  ],
   providers: [
+    // Фабрика, а не useClass: параметры конструктора — только для unit-теста, DI их не знает.
+    { provide: PHOTO_PREVIEW_GENERATOR, useFactory: () => new VipsPreviewGenerator() },
+    PhotoStorage,
+    PersonaPhotosRepository,
+    PersonaPhotosService,
     {
       provide: PIN_CIPHER,
       useFactory: (config: AppConfigService) => new PinCipher(config.pinMasterKey),

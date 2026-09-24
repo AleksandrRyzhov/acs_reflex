@@ -3,6 +3,7 @@ import { assemblePersonaFilter, personaFilterQueryShape } from '../personas/filt
 import { VALIDITY_MAX_DATE, VALIDITY_MIN_DATE } from '../personas/validity';
 import { entityIdSchema } from './common';
 import type { PersonaCardInfo } from './persona-card';
+import type { PersonaPhotoInfo } from './persona-photo';
 import type { PersonaPlateInfo } from './persona-plate';
 
 const namePart = (required: string) =>
@@ -103,6 +104,8 @@ export interface PersonaDetail {
   plates: PersonaPlateInfo[];
   /** Назначен ли пин-код. Больше о пине в ответах нет ничего — ни значения, ни шифртекста (ADR-0009). */
   hasPin: boolean;
+  /** Фото; `null` — не загружено. */
+  photo: PersonaPhotoInfo | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -180,6 +183,8 @@ export interface PersonaListItem {
   plateNumbers: string[];
   /** Назначен ли пин-код — единственное, что о пине отдаётся наружу. */
   hasPin: boolean;
+  /** URL превью фото (`?v=<sha256>`); `null` — фото нет. */
+  photoThumbUrl: string | null;
   createdAt: string;
 }
 

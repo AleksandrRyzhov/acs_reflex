@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AppConfigService } from '../config/app-config.service';
 
 /**
@@ -36,6 +38,10 @@ export function createTestAppConfig(
     allowedOrigins: ['http://localhost:5173'],
     eventsRetentionDays: 365,
     pinMasterKey: TEST_PIN_MASTER_KEY,
+    // Временный каталог, а не data/photos рабочей копии. Тест фото задаёт
+    // свой через mkdtemp; остальные e2e сюда ничего не пишут.
+    photoStorageDir: join(tmpdir(), 'reflex-test-photos'),
+    photoXAccelPrefix: null,
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,
