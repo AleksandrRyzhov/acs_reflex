@@ -12,6 +12,11 @@
  * ни в SSE-потоке. Это делает фильтрацию по правам (шаг 39) декларативной:
  * диспетчер смотрит `EVENT_CATALOG[type].requiredPermission`, а не ведёт
  * отдельную цепочку `if` на каждый тип события.
+ *
+ * `{fio}` в шаблоне — только в именительном падеже («{fio}: выдана карта»,
+ * «сотрудник {fio}»): ФИО нигде не склоняется (запрет №2 в CLAUDE.md, для
+ * склонения нужна библиотека), и «Сотруднику {fio}» превратилось бы
+ * в «Сотруднику Иванов Иван Иванович».
  */
 
 import type { Permission } from '../permissions/catalog';
@@ -262,25 +267,25 @@ export const EVENT_CATALOG = {
     group: 'personas',
     title: 'Присвоение карты',
     requiredPermission: 'personas.view',
-    template: 'Сотруднику {fio} присвоена карта {cardNo}',
+    template: '{fio}: выдана карта {cardNo}',
   },
   'persona.cardRevoked': {
     group: 'personas',
     title: 'Отзыв карты',
     requiredPermission: 'personas.view',
-    template: 'У сотрудника {fio} отозвана карта {cardNo}',
+    template: '{fio}: отозвана карта {cardNo}',
   },
   'persona.plateAssigned': {
     group: 'personas',
-    title: 'Присвоение автономера',
+    title: 'Закрепление автономера',
     requiredPermission: 'personas.view',
-    template: 'Сотруднику {fio} присвоен автономер {plateNo}',
+    template: '{fio}: закреплён автономер {plateNo}',
   },
   'persona.plateRevoked': {
     group: 'personas',
-    title: 'Отзыв автономера',
+    title: 'Открепление автономера',
     requiredPermission: 'personas.view',
-    template: 'У сотрудника {fio} отозван автономер {plateNo}',
+    template: '{fio}: откреплён автономер {plateNo}',
   },
   // Пин-код нигде не фигурирует — ни в ключе, ни в шаблоне, ни в параметрах:
   // фиксируется только факт установки/сброса (запрет №6 в CLAUDE.md).
@@ -288,19 +293,19 @@ export const EVENT_CATALOG = {
     group: 'personas',
     title: 'Установка пин-кода',
     requiredPermission: 'personas.view',
-    template: 'Сотруднику {fio} установлен пин-код',
+    template: '{fio}: установлен пин-код',
   },
   'persona.pinCleared': {
     group: 'personas',
     title: 'Сброс пин-кода',
     requiredPermission: 'personas.view',
-    template: 'У сотрудника {fio} сброшен пин-код',
+    template: '{fio}: сброшен пин-код',
   },
   'persona.photoChanged': {
     group: 'personas',
     title: 'Изменение фото',
     requiredPermission: 'personas.view',
-    template: 'У сотрудника {fio} изменена фотография',
+    template: '{fio}: изменена фотография',
   },
 
   // --- Система ---

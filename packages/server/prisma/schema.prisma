@@ -151,6 +151,8 @@ model Position {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  personas Persona[]
+
   @@map("positions")
 }
 
@@ -179,7 +181,8 @@ model Department {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  events Event[]
+  events   Event[]
+  personas Persona[]
 
   // Уникальность имени среди соседей обеспечивается частичными
   // индексами в миграции: для корневых узлов parentId IS NULL,
@@ -261,8 +264,9 @@ model AccessGroup {
   /// CHECK + уникальный индекс, а не проверка COUNT в коде.
   slot Int @unique
 
-  items  AccessGroupItem[]
-  events Event[]
+  items    AccessGroupItem[]
+  events   Event[]
+  personas Persona[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -289,6 +293,66 @@ model AccessGroupItem {
   @@unique([accessGroupId, deviceId])
   @@index([scheduleId])
   @@map("access_group_items")
+}
+
+/// Сотрудник — человек, которому выдаётся доступ. Не путать с User (оператор системы).
+///
+/// Мягкое удаление (deletedAt): запись остаётся ради истории и восстановления
+/// (шаг 78). Фильтр удалённых — ТОЛЬКО в PersonasRepository (CLAUDE.md).
+model Persona {
+  id String @id @default(uuid()) @db.Uuid
+
+  lastName   String  @map("last_name")
+  firstName  String  @map("first_name")
+  middleName String? @map("middle_name")
+
+  /// ФИО в нормализованном виде (normalizePersonaName из shared) — для поиска,
+  /// сортировки и проверки однофамильцев. Пишет только репозиторий.
+  searchName String @map("search_name")
+
+  /// Табельный номер. Уникален среди НЕудалённых (частичный индекс в миграции):
+  /// номер уволенного можно выдать новому сотруднику.
+  personnelNumber String? @map("personnel_number")
+
+  departmentId String @map("department_id") @db.Uuid
+  /// Restrict: у сотрудника всегда должно быть подразделение — удалить то,
+  /// на которое кто-то ссылается (в том числе мягко удалённый сотрудник),
+  /// нельзя, иначе запись осиротеет без возможности восстановить связь.
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  accessGroupId String @map("access_group_id") @db.Uuid
+  /// Restrict — по той же причине, что и у подразделения: у сотрудника
+  /// не бывает «никакой» группы доступа, это активный набор прав прохода.
+  accessGroup AccessGroup @relation(fields: [accessGroupId], references: [id], onDelete: Restrict)
+
+  positionId String? @map("position_id") @db.Uuid
+  /// SetNull — должность необязательна и удаляется свободно (как и раньше,
+  /// когда сотрудников ещё не было): значение просто обнуляется.
+  position Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
+
+  phone String?
+  note  String?
+
+  /// Срок доступа: обе даты включительно, NULL — без ограничения с этой стороны.
+  /// @db.Date, а не timestamp: у срока нет часового пояса — «по 31.12» значит
+  /// «по 31.12» где угодно. На этапе 2 уходит в терминал (ISAPI UserInfo.Valid),
+  /// и терминал сам закрывает доступ по дате даже без связи с сервером.
+  /// Статус («действует» / «истёк») не хранится — вычисляется (validityStatus).
+  validFrom  DateTime? @map("valid_from") @db.Date
+  validUntil DateTime? @map("valid_until") @db.Date
+
+  deletedAt DateTime? @map("deleted_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  events Event[]
+
+  @@index([departmentId])
+  @@index([accessGroupId])
+  @@index([positionId])
+  @@index([searchName])
+  @@map("personas")
 }
 
 /// Журнал аудита — неизменяемая история действий в системе.
@@ -331,8 +395,9 @@ model Event {
   /// Предметные поля — везде nullable FK + текстовый снапшот рядом:
   /// событие должно читаться через годы после удаления самой сущности,
   /// а FK нужен, только пока запись жива (по нему строится ссылка в UI).
-  personaId           String? @map("persona_id") @db.Uuid
-  personaNameSnapshot String? @map("persona_name_snapshot")
+  personaId           String?  @map("persona_id") @db.Uuid
+  persona             Persona? @relation(fields: [personaId], references: [id], onDelete: SetNull)
+  personaNameSnapshot String?  @map("persona_name_snapshot")
 
   deviceId           String? @map("device_id") @db.Uuid
   device             Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
@@ -373,10 +438,6 @@ model Event {
 
   // Обратной relation на EventOutbox нет: связь стала "мягкой" ссылкой
   // (eventId/occurredAt без FK) на шаге 42 — см. комментарий у EventOutbox.
-
-  // Модели Persona пока нет (появится в фазе G) — personaId остаётся
-  // скалярной колонкой без relation и FK-constraint-а в БД до шага 57,
-  // когда появится сама таблица personas.
 
   @@id([id, occurredAt])
   @@index([occurredAt(sort: Desc)])

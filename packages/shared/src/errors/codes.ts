@@ -176,6 +176,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Достигнут предел: не больше {max} групп доступа — ограничение терминалов',
   },
+  'accessGroup.hasPersonas': {
+    status: ErrorStatus.conflict,
+    template: 'Нельзя удалить группу доступа «{name}»: к ней привязаны сотрудники (в том числе удалённые)',
+  },
 
   // --- Должности ---
   'position.nameTaken': {
@@ -195,6 +199,10 @@ export const ERROR_CATALOG = {
   'department.hasChildren': {
     status: ErrorStatus.conflict,
     template: 'Нельзя удалить подразделение «{name}»: в нём есть вложенные подразделения',
+  },
+  'department.hasPersonas': {
+    status: ErrorStatus.conflict,
+    template: 'Нельзя удалить подразделение «{name}»: к нему привязаны сотрудники (в том числе удалённые)',
   },
   'department.moveCycle': {
     status: ErrorStatus.conflict,

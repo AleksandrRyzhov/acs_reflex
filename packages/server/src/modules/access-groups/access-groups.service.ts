@@ -142,20 +142,29 @@ export class AccessGroupsService {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
 
-    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-      // Событие пишется до удаления: после delete строки access_group уже
-      // нет, и вставка события с accessGroupId упала бы на FK.
-      await this.audit.write(tx, {
-        type: 'accessGroup.deleted',
-        actor,
-        target: { accessGroup: { id: existing.id, name: existing.name } },
-        params: { name: existing.name },
+    try {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Событие пишется до удаления: после delete строки access_group уже
+        // нет, и вставка события с accessGroupId упала бы на FK.
+        await this.audit.write(tx, {
+          type: 'accessGroup.deleted',
+          actor,
+          target: { accessGroup: { id: existing.id, name: existing.name } },
+          params: { name: existing.name },
+        });
+
+        await this.repository.deleteById(tx, id);
+
+        return { result: undefined };
       });
-
-      await this.repository.deleteById(tx, id);
-
-      return { result: undefined };
-    });
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        // Группу доступа держит только personas.access_group_id (шаг 57) —
+        // других RESTRICT-ссылок на access_groups в схеме нет.
+        throw new AppException('accessGroup.hasPersonas', { name: existing.name });
+      }
+      throw error;
+    }
   }
 
   /**

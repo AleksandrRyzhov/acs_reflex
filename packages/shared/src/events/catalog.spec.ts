@@ -74,6 +74,24 @@ describe('каталог событий', () => {
     expect(EVENT_CATALOG['persona.pinCleared'].template).not.toContain('{pin');
   });
 
+  it('шаблоны не требуют склонять ФИО', () => {
+    // ФИО нигде не склоняется (запрет №2 в CLAUDE.md) — {fio} в шаблоне
+    // стоит либо в начале («{fio}: …»), либо после «сотрудник»
+    // в именительном падеже («сотрудник {fio}»). «Сотруднику {fio}»
+    // и «У сотрудника {fio}» требовали бы склонения и должны быть отклонены.
+    const fioPositionPattern = /(^\{fio\}|сотрудник \{fio\})/;
+
+    for (const [type, definition] of entries) {
+      if (!definition.template.includes('{fio}')) continue;
+      expect(definition.template, type).toMatch(fioPositionPattern);
+    }
+
+    expect('{fio}: выдана карта {cardNo}').toMatch(fioPositionPattern);
+    expect('Создан сотрудник {fio}').toMatch(fioPositionPattern);
+    expect('Сотруднику {fio} присвоена карта {cardNo}').not.toMatch(fioPositionPattern);
+    expect('У сотрудника {fio} отозвана карта {cardNo}').not.toMatch(fioPositionPattern);
+  });
+
   it('ALL_EVENT_TYPES перечисляет весь каталог без дублей', () => {
     expect(ALL_EVENT_TYPES).toHaveLength(entries.length);
     expect(new Set(ALL_EVENT_TYPES).size).toBe(entries.length);
@@ -118,8 +136,8 @@ describe('visibleEventTypes', () => {
 
 describe('formatEventSummary', () => {
   it('подставляет параметры в шаблон', () => {
-    expect(formatEventSummary('persona.cardAssigned', { fio: 'Иванов И.И.', cardNo: '0012345678' })).toBe(
-      'Сотруднику Иванов И.И. присвоена карта 0012345678',
+    expect(formatEventSummary('persona.cardAssigned', { fio: 'Иванов Иван Иванович', cardNo: '0012345678' })).toBe(
+      'Иванов Иван Иванович: выдана карта 0012345678',
     );
   });
 

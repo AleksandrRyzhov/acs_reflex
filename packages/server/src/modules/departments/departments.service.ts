@@ -226,8 +226,14 @@ export class DepartmentsService {
       if (isForeignKeyViolation(error)) {
         // Ребёнка добавили между проверкой и удалением — перечитываем,
         // чтобы сообщение не улетело с устаревшим набором данных.
+        // Отказ мог прийти и от ссылки сотрудника (personas.department_id,
+        // шаг 57) — детей проверяем первыми: у обеих причин один и тот же
+        // P2003, а различить их можно только повторным запросом, не по коду.
         const fresh = await this.repository.findById(this.prisma, id);
-        if (fresh) await this.assertNoChildren(fresh);
+        if (fresh) {
+          await this.assertNoChildren(fresh);
+          throw new AppException('department.hasPersonas', { name: fresh.name });
+        }
       }
       throw error;
     }
