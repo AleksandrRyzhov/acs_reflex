@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { isAppException } from '@reflex/shared';
+import type { AppConfigService } from '../../config/app-config.service';
 import { RateLimitService } from './rate-limit.service';
 
 /**
@@ -89,5 +90,65 @@ describe('RateLimitService', () => {
     }).not.toThrow();
 
     nowSpy.mockRestore();
+  });
+
+  describe('лимит зависит от окружения', () => {
+    const configFor = (nodeEnv: string) => ({ nodeEnv }) as AppConfigService;
+
+    async function attempt(target: RateLimitService, times: number): Promise<void> {
+      for (let i = 0; i < times; i++) {
+        await target.checkLogin('192.168.1.100');
+        await target.recordAttempt('192.168.1.100');
+      }
+    }
+
+    it('production — 5 попыток за 15 минут', async () => {
+      const strict = new RateLimitService(undefined, configFor('production'));
+      await attempt(strict, 5);
+      await expect(async () => {
+        await strict.checkLogin('192.168.1.100');
+      }).toThrow();
+    });
+
+    it('test — боевой лимит, как в production', async () => {
+      const strict = new RateLimitService(undefined, configFor('test'));
+      await attempt(strict, 5);
+      await expect(async () => {
+        await strict.checkLogin('192.168.1.100');
+      }).toThrow();
+    });
+
+    it('development — 5 попыток не блокируют, блокировка только после 50', async () => {
+      const relaxed = new RateLimitService(undefined, configFor('development'));
+      await attempt(relaxed, 49);
+      await expect(async () => {
+        await relaxed.checkLogin('192.168.1.100');
+      }).not.toThrow();
+
+      await relaxed.recordAttempt('192.168.1.100');
+      await expect(async () => {
+        await relaxed.checkLogin('192.168.1.100');
+      }).toThrow();
+    });
+
+    it('development — лимит сбрасывается через минуту, блокировка не дольше окна', async () => {
+      const realNow = Date.now();
+      const nowSpy = spyOn(Date, 'now').mockReturnValue(realNow);
+      const relaxed = new RateLimitService(undefined, configFor('development'));
+      await attempt(relaxed, 50);
+
+      try {
+        await relaxed.checkLogin('192.168.1.100');
+        throw new Error('ожидалась блокировка');
+      } catch (error) {
+        expect(isAppException(error) && error.params?.seconds).toBe(60);
+      }
+
+      nowSpy.mockReturnValue(realNow + 60 * 1000 + 1000);
+      await expect(async () => {
+        await relaxed.checkLogin('192.168.1.100');
+      }).not.toThrow();
+      nowSpy.mockRestore();
+    });
   });
 });

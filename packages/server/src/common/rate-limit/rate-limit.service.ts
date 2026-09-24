@@ -1,22 +1,35 @@
 import { Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 
-/** Окно, за которое считаются попытки входа. */
-const WINDOW_MS = 15 * 60 * 1000;
+interface LoginLimits {
+  /** Окно, за которое считаются попытки входа. */
+  windowMs: number;
+  /** С этой попытки в окне включается блокировка. */
+  maxAttempts: number;
+}
+
+/** Боевой лимит — для production и тестов. */
+const STRICT_LIMITS: LoginLimits = { windowMs: 15 * 60 * 1000, maxAttempts: 5 };
+
+/**
+ * Лимит для development: перезапуски `bun run dev` и серии `ui:check`
+ * иначе упираются в блокировку на 15 минут. Лимит не отключён совсем,
+ * чтобы блокировку по-прежнему можно было увидеть руками.
+ */
+const DEVELOPMENT_LIMITS: LoginLimits = { windowMs: 60 * 1000, maxAttempts: 50 };
 
 /** Возраст записей, после которого они больше не нужны даже для истории. */
 const CLEANUP_AGE_MS = 60 * 60 * 1000;
-
-/** С этой попытки в окне включается блокировка. */
-const MAX_ATTEMPTS = 5;
 
 /** За каждую попытку сверх разрешённых — плюс минута блокировки. */
 const PENALTY_SECONDS_PER_ATTEMPT = 60;
 
 /**
- * Rate limiting на вход: не более {@link MAX_ATTEMPTS} попыток за 15 минут
- * с одного IP, дальше — блокировка на растущий интервал.
+ * Rate limiting на вход: не более `maxAttempts` попыток за окно с одного IP,
+ * дальше — блокировка на растущий интервал. В production и тестах —
+ * 5 попыток за 15 минут, в development — {@link DEVELOPMENT_LIMITS}.
  *
  * Источник истины — память процесса (Map), не БД на каждый запрос: сервер
  * один, процесс один, гонок между инстансами нет. В LoginAttempt попытки
@@ -27,10 +40,16 @@ const PENALTY_SECONDS_PER_ATTEMPT = 60;
 @Injectable()
 export class RateLimitService {
   private readonly attempts = new Map<string, number[]>();
+  private readonly limits: LoginLimits;
 
-  // Необязательный: unit-тесты создают сервис без Prisma (`new RateLimitService()`)
-  // и проверяют только логику лимита в памяти, без обращения к БД.
-  constructor(private readonly prisma?: PrismaService) {}
+  // Оба необязательные: unit-тесты создают сервис без Prisma и конфигурации
+  // (`new RateLimitService()`) и проверяют логику боевого лимита в памяти.
+  constructor(
+    private readonly prisma?: PrismaService,
+    config?: AppConfigService,
+  ) {
+    this.limits = config?.nodeEnv === 'development' ? DEVELOPMENT_LIMITS : STRICT_LIMITS;
+  }
 
   /**
    * Бросает `auth.tooManyAttempts`, если лимит для этого IP исчерпан.
@@ -49,8 +68,10 @@ export class RateLimitService {
     }
 
     const recentCount = this.countRecent(ipAddress);
-    if (recentCount >= MAX_ATTEMPTS) {
-      throw new AppException('auth.tooManyAttempts', { seconds: recentCount * PENALTY_SECONDS_PER_ATTEMPT });
+    if (recentCount >= this.limits.maxAttempts) {
+      // Блокировка не может длиться дольше окна: попытки из него уже выпадут.
+      const seconds = Math.min(recentCount * PENALTY_SECONDS_PER_ATTEMPT, this.limits.windowMs / 1000);
+      throw new AppException('auth.tooManyAttempts', { seconds });
     }
   }
 
@@ -85,7 +106,7 @@ export class RateLimitService {
     }
 
     const records = await this.prisma.loginAttempt.findMany({
-      where: { ipAddress, lastAttempt: { gt: new Date(Date.now() - WINDOW_MS) } },
+      where: { ipAddress, lastAttempt: { gt: new Date(Date.now() - this.limits.windowMs) } },
       select: { lastAttempt: true },
     });
     this.attempts.set(
@@ -103,7 +124,7 @@ export class RateLimitService {
    */
   isJustBlocked(ipAddress: string | undefined): boolean {
     if (ipAddress === undefined) return false;
-    return this.countRecent(ipAddress) === MAX_ATTEMPTS;
+    return this.countRecent(ipAddress) === this.limits.maxAttempts;
   }
 
   /**
@@ -119,11 +140,11 @@ export class RateLimitService {
     return this.countRecent(ipAddress);
   }
 
-  /** Число попыток этого IP за последние 15 минут (не старше {@link WINDOW_MS}). */
+  /** Число попыток этого IP за текущее окно. */
   private countRecent(ipAddress: string): number {
     const now = Date.now();
     const list = this.attempts.get(ipAddress) ?? [];
-    const recent = list.filter((timestamp) => now - timestamp < WINDOW_MS);
+    const recent = list.filter((timestamp) => now - timestamp < this.limits.windowMs);
     this.attempts.set(ipAddress, recent);
     return recent.length;
   }
