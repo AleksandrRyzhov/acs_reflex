@@ -29,6 +29,7 @@ import { PositionsRepository } from '../positions/positions.repository';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
+import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
 @Injectable()
@@ -42,6 +43,7 @@ export class PersonasService {
     private readonly filters: PersonaFilterService,
     private readonly cards: PersonaCardsRepository,
     private readonly plates: PersonaPlatesRepository,
+    private readonly pins: PersonaPinsRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -179,8 +181,7 @@ export class PersonasService {
 
     const fio = personaFullName(existing);
 
-    // Метод короткий и линейный: шаг 67 допишет сюда отзыв пин-кода —
-    // с событием отзыва, до события persona.deleted
+    // Карты, номера и пин отзываются с событием на каждый, до persona.deleted
     // (см. README, «Мягкое удаление отзывает пропуска»).
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       // Блокировка до чтения карт и номеров: выдача, идущая в эту же секунду,
@@ -209,6 +210,17 @@ export class PersonasService {
           actor,
           target: { persona: { id, fio } },
           params: { fio, plateNo: plate.originalNumber },
+        });
+      }
+
+      // Пин уволенного иначе навсегда занят уникальным HMAC, а шифртекст
+      // без нужды лежит в базе. Ключ не нужен — работает и при чужом ключе.
+      if (await this.pins.deleteForPersona(tx, id)) {
+        await this.audit.write(tx, {
+          type: 'persona.pinCleared',
+          actor,
+          target: { persona: { id, fio } },
+          params: { fio },
         });
       }
 
@@ -411,6 +423,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     validUntil: validity.validUntil,
     cardNumbers: persona.cards.map((card) => card.number),
     plateNumbers: persona.plates.map((plate) => plate.number),
+    hasPin: persona._count.pins > 0,
     createdAt: persona.createdAt.toISOString(),
   };
 }
@@ -442,6 +455,7 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
       originalNumber: plate.originalNumber,
       createdAt: plate.createdAt.toISOString(),
     })),
+    hasPin: persona._count.pins > 0,
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),
   };

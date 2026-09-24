@@ -9,6 +9,8 @@ export interface PersonaWithReferences extends Persona {
   position: { id: string; name: string } | null;
   cards: Array<{ id: string; number: string; createdAt: Date }>;
   plates: Array<{ id: string; number: string; originalNumber: string; createdAt: Date }>;
+  /** Только число пинов (0 или 1) — сами строки persona_pins наружу не выходят (ADR-0009). */
+  _count: { pins: number };
 }
 
 const referenceInclude = {
@@ -17,6 +19,8 @@ const referenceInclude = {
   position: { select: { id: true, name: true } },
   cards: { select: { id: true, number: true, createdAt: true }, orderBy: { slot: 'asc' } },
   plates: { select: { id: true, number: true, originalNumber: true, createdAt: true }, orderBy: { slot: 'asc' } },
+  // hasPin — через _count в том же запросе, без отдельного запроса на строку списка.
+  _count: { select: { pins: true } },
 } as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {

@@ -10,6 +10,9 @@ import type { AppConfigService } from '../config/app-config.service';
  * в EventsPartitionService получал `Invalid Date`, и ни один тест
  * этого не заметил.
  */
+/** Фиксированный мастер-ключ пин-кодов для тестов — не секрет, в бою ключ генерируется на устройстве. */
+export const TEST_PIN_MASTER_KEY = Buffer.alloc(32, 1).toString('base64');
+
 export type TestAppConfig = { readonly [K in keyof AppConfigService]: AppConfigService[K] };
 
 /**
@@ -32,6 +35,7 @@ export function createTestAppConfig(
     devHwidFile: process.env.DEV_HWID_FILE ?? '.hwid.dev.json',
     allowedOrigins: ['http://localhost:5173'],
     eventsRetentionDays: 365,
+    pinMasterKey: TEST_PIN_MASTER_KEY,
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,

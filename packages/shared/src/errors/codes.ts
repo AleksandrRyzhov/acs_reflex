@@ -238,6 +238,18 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Не больше {max} автономеров на сотрудника',
   },
+  'persona.pinTaken': {
+    status: ErrorStatus.conflict,
+    // Осознанное исключение из правила «идентификатор владельца в params»:
+    // «пин 1234 у Иванова» раскрыл бы чужой пин. Факт «занят» скрыть нельзя —
+    // этого требует уникальность (ADR-0009).
+    template: 'Такой пин-код уже используется — выберите другой',
+  },
+  'persona.pinKeyMismatch': {
+    status: ErrorStatus.serviceUnavailable,
+    template:
+      'Пин-коды недоступны: ключ шифрования сервера не совпадает с сохранёнными. Обратитесь к администратору',
+  },
   'persona.referenceNotFound': {
     status: ErrorStatus.unprocessable,
     template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',

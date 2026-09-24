@@ -349,6 +349,7 @@ model Persona {
   events Event[]
   cards  PersonaCard[]
   plates PersonaPlate[]
+  pins   PersonaPin[]
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -389,6 +390,37 @@ model PersonaPlate {
 
   @@unique([personaId, slot])
   @@map("persona_plates")
+}
+
+/// Пин-код сотрудника. Хранится ЗАШИФРОВАННЫМ, а не хэшем: на этапе 2 его
+/// выгружают в терминалы в открытом виде (ISAPI UserInfo.password) — ADR-0009.
+/// Ключи выводятся из PIN_MASTER_KEY (env), в БД их нет.
+/// Один на сотрудника — slot = 1 (CHECK), тот же механизм лимита, что у карт.
+/// Cascade — как у карт: мягкое удаление удаляет пин явно (шаг 67).
+model PersonaPin {
+  id        String  @id @default(uuid()) @db.Uuid
+  personaId String  @map("persona_id") @db.Uuid
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+  slot      Int     @default(1)
+
+  /// AES-256-GCM: nonce 12 байт, шифртекст, тег 16 байт. AAD — personaId:
+  /// строка, переписанная на другого сотрудника, не расшифруется.
+  cipherNonce Bytes @map("cipher_nonce")
+  cipherText  Bytes @map("cipher_text")
+  cipherTag   Bytes @map("cipher_tag")
+
+  /// Отпечаток ключа, которым зашифрована строка. По нему сервер при старте
+  /// замечает, что PIN_MASTER_KEY не тот (восстановили БД без ключа).
+  keyId String @map("key_id")
+
+  /// HMAC-SHA256 от пина: детерминирован, поэтому на нём уникальность пина.
+  lookupHmac String @unique @map("lookup_hmac")
+
+  /// Когда установлен текущий пин; при смене пина обновляется.
+  setAt DateTime @default(now()) @map("set_at")
+
+  @@unique([personaId, slot])
+  @@map("persona_pins")
 }
 
 /// Журнал аудита — неизменяемая история действий в системе.

@@ -20,6 +20,7 @@ import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
+import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
 /**
@@ -52,6 +53,7 @@ describe('Фильтр сотрудников — на реальной БД', (
       filters,
       new PersonaCardsRepository(),
       new PersonaPlatesRepository(),
+      new PersonaPinsRepository(),
       new AuditWriter(),
       new DomainEventsService(),
       outbox,

@@ -19,6 +19,7 @@ import { PositionsRepository } from '../../positions/positions.repository';
 import { PersonaFilterService } from '../persona-filter.service';
 import { PersonasRepository } from '../personas.repository';
 import { PersonasService } from '../personas.service';
+import { PersonaPinsRepository } from '../pin/persona-pins.repository';
 import { PersonaPlatesRepository } from '../plates/persona-plates.repository';
 import { PersonaCardsRepository } from './persona-cards.repository';
 import { PersonaCardsService } from './persona-cards.service';
@@ -64,6 +65,7 @@ describe('Карты доступа — правила целостности', 
       new PersonaFilterService(departments),
       cardsRepository,
       new PersonaPlatesRepository(),
+      new PersonaPinsRepository(),
       new AuditWriter(),
       domainEvents,
       outbox,

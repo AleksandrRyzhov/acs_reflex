@@ -45,6 +45,10 @@ export class AppConfigService {
     return this.config.get('EVENTS_RETENTION_DAYS', { infer: true });
   }
 
+  get pinMasterKey(): string {
+    return this.config.get('PIN_MASTER_KEY', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

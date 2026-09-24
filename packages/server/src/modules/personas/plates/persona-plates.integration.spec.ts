@@ -20,6 +20,7 @@ import { PersonaCardsRepository } from '../cards/persona-cards.repository';
 import { PersonaFilterService } from '../persona-filter.service';
 import { PersonasRepository } from '../personas.repository';
 import { PersonasService } from '../personas.service';
+import { PersonaPinsRepository } from '../pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './persona-plates.repository';
 import { PersonaPlatesService } from './persona-plates.service';
 
@@ -63,6 +64,7 @@ describe('Автономера — правила целостности', () =>
       new PersonaFilterService(departments),
       new PersonaCardsRepository(),
       platesRepository,
+      new PersonaPinsRepository(),
       new AuditWriter(),
       domainEvents,
       outbox,

@@ -101,6 +101,8 @@ export interface PersonaDetail {
   cards: PersonaCardInfo[];
   /** Автономера по возрастанию slot. */
   plates: PersonaPlateInfo[];
+  /** Назначен ли пин-код. Больше о пине в ответах нет ничего — ни значения, ни шифртекста (ADR-0009). */
+  hasPin: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -176,6 +178,8 @@ export interface PersonaListItem {
   cardNumbers: string[];
   /** Автономера в нормализованной форме по возрастанию slot. */
   plateNumbers: string[];
+  /** Назначен ли пин-код — единственное, что о пине отдаётся наружу. */
+  hasPin: boolean;
   createdAt: string;
 }
 

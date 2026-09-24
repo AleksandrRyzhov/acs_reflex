@@ -54,7 +54,28 @@ export const envSchema = z.object({
    * значение вынесено в конфиг, а не зашито в код.
    */
   EVENTS_RETENTION_DAYS: z.coerce.number().int().min(1).default(365),
+
+  /**
+   * Мастер-ключ пин-кодов: base64 от 32 случайных байт. Из него выводятся ключ
+   * шифрования, ключ HMAC и отпечаток (ADR-0009). Свой на каждом устройстве и
+   * входит в бэкап: без него сохранённые пин-коды не расшифровать.
+   */
+  PIN_MASTER_KEY: z
+    .string({ error: 'PIN_MASTER_KEY обязателен: base64 от 32 случайных байт (openssl rand -base64 32)' })
+    .refine(isBase64Of32Bytes, {
+      message: 'PIN_MASTER_KEY: base64 от 32 случайных байт (openssl rand -base64 32)',
+    }),
 });
+
+/**
+ * Строка — каноничный base64 ровно 32 байт. Обратное кодирование обязательно:
+ * `Buffer.from(value, 'base64')` молча выбрасывает посторонние символы, и
+ * «ключ» с опечаткой дал бы 32 байта, но другие.
+ */
+function isBase64Of32Bytes(value: string): boolean {
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length === 32 && bytes.toString('base64') === value;
+}
 
 export type Env = z.infer<typeof envSchema>;
 
