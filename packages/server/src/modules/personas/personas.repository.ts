@@ -1,0 +1,152 @@
+import { Injectable } from '@nestjs/common';
+import type { Persona } from '../../../generated/prisma/client';
+import { fromDbDate, toDbDate } from '../../common/time/date-only';
+import type { PrismaLike } from '../../database/transaction.types';
+
+export interface PersonaWithReferences extends Persona {
+  department: { id: string; name: string };
+  accessGroup: { id: string; name: string };
+  position: { id: string; name: string } | null;
+}
+
+const referenceInclude = {
+  department: { select: { id: true, name: true } },
+  accessGroup: { select: { id: true, name: true } },
+  position: { select: { id: true, name: true } },
+} as const;
+
+export interface CreatePersonaInput {
+  lastName: string;
+  firstName: string;
+  middleName: string | null;
+  personnelNumber: string | null;
+  departmentId: string;
+  accessGroupId: string;
+  positionId: string | null;
+  phone: string | null;
+  note: string | null;
+  validFrom: string | null;
+  validUntil: string | null;
+}
+
+export type UpdatePersonaInput = CreatePersonaInput;
+
+/**
+ * Единственная дверь в таблицу `personas` (CLAUDE.md, «Мягко удалённые
+ * персоны фильтруются только в репозитории»).
+ *
+ * Каждый метод чтения фильтрует `deletedAt: null`, если в названии явно
+ * не сказано иное — таких исключений на этом шаге нет, они появятся
+ * на шаге 78 (восстановление и просмотр корзины).
+ *
+ * `searchName` вычисляется здесь, в `create`/`update`, из полей имени —
+ * снаружи он не принимается и не отдаётся (нормализация — normalizePersonaName
+ * из shared). Даты срока доступа репозиторий принимает и отдаёт строками
+ * 'ГГГГ-ММ-ДД', переводя их через toDbDate/fromDbDate — снаружи Date для
+ * срока не встречается (см. «Даты без времени» в _PATTERNS.md).
+ *
+ * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
+ * границу транзакции задаёт вызывающий сервис — см. «Транзакции и аудит»
+ * в `_PATTERNS.md`.
+ */
+@Injectable()
+export class PersonasRepository {
+  async findById(db: PrismaLike, id: string): Promise<PersonaWithReferences | null> {
+    return db.persona.findFirst({
+      where: { id, deletedAt: null },
+      include: referenceInclude,
+    });
+  }
+
+  async create(
+    db: PrismaLike,
+    data: CreatePersonaInput,
+    searchName: string,
+  ): Promise<PersonaWithReferences> {
+    return db.persona.create({
+      data: {
+        lastName: data.lastName,
+        firstName: data.firstName,
+        middleName: data.middleName,
+        searchName,
+        personnelNumber: data.personnelNumber,
+        departmentId: data.departmentId,
+        accessGroupId: data.accessGroupId,
+        positionId: data.positionId,
+        phone: data.phone,
+        note: data.note,
+        validFrom: toDbDate(data.validFrom),
+        validUntil: toDbDate(data.validUntil),
+      },
+      include: referenceInclude,
+    });
+  }
+
+  async update(
+    db: PrismaLike,
+    id: string,
+    data: UpdatePersonaInput,
+    searchName: string,
+  ): Promise<PersonaWithReferences> {
+    return db.persona.update({
+      where: { id },
+      data: {
+        lastName: data.lastName,
+        firstName: data.firstName,
+        middleName: data.middleName,
+        searchName,
+        personnelNumber: data.personnelNumber,
+        departmentId: data.departmentId,
+        accessGroupId: data.accessGroupId,
+        positionId: data.positionId,
+        phone: data.phone,
+        note: data.note,
+        validFrom: toDbDate(data.validFrom),
+        validUntil: toDbDate(data.validUntil),
+      },
+      include: referenceInclude,
+    });
+  }
+
+  async softDelete(db: PrismaLike, id: string): Promise<void> {
+    await db.persona.update({ where: { id }, data: { deletedAt: new Date() } });
+  }
+
+  /** До 5 активных однофамильцев по нормализованному ФИО — предупреждение, не запрет. */
+  async findActiveByName(db: PrismaLike, searchName: string, excludeId?: string): Promise<Persona[]> {
+    return db.persona.findMany({
+      where: { searchName, deletedAt: null, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
+      take: 5,
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async findActiveByPersonnelNumber(
+    db: PrismaLike,
+    personnelNumber: string,
+    excludeId?: string,
+  ): Promise<Persona | null> {
+    return db.persona.findFirst({
+      where: {
+        personnelNumber,
+        deletedAt: null,
+        ...(excludeId ? { NOT: { id: excludeId } } : {}),
+      },
+    });
+  }
+
+  /** Число активных сотрудников по подразделению — только прямые, без учёта поддерева. */
+  async countActiveByDepartment(db: PrismaLike): Promise<Map<string, number>> {
+    const rows = await db.persona.groupBy({
+      by: ['departmentId'],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    });
+    return new Map(rows.map((row) => [row.departmentId, row._count._all]));
+  }
+}
+
+/** Строки дат срока доступа наружу репозитория — из Date колонки @db.Date. */
+export function personaValidity(persona: Persona): { validFrom: string | null; validUntil: string | null } {
+  return { validFrom: fromDbDate(persona.validFrom), validUntil: fromDbDate(persona.validUntil) };
+}

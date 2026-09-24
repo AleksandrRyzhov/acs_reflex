@@ -14,6 +14,6 @@ import { PositionsService } from './positions.service';
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [PositionsController],
   providers: [PositionsRepository, PositionsService],
-  exports: [PositionsService],
+  exports: [PositionsService, PositionsRepository],
 })
 export class PositionsModule {}

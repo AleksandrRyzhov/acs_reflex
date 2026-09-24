@@ -208,6 +208,22 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Нельзя переместить подразделение «{name}» внутрь самого себя или своего вложенного подразделения',
   },
+
+  // --- Сотрудники ---
+  'persona.fioExists': {
+    status: ErrorStatus.conflict,
+    confirmable: true,
+    // ФИО — только в именительном падеже: склонения в проекте нет.
+    template: 'Сотрудник «{fio}» уже есть',
+  },
+  'persona.personnelNumberTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Табельный номер {personnelNumber} уже занят — владелец: {fio}',
+  },
+  'persona.referenceNotFound': {
+    status: ErrorStatus.unprocessable,
+    template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',
+  },
 } as const satisfies Record<string, ErrorDefinition>;
 
 // Некорректный/устаревший Last-Event-ID (шаг 40) — не ошибка HTTP-запроса:
@@ -238,8 +254,8 @@ export function errorStatus(code: ErrorCode): ErrorStatusValue {
 
 /** Можно ли повторить запрос с подтверждением. */
 export function isConfirmable(code: ErrorCode): boolean {
-  // Приведение нужно, пока ни одна ошибка в каталоге не помечена
-  // confirmable: TypeScript сужает union до вариантов без этого поля.
-  // Первым такой станет persona.fioExists на шаге 57.
+  // Приведение нужно, пока не все ошибки в каталоге помечены confirmable:
+  // TypeScript сужает union до вариантов без этого поля. Первая такая —
+  // persona.fioExists (шаг 58).
   return (ERROR_CATALOG[code] as ErrorDefinition).confirmable === true;
 }

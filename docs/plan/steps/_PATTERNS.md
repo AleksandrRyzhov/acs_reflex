@@ -197,6 +197,19 @@ describe('DevicesController (e2e)', () => {
 ещё (интервал SSE-heartbeat, генератор превью) — образец в
 `sse.controller.e2e.spec.ts`.
 
+## Даты без времени
+
+Дата срока доступа (`Persona.validFrom`/`validUntil`, шаг 58) — строка
+`'ГГГГ-ММ-ДД'` на всём пути от формы до репозитория: в схеме Zod, в DTO,
+в сервисе, в ответе API. `Date` для неё существует ровно в двух функциях
+на границе с Prisma — [`toDbDate`/`fromDbDate`](../../../packages/server/src/common/time/date-only.ts).
+За пределами этих двух функций `Date` для даты срока не встречается.
+
+«Сегодня» для сравнения со сроком — `localDateString(new Date())` из
+`shared/src/personas/validity.ts`, никогда не `CURRENT_DATE` (часовой пояс
+Postgres может не совпадать с локальным) и не `toISOString()` (даёт дату
+по UTC, а не по местному времени).
+
 ## Нарушение ограничений БД
 
 `common/database/prisma-errors.ts` — `isUniqueViolation`,

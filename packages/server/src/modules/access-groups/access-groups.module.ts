@@ -17,6 +17,6 @@ import { AccessGroupsService } from './access-groups.service';
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, DevicesModule, SchedulesModule],
   controllers: [AccessGroupsController],
   providers: [AccessGroupsRepository, AccessGroupsService],
-  exports: [AccessGroupsService],
+  exports: [AccessGroupsService, AccessGroupsRepository],
 })
 export class AccessGroupsModule {}

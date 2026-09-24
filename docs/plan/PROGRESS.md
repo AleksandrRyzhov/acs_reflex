@@ -87,7 +87,7 @@
 ## Фаза G. Персоны
 
 - [x] 57. [Persona: модель, срок доступа, миграция](steps/057-persona-model.md)
-- [ ] 58. [Persona: CRUD и soft-delete](steps/058-persona-crud.md)
+- [x] 58. [Persona: CRUD и soft-delete](steps/058-persona-crud.md)
 - [ ] 59. [Persona: поиск, пагинация, сортировка](steps/059-persona-list-query.md)
 - [ ] 60. **[UI]** [Список персон + число сотрудников в дереве](steps/060-personas-list-ui.md)
 - [ ] 61. **[UI]** [Выбор видимых колонок](steps/061-personas-columns-ui.md)
