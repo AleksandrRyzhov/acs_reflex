@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Persona } from '../../../generated/prisma/client';
+import type { Persona, Prisma } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 
@@ -133,6 +133,24 @@ export class PersonasRepository {
         ...(excludeId ? { NOT: { id: excludeId } } : {}),
       },
     });
+  }
+
+  /** Страница списка (шаг 59) — `where`/`orderBy` собирает сервис, здесь только фильтр мягкого удаления и include. */
+  async findPage(
+    db: PrismaLike,
+    params: { where: Prisma.PersonaWhereInput; orderBy: Prisma.PersonaOrderByWithRelationInput[]; skip: number; take: number },
+  ): Promise<PersonaWithReferences[]> {
+    return db.persona.findMany({
+      where: { ...params.where, deletedAt: null },
+      orderBy: params.orderBy,
+      skip: params.skip,
+      take: params.take,
+      include: referenceInclude,
+    });
+  }
+
+  async count(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<number> {
+    return db.persona.count({ where: { ...where, deletedAt: null } });
   }
 
   /** Число активных сотрудников по подразделению — только прямые, без учёта поддерева. */

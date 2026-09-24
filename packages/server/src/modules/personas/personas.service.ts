@@ -3,13 +3,17 @@ import {
   AppException,
   formatErrorMessage,
   normalizePersonaName,
+  normalizeSearchText,
   personaFullName,
   type PersonaDepartmentCounts,
   type PersonaDetail,
+  type PersonaListPage,
+  type PersonaListQueryDto,
   type PersonaReference,
+  type PersonaSort,
   type SavePersonaDto,
 } from '@reflex/shared';
-import type { User } from '../../../generated/prisma/client';
+import type { Prisma, User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
@@ -62,6 +66,30 @@ export class PersonasService {
   async departmentCounts(): Promise<PersonaDepartmentCounts> {
     const counts = await this.repository.countActiveByDepartment(this.prisma);
     return Object.fromEntries(counts);
+  }
+
+  /**
+   * Страница списка сотрудников (шаг 59): поиск + обычная постраничная
+   * выдача по номерам страниц (не keyset — набор стабилен, оператору
+   * нужны «страница N из M», см. задание шага). Фильтры (шаг 63)
+   * добавятся в `buildListWhere`, не меняя эту сигнатуру.
+   */
+  async list(query: PersonaListQueryDto): Promise<PersonaListPage> {
+    const where = buildListWhere(query);
+    const orderBy = buildOrderBy(query.sort, query.order);
+    const skip = (query.page - 1) * query.pageSize;
+
+    const [rows, total] = await Promise.all([
+      this.repository.findPage(this.prisma, { where, orderBy, skip, take: query.pageSize }),
+      this.repository.count(this.prisma, where),
+    ]);
+
+    return {
+      items: rows.map(toListItem),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
 
   async get(id: string): Promise<PersonaDetail> {
@@ -252,6 +280,78 @@ function isUnchanged(existing: PersonaWithReferences, dto: SavePersonaDto): bool
     validity.validFrom === dto.validFrom &&
     validity.validUntil === dto.validUntil
   );
+}
+
+/**
+ * Условие поиска (шаг 59): сотрудник попадает в выдачу, если совпадает
+ * ФИО (каждое слово `q` входит в `searchName`) ИЛИ табельный номер
+ * содержит `q` целиком. Вынесена отдельной функцией — на шаге 63 сюда
+ * добавятся фильтры без изменения сигнатуры `list`.
+ *
+ * `%`/`_` — спецсимволы Prisma `contains` (транслируется в `LIKE`),
+ * экранируем их сами, иначе `q = '%'` находил бы любую непустую строку
+ * вместо буквального символа (задание шага, «проверь тестом»).
+ */
+function buildListWhere(query: PersonaListQueryDto): Prisma.PersonaWhereInput {
+  if (!query.q) return {};
+
+  const words = normalizeSearchText(query.q)
+    .split(' ')
+    .filter(Boolean)
+    .map(escapeLike);
+  const nameMatch: Prisma.PersonaWhereInput =
+    words.length > 0 ? { AND: words.map((word) => ({ searchName: { contains: word } })) } : {};
+
+  return {
+    OR: [nameMatch, { personnelNumber: { contains: escapeLike(query.q), mode: 'insensitive' } }],
+  };
+}
+
+function escapeLike(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}
+
+/**
+ * `sort` → `orderBy`: белый список из `personaSortSchema` (задание шага —
+ * не принимать имя поля строкой). Последним полем всегда `id` — без
+ * уникального хвоста строки с равным значением сортировки меняются
+ * местами между запросами (см. примечание к шагу 59).
+ */
+function buildOrderBy(sort: PersonaSort, order: 'asc' | 'desc'): Prisma.PersonaOrderByWithRelationInput[] {
+  const tail: Prisma.PersonaOrderByWithRelationInput[] = [{ searchName: 'asc' }, { id: 'asc' }];
+
+  switch (sort) {
+    case 'fio':
+      return [{ searchName: order }, { id: 'asc' }];
+    case 'personnelNumber':
+      return [{ personnelNumber: { sort: order, nulls: 'last' } }, ...tail];
+    case 'department':
+      return [{ department: { name: order } }, ...tail];
+    case 'position':
+      return [{ position: { name: order } }, ...tail];
+    case 'accessGroup':
+      return [{ accessGroup: { name: order } }, ...tail];
+    case 'validUntil':
+      return [{ validUntil: { sort: order, nulls: 'last' } }, ...tail];
+    case 'createdAt':
+      return [{ createdAt: order }, { id: 'asc' }];
+  }
+}
+
+function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][number] {
+  const validity = personaValidity(persona);
+  return {
+    id: persona.id,
+    fio: personaFullName(persona),
+    personnelNumber: persona.personnelNumber,
+    department: persona.department,
+    position: persona.position,
+    accessGroup: persona.accessGroup,
+    phone: persona.phone,
+    validFrom: validity.validFrom,
+    validUntil: validity.validUntil,
+    createdAt: persona.createdAt.toISOString(),
+  };
 }
 
 function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {

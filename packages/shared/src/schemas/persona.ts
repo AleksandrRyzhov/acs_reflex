@@ -107,3 +107,60 @@ export interface PersonaReference {
 
 /** Число активных (неудалённых) сотрудников по подразделению — только прямые, без учёта поддерева. */
 export type PersonaDepartmentCounts = Record<string, number>;
+
+/** Размеры страницы списка сотрудников — фиксированный набор, а не произвольное число от клиента. */
+export const PERSONA_PAGE_SIZES = [25, 50, 100] as const;
+
+/** Белый список полей сортировки — клиент не может передать произвольное имя колонки. */
+export const personaSortSchema = z.enum([
+  'fio',
+  'personnelNumber',
+  'department',
+  'position',
+  'accessGroup',
+  'validUntil',
+  'createdAt',
+]);
+export type PersonaSort = z.infer<typeof personaSortSchema>;
+
+/** Query-параметры `GET /personas` (шаг 59). Фильтры (шаг 63) и поиск по идентификаторам (шаги 65–66) добавятся позже. */
+export const personaListQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((value) => value || undefined),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
+    .default(50),
+  sort: personaSortSchema.default('fio'),
+  order: z.enum(['asc', 'desc']).default('asc'),
+});
+
+export type PersonaListQueryDto = z.infer<typeof personaListQuerySchema>;
+
+/** Строка списка сотрудников — облегчённая проекция PersonaDetail без note и дат создания записи в форме. */
+export interface PersonaListItem {
+  id: string;
+  fio: string;
+  personnelNumber: string | null;
+  department: { id: string; name: string };
+  position: { id: string; name: string } | null;
+  accessGroup: { id: string; name: string };
+  phone: string | null;
+  validFrom: string | null;
+  validUntil: string | null;
+  createdAt: string;
+}
+
+/** Страница списка сотрудников — обычная постраничная выдача по номерам страниц (не keyset, см. задание шага 59). */
+export interface PersonaListPage {
+  items: PersonaListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}

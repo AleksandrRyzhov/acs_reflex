@@ -1,9 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   entityIdSchema,
+  personaListQuerySchema,
   savePersonaSchema,
   type PersonaDepartmentCounts,
   type PersonaDetail,
+  type PersonaListPage,
+  type PersonaListQueryDto,
   type PersonaReference,
   type SavePersonaDto,
 } from '@reflex/shared';
@@ -18,6 +21,13 @@ import { PersonasService } from './personas.service';
 @Controller('personas')
 export class PersonasController {
   constructor(private readonly personas: PersonasService) {}
+
+  @Get()
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.view')
+  list(@Query(new ZodValidationPipe(personaListQuerySchema)) query: PersonaListQueryDto): Promise<PersonaListPage> {
+    return this.personas.list(query);
+  }
 
   // Статические маршруты объявлены раньше `:id` (см. шаг 54): `:id` с
   // проверкой UUID иначе ответил бы на них ошибкой 400.
