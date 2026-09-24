@@ -29,5 +29,6 @@ export * from './schemas/schedule';
 export * from './schemas/journal';
 export * from './schemas/organization';
 export * from './schemas/persona';
+export * from './schemas/persona-card';
 export * from './schemas/user';
 export { setupZodLocale } from './schemas/setup';

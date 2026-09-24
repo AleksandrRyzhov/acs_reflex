@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  normalizeCardNumber,
   normalizePersonaName,
   normalizeSearchText,
   personaFullName,
@@ -24,6 +25,7 @@ import { AccessGroupsRepository } from '../access-groups/access-groups.repositor
 import { AuditWriter } from '../audit/audit.writer';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { PositionsRepository } from '../positions/positions.repository';
+import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
 
@@ -36,6 +38,7 @@ export class PersonasService {
     private readonly accessGroups: AccessGroupsRepository,
     private readonly positions: PositionsRepository,
     private readonly filters: PersonaFilterService,
+    private readonly cards: PersonaCardsRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -173,10 +176,28 @@ export class PersonasService {
 
     const fio = personaFullName(existing);
 
-    // Метод короткий и линейный: шаги 65–67 допишут сюда отзыв карт,
-    // автономеров и пин-кода — с событием отзыва на каждый, до события
-    // persona.deleted (см. README, «Мягкое удаление отзывает пропуска»).
+    // Метод короткий и линейный: шаги 66–67 допишут сюда отзыв автономеров
+    // и пин-кода — с событием отзыва на каждый, до события persona.deleted
+    // (см. README, «Мягкое удаление отзывает пропуска»).
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+      // Блокировка до чтения карт: выдача, идущая в эту же секунду, держит
+      // ту же строку — иначе её карта могла бы закоммититься после нашего
+      // чтения и остаться у удалённого сотрудника, занимая номер навсегда.
+      if (!(await this.repository.lockById(tx, id))) throw new AppException('common.notFound');
+
+      // Карты уволенного отзываются: иначе номер навсегда занят уникальным
+      // индексом. Восстановленный сотрудник (шаг 78) возвращается без карт.
+      const cards = await this.cards.findAllForPersona(tx, id);
+      await this.cards.deleteAllForPersona(tx, id);
+      for (const card of cards) {
+        await this.audit.write(tx, {
+          type: 'persona.cardRevoked',
+          actor,
+          target: { persona: { id, fio } },
+          params: { fio, cardNo: card.number },
+        });
+      }
+
       await this.repository.softDelete(tx, id);
 
       await this.audit.write(tx, {
@@ -305,9 +326,20 @@ function buildSearchWhere(q: string | undefined): Prisma.PersonaWhereInput {
   const nameMatch: Prisma.PersonaWhereInput =
     words.length > 0 ? { AND: words.map((word) => ({ searchName: { contains: word } })) } : {};
 
-  return {
-    OR: [nameMatch, { personnelNumber: { contains: escapeLike(q), mode: 'insensitive' } }],
-  };
+  const matches: Prisma.PersonaWhereInput[] = [
+    nameMatch,
+    { personnelNumber: { contains: escapeLike(q), mode: 'insensitive' } },
+  ];
+
+  // Часть номера карты (шаг 65) — только когда `q` без пробелов состоит
+  // из цифр: номер карты других символов не содержит. Цифры не спецсимволы
+  // LIKE — экранировать нечего.
+  const digits = normalizeCardNumber(q);
+  if (/^\d+$/.test(digits)) {
+    matches.push({ cards: { some: { number: { contains: digits } } } });
+  }
+
+  return { OR: matches };
 }
 
 function escapeLike(value: string): string {
@@ -353,6 +385,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     phone: persona.phone,
     validFrom: validity.validFrom,
     validUntil: validity.validUntil,
+    cardNumbers: persona.cards.map((card) => card.number),
     createdAt: persona.createdAt.toISOString(),
   };
 }
@@ -373,6 +406,11 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
     note: persona.note,
     validFrom: validity.validFrom,
     validUntil: validity.validUntil,
+    cards: persona.cards.map((card) => ({
+      id: card.id,
+      number: card.number,
+      createdAt: card.createdAt.toISOString(),
+    })),
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),
   };

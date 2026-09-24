@@ -7,13 +7,15 @@ export interface PersonaWithReferences extends Persona {
   department: { id: string; name: string };
   accessGroup: { id: string; name: string };
   position: { id: string; name: string } | null;
+  cards: Array<{ id: string; number: string; createdAt: Date }>;
 }
 
 const referenceInclude = {
   department: { select: { id: true, name: true } },
   accessGroup: { select: { id: true, name: true } },
   position: { select: { id: true, name: true } },
-} as const;
+  cards: { select: { id: true, number: true, createdAt: true }, orderBy: { slot: 'asc' } },
+} as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {
   lastName: string;
@@ -56,6 +58,20 @@ export class PersonasRepository {
       where: { id, deletedAt: null },
       include: referenceInclude,
     });
+  }
+
+  /**
+   * Блокирует строку активного сотрудника до конца транзакции (`FOR UPDATE`)
+   * и сообщает, найден ли он. Выстраивает в очередь операции над
+   * идентификаторами одного сотрудника: две параллельные выдачи карты
+   * не выберут один свободный slot. Нужна и номерам, пин-коду, фото (шаги 66–68).
+   * Вне транзакции бессмысленна — блокировка снимется сразу.
+   */
+  async lockById(db: PrismaLike, id: string): Promise<boolean> {
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM personas WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE
+    `;
+    return rows.length > 0;
   }
 
   async create(

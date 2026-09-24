@@ -16,6 +16,7 @@ import { AccessGroupsRepository } from '../access-groups/access-groups.repositor
 import { AuditWriter } from '../audit/audit.writer';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { PositionsRepository } from '../positions/positions.repository';
+import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
@@ -48,6 +49,7 @@ describe('Фильтр сотрудников — на реальной БД', (
       new AccessGroupsRepository(),
       new PositionsRepository(),
       filters,
+      new PersonaCardsRepository(),
       new AuditWriter(),
       new DomainEventsService(),
       outbox,

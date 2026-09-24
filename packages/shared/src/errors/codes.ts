@@ -220,6 +220,15 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Табельный номер {personnelNumber} уже занят — владелец: {fio}',
   },
+  'persona.cardTaken': {
+    status: ErrorStatus.conflict,
+    // ФИО — только в именительном падеже: склонения в проекте нет.
+    template: 'Карта {cardNo} уже выдана — владелец: {fio}',
+  },
+  'persona.cardLimit': {
+    status: ErrorStatus.conflict,
+    template: 'Не больше {max} карт на сотрудника',
+  },
   'persona.referenceNotFound': {
     status: ErrorStatus.unprocessable,
     template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',
