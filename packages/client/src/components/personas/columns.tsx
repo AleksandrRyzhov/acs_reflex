@@ -5,6 +5,7 @@ import {
   validityStatus,
   type PersonaListItem,
   type PersonaSort,
+  type ValidityRange,
 } from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -37,9 +38,13 @@ export interface PersonaColumn {
 
 const EMPTY_VALUE = '—';
 
-/** Значок статуса срока доступа — только для недействующих, чтобы не рябило у большинства строк (см. задание шага 60). */
-function ValidityBadge({ item }: { item: PersonaListItem }) {
-  const status = validityStatus(item, localDateString(new Date()));
+/**
+ * Значок статуса срока доступа — только для недействующих, чтобы не рябило у
+ * большинства строк (см. задание шага 60). Общий для списка и шапки карточки
+ * (шаг 70): статус в обоих местах считается одинаково.
+ */
+export function ValidityBadge({ range }: { range: ValidityRange }) {
+  const status = validityStatus(range, localDateString(new Date()));
   if (status === 'expired') return <Badge color="red">{UI_MESSAGES.personas.validityExpired}</Badge>;
   if (status === 'pending') return <Badge color="yellow">{UI_MESSAGES.personas.validityPending}</Badge>;
   return null;
@@ -109,7 +114,7 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
       return (
         <Group gap="xs" wrap="nowrap">
           <Text>{UI_MESSAGES.personas.validityRange(from, until)}</Text>
-          <ValidityBadge item={item} />
+          <ValidityBadge range={item} />
         </Group>
       );
     },

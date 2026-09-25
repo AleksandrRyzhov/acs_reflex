@@ -1,10 +1,12 @@
-import { Alert, Anchor, Button, Center, Loader, Stack, Title } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Loader, Stack } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
+import { PersonaDetails } from '../components/personas/card/PersonaDetails';
+import { PersonaHeader } from '../components/personas/card/PersonaHeader';
 import { IdentifiersSection } from '../components/personas/identifiers/IdentifiersSection';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
@@ -34,8 +36,8 @@ function BackToList() {
 }
 
 /**
- * Карточка сотрудника (шаг 69). Пока в ней только идентификаторы — шапку
- * и остальное содержимое достроит шаг 70.
+ * Карточка сотрудника (шаги 69–70): шапка с действиями, сведения и под
+ * ними идентификаторы.
  */
 function PersonaPage() {
   const { personaId } = useParams({ from: '/personas/$personaId' });
@@ -77,7 +79,8 @@ function PersonaPage() {
 
       {persona.isSuccess && (
         <>
-          <Title order={2}>{persona.data.fio}</Title>
+          <PersonaHeader persona={persona.data} />
+          <PersonaDetails persona={persona.data} />
           <IdentifiersSection persona={persona.data} />
         </>
       )}

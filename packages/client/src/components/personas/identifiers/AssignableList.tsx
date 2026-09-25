@@ -10,6 +10,7 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
+import { OwnerLink } from './OwnerLink';
 
 export interface AssignableItem {
   id: string;
@@ -130,6 +131,8 @@ export function AssignableList({ title, items, limit, schema, texts, assign, rev
               {UI_MESSAGES.personaIdentifiers.assign}
             </GatedButton>
           </Group>
+          {/* Ссылка живёт, пока висит ошибка поля: правка номера её снимает (clearInputErrorOnChange). */}
+          {form.errors.number && <OwnerLink error={assignMutation.error} />}
         </form>
       </Stack>
 

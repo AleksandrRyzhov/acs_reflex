@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { setupZodLocale } from '@reflex/shared';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { setNotifyNavigator } from './lib/notify';
 import { createQueryClient } from './lib/query-client';
 import { SseProvider } from './lib/sse/SseProvider';
 import { theme } from './lib/theme';
@@ -18,6 +19,12 @@ import '@mantine/notifications/styles.css';
 setupZodLocale();
 
 const queryClient = createQueryClient();
+
+// Ссылки в нотификациях (шаг 70): Notifications вне RouterProvider, поэтому
+// переход — через зарегистрированный навигатор, а не Link.
+setNotifyNavigator((link) =>
+  void router.navigate({ to: '/personas/$personaId', params: { personaId: link.id } }),
+);
 
 const container = document.getElementById('root');
 if (!container) {

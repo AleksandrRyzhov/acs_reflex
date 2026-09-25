@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Drawer, Group, Loader, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Drawer, Group, Loader, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
@@ -13,6 +13,7 @@ import {
   type SavePersonaDto,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import type { ChangeEvent } from 'react';
 import { personasApi } from '../../api/personas';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -179,6 +180,7 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
   });
 
   const duplicateCount = duplicate.pending?.error.params?.count;
+  const duplicatePersonaId = duplicate.pending?.error.params?.personaId;
 
   /** Поле, где пустая строка в форме означает null в DTO. */
   function nullableText(field: 'middleName' | 'personnelNumber' | 'phone' | 'note' | 'validFrom' | 'validUntil') {
@@ -301,7 +303,25 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
           duplicate.pending && submit.mutate({ ...duplicate.pending.values, confirmDuplicateFio: true })
         }
         onClose={duplicate.clear}
-      />
+      >
+        {typeof duplicatePersonaId === 'string' && (
+          <Anchor
+            // Новая вкладка: переход в этой унёс бы открытую форму с введёнными данными.
+            // Link с target="_blank" не перехватывает клик — браузер открывает href сам.
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/personas/$personaId"
+                params={{ personaId: duplicatePersonaId }}
+                target="_blank"
+                rel="noopener"
+              />
+            )}
+          >
+            {UI_MESSAGES.personaForm.duplicateOpen}
+          </Anchor>
+        )}
+      </ConfirmModal>
     </>
   );
 }

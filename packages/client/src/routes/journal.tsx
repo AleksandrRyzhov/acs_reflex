@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Badge,
   Button,
   Group,
@@ -18,7 +19,7 @@ import {
   type JournalEntry,
 } from '@reflex/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
+import { Link, createRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { journalApi } from '../api/journal';
 import { PermissionGate } from '../components/PermissionGate';
@@ -132,6 +133,7 @@ function JournalPage() {
             <Table.Th>{UI_MESSAGES.journal.columnTime}</Table.Th>
             <Table.Th>{UI_MESSAGES.journal.columnType}</Table.Th>
             <Table.Th>{UI_MESSAGES.journal.columnActor}</Table.Th>
+            <Table.Th>{UI_MESSAGES.journal.columnPersona}</Table.Th>
             <Table.Th>{UI_MESSAGES.journal.columnSummary}</Table.Th>
           </Table.Tr>
         </Table.Thead>
@@ -169,8 +171,32 @@ function JournalRow({ entry }: { entry: JournalEntry }) {
         <Badge variant="light">{entry.title}</Badge>
       </Table.Td>
       <Table.Td>{entry.actorLoginSnapshot ?? entry.actorNameSnapshot ?? UI_MESSAGES.journal.systemActor}</Table.Td>
+      <Table.Td>
+        <PersonaCell entry={entry} />
+      </Table.Td>
       <Table.Td>{entry.summary}</Table.Td>
     </Table.Tr>
+  );
+}
+
+/**
+ * Сотрудник события (шаг 70): снапшот имени ссылкой на карточку. Ссылки —
+ * только для сотрудников: у остальных сущностей своих страниц нет. Мягко
+ * удалённый сотрудник сохраняет personaId, и ссылка ведёт на «не найден
+ * или удалён» — это ожидаемо, снапшот при этом остаётся читаемым.
+ */
+function PersonaCell({ entry }: { entry: JournalEntry }) {
+  if (entry.personaNameSnapshot === null) return null;
+  if (entry.personaId === null) return entry.personaNameSnapshot;
+
+  const personaId = entry.personaId;
+  return (
+    <Anchor
+      // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+      renderRoot={(props) => <Link {...props} to="/personas/$personaId" params={{ personaId }} />}
+    >
+      {entry.personaNameSnapshot}
+    </Anchor>
   );
 }
 

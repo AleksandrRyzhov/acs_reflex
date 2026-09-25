@@ -1,4 +1,5 @@
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import type { ReactNode } from 'react';
 
 export interface ConfirmModalProps {
   opened: boolean;
@@ -7,6 +8,8 @@ export interface ConfirmModalProps {
   confirmLabel: string;
   cancelLabel: string;
   loading?: boolean;
+  /** Дополнение под текстом — например, ссылка на найденного однофамильца (шаг 70). */
+  children?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -19,6 +22,7 @@ export function ConfirmModal({
   confirmLabel,
   cancelLabel,
   loading,
+  children,
   onConfirm,
   onClose,
 }: ConfirmModalProps) {
@@ -26,6 +30,7 @@ export function ConfirmModal({
     <Modal opened={opened} onClose={onClose} title={title}>
       <Stack gap="md">
         <Text>{message}</Text>
+        {children}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             {cancelLabel}
