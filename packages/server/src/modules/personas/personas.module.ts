@@ -7,6 +7,9 @@ import { AuditModule } from '../audit/audit.module';
 import { DepartmentsModule } from '../departments/departments.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { PositionsModule } from '../positions/positions.module';
+import { PersonaBulkController } from './bulk/persona-bulk.controller';
+import { PersonaBulkPlanner } from './bulk/persona-bulk.planner';
+import { PersonaBulkService } from './bulk/persona-bulk.service';
 import { PersonaCardsController } from './cards/persona-cards.controller';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaCardsService } from './cards/persona-cards.service';
@@ -46,6 +49,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
 // DI-токеном, e2e подменяет его, чтобы не зависеть от vips на машине.
 // История (шаг 71) — здесь же и не экспортируется: всю её пишут сервисы
 // сотрудников и идентификаторов этого модуля (шаги 72–73).
+// Массовые операции (шаг 75) — здесь же: им нужны репозиторий, фильтр и подписи истории.
 @Module({
   imports: [
     DatabaseModule,
@@ -63,6 +67,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaPinsController,
     PersonaPhotosController,
     PersonaHistoryController,
+    PersonaBulkController,
   ],
   providers: [
     // Фабрика, а не useClass: параметры конструктора — только для unit-теста, DI их не знает.
@@ -89,6 +94,8 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaLabelsLoader,
     PersonaHistoryRepository,
     PersonaHistoryService,
+    PersonaBulkPlanner,
+    PersonaBulkService,
   ],
   exports: [PersonasService, PersonasRepository, PersonaFilterService],
 })

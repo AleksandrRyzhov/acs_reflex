@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { localDateString, type PersonaFilter } from '@reflex/shared';
+import { groupBulkConditions, localDateString, type BulkCondition, type PersonaFilter } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import type { PrismaLike } from '../../database/transaction.types';
 import { DepartmentsRepository } from '../departments/departments.repository';
+import { bulkConditionToFilter } from './bulk/bulk-condition';
 import { buildPersonaFilterWhere } from './persona-filter.where';
 
 /**
@@ -33,5 +34,28 @@ export class PersonaFilterService {
       : undefined;
 
     return buildPersonaFilterWhere(filter, { departmentIds, today });
+  }
+
+  /**
+   * Условия массовой операции (шаг 75) → условие Prisma. «И» связывает
+   * сильнее «ИЛИ»; каждое условие — через toWhere, своего перевода в SQL нет.
+   * `today` обязателен: предпросмотр и применение считают на одну дату.
+   */
+  async toBulkWhere(
+    db: PrismaLike,
+    conditions: readonly BulkCondition[],
+    today: string,
+  ): Promise<Prisma.PersonaWhereInput> {
+    const groups: Prisma.PersonaWhereInput[] = [];
+    for (const group of groupBulkConditions(conditions)) {
+      const parts: Prisma.PersonaWhereInput[] = [];
+      for (const condition of group) {
+        const filter = bulkConditionToFilter(condition);
+        // Пустой `in` — «никто»: Prisma отвечает на него пустым результатом.
+        parts.push(filter === null ? { id: { in: [] } } : await this.toWhere(db, filter, today));
+      }
+      groups.push({ AND: parts });
+    }
+    return { OR: groups };
   }
 }

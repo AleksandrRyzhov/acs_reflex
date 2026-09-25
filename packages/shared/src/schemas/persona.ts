@@ -40,14 +40,17 @@ const optionalPhone = z
   .nullish()
   .transform((value) => value || null);
 
-/** Дата срока доступа 'ГГГГ-ММ-ДД' в диапазоне терминалов; пустая строка из поля даты — «без ограничения». */
+/**
+ * Дата срока доступа 'ГГГГ-ММ-ДД' в диапазоне терминалов. Одно правило
+ * на форму сотрудника и массовое изменение срока (шаг 75).
+ */
+export const validityDateSchema = z
+  .iso.date('Дата в формате ГГГГ-ММ-ДД')
+  .refine((value) => value >= VALIDITY_MIN_DATE && value <= VALIDITY_MAX_DATE, 'Дата — с 01.01.2000 по 31.12.2037');
+
+/** Дата срока в форме; пустая строка из поля даты — «без ограничения». */
 const optionalValidityDate = z
-  .union([
-    z.literal(''),
-    z
-      .iso.date('Дата в формате ГГГГ-ММ-ДД')
-      .refine((value) => value >= VALIDITY_MIN_DATE && value <= VALIDITY_MAX_DATE, 'Дата — с 01.01.2000 по 31.12.2037'),
-  ])
+  .union([z.literal(''), validityDateSchema])
   .nullish()
   .transform((value) => value || null);
 

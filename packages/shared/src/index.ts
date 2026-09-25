@@ -30,6 +30,7 @@ export * from './schemas/schedule';
 export * from './schemas/journal';
 export * from './schemas/organization';
 export * from './schemas/persona';
+export * from './schemas/persona-bulk';
 export * from './schemas/persona-card';
 export * from './schemas/persona-history';
 export * from './schemas/persona-photo';

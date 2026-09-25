@@ -194,6 +194,19 @@ export class PersonasRepository {
     });
   }
 
+  /**
+   * Все отобранные массовой операцией (шаг 75) — без постраничности: лимит
+   * BULK_MAX_PERSONAS проверяет планировщик через count до этого вызова.
+   * Порядок — по ФИО, затем id: выборка предпросмотра стабильна между запросами.
+   */
+  async findForBulk(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<PersonaWithReferences[]> {
+    return db.persona.findMany({
+      where: { ...where, deletedAt: null },
+      orderBy: [{ searchName: 'asc' }, { id: 'asc' }],
+      include: referenceInclude,
+    });
+  }
+
   async count(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<number> {
     return db.persona.count({ where: { ...where, deletedAt: null } });
   }

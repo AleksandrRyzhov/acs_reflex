@@ -109,7 +109,7 @@
 - [x] 72. [История: сборка diff при изменении](steps/072-persona-history-diff.md)
 - [x] 73. [История для идентификаторов](steps/073-persona-history-identifiers.md)
 - [x] 74. **[UI]** [Лента истории изменений](steps/074-persona-history-ui.md)
-- [ ] 75. [Массовые операции: отбор и предпросмотр](steps/075-bulk-selection-preview.md)
+- [x] 75. [Массовые операции: отбор и предпросмотр](steps/075-bulk-selection-preview.md)
 - [ ] 76. [Массовые операции: применение и удаление пачкой](steps/076-bulk-apply.md)
 - [ ] 77. **[UI]** [Страница массового изменения](steps/077-bulk-ui.md)
 - [ ] 78. **[UI]** [Просмотр и восстановление удалённых](steps/078-deleted-personas.md)

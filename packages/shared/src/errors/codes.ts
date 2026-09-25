@@ -254,6 +254,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Подразделение, должность или группа доступа не найдены — обновите страницу',
   },
+  'persona.bulkTooLarge': {
+    status: ErrorStatus.unprocessable,
+    // «сотрудников: {count}», а не «{count} сотрудников» — числительное в шаблоне не склоняется.
+    template: 'Под условия попадает сотрудников: {count} — за один раз можно не больше {max}. Уточните условия',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {
