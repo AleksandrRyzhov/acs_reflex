@@ -27,6 +27,10 @@ import { AuditWriter } from '../audit/audit.writer';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { PositionsRepository } from '../positions/positions.repository';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
+import { diffPersona } from './history/persona-diff';
+import { PersonaHistoryWriter } from './history/persona-history.writer';
+import { PersonaLabelsLoader } from './history/persona-labels';
+import { personaState, stateFromDto } from './history/persona-state';
 import { PersonaFilterService } from './persona-filter.service';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
 import { photoThumbUrl, toPersonaPhotoInfo } from './photo/photo-info';
@@ -46,6 +50,8 @@ export class PersonasService {
     private readonly plates: PersonaPlatesRepository,
     private readonly pins: PersonaPinsRepository,
     private readonly audit: AuditWriter,
+    private readonly history: PersonaHistoryWriter,
+    private readonly labels: PersonaLabelsLoader,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
@@ -132,6 +138,14 @@ export class PersonasService {
           params: { fio },
         });
 
+        const labels = await this.labels.load(tx);
+        await this.history.write(tx, {
+          personaId: persona.id,
+          type: 'persona.created',
+          actor,
+          changes: diffPersona(null, personaState(persona), labels),
+        });
+
         return { result: persona };
       }),
     );
@@ -148,16 +162,27 @@ export class PersonasService {
       await this.assertNoDuplicateFio(searchName, id);
     }
 
-    if (isUnchanged(existing, dto)) {
-      // Без изменений — без записи в БД и без события: лишняя запись
-      // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
-      return toPersonaDetail(existing);
-    }
-
     const updated = await this.wrapConstraintViolations(dto, async () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // «Было» читается под блокировкой строки, а не до транзакции: два оператора,
+        // сохраняющие одного сотрудника одновременно, иначе оба прочитали бы исходное
+        // состояние, и у второго в истории «было» оказалось бы значением, которого
+        // к моменту его записи уже не существовало.
+        if (!(await this.repository.lockById(tx, id))) throw new AppException('common.notFound');
+        const before = await this.repository.findById(tx, id);
+        if (!before) throw new AppException('common.notFound');
+
+        // До подписей: подпись несуществующей ссылки — ошибка разработчика, а не пользователя.
         await this.assertReferencesExist(tx, dto);
         await this.assertPersonnelNumberFree(tx, dto.personnelNumber, id);
+
+        const labels = await this.labels.load(tx);
+        const changes = diffPersona(personaState(before), stateFromDto(dto), labels);
+        if (changes.length === 0) {
+          // Без изменений — без записи в БД, события и истории: лишняя запись
+          // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
+          return { result: before };
+        }
 
         const persona = await this.repository.update(tx, id, dto, searchName);
         const fio = personaFullName(persona);
@@ -168,6 +193,8 @@ export class PersonasService {
           target: { persona: { id: persona.id, fio } },
           params: { fio },
         });
+
+        await this.history.write(tx, { personaId: persona.id, type: 'persona.updated', actor, changes });
 
         return { result: persona };
       }),
@@ -233,6 +260,7 @@ export class PersonasService {
         target: { persona: { id, fio } },
         params: { fio },
       });
+      await this.history.write(tx, { personaId: id, type: 'persona.deleted', actor });
 
       return { result: undefined };
     });
@@ -314,23 +342,6 @@ export class PersonasService {
       throw error;
     }
   }
-}
-
-function isUnchanged(existing: PersonaWithReferences, dto: SavePersonaDto): boolean {
-  const validity = personaValidity(existing);
-  return (
-    existing.lastName === dto.lastName &&
-    existing.firstName === dto.firstName &&
-    existing.middleName === dto.middleName &&
-    existing.personnelNumber === dto.personnelNumber &&
-    existing.departmentId === dto.departmentId &&
-    existing.accessGroupId === dto.accessGroupId &&
-    existing.positionId === dto.positionId &&
-    existing.phone === dto.phone &&
-    existing.note === dto.note &&
-    validity.validFrom === dto.validFrom &&
-    validity.validUntil === dto.validUntil
-  );
 }
 
 /**

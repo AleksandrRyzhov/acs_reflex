@@ -15,6 +15,7 @@ import { PersonaHistoryController } from './history/persona-history.controller';
 import { PersonaHistoryRepository } from './history/persona-history.repository';
 import { PersonaHistoryService } from './history/persona-history.service';
 import { PersonaHistoryWriter } from './history/persona-history.writer';
+import { PersonaLabelsLoader } from './history/persona-labels';
 import { PersonasController } from './personas.controller';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
@@ -85,6 +86,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaPlatesRepository,
     PersonaPlatesService,
     PersonaHistoryWriter,
+    PersonaLabelsLoader,
     PersonaHistoryRepository,
     PersonaHistoryService,
   ],
