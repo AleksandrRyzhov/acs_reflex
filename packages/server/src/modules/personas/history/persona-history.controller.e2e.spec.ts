@@ -34,11 +34,10 @@ describe('PersonaHistoryController (e2e)', () => {
     return res.body.id;
   }
 
-  /** Историю идентификаторов операции начнут писать на шаге 73 — пока запись кладёт сам тест. */
-  async function addEntry(personaId: string): Promise<void> {
-    await e2e.prisma.personaChange.create({
-      data: { personaId, type: 'persona.cardAssigned', identifierValue: '0012345678' },
-    });
+  /** Запись истории от выдачи карты (шаг 73). */
+  async function addEntry(personaId: string, cardNo: string): Promise<void> {
+    const res = await admin.post(`/personas/${personaId}/cards`, { number: cardNo });
+    expect(res.status).toBe(201);
   }
 
   it('только с personas.view — 403, с personas.history — 200', async () => {
@@ -63,7 +62,7 @@ describe('PersonaHistoryController (e2e)', () => {
 
   it('история мягко удалённого сотрудника доступна', async () => {
     const id = await createPersona('Удалёнов');
-    await addEntry(id);
+    await addEntry(id, '0012345601');
     expect((await admin.delete(`/personas/${id}`)).status).toBe(204);
 
     const res = await admin.get<PersonaHistoryPage>(`/personas/${id}/history`);
@@ -73,7 +72,7 @@ describe('PersonaHistoryController (e2e)', () => {
 
   it('ответ сериализуется, id — строка', async () => {
     const id = await createPersona('Сериализов');
-    await addEntry(id);
+    await addEntry(id, '0012345678');
 
     const res = await admin.get<PersonaHistoryPage>(`/personas/${id}/history`);
     expect(res.status).toBe(200);

@@ -54,6 +54,7 @@ describe('Автономера — правила целостности', () =>
       personasRepository,
       platesRepository,
       new AuditWriter(),
+      new PersonaHistoryWriter(),
       domainEvents,
       outbox,
     );

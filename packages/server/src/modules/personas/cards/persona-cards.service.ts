@@ -14,6 +14,7 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { freeSlotOrThrow, withOwnerRecheck } from '../identifier-assignment';
 import { PersonasRepository } from '../personas.repository';
 import { PersonaCardsRepository } from './persona-cards.repository';
@@ -28,6 +29,7 @@ export class PersonaCardsService {
     private readonly personas: PersonasRepository,
     private readonly cards: PersonaCardsRepository,
     private readonly audit: AuditWriter,
+    private readonly history: PersonaHistoryWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
@@ -67,6 +69,12 @@ export class PersonaCardsService {
             target: { persona: { id: personaId, fio } },
             params: { fio, cardNo: created.number },
           });
+          await this.history.write(tx, {
+            personaId,
+            type: 'persona.cardAssigned',
+            actor,
+            identifierValue: created.number,
+          });
 
           return { result: created };
         }),
@@ -100,6 +108,7 @@ export class PersonaCardsService {
         target: { persona: { id: personaId, fio } },
         params: { fio, cardNo: card.number },
       });
+      await this.history.write(tx, { personaId, type: 'persona.cardRevoked', actor, identifierValue: card.number });
 
       return { result: undefined };
     });

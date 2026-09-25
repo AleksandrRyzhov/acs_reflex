@@ -228,6 +228,7 @@ export class PersonasService {
           target: { persona: { id, fio } },
           params: { fio, cardNo: card.number },
         });
+        await this.history.write(tx, { personaId: id, type: 'persona.cardRevoked', actor, identifierValue: card.number });
       }
 
       const plates = await this.plates.findAllForPersona(tx, id);
@@ -238,6 +239,12 @@ export class PersonasService {
           actor,
           target: { persona: { id, fio } },
           params: { fio, plateNo: plate.originalNumber },
+        });
+        await this.history.write(tx, {
+          personaId: id,
+          type: 'persona.plateRevoked',
+          actor,
+          identifierValue: plate.originalNumber,
         });
       }
 
@@ -250,6 +257,7 @@ export class PersonasService {
           target: { persona: { id, fio } },
           params: { fio },
         });
+        await this.history.write(tx, { personaId: id, type: 'persona.pinCleared', actor });
       }
 
       await this.repository.softDelete(tx, id);
@@ -260,6 +268,7 @@ export class PersonasService {
         target: { persona: { id, fio } },
         params: { fio },
       });
+      // Последней — чтобы в ленте (новые сверху) удаление стояло над отзывами.
       await this.history.write(tx, { personaId: id, type: 'persona.deleted', actor });
 
       return { result: undefined };

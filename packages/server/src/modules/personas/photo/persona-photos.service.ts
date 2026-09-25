@@ -15,6 +15,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { PersonasRepository } from '../personas.repository';
 import { probeImage } from './image-probe';
 import { PersonaPhotosRepository } from './persona-photos.repository';
@@ -48,6 +49,7 @@ export class PersonaPhotosService {
     private readonly photos: PersonaPhotosRepository,
     private readonly storage: PhotoStorage,
     private readonly audit: AuditWriter,
+    private readonly history: PersonaHistoryWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
@@ -102,6 +104,7 @@ export class PersonaPhotosService {
         hasPreview,
       });
 
+      // Смена одного hasPreview — не смена фото: ни события, ни истории.
       if (previous?.sha256 !== sha256) {
         const fio = personaFullName(persona);
         await this.audit.write(tx, {
@@ -110,6 +113,8 @@ export class PersonaPhotosService {
           target: { persona: { id: personaId, fio } },
           params: { fio },
         });
+        // Без identifierValue: sha файла оператору ничего не скажет.
+        await this.history.write(tx, { personaId, type: 'persona.photoChanged', actor });
       }
 
       return { result: { previous, saved } };
@@ -138,6 +143,7 @@ export class PersonaPhotosService {
         target: { persona: { id: personaId, fio } },
         params: { fio },
       });
+      await this.history.write(tx, { personaId, type: 'persona.photoChanged', actor });
 
       return { result: photo };
     });

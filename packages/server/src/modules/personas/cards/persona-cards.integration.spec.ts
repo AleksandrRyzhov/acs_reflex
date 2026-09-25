@@ -55,6 +55,7 @@ describe('Карты доступа — правила целостности', 
       personasRepository,
       cardsRepository,
       new AuditWriter(),
+      new PersonaHistoryWriter(),
       domainEvents,
       outbox,
     );

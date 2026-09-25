@@ -7,6 +7,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { PersonasRepository } from '../personas.repository';
 import { PersonaPinsRepository } from './persona-pins.repository';
 import { PIN_CIPHER, type PinCipher } from './pin-cipher';
@@ -29,6 +30,7 @@ export class PersonaPinsService {
     private readonly keyCheck: PinKeyCheckService,
     @Inject(PIN_CIPHER) private readonly cipher: PinCipher,
     private readonly audit: AuditWriter,
+    private readonly history: PersonaHistoryWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
@@ -62,6 +64,8 @@ export class PersonaPinsService {
           target: { persona: { id: personaId, fio } },
           params: { fio },
         });
+        // Без identifierValue — запрет №6: ни пина, ни маски, ни длины.
+        await this.history.write(tx, { personaId, type: 'persona.pinSet', actor });
 
         return { result: undefined };
       });
@@ -89,6 +93,7 @@ export class PersonaPinsService {
         target: { persona: { id: personaId, fio } },
         params: { fio },
       });
+      await this.history.write(tx, { personaId, type: 'persona.pinCleared', actor });
 
       return { result: undefined };
     });

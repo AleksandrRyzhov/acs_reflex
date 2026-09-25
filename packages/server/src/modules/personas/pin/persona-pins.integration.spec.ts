@@ -58,6 +58,7 @@ describe('Пин-код — правила целостности', () => {
       keyCheck,
       cipher,
       new AuditWriter(),
+      new PersonaHistoryWriter(),
       domainEvents,
       outbox,
     );

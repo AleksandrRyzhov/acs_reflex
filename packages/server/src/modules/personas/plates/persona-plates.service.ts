@@ -15,6 +15,7 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { freeSlotOrThrow, withOwnerRecheck } from '../identifier-assignment';
 import { PersonasRepository } from '../personas.repository';
 import { PersonaPlatesRepository } from './persona-plates.repository';
@@ -34,6 +35,7 @@ export class PersonaPlatesService {
     private readonly personas: PersonasRepository,
     private readonly plates: PersonaPlatesRepository,
     private readonly audit: AuditWriter,
+    private readonly history: PersonaHistoryWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
@@ -74,6 +76,12 @@ export class PersonaPlatesService {
             target: { persona: { id: personaId, fio } },
             params: { fio, plateNo: created.originalNumber },
           });
+          await this.history.write(tx, {
+            personaId,
+            type: 'persona.plateAssigned',
+            actor,
+            identifierValue: created.originalNumber,
+          });
 
           return { result: created };
         }),
@@ -106,6 +114,12 @@ export class PersonaPlatesService {
         actor,
         target: { persona: { id: personaId, fio } },
         params: { fio, plateNo: plate.originalNumber },
+      });
+      await this.history.write(tx, {
+        personaId,
+        type: 'persona.plateRevoked',
+        actor,
+        identifierValue: plate.originalNumber,
       });
 
       return { result: undefined };
