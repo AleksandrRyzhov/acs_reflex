@@ -11,6 +11,10 @@ import { PersonaCardsController } from './cards/persona-cards.controller';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { PersonaCardsService } from './cards/persona-cards.service';
 import { PersonaFilterService } from './persona-filter.service';
+import { PersonaHistoryController } from './history/persona-history.controller';
+import { PersonaHistoryRepository } from './history/persona-history.repository';
+import { PersonaHistoryService } from './history/persona-history.service';
+import { PersonaHistoryWriter } from './history/persona-history.writer';
 import { PersonasController } from './personas.controller';
 import { PersonasRepository } from './personas.repository';
 import { PersonasService } from './personas.service';
@@ -39,6 +43,8 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
 // фабрика PinCipher получает AppConfigService без импорта.
 // Фото (шаг 68) — тоже здесь: ему нужен lockById. Генератор превью — под
 // DI-токеном, e2e подменяет его, чтобы не зависеть от vips на машине.
+// История (шаг 71) — здесь же и не экспортируется: всю её пишут сервисы
+// сотрудников и идентификаторов этого модуля (шаги 72–73).
 @Module({
   imports: [
     DatabaseModule,
@@ -55,6 +61,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaPlatesController,
     PersonaPinsController,
     PersonaPhotosController,
+    PersonaHistoryController,
   ],
   providers: [
     // Фабрика, а не useClass: параметры конструктора — только для unit-теста, DI их не знает.
@@ -77,6 +84,9 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaCardsService,
     PersonaPlatesRepository,
     PersonaPlatesService,
+    PersonaHistoryWriter,
+    PersonaHistoryRepository,
+    PersonaHistoryService,
   ],
   exports: [PersonasService, PersonasRepository, PersonaFilterService],
 })

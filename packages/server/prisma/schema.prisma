@@ -73,9 +73,11 @@ model User {
   sessions    Session[]
 
   /// События, где этот пользователь — актор (совершил действие).
-  eventsAsActor  Event[] @relation
+  eventsAsActor  Event[]         @relation
   /// События, где этот пользователь — цель операции (например, кому изменили права).
-  eventsAsTarget Event[] @relation("EventTargetUser")
+  eventsAsTarget Event[]         @relation("EventTargetUser")
+  /// Записи истории сотрудников, где этот пользователь — автор изменения.
+  personaChanges PersonaChange[] @relation("PersonaChangeActor")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -346,11 +348,13 @@ model Persona {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  events Event[]
-  cards  PersonaCard[]
-  plates PersonaPlate[]
-  pins   PersonaPin[]
-  photo  PersonaPhoto?
+  events  Event[]
+  cards   PersonaCard[]
+  plates  PersonaPlate[]
+  pins    PersonaPin[]
+  photo   PersonaPhoto?
+  /// История изменений (шаг 71).
+  changes PersonaChange[]
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -448,6 +452,86 @@ model PersonaPhoto {
   /// Поиск ссылок на файл перед его удалением.
   @@index([sha256])
   @@map("persona_photos")
+}
+
+/// История изменений сотрудника: кто, когда и что изменил (фаза H).
+///
+/// Отдельно от журнала events: там только готовая строка summary; массовая
+/// операция пишет в журнал одно событие на всех, а история нужна у каждого
+/// (сценарий приёмки №5); журнал ротируется (ADR-0008), история — нет.
+///
+/// Широкая таблица с парой «было/стало» на каждое поле, а не строки
+/// (поле, значение): такой вариант — тот же EAV, отвергнутый для events
+/// (README, «События»). Пара заполнена только у изменённых полей.
+///
+/// Неизменяема: из кода приложения — только INSERT (как events, запрет №4).
+/// Пин-код сюда не попадает ни в каком виде (запрет №6) — это держит CHECK.
+model PersonaChange {
+  /// Последовательность, а не UUID. Записи одной транзакции (удаление =
+  /// отзыв карт + удаление) идут друг за другом за доли миллисекунды, и их
+  /// occurredAt может совпасть: @default(now()) подставляет клиент Prisma
+  /// в момент запроса с точностью до миллисекунды.
+  /// Порядок между ними задаёт только растущий id. Он же — курсор ленты.
+  id BigInt @id @default(autoincrement())
+
+  personaId String  @map("persona_id") @db.Uuid
+  /// Cascade: история — часть записи сотрудника. Физически приложение
+  /// сотрудников не удаляет (мягкое удаление); каскад — для тестов и обслуживания.
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  occurredAt DateTime @default(now()) @map("occurred_at")
+
+  /// Тип события сотрудника из каталога (persona.updated, persona.cardRevoked…).
+  /// Строка, не enum и без CHECK: как и events.type, каталог пополняется без миграции.
+  type String
+
+  /// Кто изменил — как в events: SetNull + снимки, удаление оператора историю не стирает.
+  /// Индекса по actorUserId нет намеренно: каждый индекс — лишняя запись на SD
+  /// при каждой вставке, а нужен он только при удалении оператора (операторов 1–7,
+  /// удаляют их редко) — тогда SET NULL просто прочитает таблицу целиком.
+  actorUserId        String? @map("actor_user_id") @db.Uuid
+  actor              User?   @relation("PersonaChangeActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorNameSnapshot  String? @map("actor_name_snapshot")
+  actorLoginSnapshot String? @map("actor_login_snapshot")
+
+  /// Номер карты / автономер в исходной форме — у событий идентификаторов.
+  /// У пин-кода — NULL всегда (CHECK в миграции), у фото — NULL.
+  identifierValue String? @map("identifier_value")
+
+  lastNameBefore        String? @map("last_name_before")
+  lastNameAfter         String? @map("last_name_after")
+  firstNameBefore       String? @map("first_name_before")
+  firstNameAfter        String? @map("first_name_after")
+  middleNameBefore      String? @map("middle_name_before")
+  middleNameAfter       String? @map("middle_name_after")
+  personnelNumberBefore String? @map("personnel_number_before")
+  personnelNumberAfter  String? @map("personnel_number_after")
+
+  /// Путь от корня «Завод / Цех 1 / Склад», а не имя: имена подразделений
+  /// уникальны только среди соседей, и одно «Склад» без пути неоднозначно.
+  departmentBefore  String? @map("department_before")
+  departmentAfter   String? @map("department_after")
+  /// Имена на момент изменения, а не id: переименование или удаление
+  /// справочника не должно переписывать прошлое.
+  positionBefore    String? @map("position_before")
+  positionAfter     String? @map("position_after")
+  accessGroupBefore String? @map("access_group_before")
+  accessGroupAfter  String? @map("access_group_after")
+
+  phoneBefore String? @map("phone_before")
+  phoneAfter  String? @map("phone_after")
+  noteBefore  String? @map("note_before")
+  noteAfter   String? @map("note_after")
+
+  /// @db.Date — как у Persona: у срока доступа нет часового пояса.
+  validFromBefore  DateTime? @map("valid_from_before") @db.Date
+  validFromAfter   DateTime? @map("valid_from_after") @db.Date
+  validUntilBefore DateTime? @map("valid_until_before") @db.Date
+  validUntilAfter  DateTime? @map("valid_until_after") @db.Date
+
+  /// Лента сотрудника: новые сверху, курсор — id.
+  @@index([personaId, id(sort: Desc)])
+  @@map("persona_changes")
 }
 
 /// Журнал аудита — неизменяемая история действий в системе.

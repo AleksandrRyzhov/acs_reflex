@@ -47,8 +47,8 @@ export type UpdatePersonaInput = CreatePersonaInput;
  * персоны фильтруются только в репозитории»).
  *
  * Каждый метод чтения фильтрует `deletedAt: null`, если в названии явно
- * не сказано иное — таких исключений на этом шаге нет, они появятся
- * на шаге 78 (восстановление и просмотр корзины).
+ * не сказано иное (`existsIncludingDeleted`, шаг 71; остальные исключения
+ * появятся на шаге 78 — восстановление и просмотр корзины).
  *
  * `searchName` вычисляется здесь, в `create`/`update`, из полей имени —
  * снаружи он не принимается и не отдаётся (нормализация — normalizePersonaName
@@ -90,6 +90,17 @@ export class PersonasRepository {
    */
   async findActivePhoto(db: PrismaLike, id: string): Promise<{ photo: PersonaPhoto | null } | null> {
     return db.persona.findFirst({ where: { id, deletedAt: null }, select: { photo: true } });
+  }
+
+  /**
+   * Есть ли строка сотрудника — в том числе мягко удалённого. Намеренное
+   * исключение из фильтра deletedAt (названо в имени метода): историю
+   * удалённого сотрудника смотрят в корзине (шаг 78), 404 — только если
+   * строки нет совсем.
+   */
+  async existsIncludingDeleted(db: PrismaLike, id: string): Promise<boolean> {
+    const row = await db.persona.findUnique({ where: { id }, select: { id: true } });
+    return row !== null;
   }
 
   async create(

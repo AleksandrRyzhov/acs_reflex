@@ -105,7 +105,7 @@
 
 ## Фаза H. Массовые операции и история
 
-- [ ] 71. [История: модель PersonaChange и чтение](steps/071-persona-history-model.md)
+- [x] 71. [История: модель PersonaChange и чтение](steps/071-persona-history-model.md)
 - [ ] 72. [История: сборка diff при изменении](steps/072-persona-history-diff.md)
 - [ ] 73. [История для идентификаторов](steps/073-persona-history-identifiers.md)
 - [ ] 74. **[UI]** [Лента истории изменений](steps/074-persona-history-ui.md)
