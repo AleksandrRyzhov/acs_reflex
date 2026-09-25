@@ -46,5 +46,7 @@ export const queryKeys = {
     detail: (id: string) => ['personas', 'detail', id] as const,
     reference: ['personas', 'reference'] as const,
     departmentCounts: ['personas', 'departmentCounts'] as const,
+    // Под 'personas': SSE persona.* инвалидирует personas.all и заодно ленту (шаг 74).
+    history: (id: string) => ['personas', 'history', id] as const,
   },
 } as const;

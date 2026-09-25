@@ -8,6 +8,7 @@ import {
   type SetPinDto,
   type PersonaDepartmentCounts,
   type PersonaDetail,
+  type PersonaHistoryPage,
   type PersonaListPage,
   type PersonaListQueryDto,
   type PersonaReference,
@@ -26,6 +27,9 @@ export const personasApi = {
   create: (dto: SavePersonaDto) => api.post<PersonaDetail>('/personas', dto),
   update: (id: string, dto: SavePersonaDto) => api.put<PersonaDetail>(`/personas/${id}`, dto),
   remove: (id: string) => api.delete<void>(`/personas/${id}`),
+  // История изменений (шаг 71, лента — шаг 74).
+  history: (id: string, cursor?: string) =>
+    api.get<PersonaHistoryPage>(`/personas/${id}/history`, { query: { cursor } }),
 
   // Идентификаторы (шаги 65–68, экран — шаг 69).
   assignCard: (id: string, dto: AssignCardDto) => api.post<PersonaCardInfo>(`/personas/${id}/cards`, dto),

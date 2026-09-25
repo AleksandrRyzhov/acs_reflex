@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Loader, Stack } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Loader, Paper, Stack, Title } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
@@ -7,6 +7,7 @@ import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
 import { PersonaDetails } from '../components/personas/card/PersonaDetails';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
+import { PersonaHistoryFeed } from '../components/personas/history/PersonaHistoryFeed';
 import { IdentifiersSection } from '../components/personas/identifiers/IdentifiersSection';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
@@ -36,8 +37,12 @@ function BackToList() {
 }
 
 /**
- * Карточка сотрудника (шаги 69–70): шапка с действиями, сведения и под
- * ними идентификаторы.
+ * Карточка сотрудника (шаги 69–70): шапка с действиями, сведения, под
+ * ними идентификаторы и история изменений (шаг 74).
+ *
+ * История — под PermissionGate без fallback: раздел, который нельзя смотреть,
+ * скрыт целиком (в отличие от кнопок-GatedButton), а PersonaHistoryFeed
+ * не монтируется — запрос /history не уходит.
  */
 function PersonaPage() {
   const { personaId } = useParams({ from: '/personas/$personaId' });
@@ -82,6 +87,14 @@ function PersonaPage() {
           <PersonaHeader persona={persona.data} />
           <PersonaDetails persona={persona.data} />
           <IdentifiersSection persona={persona.data} />
+          <PermissionGate permission="personas.history">
+            <Paper withBorder p="md">
+              <Stack gap="sm">
+                <Title order={3}>{UI_MESSAGES.personaHistory.title}</Title>
+                <PersonaHistoryFeed personaId={persona.data.id} />
+              </Stack>
+            </Paper>
+          </PermissionGate>
         </>
       )}
     </Stack>

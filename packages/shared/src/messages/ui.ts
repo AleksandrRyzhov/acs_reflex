@@ -14,6 +14,7 @@
  */
 
 import type { FilterMode } from '../personas/filter';
+import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { ValidityStatus } from '../personas/validity';
 
 export const UI_MESSAGES = {
@@ -497,6 +498,31 @@ export const UI_MESSAGES = {
     note: 'Примечание',
     createdAt: 'Создан',
     updatedAt: 'Изменён',
+  },
+
+  /** Лента «История изменений» в карточке сотрудника (шаг 74). */
+  personaHistory: {
+    title: 'История изменений',
+    empty: 'Изменений пока нет',
+    loadMore: 'Показать ещё',
+    /** Подписи полей — те же, что в форме сотрудника: оператор узнаёт поле по подписи. */
+    fields: {
+      lastName: 'Фамилия',
+      firstName: 'Имя',
+      middleName: 'Отчество',
+      personnelNumber: 'Табельный номер',
+      department: 'Подразделение',
+      position: 'Должность',
+      accessGroup: 'Группа доступа',
+      phone: 'Телефон',
+      note: 'Примечание',
+      validFrom: 'Доступ с',
+      validUntil: 'Доступ по',
+    } satisfies Record<PersonaHistoryField, string>,
+    change: (before: string, after: string) => `${before} → ${after}`,
+    /** Подписи Spoiler длинного примечания. */
+    showMore: 'Показать полностью',
+    showLess: 'Свернуть',
   },
 
   /** Ссылка на сотрудника в нотификации об ошибке по params.personaId (шаг 70). */
