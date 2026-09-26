@@ -145,3 +145,34 @@ export interface BulkPreview {
   /** Только для удаления: сколько пропусков будет отозвано. */
   revoked: { cards: number; plates: number; pins: number } | null;
 }
+
+/** Что пришло из предпросмотра и должно совпасть при применении (шаг 76). */
+const previewEcho = {
+  today: z.iso.date(),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+};
+
+export const bulkUpdateRequestSchema = z.object({
+  conditions: bulkConditionsSchema,
+  operation: bulkUpdateOperationSchema,
+  ...previewEcho,
+});
+export const bulkDeleteRequestSchema = z.object({ conditions: bulkConditionsSchema, ...previewEcho });
+
+export type BulkUpdateDto = z.infer<typeof bulkUpdateRequestSchema>;
+export type BulkDeleteDto = z.infer<typeof bulkDeleteRequestSchema>;
+
+export interface BulkApplyResult {
+  affectedCount: number;
+}
+
+/**
+ * Что делает операция — в словах для журнала и подтверждения
+ * (UI_MESSAGES.personaBulk.operationSummary). Имена, а не id: сервер берёт
+ * их из подписей плана, клиент — из справочника формы.
+ */
+export type BulkOperationSummary =
+  | { kind: 'accessGroup'; name: string }
+  | { kind: 'department'; path: string }
+  | { kind: 'position'; name: string | null }
+  | { kind: 'validity' };

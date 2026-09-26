@@ -43,6 +43,23 @@ export class PersonaPinsRepository {
     return count > 0;
   }
 
+  /**
+   * У кого из сотрудников есть пин (удаление пачкой, шаг 76). Только
+   * personaId: шифртекст для отзыва не нужен, а незачем читать — незачем и держать в памяти.
+   */
+  async findPersonaIdsWithPin(db: PrismaLike, personaIds: readonly string[]): Promise<string[]> {
+    const rows = await db.personaPin.findMany({
+      where: { personaId: { in: [...personaIds] } },
+      select: { personaId: true },
+      orderBy: { personaId: 'asc' },
+    });
+    return rows.map((row) => row.personaId);
+  }
+
+  async deleteForPersonas(db: PrismaLike, personaIds: readonly string[]): Promise<void> {
+    await db.personaPin.deleteMany({ where: { personaId: { in: [...personaIds] } } });
+  }
+
   /** Сколько пинов зашифровано не текущим ключом — проверка при старте (PinKeyCheckService). */
   async countWithOtherKey(db: PrismaLike, keyId: string): Promise<number> {
     return db.personaPin.count({ where: { keyId: { not: keyId } } });

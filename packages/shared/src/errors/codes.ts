@@ -259,6 +259,16 @@ export const ERROR_CATALOG = {
     // «сотрудников: {count}», а не «{count} сотрудников» — числительное в шаблоне не склоняется.
     template: 'Под условия попадает сотрудников: {count} — за один раз можно не больше {max}. Уточните условия',
   },
+  'persona.bulkSelectionChanged': {
+    status: ErrorStatus.conflict,
+    template:
+      'Пока открыт предпросмотр, данные изменились: теперь операция затронет сотрудников — {count}. Посмотрите предпросмотр ещё раз',
+  },
+  'persona.bulkValidityConflict': {
+    status: ErrorStatus.conflict,
+    template:
+      'У сотрудников — {count} — начало срока окажется позже окончания, например: {fio}. Измените даты или условия',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

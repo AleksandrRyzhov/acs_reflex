@@ -14,6 +14,7 @@
  */
 
 import type { FilterMode } from '../personas/filter';
+import type { BulkOperationSummary } from '../schemas/persona-bulk';
 import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { ValidityStatus } from '../personas/validity';
 
@@ -560,6 +561,26 @@ export const UI_MESSAGES = {
       `Группа доступа: ${filterModeWord(mode)} ${joinFilterNames(names)}`,
     validitySummary: (statuses: readonly ValidityStatus[]) =>
       `Срок доступа: ${statuses.map((status) => VALIDITY_SUMMARY_WORDS[status]).join(', ')}`,
+  },
+
+  /** Массовые операции над сотрудниками (шаги 76–77). */
+  personaBulk: {
+    /**
+     * Что делает операция. Одна строка на обе стороны: сервер подставляет её
+     * в событие persona.bulkUpdated, клиент — в подтверждение (шаг 77).
+     */
+    operationSummary: (summary: BulkOperationSummary): string => {
+      switch (summary.kind) {
+        case 'accessGroup':
+          return `Смена группы доступа на «${summary.name}»`;
+        case 'department':
+          return `Перевод в подразделение «${summary.path}»`;
+        case 'position':
+          return summary.name === null ? 'Снятие должности' : `Смена должности на «${summary.name}»`;
+        case 'validity':
+          return 'Изменение срока доступа';
+      }
+    },
   },
 } as const;
 

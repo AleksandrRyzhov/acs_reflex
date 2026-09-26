@@ -259,7 +259,17 @@ export const EVENT_CATALOG = {
     group: 'personas',
     title: 'Массовое изменение сотрудников',
     requiredPermission: 'personas.view',
-    template: 'Массовое изменение: затронуто сотрудников — {count}',
+    // {operation} — UI_MESSAGES.personaBulk.operationSummary: та же строка, что в подтверждении (шаг 77).
+    template: '{operation}: изменено сотрудников — {count}',
+  },
+  'persona.bulkDeleted': {
+    group: 'personas',
+    title: 'Массовое удаление сотрудников',
+    requiredPermission: 'personas.view',
+    // «пин-кодов — N», а не «пин-кодов: N» — см. тест каталога «пин-код нигде не фигурирует»;
+    // pinCount, а не pins — чтобы параметр нельзя было принять за сами пин-коды.
+    template:
+      'Массовое удаление: удалено сотрудников — {count}, отозвано карт — {cardCount}, автономеров — {plateCount}, пин-кодов — {pinCount}',
   },
 
   // --- Идентификаторы ---

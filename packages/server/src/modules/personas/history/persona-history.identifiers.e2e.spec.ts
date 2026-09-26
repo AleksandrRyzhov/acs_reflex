@@ -16,10 +16,10 @@ import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../photo/ph
 
 /**
  * Типы, которые сценарий «каждое событие сопровождается записью истории» не
- * покрывает: массовое событие одно на всех (шаг 76), восстановления ещё нет —
- * шаг 78 допишет его в сценарий и уберёт отсюда.
+ * покрывает: массовые события (изменение и удаление) — одно на всех (шаг 76),
+ * восстановления ещё нет — шаг 78 допишет его в сценарий и уберёт отсюда.
  */
-const NOT_IN_SCENARIO = new Set(['persona.bulkUpdated', 'persona.restored']);
+const NOT_IN_SCENARIO = new Set(['persona.bulkUpdated', 'persona.bulkDeleted', 'persona.restored']);
 
 const PERSONA_EVENT_TYPES = Object.keys(EVENT_CATALOG).filter(
   (type) => type.startsWith('persona.') && !NOT_IN_SCENARIO.has(type),

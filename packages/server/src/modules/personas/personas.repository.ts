@@ -42,6 +42,15 @@ export interface CreatePersonaInput {
 
 export type UpdatePersonaInput = CreatePersonaInput;
 
+/** Массовое изменение (шаг 76): отсутствующее поле не трогается, null у должности и дат — «снять». */
+export interface BulkPersonaUpdate {
+  accessGroupId?: string;
+  departmentId?: string;
+  positionId?: string | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+}
+
 /**
  * Единственная дверь в таблицу `personas` (CLAUDE.md, «Мягко удалённые
  * персоны фильтруются только в репозитории»).
@@ -205,6 +214,46 @@ export class PersonasRepository {
       orderBy: [{ searchName: 'asc' }, { id: 'asc' }],
       include: referenceInclude,
     });
+  }
+
+  /** Только id отобранных массовой операцией (шаг 76) — по id, в том же порядке, что и блокировка. */
+  async findIdsForBulk(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<string[]> {
+    const rows = await db.persona.findMany({
+      where: { ...where, deletedAt: null },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * `lockById` пачкой (шаг 76). `ORDER BY id` обязателен: две массовые
+   * операции, блокирующие пересекающиеся наборы в разном порядке, ждали бы
+   * друг друга вечно (deadlock). Удалённых не блокирует — их нет в выборке.
+   */
+  async lockManyByIds(db: PrismaLike, ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await db.$queryRaw`
+      SELECT id FROM personas WHERE id = ANY(${ids}::uuid[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE
+    `;
+  }
+
+  /** Одинаковые данные для всех — один UPDATE. Даты — строками, как везде снаружи репозитория. */
+  async updateManyByIds(db: PrismaLike, ids: readonly string[], data: BulkPersonaUpdate): Promise<void> {
+    await db.persona.updateMany({
+      where: { id: { in: [...ids] }, deletedAt: null },
+      data: {
+        accessGroupId: data.accessGroupId,
+        departmentId: data.departmentId,
+        positionId: data.positionId,
+        validFrom: data.validFrom === undefined ? undefined : toDbDate(data.validFrom),
+        validUntil: data.validUntil === undefined ? undefined : toDbDate(data.validUntil),
+      },
+    });
+  }
+
+  async softDeleteMany(db: PrismaLike, ids: readonly string[]): Promise<void> {
+    await db.persona.updateMany({ where: { id: { in: [...ids] }, deletedAt: null }, data: { deletedAt: new Date() } });
   }
 
   async count(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<number> {

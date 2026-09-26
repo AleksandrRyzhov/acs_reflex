@@ -30,14 +30,19 @@ import type { OutboxPoker } from './outbox-poker';
  * *внутри* транзакции и получает tx, а всё это — обратное, ему прицельно
  * нужно оказаться *снаружи*. Общий вход усложнил бы сигнатуру ради экономии
  * одной обёртки, которая и так уже в одну функцию.
+ *
+ * `options.timeout` — предел интерактивной транзакции Prisma (по умолчанию
+ * 5 с). Поднимают его только массовые операции (шаг 76), остальным хватает
+ * умолчания.
  */
 export async function withDomainEvents<T>(
   prisma: PrismaService,
   events: DomainEventsService,
   outbox: OutboxPoker,
   fn: (tx: TransactionClient) => Promise<{ result: T; events?: readonly PendingDomainEvent[] }>,
+  options?: { timeout?: number },
 ): Promise<T> {
-  const { result, events: pending } = await prisma.$transaction((tx) => fn(tx));
+  const { result, events: pending } = await prisma.$transaction((tx) => fn(tx), options);
 
   if (pending && pending.length > 0) {
     events.emitAll(pending);

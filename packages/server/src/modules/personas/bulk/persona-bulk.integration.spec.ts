@@ -54,9 +54,21 @@ describe('Массовые операции: отбор и предпросмо�
     const labels = new PersonaLabelsLoader(departments, positions, accessGroups);
     filters = new PersonaFilterService(departments);
     planner = new PersonaBulkPlanner(repository, departments, positions, accessGroups, labels);
-    bulk = new PersonaBulkService(prisma as never, filters, planner);
-
     const outbox: OutboxPoker = { poke: () => undefined };
+    bulk = new PersonaBulkService(
+      prisma as never,
+      filters,
+      planner,
+      repository,
+      new PersonaCardsRepository(),
+      new PersonaPlatesRepository(),
+      new PersonaPinsRepository(),
+      new AuditWriter(),
+      new PersonaHistoryWriter(),
+      new DomainEventsService(),
+      outbox,
+    );
+
     personas = new PersonasService(
       prisma as never,
       repository,
@@ -458,4 +470,40 @@ describe('Массовые операции: отбор и предпросмо�
     expect((error as AppException).code).toBe('persona.bulkTooLarge');
     expect((error as AppException).params).toEqual({ count: TOTAL, max: BULK_MAX_PERSONAS });
   }, 60_000);
+
+  // Шаг 76: адаптер мог не принять массив параметром — проверяется запросом, а не чтением кода.
+  it('lockManyByIds держит строки до конца транзакции, удалённых не трогает', async () => {
+    const dep = await department();
+    const group = await accessGroup();
+    const first = await persona({ department: dep, accessGroup: group, lastName: 'Альфа' });
+    const second = await persona({ department: dep, accessGroup: group, lastName: 'Бета' });
+    const deleted = await persona({ department: dep, accessGroup: group, lastName: 'Гамма', deleted: true });
+
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let signalLocked!: () => void;
+    const locked = new Promise<void>((resolve) => (signalLocked = resolve));
+
+    const holder = prisma.$transaction(async (tx) => {
+      await new PersonasRepository().lockManyByIds(tx as never, [second, first, deleted]);
+      signalLocked();
+      await released;
+    });
+    await locked;
+
+    const probe = (id: string) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM personas WHERE id = ${id}::uuid FOR UPDATE NOWAIT`;
+      });
+
+    try {
+      await expect(async () => await probe(first)).toThrow();
+      await expect(async () => await probe(second)).toThrow();
+      await probe(deleted);
+    } finally {
+      release();
+      await holder;
+    }
+    await probe(first);
+  });
 });

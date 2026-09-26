@@ -149,13 +149,13 @@ describe('AuditWriter', () => {
         type: 'persona.bulkUpdated',
         actor,
         affectedCount: 42,
-        params: { count: 42 },
+        params: { operation: 'Изменение срока доступа', count: 42 },
       });
     });
 
     expect(await prisma.event.count()).toBe(1);
     const event = await prisma.event.findFirstOrThrow();
     expect(event.affectedCount).toBe(42);
-    expect(event.summary).toBe('Массовое изменение: затронуто сотрудников — 42');
+    expect(event.summary).toBe('Изменение срока доступа: изменено сотрудников — 42');
   });
 });

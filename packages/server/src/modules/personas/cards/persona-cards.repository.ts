@@ -36,4 +36,16 @@ export class PersonaCardsRepository {
   async deleteAllForPersona(db: PrismaLike, personaId: string): Promise<void> {
     await db.personaCard.deleteMany({ where: { personaId } });
   }
+
+  /** Карты многих сотрудников одним запросом (удаление пачкой, шаг 76). */
+  async findAllForPersonas(db: PrismaLike, personaIds: readonly string[]): Promise<PersonaCard[]> {
+    return db.personaCard.findMany({
+      where: { personaId: { in: [...personaIds] } },
+      orderBy: [{ personaId: 'asc' }, { slot: 'asc' }],
+    });
+  }
+
+  async deleteAllForPersonas(db: PrismaLike, personaIds: readonly string[]): Promise<void> {
+    await db.personaCard.deleteMany({ where: { personaId: { in: [...personaIds] } } });
+  }
 }
