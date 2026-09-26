@@ -29,6 +29,7 @@ import { PersonaPinsRepository } from '../pin/persona-pins.repository';
 import { PersonaPlatesRepository } from '../plates/persona-plates.repository';
 import { PersonaBulkPlanner } from './persona-bulk.planner';
 import { PersonaBulkService } from './persona-bulk.service';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 /**
  * Шаг 75: отбор и план массовой операции на реальной БД. Каждое правило —
@@ -497,8 +498,8 @@ describe('Массовые операции: отбор и предпросмо�
       });
 
     try {
-      await expect(async () => await probe(first)).toThrow();
-      await expect(async () => await probe(second)).toThrow();
+      await expectRejects(() => probe(first));
+      await expectRejects(() => probe(second));
       await probe(deleted);
     } finally {
       release();

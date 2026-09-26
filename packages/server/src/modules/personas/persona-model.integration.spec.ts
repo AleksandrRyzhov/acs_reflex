@@ -13,6 +13,7 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { DepartmentsService } from '../departments/departments.service';
 import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционные тесты модели Persona (шаг 57): правила целостности БД,
@@ -154,9 +155,9 @@ describe('Persona — правила целостности', () => {
 
     await prisma.persona.create({ data: { ...personaData(department, accessGroup), personnelNumber } });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.persona.create({ data: { ...personaData(department, accessGroup), personnelNumber } });
-    }).toThrow();
+    });
   });
 
   it('табельный номер удалённого можно выдать новому', async () => {
@@ -199,7 +200,7 @@ describe('Persona — правила целостности', () => {
   });
 
   it('событие не может ссылаться на несуществующего сотрудника', async () => {
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.event.create({
         data: {
           type: 'persona.created',
@@ -208,7 +209,7 @@ describe('Persona — правила целостности', () => {
           personaNameSnapshot: 'Пропавший Без Вести',
         },
       });
-    }).toThrow();
+    });
   });
 
   it('событие с personaId вставляется в партицию следующего месяца — FK работает на всех партициях', async () => {
@@ -234,7 +235,7 @@ describe('Persona — правила целостности', () => {
   it('БД не допускает срок доступа, где начало позже конца', async () => {
     const { department, accessGroup } = await createDepartmentAndGroup();
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.persona.create({
         data: {
           ...personaData(department, accessGroup),
@@ -242,7 +243,7 @@ describe('Persona — правила целостности', () => {
           validUntil: new Date('2026-01-01'),
         },
       });
-    }).toThrow();
+    });
   });
 
   it('срок доступа: одинаковые даты (один день) и NULL с любой стороны допустимы', async () => {

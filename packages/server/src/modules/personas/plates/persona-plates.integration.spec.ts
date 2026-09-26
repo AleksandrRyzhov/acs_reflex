@@ -25,6 +25,7 @@ import { PersonasService } from '../personas.service';
 import { PersonaPinsRepository } from '../pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './persona-plates.repository';
 import { PersonaPlatesService } from './persona-plates.service';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 /**
  * Шаг 66: автономера на реальной БД. Уникальность — по нормализованной
@@ -196,29 +197,29 @@ describe('Автономера — правила целостности', () =>
   it('БД не допускает шестой слот', async () => {
     const id = await persona();
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaPlate.create({
         data: { personaId: id, slot: 6, number: 'A006AA01', originalNumber: 'A006AA01' },
       });
-    }).toThrow();
+    });
 
     await prisma.personaPlate.create({
       data: { personaId: id, slot: 1, number: 'A001AA01', originalNumber: 'A001AA01' },
     });
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaPlate.create({
         data: { personaId: id, slot: 1, number: 'A002AA01', originalNumber: 'A002AA01' },
       });
-    }).toThrow();
+    });
   });
 
   it('БД не допускает номер не в нормальной форме', async () => {
     const id = await persona();
     // Кириллица и строчная латиница: такой номер обошёл бы уникальный индекс двойника.
     for (const number of ['а123', 'А123ВС77', 'a123bc77', 'A1']) {
-      await expect(async () => {
+      await expectRejects(async () => {
         await prisma.personaPlate.create({ data: { personaId: id, slot: 1, number, originalNumber: number } });
-      }).toThrow();
+      });
     }
   });
 

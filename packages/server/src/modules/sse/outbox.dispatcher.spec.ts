@@ -8,6 +8,7 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-dat
 import { AuditWriter } from '../audit/audit.writer';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SseHub, type SseConnection } from './sse.hub';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Integration: реальная БД (event_outbox, events), таймер диспетчера
@@ -227,12 +228,12 @@ describe('OutboxDispatcher', () => {
     const write = mock(() => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
         await audit.write(tx, { type: 'user.created', actor: null, params: { login: 'x' } });
         throw new Error('имитация отката бизнес-операции');
       });
-    }).toThrow();
+    });
 
     // Даём диспетчеру шанс сработать (poke() не вызывался — транзакция
     // откатилась раньше withDomainEvents), чтобы убедиться, что и правда нечего слать.

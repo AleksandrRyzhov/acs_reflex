@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { isAppException } from '@reflex/shared';
 import type { AppConfigService } from '../../config/app-config.service';
 import { RateLimitService } from './rate-limit.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Unit-тесты — без реальной БД: сервис создаётся без Prisma, вся логика
@@ -21,9 +22,7 @@ describe('RateLimitService', () => {
 
   it('первые 4 попытки — разрешены', async () => {
     for (let i = 0; i < 4; i++) {
-      await expect(async () => {
-        await service.checkLogin('192.168.1.100');
-      }).not.toThrow();
+      await service.checkLogin('192.168.1.100');
       await service.recordAttempt('192.168.1.100');
     }
   });
@@ -62,9 +61,7 @@ describe('RateLimitService', () => {
     }
 
     // Второй IP может войти.
-    await expect(async () => {
-      await service.checkLogin('192.168.1.101');
-    }).not.toThrow();
+    await service.checkLogin('192.168.1.101');
   });
 
   it('спустя 15 минут лимит сбрасывается', async () => {
@@ -77,17 +74,15 @@ describe('RateLimitService', () => {
     }
 
     // Сразу после 5-й попытки лимит исчерпан.
-    await expect(async () => {
+    await expectRejects(async () => {
       await service.checkLogin('192.168.1.100');
-    }).toThrow();
+    });
 
     // Передвигаем время на 15 минут и 1 секунду вперёд.
     nowSpy.mockReturnValue(realNow + 15 * 60 * 1000 + 1000);
 
     // Лимит сброшен, попытка снова разрешена.
-    await expect(async () => {
-      await service.checkLogin('192.168.1.100');
-    }).not.toThrow();
+    await service.checkLogin('192.168.1.100');
 
     nowSpy.mockRestore();
   });
@@ -105,30 +100,28 @@ describe('RateLimitService', () => {
     it('production — 5 попыток за 15 минут', async () => {
       const strict = new RateLimitService(undefined, configFor('production'));
       await attempt(strict, 5);
-      await expect(async () => {
+      await expectRejects(async () => {
         await strict.checkLogin('192.168.1.100');
-      }).toThrow();
+      });
     });
 
     it('test — боевой лимит, как в production', async () => {
       const strict = new RateLimitService(undefined, configFor('test'));
       await attempt(strict, 5);
-      await expect(async () => {
+      await expectRejects(async () => {
         await strict.checkLogin('192.168.1.100');
-      }).toThrow();
+      });
     });
 
     it('development — 5 попыток не блокируют, блокировка только после 50', async () => {
       const relaxed = new RateLimitService(undefined, configFor('development'));
       await attempt(relaxed, 49);
-      await expect(async () => {
-        await relaxed.checkLogin('192.168.1.100');
-      }).not.toThrow();
+      await relaxed.checkLogin('192.168.1.100');
 
       await relaxed.recordAttempt('192.168.1.100');
-      await expect(async () => {
+      await expectRejects(async () => {
         await relaxed.checkLogin('192.168.1.100');
-      }).toThrow();
+      });
     });
 
     it('development — лимит сбрасывается через минуту, блокировка не дольше окна', async () => {
@@ -145,9 +138,7 @@ describe('RateLimitService', () => {
       }
 
       nowSpy.mockReturnValue(realNow + 60 * 1000 + 1000);
-      await expect(async () => {
-        await relaxed.checkLogin('192.168.1.100');
-      }).not.toThrow();
+      await relaxed.checkLogin('192.168.1.100');
       nowSpy.mockRestore();
     });
   });

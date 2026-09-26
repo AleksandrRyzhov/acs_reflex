@@ -292,10 +292,9 @@ export const UI_MESSAGES = {
 **Integration** — инварианты БД на реальной базе. Prisma не мокать: проверяются как раз ограничения СУБД.
 
 ```ts
-// PrismaPromise — не настоящий Promise, .rejects с ним не работает
-await expect(async () => {
-  await prisma.position.create({ data: { name: duplicate } });
-}).toThrow();
+// .rejects не принимает PrismaPromise, а expect(async () => …).toThrow()
+// роняет Bun 1.4.2 — только expectRejects (см. «Известные ловушки» в CLAUDE.md)
+await expectRejects(() => prisma.position.create({ data: { name: duplicate } }));
 ```
 
 **e2e** — контракт через HTTP, образец: [`all-exceptions.filter.spec.ts`](../../../packages/server/src/common/filters/all-exceptions.filter.spec.ts).

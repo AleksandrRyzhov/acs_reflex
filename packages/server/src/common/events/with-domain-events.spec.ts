@@ -4,6 +4,7 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-dat
 import { DomainEventsService } from './domain-events.service';
 import type { OutboxPoker } from './outbox-poker';
 import { withDomainEvents } from './with-domain-events';
+import { expectRejects } from '../../testing/expect-rejects';
 
 function fakeOutbox(): OutboxPoker & { calls: number } {
   return {
@@ -55,9 +56,9 @@ describe('withDomainEvents', () => {
       throw new Error('имитация сбоя бизнес-операции после записи в БД');
     });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await attempt;
-    }).toThrow();
+    });
 
     expect(received).toEqual([]);
     expect(await prisma.user.count()).toBe(0);
@@ -121,11 +122,11 @@ describe('withDomainEvents', () => {
     events = new DomainEventsService();
     const outbox = fakeOutbox();
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await withDomainEvents(prisma as never, events, outbox, async () => {
         throw new Error('имитация сбоя бизнес-операции');
       });
-    }).toThrow();
+    });
 
     expect(outbox.calls).toBe(0);
   });

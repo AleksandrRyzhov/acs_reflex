@@ -8,6 +8,7 @@ import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { DepartmentsRepository } from './departments.repository';
 import { DepartmentsService } from './departments.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -117,9 +118,9 @@ describe('DepartmentsService', () => {
   it('подразделение не может быть родителем самому себе — CHECK в БД', async () => {
     const node = await departmentsService.create({ name: `Само-${Date.now()}`, parentId: null }, actor);
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.department.update({ where: { id: node.id }, data: { parentId: node.id } });
-    }).toThrow();
+    });
   });
 
   it('PUT (rename) не перемещает узел: parentId в теле игнорируется на уровне DTO', async () => {

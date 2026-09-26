@@ -10,6 +10,7 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
 import { AccessGroupsRepository } from './access-groups.repository';
 import { AccessGroupsService } from './access-groups.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционные тесты лимита групп доступа (шаг 55): реальная БД,
@@ -79,21 +80,21 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
   });
 
   it('БД не допускает номер группы вне 1..128', async () => {
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.accessGroup.create({ data: { name: `Вне-диапазона-${Date.now()}`, slot: 129 } });
-    }).toThrow();
+    });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.accessGroup.create({ data: { name: `Ноль-${Date.now()}`, slot: 0 } });
-    }).toThrow();
+    });
   });
 
   it('номер группы уникален', async () => {
     await prisma.accessGroup.create({ data: { name: `Первая-${Date.now()}`, slot: 1 } });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.accessGroup.create({ data: { name: `Дубль-номера-${Date.now()}`, slot: 1 } });
-    }).toThrow();
+    });
   });
 
   it('удаление освобождает номер: из полной таблицы удалили slot=5 — новая группа получает 5', async () => {

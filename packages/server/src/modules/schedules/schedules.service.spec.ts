@@ -8,6 +8,7 @@ import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { SchedulesRepository } from './schedules.repository';
 import { SchedulesService } from './schedules.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -192,11 +193,11 @@ describe('SchedulesService', () => {
       actor,
     );
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.scheduleInterval.create({
         data: { scheduleId: created.id, weekday: 1, startMinute: 0, endMinute: 10, slot: 9 },
       });
-    }).toThrow();
+    });
   });
 
   it('номер интервала внутри дня уникален', async () => {
@@ -208,11 +209,11 @@ describe('SchedulesService', () => {
       data: { scheduleId: created.id, weekday: 1, startMinute: 0, endMinute: 10, slot: 1 },
     });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.scheduleInterval.create({
         data: { scheduleId: created.id, weekday: 1, startMinute: 20, endMinute: 30, slot: 1 },
       });
-    }).toThrow();
+    });
   });
 
   it('параллельные изменения одного расписания не смешивают интервалы', async () => {

@@ -191,14 +191,18 @@ bunx --bun prisma studio
 
 **Установка браузера Playwright — наоборот, только под Node.** `bunx --bun playwright install` падает: загрузчик запускается дочерним процессом, Bun принимает путь к его скрипту за имя пакета и уходит в `git clone`. Ставить через `bun run ui:browser` (внутри `node node_modules/playwright/cli.js install chromium`). Сам Playwright под Bun при этом работает нормально — проблема только у установщика. Браузер (~280 МБ) кладётся в кэш пользователя, не в репозиторий.
 
-**`PrismaPromise` — не настоящий Promise.** `bun:test` не принимает его в `.rejects`:
+**Ожидаемая ошибка в тесте — только через `expectRejects`** ([testing/expect-rejects.ts](packages/server/src/testing/expect-rejects.ts)). Обе встроенные формы не годятся:
 
 ```ts
-// не работает
+// не работает: PrismaPromise — не настоящий Promise, .rejects его не принимает
 await expect(prisma.position.create({ data })).rejects.toThrow();
-// работает
+// роняет Bun 1.4.2 (Segmentation fault) после нескольких отклонённых запросов Prisma в файле
 await expect(async () => { await prisma.position.create({ data }); }).toThrow();
+// работает
+await expectRejects(() => prisma.position.create({ data }));
 ```
+
+Симптом второй формы: отдельный файл проходит, а `bun run test` зависает (поток грузит ядро на 100%, в базе ни одного запроса) или пишет `worker crashed: exit code 3`. Вместо `.not.toThrow()` — просто `await` вызова: отклонение и так уронит тест.
 
 **`localhost` в `DATABASE_URL`** может не резолвиться: Docker Desktop иногда пробрасывает порт только на IPv6. Используй `127.0.0.1`. Симптом — `P1001 Can't reach database server`, при том что контейнер `healthy`.
 

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { AuditWriter } from './audit.writer';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяется
@@ -54,9 +55,9 @@ describe('AuditWriter', () => {
       throw new Error('имитация сбоя бизнес-операции после записи аудита');
     });
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await attempt;
-    }).toThrow();
+    });
 
     expect(await prisma.event.count()).toBe(0);
     expect(await prisma.eventOutbox.count()).toBe(0);

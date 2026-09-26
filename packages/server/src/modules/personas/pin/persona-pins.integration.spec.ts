@@ -22,6 +22,7 @@ import { PersonaPinsRepository } from './persona-pins.repository';
 import { PersonaPinsService } from './persona-pins.service';
 import { PinCipher } from './pin-cipher';
 import { PinKeyCheckService } from './pin-key-check.service';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 /**
  * Шаг 67: пин-код на реальной БД. Главное — что пин не оседает ни в одной
@@ -211,15 +212,15 @@ describe('Пин-код — правила целостности', () => {
     };
 
     // slot = 2 отсекает CHECK.
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaPin.create({ data: row('1111', 2) });
-    }).toThrow();
+    });
 
     // Второй slot = 1 — уникальный индекс (persona_id, slot).
     await prisma.personaPin.create({ data: row('1111', 1) });
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaPin.create({ data: row('2222', 1) });
-    }).toThrow();
+    });
   });
 
   it('БД не принимает nonce и тег не той длины', async () => {
@@ -232,16 +233,16 @@ describe('Пин-код — правила целостности', () => {
       lookupHmac: cipher.lookup('1111'),
     };
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaPin.create({
         data: { ...base, cipherNonce: new Uint8Array(11), cipherTag: new Uint8Array(encrypted.tag) },
       });
-    }).toThrow();
-    await expect(async () => {
+    });
+    await expectRejects(async () => {
       await prisma.personaPin.create({
         data: { ...base, cipherNonce: new Uint8Array(encrypted.nonce), cipherTag: new Uint8Array(15) },
       });
-    }).toThrow();
+    });
   });
 
   it('при смене пина старый освобождается', async () => {

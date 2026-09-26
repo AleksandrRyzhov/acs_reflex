@@ -7,6 +7,7 @@ import { PersonasRepository } from '../personas.repository';
 import { PersonaHistoryRepository } from './persona-history.repository';
 import { PersonaHistoryService } from './persona-history.service';
 import { PersonaHistoryWriter, type PersonaHistoryInput } from './persona-history.writer';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 /**
  * Шаг 71: история изменений сотрудника на реальной БД — запись и чтение
@@ -113,9 +114,9 @@ describe('История изменений сотрудника — прави�
 
   it('у записи о пин-коде не может быть значения', async () => {
     const id = await persona();
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaChange.create({ data: { personaId: id, type: 'persona.pinSet', identifierValue: '1234' } });
-    }).toThrow();
+    });
 
     await prisma.personaChange.create({ data: { personaId: id, type: 'persona.pinSet', identifierValue: null } });
     expect(await prisma.personaChange.count({ where: { personaId: id } })).toBe(1);
@@ -123,12 +124,12 @@ describe('История изменений сотрудника — прави�
 
   it('запись о карте без номера отклоняется', async () => {
     const id = await persona();
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaChange.create({ data: { personaId: id, type: 'persona.cardAssigned', identifierValue: null } });
-    }).toThrow();
-    await expect(async () => {
+    });
+    await expectRejects(async () => {
       await prisma.personaChange.create({ data: { personaId: id, type: 'persona.plateRevoked', identifierValue: null } });
-    }).toThrow();
+    });
 
     await prisma.personaChange.create({
       data: { personaId: id, type: 'persona.cardAssigned', identifierValue: '0012345678' },

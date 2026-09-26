@@ -10,6 +10,7 @@ import { SessionCacheService } from '../auth/session-cache.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import { UsersRepository } from './users.repository';
 import { UsersService } from './users.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -279,9 +280,9 @@ describe('UsersService', () => {
     await createActor({ isSuperadmin: true });
 
     // PrismaPromise — не настоящий Promise, .rejects с ним не работает.
-    await expect(async () => {
+    await expectRejects(async () => {
       await createActor({ isSuperadmin: true });
-    }).toThrow();
+    });
   });
 
   it('инвариант 5: чужой оператор не может сменить логин или пароль суперадмина', async () => {

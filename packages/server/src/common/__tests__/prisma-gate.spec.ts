@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Закрепляет результат GATE-шага 4: Prisma работает на Bun с PostgreSQL 18.
@@ -72,9 +73,9 @@ describe('GATE: Prisma на Bun + PostgreSQL 18', () => {
     // Prisma возвращает PrismaPromise (thenable), а не настоящий Promise,
     // поэтому bun:test не принимает его в .rejects напрямую.
     // Оборачиваем в async-функцию — так работает в любом случае.
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.position.create({ data: { name } });
-    }).toThrow();
+    });
 
     await prisma.position.delete({ where: { id: created.id } });
   });

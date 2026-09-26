@@ -9,6 +9,7 @@ import { AuditWriter } from '../audit/audit.writer';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
+import { expectRejects } from '../../testing/expect-rejects';
 
 /** poke() не тестируется здесь — своя проверка в with-domain-events.spec.ts и outbox.dispatcher.spec.ts. */
 const noopOutbox: OutboxPoker = { poke: () => undefined };
@@ -134,9 +135,7 @@ describe('AuthService', () => {
 
   it('logout с неизвестным токеном ничего не ломает', async () => {
     const user = await createUser();
-    await expect(async () => {
-      await authService.logout('несуществующий-токен', user);
-    }).not.toThrow();
+    await authService.logout('несуществующий-токен', user);
   });
 
   it('recordAttempt пишет в БД, checkLogin читает оттуда', async () => {
@@ -146,9 +145,9 @@ describe('AuthService', () => {
     // 5 неудачных попыток — лимит исчерпан, но проверяем это на новом
     // экземпляре сервиса, читающем состояние из БД, а не из его памяти.
     for (let i = 0; i < 5; i++) {
-      await expect(async () => {
+      await expectRejects(async () => {
         await authService.login(user.login, 'НеверныйПароль1!', { ipAddress });
-      }).toThrow();
+      });
     }
     expect(await prisma.loginAttempt.count({ where: { ipAddress } })).toBe(5);
 
@@ -200,9 +199,9 @@ describe('AuthService', () => {
   it('неудачный вход создаёт auth.loginFailed с введённым логином и actorUserId = null', async () => {
     const user = await createUser();
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await authService.login(user.login, 'НеверныйПароль1!', { ipAddress: '203.0.113.11' });
-    }).toThrow();
+    });
 
     const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.loginFailed' } });
     expect(event.actorUserId).toBeNull();
@@ -214,9 +213,9 @@ describe('AuthService', () => {
   });
 
   it('вход несуществующим логином не падает мимо AppException и пишет событие с actorUserId = null', async () => {
-    await expect(async () => {
+    await expectRejects(async () => {
       await authService.login('нет-такого-пользователя', 'что-угодно', { ipAddress: '203.0.113.12' });
-    }).toThrow();
+    });
 
     const event = await prisma.event.findFirstOrThrow({ where: { type: 'auth.loginFailed' } });
     expect(event.actorUserId).toBeNull();
@@ -227,9 +226,9 @@ describe('AuthService', () => {
     const user = await createUser();
     const secretPassword = 'СуперСекретныйПароль1!';
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await authService.login(user.login, secretPassword, { ipAddress: '203.0.113.13' });
-    }).toThrow();
+    });
     await authService.login(user.login, 'Passw0rd!', { ipAddress: '203.0.113.13' });
 
     const events = await prisma.event.findMany();
@@ -248,9 +247,9 @@ describe('AuthService', () => {
     const ipAddress = `198.51.100.${Math.floor(Math.random() * 254) + 1}`;
 
     for (let i = 0; i < 10; i++) {
-      await expect(async () => {
+      await expectRejects(async () => {
         await authService.login(user.login, 'НеверныйПароль1!', { ipAddress });
-      }).toThrow();
+      });
     }
 
     const failedEvents = await prisma.event.count({ where: { type: 'auth.loginFailed' } });

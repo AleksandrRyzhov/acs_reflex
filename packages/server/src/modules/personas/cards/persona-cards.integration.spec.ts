@@ -25,6 +25,7 @@ import { PersonaPinsRepository } from '../pin/persona-pins.repository';
 import { PersonaPlatesRepository } from '../plates/persona-plates.repository';
 import { PersonaCardsRepository } from './persona-cards.repository';
 import { PersonaCardsService } from './persona-cards.service';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 /**
  * Шаг 65: карты доступа на реальной БД. Лимит и уникальность держит
@@ -129,21 +130,21 @@ describe('Карты доступа — правила целостности', 
   it('БД не допускает шестой слот', async () => {
     const id = await persona();
 
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaCard.create({ data: { personaId: id, slot: 6, number: '2006' } });
-    }).toThrow();
+    });
 
     await prisma.personaCard.create({ data: { personaId: id, slot: 1, number: '2001' } });
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaCard.create({ data: { personaId: id, slot: 1, number: '2002' } });
-    }).toThrow();
+    });
   });
 
   it('БД не допускает номер не из цифр', async () => {
     const id = await persona();
-    await expect(async () => {
+    await expectRejects(async () => {
       await prisma.personaCard.create({ data: { personaId: id, slot: 1, number: '12A' } });
-    }).toThrow();
+    });
   });
 
   it('карта уникальна глобально', async () => {
