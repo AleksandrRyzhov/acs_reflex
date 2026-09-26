@@ -45,8 +45,9 @@ const SEARCH_DEBOUNCE_MS = 300;
  * Состояние (поиск, страница, размер страницы, сортировка) хранится
  * только в URL (`useSearch`/`navigate`), а не в useState: ссылку можно
  * переслать, «Назад» возвращает прежний поиск. См. «Примечание» в задании
- * шага — на шагах 63–64 сюда же лягут фильтры, на шаге 77 — выбор
- * «к тем, кто сейчас в списке» для массовых операций.
+ * шага — на шагах 63–64 сюда же легли фильтры. Массовое изменение (шаг 77)
+ * на фильтр и поиск не опирается: отбор задаётся условиями на своей
+ * странице /personas/bulk, сюда вынесена только кнопка перехода.
  */
 function PersonasPage() {
   const navigate = useNavigate({ from: '/personas' });
@@ -175,9 +176,14 @@ function PersonasPage() {
       <PageHeader
         title={UI_MESSAGES.personas.title}
         actions={
-          <GatedButton permission="personas.create" onClick={() => setEditingId('new')}>
-            {UI_MESSAGES.personas.addItem}
-          </GatedButton>
+          <Group gap="sm">
+            <GatedButton permission="personas.bulk" variant="default" onClick={() => void navigate({ to: '/personas/bulk' })}>
+              {UI_MESSAGES.personaBulk.openButton}
+            </GatedButton>
+            <GatedButton permission="personas.create" onClick={() => setEditingId('new')}>
+              {UI_MESSAGES.personas.addItem}
+            </GatedButton>
+          </Group>
         }
       />
 

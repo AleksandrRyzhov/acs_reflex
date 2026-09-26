@@ -56,6 +56,7 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'persona.deleted': [queryKeys.personas.all],
   'persona.restored': [queryKeys.personas.all],
   'persona.bulkUpdated': [queryKeys.personas.all],
+  'persona.bulkDeleted': [queryKeys.personas.all],
   'persona.cardAssigned': [queryKeys.personas.all],
   'persona.cardRevoked': [queryKeys.personas.all],
   'persona.plateAssigned': [queryKeys.personas.all],

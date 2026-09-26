@@ -8,6 +8,7 @@ import { journalRoute } from './routes/journal';
 import { loginRoute } from './routes/login';
 import { personaRoute } from './routes/persona';
 import { personasRoute } from './routes/personas';
+import { personasBulkRoute } from './routes/personasBulk';
 import { positionsRoute } from './routes/positions';
 import { rootRoute } from './routes/root';
 import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
@@ -24,6 +25,7 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   usersRoute,
   personasRoute,
+  personasBulkRoute,
   personaRoute,
   journalRoute,
   devicesRoute,

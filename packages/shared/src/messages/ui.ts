@@ -14,7 +14,7 @@
  */
 
 import type { FilterMode } from '../personas/filter';
-import type { BulkOperationSummary } from '../schemas/persona-bulk';
+import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../schemas/persona-bulk';
 import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { ValidityStatus } from '../personas/validity';
 
@@ -581,8 +581,125 @@ export const UI_MESSAGES = {
           return 'Изменение срока доступа';
       }
     },
+
+    // Страница «Массовое изменение» (шаг 77).
+    title: 'Массовое изменение',
+    openButton: 'Массовое изменение',
+    whoTitle: 'Кого изменить',
+    whatTitle: 'Что сделать',
+    joinAnd: 'И',
+    joinOr: 'ИЛИ',
+    /** Отрицание в первой строке условий — начало фразы. */
+    firstNegate: { positive: 'Обновить тех, у кого', negative: 'Обновить тех, у кого не' },
+    nextNegate: { positive: 'у кого', negative: 'у кого не' },
+    fields: {
+      accessGroup: 'группа доступа',
+      department: 'подразделение',
+      position: 'должность',
+      validity: 'срок доступа',
+    } satisfies Record<BulkCondition['field'], string>,
+    valuesPlaceholder: 'Выберите значения',
+    withDescendants: 'С вложенными',
+    noPosition: 'Без должности',
+    validityStatus: {
+      active: 'Действует',
+      pending: 'Ещё не начался',
+      expired: 'Истёк',
+    } satisfies Record<ValidityStatus, string>,
+    addCondition: '+ Добавить условие',
+    removeCondition: 'Удалить условие',
+    conditionsLimit: (max: number) => `Условий — не больше ${max}`,
+    /**
+     * Расшифровка условий. «И» связывает сильнее «ИЛИ»; скобки — только вокруг
+     * группы из нескольких условий и только если групп больше одной.
+     */
+    selectionExplanation: (groups: ReadonlyArray<readonly BulkConditionText[]>): string => {
+      const parts = groups.map((group) => {
+        const text = group.map(describeBulkCondition).join(' и ');
+        return groups.length > 1 && group.length > 1 ? `(${text})` : text;
+      });
+      return `Будут выбраны сотрудники, у которых: ${parts.join(' или ')}`;
+    },
+
+    operationLabel: 'Изменить',
+    operations: {
+      accessGroup: 'Сменить группу доступа',
+      department: 'Перевести в подразделение',
+      position: 'Сменить должность',
+      validity: 'Изменить срок доступа',
+      delete: 'Удалить сотрудников',
+    } satisfies Record<BulkOperation['kind'], string>,
+    deleteUnavailable: 'Удаление недоступно: нужно право «Удаление сотрудников»',
+    targetAccessGroup: 'Новая группа доступа',
+    targetDepartment: 'Новое подразделение',
+    targetPosition: 'Новая должность',
+    validFrom: 'Начало доступа',
+    validUntil: 'Окончание доступа',
+    dateModes: { keep: 'Не менять', set: 'Установить', clear: 'Без ограничения' },
+    deleteWarningTitle: 'Сотрудники будут удалены',
+    deleteWarning:
+      'Сотрудники уйдут в удалённые. Их карты, автономера и пин-коды будут отозваны, фото сохранится. ' +
+      'Восстанавливать придётся по одному.',
+
+    previewButton: 'Показать, кого затронет',
+    /** Подсказки к незаполненной фразе — пока она не собрана, запрос не строится вовсе. */
+    conditionValuesMissing: 'Выберите значения в каждом условии',
+    operationTargetMissing: 'Выберите, на что изменить',
+    dateMissing: 'Укажите дату',
+    stalePreview: 'Условия изменились — посмотрите предпросмотр ещё раз',
+    updateTotals: (matched: number, affected: number, unchanged: number) =>
+      `Подходят под условия: ${matched}. Изменятся: ${affected}. Уже с этим значением: ${unchanged}`,
+    deleteTotals: (affected: number, revoked: { cards: number; plates: number; pins: number }) =>
+      `Будут удалены: ${affected}. Будут отозваны карты — ${revoked.cards}, автономера — ${revoked.plates}, ` +
+      `пин-коды — ${revoked.pins}`,
+    conflictsTitle: (count: number) =>
+      `Начало доступа окажется позже окончания у сотрудников: ${count}. Применить нельзя — измените срок или условия`,
+    /** Даты — уже в виде ДД.ММ.ГГГГ. */
+    conflictItem: (fio: string, validFrom: string, validUntil: string) => `${fio}: ${validFrom} — ${validUntil}`,
+    more: (count: number) => `…и ещё ${count}`,
+    nobody: 'Изменять некого',
+    columns: { fio: 'ФИО', department: 'Подразделение', changes: 'Изменения' },
+    applyButton: (count: number) => `Применить к ${count} ${pluralizeEmployeesDative(count)}`,
+    confirmTitle: 'Подтвердите массовое изменение',
+    confirmUpdate: (operation: string, count: number) => `${operation} — сотрудников: ${count}. Продолжить?`,
+    confirmDeleteTitle: 'Удалить сотрудников?',
+    confirmDelete: (count: number) =>
+      `Будут удалены сотрудники: ${count}. Их карты, автономера и пин-коды сразу перестанут открывать двери, ` +
+      'а восстанавливать удалённых придётся по одному. Продолжить?',
+    confirmApply: 'Применить',
+    confirmDeleteButton: 'Удалить',
+    updated: (count: number) => `Изменено сотрудников: ${count}`,
+    deleted: (count: number) => `Удалено сотрудников: ${count}`,
   },
 } as const;
+
+/**
+ * Условие отбора для расшифровки (шаг 77): имена из справочника — в кавычках,
+ * «без должности» и статусы срока — словами, без кавычек.
+ */
+export interface BulkConditionText {
+  field: BulkCondition['field'];
+  negate: boolean;
+  names: readonly string[];
+  withoutPosition?: boolean;
+  statuses?: readonly ValidityStatus[];
+  withDescendants?: boolean;
+}
+
+function describeBulkCondition(condition: BulkConditionText): string {
+  const values = [
+    ...(condition.withoutPosition ? ['без должности'] : []),
+    ...condition.names.map((name) => `«${name}»`),
+    ...(condition.statuses ?? []).map((status) => VALIDITY_SUMMARY_WORDS[status]),
+  ].join(', ');
+  const field = UI_MESSAGES.personaBulk.fields[condition.field];
+  return `${field} — ${condition.negate ? 'не ' : ''}${values}${condition.withDescendants ? ' с вложенными' : ''}`;
+}
+
+/** «Применить к 1 сотруднику», «… к 40 сотрудникам» — дательный падеж. */
+function pluralizeEmployeesDative(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? 'сотруднику' : 'сотрудникам';
+}
 
 const VALIDITY_SUMMARY_WORDS: Record<ValidityStatus, string> = {
   active: 'действует',

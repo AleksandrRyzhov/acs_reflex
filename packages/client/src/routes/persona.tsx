@@ -1,10 +1,11 @@
 import { Alert, Anchor, Button, Center, Loader, Paper, Stack, Title } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, createRoute, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { Link, createRoute, useParams } from '@tanstack/react-router';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
+import { BackToList } from '../components/personas/BackToList';
 import { PersonaDetails } from '../components/personas/card/PersonaDetails';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
 import { PersonaHistoryFeed } from '../components/personas/history/PersonaHistoryFeed';
@@ -12,29 +13,6 @@ import { IdentifiersSection } from '../components/personas/identifiers/Identifie
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
-
-/**
- * «← К списку» — назад по истории, а не переход на /personas: фильтры,
- * поиск и страница списка живут в URL (шаг 60) и так сохраняются. Если
- * карточку открыли по прямой ссылке или в новой вкладке, возвращаться
- * некуда — тогда на список без фильтров.
- */
-function BackToList() {
-  const router = useRouter();
-  const canGoBack = useCanGoBack();
-  const navigate = useNavigate();
-
-  return (
-    <Button
-      variant="subtle"
-      px={0}
-      w="fit-content"
-      onClick={() => (canGoBack ? router.history.back() : void navigate({ to: '/personas' }))}
-    >
-      {UI_MESSAGES.personaIdentifiers.backToList}
-    </Button>
-  );
-}
 
 /**
  * Карточка сотрудника (шаги 69–70): шапка с действиями, сведения, под

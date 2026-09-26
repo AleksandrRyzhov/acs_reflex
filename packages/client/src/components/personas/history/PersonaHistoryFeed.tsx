@@ -1,19 +1,12 @@
 import { Alert, Button, Center, Loader, Spoiler, Stack, Text, Timeline } from '@mantine/core';
-import {
-  PERSONA_HISTORY_DATE_FIELDS,
-  UI_MESSAGES,
-  type PersonaFieldChange,
-  type PersonaHistoryEntry,
-  type PersonaHistoryField,
-} from '@reflex/shared';
+import { UI_MESSAGES, type PersonaFieldChange, type PersonaHistoryEntry } from '@reflex/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { personasApi } from '../../../api/personas';
-import { formatDateOnly, formatDateTime } from '../../../lib/format';
+import { formatDateTime } from '../../../lib/format';
 import { queryKeys } from '../../../lib/query-keys';
+import { formatChange } from './change-format';
 
 const T = UI_MESSAGES.personaHistory;
-
-const DATE_FIELDS: ReadonlySet<PersonaHistoryField> = new Set(PERSONA_HISTORY_DATE_FIELDS);
 
 /**
  * Три строки текста size="sm": 14px × line-height 1.55 ≈ 22px на строку.
@@ -109,8 +102,7 @@ function HistoryEntryBody({ entry }: { entry: PersonaHistoryEntry }) {
 }
 
 function ChangeLine({ change, onlyAfter }: { change: PersonaFieldChange; onlyAfter: boolean }) {
-  const after = formatValue(change.field, change.after);
-  const value = onlyAfter ? after : T.change(formatValue(change.field, change.before), after);
+  const value = formatChange(change, onlyAfter);
 
   const line = (
     // pre-wrap — переносы строк примечания как их ввели.
@@ -132,10 +124,4 @@ function ChangeLine({ change, onlyAfter }: { change: PersonaFieldChange; onlyAft
   }
 
   return line;
-}
-
-/** Даты — разбором строки, не `new Date` (иначе сдвиг на сутки, «Даты без времени» в _PATTERNS.md). */
-function formatValue(field: PersonaHistoryField, value: string | null): string {
-  if (value === null) return UI_MESSAGES.common.emptyValue;
-  return DATE_FIELDS.has(field) ? formatDateOnly(value) : value;
 }

@@ -2,6 +2,11 @@ import {
   encodePersonaFilter,
   type AssignCardDto,
   type AssignPlateDto,
+  type BulkApplyResult,
+  type BulkDeleteDto,
+  type BulkPreview,
+  type BulkPreviewDto,
+  type BulkUpdateDto,
   type PersonaCardInfo,
   type PersonaPhotoInfo,
   type PersonaPlateInfo,
@@ -41,4 +46,9 @@ export const personasApi = {
   clearPin: (id: string) => api.delete<void>(`/personas/${id}/pin`),
   uploadPhoto: (id: string, file: File) => api.upload<PersonaPhotoInfo>(`/personas/${id}/photo`, file),
   removePhoto: (id: string) => api.delete<void>(`/personas/${id}/photo`),
+
+  // Массовые операции (шаги 75–76, страница — шаг 77).
+  bulkPreview: (dto: BulkPreviewDto) => api.post<BulkPreview>('/personas/bulk/preview', dto),
+  bulkUpdate: (dto: BulkUpdateDto) => api.post<BulkApplyResult>('/personas/bulk/update', dto),
+  bulkDelete: (dto: BulkDeleteDto) => api.post<BulkApplyResult>('/personas/bulk/delete', dto),
 };
