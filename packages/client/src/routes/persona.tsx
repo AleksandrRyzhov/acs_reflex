@@ -46,9 +46,15 @@ function PersonaPage() {
 
       {notFound && (
         <Alert color="yellow" title={UI_MESSAGES.personaIdentifiers.notFound}>
-          <Anchor component={Link} to="/personas">
-            {UI_MESSAGES.personas.title}
-          </Anchor>
+          <Stack gap={4}>
+            <Anchor component={Link} to="/personas">
+              {UI_MESSAGES.personas.title}
+            </Anchor>
+            {/* Сюда ведут ссылки журнала на удалённых (шаг 70) — искать их в корзине (шаг 78). */}
+            <Anchor component={Link} to="/personas/deleted">
+              {UI_MESSAGES.personaTrash.title}
+            </Anchor>
+          </Stack>
         </Alert>
       )}
 

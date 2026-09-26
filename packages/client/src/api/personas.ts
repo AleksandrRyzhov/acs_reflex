@@ -7,6 +7,10 @@ import {
   type BulkPreview,
   type BulkPreviewDto,
   type BulkUpdateDto,
+  type DeletedPersonaListQueryDto,
+  type DeletedPersonaPage,
+  type PersonaRestoreResult,
+  type RestorePersonaDto,
   type PersonaCardInfo,
   type PersonaPhotoInfo,
   type PersonaPlateInfo,
@@ -32,6 +36,10 @@ export const personasApi = {
   create: (dto: SavePersonaDto) => api.post<PersonaDetail>('/personas', dto),
   update: (id: string, dto: SavePersonaDto) => api.put<PersonaDetail>(`/personas/${id}`, dto),
   remove: (id: string) => api.delete<void>(`/personas/${id}`),
+  // Корзина удалённых и восстановление (шаг 78).
+  listDeleted: (params: Partial<DeletedPersonaListQueryDto>) =>
+    api.get<DeletedPersonaPage>('/personas/deleted', { query: params }),
+  restore: (id: string, dto: RestorePersonaDto) => api.post<PersonaRestoreResult>(`/personas/${id}/restore`, dto),
   // История изменений (шаг 71, лента — шаг 74).
   history: (id: string, cursor?: string) =>
     api.get<PersonaHistoryPage>(`/personas/${id}/history`, { query: { cursor } }),

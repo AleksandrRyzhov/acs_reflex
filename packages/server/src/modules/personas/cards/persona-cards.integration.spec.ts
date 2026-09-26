@@ -17,6 +17,7 @@ import { PasswordService } from '../../auth/password.service';
 import { DepartmentsRepository } from '../../departments/departments.repository';
 import { PositionsRepository } from '../../positions/positions.repository';
 import { PersonaFilterService } from '../persona-filter.service';
+import { PersonaHistoryRepository } from '../history/persona-history.repository';
 import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { PersonaLabelsLoader } from '../history/persona-labels';
 import { PersonasRepository } from '../personas.repository';
@@ -72,6 +73,7 @@ describe('Карты доступа — правила целостности', 
       new PersonaPinsRepository(),
       new AuditWriter(),
       new PersonaHistoryWriter(),
+      new PersonaHistoryRepository(),
       new PersonaLabelsLoader(departments, new PositionsRepository(), new AccessGroupsRepository()),
       domainEvents,
       outbox,

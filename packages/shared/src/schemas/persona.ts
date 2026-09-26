@@ -139,6 +139,25 @@ export const personaSortSchema = z.enum([
 export type PersonaSort = z.infer<typeof personaSortSchema>;
 
 /**
+ * Поиск и страница — общие для списка (шаг 59) и корзины (шаг 78):
+ * одно правило на оба экрана, иначе они разойдутся.
+ */
+const personaPageQueryShape = {
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((value) => value || undefined),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
+    .default(50),
+};
+
+/**
  * Query-параметры `GET /personas` (шаг 59) плюс плоские параметры фильтра
  * (`dep`, `depSub`, `pos`, `grp`, `val` — шаг 63), собранные в `filter`.
  * `q` ищет и по части номера карты (шаг 65), если состоит только из цифр,
@@ -146,18 +165,7 @@ export type PersonaSort = z.infer<typeof personaSortSchema>;
  */
 export const personaListQuerySchema = z
   .object({
-    q: z
-      .string()
-      .trim()
-      .max(100)
-      .optional()
-      .transform((value) => value || undefined),
-    page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce
-      .number()
-      .int()
-      .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
-      .default(50),
+    ...personaPageQueryShape,
     sort: personaSortSchema.default('fio'),
     order: z.enum(['asc', 'desc']).default('asc'),
     ...personaFilterQueryShape,
@@ -197,4 +205,42 @@ export interface PersonaListPage {
   total: number;
   page: number;
   pageSize: number;
+}
+
+/** Query-параметры `GET /personas/deleted` (шаг 78): поиск и страница — как в списке, без фильтра и сортировки. */
+export const deletedPersonaListQuerySchema = z.object(personaPageQueryShape);
+
+export type DeletedPersonaListQueryDto = z.infer<typeof deletedPersonaListQuerySchema>;
+
+/** Строка корзины удалённых сотрудников. */
+export interface DeletedPersonaItem {
+  id: string;
+  fio: string;
+  personnelNumber: string | null;
+  department: { id: string; name: string };
+  position: { id: string; name: string } | null;
+  accessGroup: { id: string; name: string };
+  deletedAt: string;
+  /** Кто удалил — снимок из истории; null — удалён до появления истории (шаг 71). */
+  deletedBy: string | null;
+}
+
+export interface DeletedPersonaPage {
+  items: DeletedPersonaItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export const restorePersonaSchema = z.object({
+  /** Повтор после persona.fioExists — «да, это другой человек». */
+  confirmDuplicateFio: z.boolean().optional(),
+});
+
+export type RestorePersonaDto = z.infer<typeof restorePersonaSchema>;
+
+export interface PersonaRestoreResult {
+  persona: PersonaDetail;
+  /** Номер оказался занят и очищен: кем занят. null — номер на месте (или его не было). */
+  clearedPersonnelNumber: { number: string; ownerId: string; ownerFio: string } | null;
 }

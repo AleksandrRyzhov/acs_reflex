@@ -56,8 +56,10 @@ export interface BulkPersonaUpdate {
  * персоны фильтруются только в репозитории»).
  *
  * Каждый метод чтения фильтрует `deletedAt: null`, если в названии явно
- * не сказано иное (`existsIncludingDeleted`, шаг 71; остальные исключения
- * появятся на шаге 78 — восстановление и просмотр корзины).
+ * не сказано иное. Исключения — намеренные, и каждое названо в имени:
+ * `existsIncludingDeleted` (история удалённого, шаг 71) и методы корзины
+ * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
+ * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
  *
  * `searchName` вычисляется здесь, в `create`/`update`, из полей имени —
  * снаружи он не принимается и не отдаётся (нормализация — normalizePersonaName
@@ -258,6 +260,61 @@ export class PersonasRepository {
 
   async count(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<number> {
     return db.persona.count({ where: { ...where, deletedAt: null } });
+  }
+
+  /**
+   * Страница корзины (шаг 78) — только удалённые: сначала недавно удалённые,
+   * `id` — уникальный хвост, чтобы строки с равным `deletedAt` не менялись местами.
+   */
+  async findDeletedPage(
+    db: PrismaLike,
+    params: { where: Prisma.PersonaWhereInput; skip: number; take: number },
+  ): Promise<PersonaWithReferences[]> {
+    return db.persona.findMany({
+      where: { ...params.where, deletedAt: { not: null } },
+      orderBy: [{ deletedAt: 'desc' }, { id: 'asc' }],
+      skip: params.skip,
+      take: params.take,
+      include: referenceInclude,
+    });
+  }
+
+  async countDeleted(db: PrismaLike, where: Prisma.PersonaWhereInput): Promise<number> {
+    return db.persona.count({ where: { ...where, deletedAt: { not: null } } });
+  }
+
+  /** Удалённый сотрудник; `null` — строки нет или сотрудник не удалён. */
+  async findDeletedById(db: PrismaLike, id: string): Promise<PersonaWithReferences | null> {
+    return db.persona.findFirst({
+      where: { id, deletedAt: { not: null } },
+      include: referenceInclude,
+    });
+  }
+
+  /**
+   * Как `lockById`, но для удалённого: `false` — сотрудник уже не удалён
+   * (его только что восстановил другой оператор) или его нет. Второе
+   * параллельное восстановление ждёт на блокировке и после коммита первого
+   * видит `deleted_at IS NULL` — строка под условие больше не подходит.
+   */
+  async lockDeletedById(db: PrismaLike, id: string): Promise<boolean> {
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM personas WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE
+    `;
+    return rows.length > 0;
+  }
+
+  /** Вернуть удалённого (шаг 78); `clearPersonnelNumber` — номер заняли, пока сотрудник был удалён. */
+  async restore(
+    db: PrismaLike,
+    id: string,
+    options: { clearPersonnelNumber: boolean },
+  ): Promise<PersonaWithReferences> {
+    return db.persona.update({
+      where: { id, deletedAt: { not: null } },
+      data: { deletedAt: null, ...(options.clearPersonnelNumber ? { personnelNumber: null } : {}) },
+      include: referenceInclude,
+    });
   }
 
   /** Число активных сотрудников по подразделению — только прямые, без учёта поддерева. */

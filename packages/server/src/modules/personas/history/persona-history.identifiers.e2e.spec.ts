@@ -16,10 +16,9 @@ import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../photo/ph
 
 /**
  * Типы, которые сценарий «каждое событие сопровождается записью истории» не
- * покрывает: массовые события (изменение и удаление) — одно на всех (шаг 76),
- * восстановления ещё нет — шаг 78 допишет его в сценарий и уберёт отсюда.
+ * покрывает: массовые события (изменение и удаление) — одно на всех (шаг 76).
  */
-const NOT_IN_SCENARIO = new Set(['persona.bulkUpdated', 'persona.bulkDeleted', 'persona.restored']);
+const NOT_IN_SCENARIO = new Set(['persona.bulkUpdated', 'persona.bulkDeleted']);
 
 const PERSONA_EVENT_TYPES = Object.keys(EVENT_CATALOG).filter(
   (type) => type.startsWith('persona.') && !NOT_IN_SCENARIO.has(type),
@@ -147,6 +146,8 @@ describe('История для идентификаторов (e2e, шаг 73)'
     expect((await admin.put(`/personas/${id}`, payload('Сценариев', { phone: '+79990000073' }))).status).toBe(200);
 
     await deletePersona(id);
+    // Восстановление (шаг 78) — тоже событие с записью истории.
+    expect((await admin.post(`/personas/${id}/restore`, {})).status).toBe(200);
 
     const { events, history } = await countsByType(id);
     expect(history).toEqual(events);

@@ -1,4 +1,4 @@
-import type { PersonaListQueryDto } from '@reflex/shared';
+import type { DeletedPersonaListQueryDto, PersonaListQueryDto } from '@reflex/shared';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
 type PersonaListParams = Partial<PersonaListQueryDto>;
@@ -48,5 +48,7 @@ export const queryKeys = {
     departmentCounts: ['personas', 'departmentCounts'] as const,
     // Под 'personas': SSE persona.* инвалидирует personas.all и заодно ленту (шаг 74).
     history: (id: string) => ['personas', 'history', id] as const,
+    // Под 'personas': SSE persona.* (в том числе restored/deleted) обновит корзину сама (шаг 78).
+    deleted: (params: Partial<DeletedPersonaListQueryDto>) => ['personas', 'deleted', params] as const,
   },
 } as const;

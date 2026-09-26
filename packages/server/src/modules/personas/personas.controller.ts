@@ -1,13 +1,19 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
+  deletedPersonaListQuerySchema,
   entityIdSchema,
   personaListQuerySchema,
+  restorePersonaSchema,
   savePersonaSchema,
+  type DeletedPersonaListQueryDto,
+  type DeletedPersonaPage,
   type PersonaDepartmentCounts,
   type PersonaDetail,
   type PersonaListPage,
   type PersonaListQueryDto,
   type PersonaReference,
+  type PersonaRestoreResult,
+  type RestorePersonaDto,
   type SavePersonaDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -43,6 +49,19 @@ export class PersonasController {
   @RequirePermissions('personas.view')
   departmentCounts(): Promise<PersonaDepartmentCounts> {
     return this.personas.departmentCounts();
+  }
+
+  /**
+   * Корзина (шаг 78) — под правом просмотра: то же самое видно в журнале событий.
+   * Выше `:id` по той же причине, что и `reference`.
+   */
+  @Get('deleted')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.view')
+  listDeleted(
+    @Query(new ZodValidationPipe(deletedPersonaListQuerySchema)) query: DeletedPersonaListQueryDto,
+  ): Promise<DeletedPersonaPage> {
+    return this.personas.listDeleted(query);
   }
 
   @Get(':id')
@@ -82,5 +101,18 @@ export class PersonasController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.personas.remove(id, request.user);
+  }
+
+  /** Под правом удаления: кто вправе убрать сотрудника, тот вправе и вернуть (шаг 78). */
+  @Post(':id/restore')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('personas.delete')
+  @HttpCode(HttpStatus.OK)
+  restore(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(restorePersonaSchema)) dto: RestorePersonaDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<PersonaRestoreResult> {
+    return this.personas.restore(id, dto, request.user);
   }
 }

@@ -177,6 +177,10 @@ function PersonasPage() {
         title={UI_MESSAGES.personas.title}
         actions={
           <Group gap="sm">
+            {/* Корзина (шаг 78) — под тем же правом, что и сам список: страница уже за ним. */}
+            <Button variant="default" onClick={() => void navigate({ to: '/personas/deleted' })}>
+              {UI_MESSAGES.personaTrash.openButton}
+            </Button>
             <GatedButton permission="personas.bulk" variant="default" onClick={() => void navigate({ to: '/personas/bulk' })}>
               {UI_MESSAGES.personaBulk.openButton}
             </GatedButton>

@@ -20,6 +20,7 @@ import { AuditWriter } from '../../audit/audit.writer';
 import { DepartmentsRepository } from '../../departments/departments.repository';
 import { PositionsRepository } from '../../positions/positions.repository';
 import { PersonaCardsRepository } from '../cards/persona-cards.repository';
+import { PersonaHistoryRepository } from '../history/persona-history.repository';
 import { PersonaHistoryWriter } from '../history/persona-history.writer';
 import { PersonaLabelsLoader } from '../history/persona-labels';
 import { PersonaFilterService } from '../persona-filter.service';
@@ -82,6 +83,7 @@ describe('Массовые операции: отбор и предпросмо�
       new PersonaPinsRepository(),
       new AuditWriter(),
       new PersonaHistoryWriter(),
+      new PersonaHistoryRepository(),
       labels,
       new DomainEventsService(),
       outbox,

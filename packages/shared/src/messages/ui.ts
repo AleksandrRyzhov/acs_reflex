@@ -671,6 +671,33 @@ export const UI_MESSAGES = {
     updated: (count: number) => `Изменено сотрудников: ${count}`,
     deleted: (count: number) => `Удалено сотрудников: ${count}`,
   },
+
+  /** Удалённые сотрудники — просмотр и восстановление (шаг 78). */
+  personaTrash: {
+    title: 'Удалённые сотрудники',
+    openButton: 'Удалённые',
+    searchPlaceholder: 'ФИО или табельный номер',
+    empty: 'Удалённых сотрудников нет',
+    emptySearch: 'Никого не найдено',
+    columnFio: 'ФИО',
+    columnPersonnelNumber: 'Таб. номер',
+    columnDepartment: 'Подразделение',
+    columnDeletedAt: 'Удалён',
+    columnDeletedBy: 'Кто удалил',
+    restore: 'Восстановить',
+    history: 'История',
+    historyTitle: (fio: string) => `История: ${fio}`,
+    confirmTitle: 'Восстановить сотрудника?',
+    confirmMessage:
+      'Сотрудник вернётся в список. Карты, автономера и пин-код были отозваны при удалении — ' +
+      'их нужно выдать заново. Фото сохранилось',
+    confirmButton: 'Восстановить',
+    duplicateConfirm: 'Это другой человек, восстановить',
+    restored: 'Сотрудник восстановлен',
+    // ФИО — только в именительном падеже: «уже у {fio}» дало бы «уже у Петров Пётр».
+    personnelNumberCleared: (number: string, ownerFio: string) =>
+      `Табельный номер ${number} уже занят — владелец: ${ownerFio}. У восстановленного сотрудника он очищен`,
+  },
 } as const;
 
 /**

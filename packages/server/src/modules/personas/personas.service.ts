@@ -2,21 +2,22 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
-  normalizeCardNumber,
   normalizePersonaName,
-  normalizePlateNumber,
-  normalizeSearchText,
   personaFullName,
+  type DeletedPersonaListQueryDto,
+  type DeletedPersonaPage,
   type PersonaDepartmentCounts,
   type PersonaDetail,
   type PersonaListPage,
   type PersonaListQueryDto,
   type PersonaReference,
+  type PersonaRestoreResult,
   type PersonaSort,
+  type RestorePersonaDto,
   type SavePersonaDto,
 } from '@reflex/shared';
 import type { Prisma, User } from '../../../generated/prisma/client';
-import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
+import { isForeignKeyViolation, isUniqueViolation, violatedConstraint } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
@@ -28,14 +29,19 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { PositionsRepository } from '../positions/positions.repository';
 import { PersonaCardsRepository } from './cards/persona-cards.repository';
 import { diffPersona } from './history/persona-diff';
+import { PersonaHistoryRepository } from './history/persona-history.repository';
 import { PersonaHistoryWriter } from './history/persona-history.writer';
 import { PersonaLabelsLoader } from './history/persona-labels';
 import { personaState, stateFromDto } from './history/persona-state';
 import { PersonaFilterService } from './persona-filter.service';
+import { buildSearchWhere } from './persona-search.where';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
 import { photoThumbUrl, toPersonaPhotoInfo } from './photo/photo-info';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
+
+/** Частичный уникальный индекс табельного номера среди неудалённых (шаг 57). */
+const PERSONNEL_NUMBER_INDEX = 'personas_personnel_number_active_key';
 
 @Injectable()
 export class PersonasService {
@@ -51,6 +57,7 @@ export class PersonasService {
     private readonly pins: PersonaPinsRepository,
     private readonly audit: AuditWriter,
     private readonly history: PersonaHistoryWriter,
+    private readonly historyReader: PersonaHistoryRepository,
     private readonly labels: PersonaLabelsLoader,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -104,6 +111,41 @@ export class PersonasService {
 
     return {
       items: rows.map(toListItem),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  /**
+   * Корзина удалённых (шаг 78): тот же поиск, что в списке. «Кто удалил» —
+   * одним запросом к истории на всю страницу, после неё: нужны id страницы.
+   */
+  async listDeleted(query: DeletedPersonaListQueryDto): Promise<DeletedPersonaPage> {
+    const where = buildSearchWhere(query.q);
+    const skip = (query.page - 1) * query.pageSize;
+
+    const [rows, total] = await Promise.all([
+      this.repository.findDeletedPage(this.prisma, { where, skip, take: query.pageSize }),
+      this.repository.countDeleted(this.prisma, where),
+    ]);
+    const deletedBy = await this.historyReader.findLatestDeletions(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+
+    return {
+      items: rows.map((persona) => ({
+        id: persona.id,
+        fio: personaFullName(persona),
+        personnelNumber: persona.personnelNumber,
+        department: persona.department,
+        position: persona.position,
+        accessGroup: persona.accessGroup,
+        // В выборке только удалённые — deletedAt заполнен всегда.
+        deletedAt: persona.deletedAt!.toISOString(),
+        deletedBy: deletedBy.get(persona.id) ?? null,
+      })),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -275,6 +317,84 @@ export class PersonasService {
     });
   }
 
+  /**
+   * Восстановление из корзины (шаг 78). Пропуска не возвращаются: карт,
+   * номеров и пина у удалённого нет — их отозвали при удалении. Фото
+   * осталось. Подразделение и группа доступа существуют всегда (их удаление
+   * запрещено, пока на них ссылается хоть кто-то, в том числе удалённый),
+   * должность могла обнулиться — это нормально.
+   *
+   * Табельный номер могли выдать другому, пока сотрудник был удалён:
+   * тогда он восстанавливается без номера, а ответ говорит, у кого номер
+   * (решение владельца продукта — отказ завёл бы в тупик: удалённого нельзя
+   * отредактировать).
+   */
+  async restore(id: string, dto: RestorePersonaDto, actor: User): Promise<PersonaRestoreResult> {
+    // Нет — значит сотрудника не существует или он не удалён: восстанавливать нечего.
+    const deleted = await this.repository.findDeletedById(this.prisma, id);
+    if (!deleted) throw new AppException('common.notFound');
+
+    // Как при создании: удалённого могли «вернуть» вручную, заведя заново.
+    if (!dto.confirmDuplicateFio) {
+      await this.assertNoDuplicateFio(deleted.searchName);
+    }
+
+    try {
+      return await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Второе параллельное восстановление ждёт здесь и после коммита первого
+        // получает false: сотрудник уже не удалён.
+        if (!(await this.repository.lockDeletedById(tx, id))) throw new AppException('common.notFound');
+
+        const number = deleted.personnelNumber;
+        const owner = number !== null ? await this.repository.findActiveByPersonnelNumber(tx, number) : null;
+
+        const persona = await this.repository.restore(tx, id, { clearPersonnelNumber: owner !== null });
+        const fio = personaFullName(persona);
+
+        await this.audit.write(tx, {
+          type: 'persona.restored',
+          actor,
+          target: { persona: { id, fio } },
+          params: { fio },
+        });
+        await this.history.write(tx, {
+          personaId: id,
+          type: 'persona.restored',
+          actor,
+          changes: owner !== null ? [{ field: 'personnelNumber', before: number, after: null }] : [],
+        });
+
+        return {
+          result: {
+            persona: toPersonaDetail(persona),
+            clearedPersonnelNumber:
+              owner !== null && number !== null
+                ? { number, ownerId: owner.id, ownerFio: personaFullName(owner) }
+                : null,
+          },
+        };
+      });
+    } catch (error) {
+      // Номер заняли между проверкой и коммитом. Повторное восстановление
+      // увидит владельца и очистит номер — поэтому 409 с его id, а не 500.
+      if (
+        isUniqueViolation(error) &&
+        violatedConstraint(error) === PERSONNEL_NUMBER_INDEX &&
+        deleted.personnelNumber !== null
+      ) {
+        const owner = await this.repository.findActiveByPersonnelNumber(this.prisma, deleted.personnelNumber);
+        if (owner) {
+          throw new AppException(
+            'persona.personnelNumberTaken',
+            { personnelNumber: deleted.personnelNumber, fio: personaFullName(owner), personaId: owner.id },
+            { cause: error },
+          );
+        }
+      }
+      throw error;
+    }
+  }
+
   /** Проверка однофамильцев — предупреждение, а не инвариант: гонка здесь не важна, идёт до транзакции. */
   private async assertNoDuplicateFio(searchName: string, excludeId?: string): Promise<void> {
     const duplicates = await this.repository.findActiveByName(this.prisma, searchName, excludeId);
@@ -351,56 +471,6 @@ export class PersonasService {
       throw error;
     }
   }
-}
-
-/**
- * Условие поиска (шаг 59): сотрудник попадает в выдачу, если совпадает
- * ФИО (каждое слово `q` входит в `searchName`) ИЛИ табельный номер
- * содержит `q` целиком. Фильтр (шаг 63) сюда не входит — он строится
- * только PersonaFilterService и объединяется с поиском в `list`.
- *
- * `%`/`_` — спецсимволы Prisma `contains` (транслируется в `LIKE`),
- * экранируем их сами, иначе `q = '%'` находил бы любую непустую строку
- * вместо буквального символа (задание шага, «проверь тестом»).
- */
-function buildSearchWhere(q: string | undefined): Prisma.PersonaWhereInput {
-  if (!q) return {};
-
-  const words = normalizeSearchText(q)
-    .split(' ')
-    .filter(Boolean)
-    .map(escapeLike);
-  const nameMatch: Prisma.PersonaWhereInput =
-    words.length > 0 ? { AND: words.map((word) => ({ searchName: { contains: word } })) } : {};
-
-  const matches: Prisma.PersonaWhereInput[] = [
-    nameMatch,
-    { personnelNumber: { contains: escapeLike(q), mode: 'insensitive' } },
-  ];
-
-  // Часть номера карты (шаг 65) — только когда `q` без пробелов состоит
-  // из цифр: номер карты других символов не содержит. Цифры не спецсимволы
-  // LIKE — экранировать нечего.
-  const digits = normalizeCardNumber(q);
-  if (/^\d+$/.test(digits)) {
-    matches.push({ cards: { some: { number: { contains: digits } } } });
-  }
-
-  // Часть автономера (шаг 66) — в нормальной форме, поэтому кириллица
-  // находит номер, введённый латиницей, и наоборот. Условие — только если
-  // `q` вообще нормализуется как номер (≥ 3 символов, буквы из таблицы):
-  // «Иванов» номером не станет, и лишнего подзапроса не будет. Нормальная форма —
-  // только [A-Z0-9], экранировать для LIKE нечего.
-  const plate = normalizePlateNumber(q);
-  if (plate !== null) {
-    matches.push({ plates: { some: { number: { contains: plate } } } });
-  }
-
-  return { OR: matches };
-}
-
-function escapeLike(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 }
 
 /**
