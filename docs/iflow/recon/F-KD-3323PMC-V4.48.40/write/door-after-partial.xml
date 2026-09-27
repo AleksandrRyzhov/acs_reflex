@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DoorParam version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<doorName></doorName>
+<magneticType>alwaysClose</magneticType>
+<openButtonType>alwaysClose</openButtonType>
+<openDuration>4</openDuration>
+<disabledOpenDuration>5</disabledOpenDuration>
+<magneticAlarmTimeout>30</magneticAlarmTimeout>
+<enableDoorLock>true</enableDoorLock>
+<enableLeaderCard>false</enableLeaderCard>
+<leaderCardMode>disable</leaderCardMode>
+<leaderCardOpenDuration>10</leaderCardOpenDuration>
+<stressPassword></stressPassword>
+<superPassword></superPassword>
+<Leader>
+<effectiveTimeEnabled>false</effectiveTimeEnabled>
+</Leader>
+<doorNotClosedAlarmEnabled>false</doorNotClosedAlarmEnabled>
+<doorNotClosedAlarmText></doorNotClosedAlarmText>
+</DoorParam>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SecurityCap version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<supportUserNums>1</supportUserNums>
+<userBondIpNums>1</userBondIpNums>
+<userBondMacNums>1</userBondMacNums>
+<isSupCertificate>false</isSupCertificate>
+<issupIllegalLoginLock>false</issupIllegalLoginLock>
+<isSupportOnlineUser>false</isSupportOnlineUser>
+<isSupportAnonymous>false</isSupportAnonymous>
+<isSupportStreamEncryption>false</isSupportStreamEncryption>
+<securityVersion opt="1,2">1</securityVersion>
+<keyIterateNum>100</keyIterateNum>
+<isSupportUserCheck>true</isSupportUserCheck>
+<isSupportGUIDFileDataExport>false</isSupportGUIDFileDataExport>
+<isSupportSecurityQuestionConfig>true</isSupportSecurityQuestionConfig>
+<isSupportGetOnlineUserListSC>false</isSupportGetOnlineUserListSC>
+<SecurityLimits>
+<LoginPasswordLenLimit min="8" max="16"/>
+<SecurityAnswerLenLimit min="1" max="128"/>
+</SecurityLimits>
+<RSAKeyLength opt="512,1024,2048">2048</RSAKeyLength>
+<isSupportONVIFUserManagement>false</isSupportONVIFUserManagement>
+<WebCertificateCap>
+<CertificateType  opt="basic"/>
+</WebCertificateCap>
+<isSupportConfigFileImport>true</isSupportConfigFileImport>
+<isSupportConfigFileExport>true</isSupportConfigFileExport>
+<cfgFileSecretKeyLenLimit min="1" max="32">32</cfgFileSecretKeyLenLimit>
+<isIrreversible>true</isIrreversible>
+<salt>a08c136e57816e5cd936d1414924ff3113b404b96801578e5e2d2311f504dfc0</salt>
+<isSupportDeviceCertificatesManagement>true</isSupportDeviceCertificatesManagement>
+<isSupportSecurityEmail>true</isSupportSecurityEmail>
+<DoubleVerificationCap>
+<isSupportUsersConfig>true</isSupportUsersConfig>
+<isSupportFactoryReset>true</isSupportFactoryReset>
+</DoubleVerificationCap>
+<isSupportEncryptCertificate>true</isSupportEncryptCertificate>
+<isSupportCertificateCustomID>true</isSupportCertificateCustomID>
+<isSupportPasswordProtection>true</isSupportPasswordProtection>
+</SecurityCap>

@@ -1,0 +1,23 @@
+<DoorParam version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<doorNo min="1" max="1"/>
+<doorName min="0" max="32"/>
+<magneticType opt="alwaysClose,alwaysOpen"/>
+<openButtonType opt="alwaysClose,alwaysOpen"/>
+<openDuration min="1" max="255"/>
+<disabledOpenDuration min="1" max="255"/>
+<magneticAlarmTimeout min="0" max="255"/>
+<enableDoorLock opt="true,false"/>
+<enableLeaderCard opt="true,false"/>
+<leaderCardMode opt="disable,alwaysOpen,authorize"/>
+<leaderCardOpenDuration min="1" max="1440"/>
+<stressPassword min="0" max="8"/>
+<superPassword min="0" max="8"/>
+<Leader>
+<effectiveTimeEnabled opt="true,false"/>
+<dayBeginTime>00:00:00~24:00:00</dayBeginTime>
+<beginEffectiveTime>00:00:00~24:00:00</beginEffectiveTime>
+<endEffectiveTime>00:00:00~24:00:00</endEffectiveTime>
+</Leader>
+<doorNotClosedAlarmEnabled opt="true,false"/>
+<doorNotClosedAlarmText min="0" max="32"/>
+</DoorParam>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DeployInfo version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<DeployList size="5">
+<Content>
+<deployNo min="1" max="6"/>
+<deployType opt="0,1,2"/>
+<ipAddr min="7" max="15"/>
+</Content>
+</DeployList>
+</DeployInfo>

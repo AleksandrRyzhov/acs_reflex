@@ -1,0 +1,18 @@
+{
+  "ClearPlansCfg": {
+    "ClearFlags": {
+      "doorStatusWeekPlan": "true,false",
+      "cardReaderWeekPlan": "true,false",
+      "userRightWeekPlan": "true,false",
+      "doorStatusHolidayPlan": "true,false",
+      "cardReaderHolidayPlan": "true,false",
+      "userRightHolidayPlan": "true,false",
+      "doorStatusHolidayGroup": "true,false",
+      "cardReaderHolidayGroup": "true,false",
+      "userRightHolidayGroup": "true,false",
+      "doorStatusTemplate": "true,false",
+      "cardReaderTemplate": "true,false",
+      "userRightTemplate": "true,false"
+    }
+  }
+}

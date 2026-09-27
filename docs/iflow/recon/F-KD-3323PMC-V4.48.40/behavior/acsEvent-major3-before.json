@@ -1,0 +1,221 @@
+{
+  "AcsEvent": {
+    "searchID": "recon-1790543875614",
+    "totalMatches": 482,
+    "responseStatusStrg": "MORE",
+    "numOfMatches": 30,
+    "InfoList": [
+      {
+        "major": 3,
+        "minor": 1024,
+        "time": "2026-08-17T19:15:46+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "doorNo": 1,
+        "serialNo": 1061
+      },
+      {
+        "major": 3,
+        "minor": 112,
+        "time": "2026-08-17T19:15:37+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 1060
+      },
+      {
+        "major": 3,
+        "minor": 1028,
+        "time": "2026-08-08T17:59:48+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 1009
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T02:13:18+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 985
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T02:12:27+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 984
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T02:07:24+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 983
+      },
+      {
+        "major": 3,
+        "minor": 112,
+        "time": "2026-07-30T02:05:38+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 982
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T02:03:24+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 981
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T02:03:23+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 980
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:48:36+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 979
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:36:06+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 978
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:19:51+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 977
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:19:51+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 976
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:09:18+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 975
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:09:17+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 974
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:09:16+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 973
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:09:15+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 972
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:08:17+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 971
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:08:16+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 970
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:08:01+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 969
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:08:01+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 968
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:07:34+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 967
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:07:34+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 966
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:07:30+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 965
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:07:30+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 964
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T01:07:24+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 963
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T01:07:16+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 962
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T00:59:58+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 961
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-07-30T00:59:57+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 960
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-30T00:54:52+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 959
+      }
+    ]
+  }
+}

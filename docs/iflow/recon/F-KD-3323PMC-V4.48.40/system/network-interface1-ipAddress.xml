@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IPAddress version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<ipVersion>v4</ipVersion>
+<addressingType>static</addressingType>
+<ipAddress>192.168.0.125</ipAddress>
+<subnetMask>255.255.255.0</subnetMask>
+<DefaultGateway>
+<ipAddress>192.168.0.1</ipAddress>
+</DefaultGateway>
+<PrimaryDNS>
+<ipAddress>8.8.8.8</ipAddress>
+</PrimaryDNS>
+<SecondaryDNS>
+<ipAddress>8.8.4.4</ipAddress>
+</SecondaryDNS>
+<DNSEnable>false</DNSEnable>
+</IPAddress>

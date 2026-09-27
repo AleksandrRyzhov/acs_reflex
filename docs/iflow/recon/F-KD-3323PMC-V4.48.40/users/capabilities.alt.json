@@ -1,0 +1,184 @@
+{
+  "UserInfo": {
+    "supportFunction": {
+      "@opt": "post,delete,put,get,setUp,batchPut"
+    },
+    "UserInfoSearchCond": {
+      "maxResults": {
+        "@min": 1,
+        "@max": 30
+      },
+      "EmployeeNoList": {
+        "maxSize": 30,
+        "employeeNo": {
+          "@min": 1,
+          "@max": 32
+        }
+      },
+      "fuzzySearch": {
+        "@min": 0,
+        "@max": 128
+      },
+      "isSupportNumOfFace": true,
+      "isSupportNumOfCard": true,
+      "groupIdList": {
+        "@size": 1,
+        "@min": 1,
+        "@max": 128
+      },
+      "hasFace": {
+        "@opt": [
+          true,
+          false
+        ]
+      },
+      "hasCard": {
+        "@opt": [
+          true,
+          false
+        ]
+      }
+    },
+    "UserInfoDelCond": {
+      "EmployeeNoList": {
+        "maxSize": 30,
+        "employeeNo": {
+          "@min": 1,
+          "@max": 32
+        }
+      },
+      "loginPassword": {
+        "@min": 8,
+        "@max": 16
+      }
+    },
+    "UserInfoBatchPutCond": {
+      "maxUserNum": 16
+    },
+    "employeeNo": {
+      "@min": 1,
+      "@max": 32
+    },
+    "name": {
+      "@min": 0,
+      "@max": 128
+    },
+    "userType": {
+      "@opt": "normal,visitor,blackList,custom1,custom2,custom3,custom4,custom5"
+    },
+    "onlyVerify": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "Valid": {
+      "enable": "true,false",
+      "beginTime": {
+        "@min": 1,
+        "@max": 32
+      },
+      "endTime": {
+        "@min": 1,
+        "@max": 32
+      },
+      "timeRangeBegin": "2000-01-01T00:00:00",
+      "timeRangeEnd": "2037-12-31T23:59:59",
+      "timeType": {
+        "@opt": "local"
+      }
+    },
+    "maxBelongGroup": 4,
+    "belongGroup": {
+      "@min": 1,
+      "@max": 32
+    },
+    "doorRight": {
+      "@min": 1,
+      "@max": 1
+    },
+    "RightPlan": {
+      "maxSize": 1,
+      "doorNo": {
+        "@min": 1,
+        "@max": 1
+      },
+      "maxPlanTemplate": 4,
+      "planTemplateNo": {
+        "@min": 1,
+        "@max": 1024
+      }
+    },
+    "maxOpenDoorTime": {
+      "@min": 0,
+      "@max": 1000
+    },
+    "openDoorTime": {
+      "@min": 0,
+      "@max": 255
+    },
+    "isSupportModifyOpenDoorTime": true,
+    "roomNumber": {
+      "@min": 0,
+      "@max": 9999
+    },
+    "floorNumber": {
+      "@min": 0,
+      "@max": 999
+    },
+    "localUIRight": "true,false",
+    "linkageUserID": {
+      "@opt": [
+        1,
+        2
+      ]
+    },
+    "userVerifyMode": {
+      "@opt": "cardAndPw,card,faceAndPw,faceAndCard,face,cardOrfaceOrPw,cardOrFace,faceOrPw"
+    },
+    "purePwdVerifyEnable": true,
+    "gender": {
+      "@opt": "male,female,unknown"
+    },
+    "dynamicCode": {
+      "@min": 4,
+      "@max": 8
+    },
+    "callNumbers": {
+      "maxSize": 10,
+      "@min": 7,
+      "@max": 15
+    },
+    "floorNumbers": {
+      "maxSize": 10,
+      "@min": 0,
+      "@max": 999
+    },
+    "closeDelayEnabled": "true,false",
+    "password": {
+      "@min": 4,
+      "@max": 8
+    },
+    "localPassword": {
+      "@min": 4,
+      "@max": 8
+    },
+    "maxRecordNum": 1500,
+    "maxRecordNumByLocalAttendance": 1500,
+    "PersonInfoExtends": {
+      "maxSize": 1,
+      "value": {
+        "@min": 0,
+        "@max": 64
+      }
+    },
+    "groupId": {
+      "@min": 1,
+      "@max": 128
+    },
+    "localAtndPlanTemplateId": {
+      "@min": 1,
+      "@max": 128
+    }
+  }
+}

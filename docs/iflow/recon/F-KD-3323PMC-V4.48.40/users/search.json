@@ -1,0 +1,121 @@
+{
+  "UserInfoSearch": {
+    "searchID": "recon",
+    "responseStatusStrg": "OK",
+    "numOfMatches": 3,
+    "totalMatches": 3,
+    "UserInfo": [
+      {
+        "employeeNo": "boh4rucuj193lvyxbmycec1j0",
+        "name": "Kibpjgwhqi Vgnt",
+        "userType": "normal",
+        "onlyVerify": false,
+        "closeDelayEnabled": false,
+        "Valid": {
+          "enable": true,
+          "beginTime": "2025-12-25T00:00:00",
+          "endTime": "2037-12-31T23:59:59",
+          "timeType": "local"
+        },
+        "belongGroup": "",
+        "password": "<redacted>",
+        "doorRight": "1",
+        "RightPlan": [
+          {
+            "doorNo": 1,
+            "planTemplateNo": "1"
+          }
+        ],
+        "maxOpenDoorTime": 0,
+        "openDoorTime": 0,
+        "roomNumber": 0,
+        "floorNumber": 0,
+        "localUIRight": false,
+        "gender": "unknown",
+        "numOfCard": 1,
+        "numOfFace": 1,
+        "groupId": 0,
+        "localAtndPlanTemplateId": 0,
+        "PersonInfoExtends": [
+          {
+            "value": ""
+          }
+        ]
+      },
+      {
+        "employeeNo": "mps12zosy3123ffg7b00mbw2b",
+        "name": "Дфя Кбым",
+        "userType": "normal",
+        "onlyVerify": false,
+        "closeDelayEnabled": false,
+        "Valid": {
+          "enable": true,
+          "beginTime": "2011-11-04T00:00:00",
+          "endTime": "2026-10-04T00:00:00",
+          "timeType": "local"
+        },
+        "belongGroup": "",
+        "password": "<redacted>",
+        "doorRight": "1",
+        "RightPlan": [
+          {
+            "doorNo": 1,
+            "planTemplateNo": "1"
+          }
+        ],
+        "maxOpenDoorTime": 0,
+        "openDoorTime": 0,
+        "roomNumber": 0,
+        "floorNumber": 0,
+        "localUIRight": false,
+        "gender": "unknown",
+        "numOfCard": 1,
+        "numOfFace": 1,
+        "groupId": 0,
+        "localAtndPlanTemplateId": 0,
+        "PersonInfoExtends": [
+          {
+            "value": ""
+          }
+        ]
+      },
+      {
+        "employeeNo": "mfg0t5srg657cpwrynauere8i",
+        "name": "Пщючжх Эпбкффч",
+        "userType": "normal",
+        "onlyVerify": false,
+        "closeDelayEnabled": false,
+        "Valid": {
+          "enable": true,
+          "beginTime": "2022-12-29T00:00:00",
+          "endTime": "2037-12-31T23:59:59",
+          "timeType": "local"
+        },
+        "belongGroup": "",
+        "password": "<redacted>",
+        "doorRight": "1",
+        "RightPlan": [
+          {
+            "doorNo": 1,
+            "planTemplateNo": "1"
+          }
+        ],
+        "maxOpenDoorTime": 0,
+        "openDoorTime": 0,
+        "roomNumber": 0,
+        "floorNumber": 0,
+        "localUIRight": false,
+        "gender": "unknown",
+        "numOfCard": 1,
+        "numOfFace": 1,
+        "groupId": 0,
+        "localAtndPlanTemplateId": 0,
+        "PersonInfoExtends": [
+          {
+            "value": ""
+          }
+        ]
+      }
+    ]
+  }
+}

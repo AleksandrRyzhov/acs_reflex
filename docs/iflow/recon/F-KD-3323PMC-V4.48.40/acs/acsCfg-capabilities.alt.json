@@ -1,0 +1,122 @@
+{
+  "AcsCfg": {
+    "voicePrompt": "true,false",
+    "uploadCapPic": "true,false",
+    "saveCapPic": "true,false",
+    "uploadCapPicWhenCallEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "protocol": {
+      "@opt": "Private,OSDP"
+    },
+    "saveFacePic": "true,false",
+    "showPicture": "true,false",
+    "showEmployeeNo": "true,false",
+    "showName": "true,false",
+    "uploadVerificationPic": "true,false",
+    "uploadVerificationPicType": {
+      "@opt": [
+        0,
+        1
+      ]
+    },
+    "saveVerificationPic": "true,false",
+    "desensitiseEmployeeNo": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "desensitiseName": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "remoteCheckDoorEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "checkChannelType": {
+      "@opt": [
+        "Ezviz",
+        "ISUP",
+        "ISAPI",
+        "PrivateSDK",
+        "ISAPIListen"
+      ]
+    },
+    "isSupportChannelIp": true,
+    "needDeviceCheck": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "remoteCheckTimeout": {
+      "@min": 1,
+      "@max": 10
+    },
+    "remoteCheckVerifyMode": {
+      "@opt": [
+        2,
+        4,
+        6,
+        8,
+        10,
+        12,
+        14
+      ]
+    },
+    "offlineDevCheckOpenDoorEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "remoteCheckWithISAPIListen": {
+      "@opt": [
+        "async",
+        "sync"
+      ]
+    },
+    "remoteCheckUserTypeList": {
+      "@size": 3,
+      "@minSize": 1,
+      "@opt": [
+        "normal",
+        "visitor",
+        "unregistered"
+      ]
+    },
+    "externalCardReaderEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "faceDuplicateCheckEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "faceBatchModelingMode": {
+      "@opt": [
+        "recognitionPriority",
+        "fullSpeed"
+      ]
+    },
+    "userPassJudgeMode": {
+      "@opt": [
+        "byAuthResult",
+        "byPassResult"
+      ]
+    }
+  }
+}

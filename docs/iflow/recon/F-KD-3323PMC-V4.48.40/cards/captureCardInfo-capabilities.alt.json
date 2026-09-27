@@ -1,0 +1,9 @@
+{
+  "CardInfoCap": {
+    "cardNo": {
+      "@min": 1,
+      "@max": 20
+    },
+    "isSupportEncryptSensitiveInfo": true
+  }
+}

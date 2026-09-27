@@ -1,0 +1,7 @@
+<userCheck version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<statusValue>401</statusValue>
+<statusString>Unauthorized</statusString>
+<isDefaultPassword>false</isDefaultPassword>
+<isRiskPassword>false</isRiskPassword>
+<isActivated>true</isActivated>
+</userCheck>

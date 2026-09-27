@@ -1,0 +1,28 @@
+{
+  "CardInfoSearch": {
+    "searchID": "recon",
+    "responseStatusStrg": "OK",
+    "numOfMatches": 3,
+    "totalMatches": 3,
+    "CardInfo": [
+      {
+        "employeeNo": "boh4rucuj193lvyxbmycec1j0",
+        "cardNo": "37269047246527681",
+        "leaderCard": "",
+        "cardType": "normalCard"
+      },
+      {
+        "employeeNo": "mps12zosy3123ffg7b00mbw2b",
+        "cardNo": "0555084040",
+        "leaderCard": "",
+        "cardType": "normalCard"
+      },
+      {
+        "employeeNo": "mfg0t5srg657cpwrynauere8i",
+        "cardNo": "25197624026585023",
+        "leaderCard": "",
+        "cardType": "normalCard"
+      }
+    ]
+  }
+}

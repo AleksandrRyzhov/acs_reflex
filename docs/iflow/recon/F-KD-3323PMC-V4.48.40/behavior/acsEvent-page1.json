@@ -1,0 +1,74 @@
+{
+  "AcsEvent": {
+    "searchID": "recon-page-1790543879734",
+    "totalMatches": 1153,
+    "responseStatusStrg": "MORE",
+    "numOfMatches": 10,
+    "InfoList": [
+      {
+        "major": 2,
+        "minor": 1024,
+        "time": "2026-07-25T18:12:57+03:00",
+        "serialNo": 1
+      },
+      {
+        "major": 5,
+        "minor": 22,
+        "time": "2026-07-25T18:12:57+03:00",
+        "doorNo": 1,
+        "serialNo": 2
+      },
+      {
+        "major": 2,
+        "minor": 1031,
+        "time": "2026-07-25T18:13:02+03:00",
+        "serialNo": 3
+      },
+      {
+        "major": 1,
+        "minor": 1028,
+        "time": "2026-07-25T18:13:03+03:00",
+        "serialNo": 4
+      },
+      {
+        "major": 3,
+        "minor": 240,
+        "time": "2026-07-25T19:07:32+03:00",
+        "serialNo": 5
+      },
+      {
+        "major": 2,
+        "minor": 39,
+        "time": "2026-07-25T19:08:55+03:00",
+        "serialNo": 6
+      },
+      {
+        "major": 2,
+        "minor": 1031,
+        "time": "2026-07-25T19:08:57+03:00",
+        "serialNo": 7
+      },
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-07-25T19:09:23+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 8
+      },
+      {
+        "major": 5,
+        "minor": 23,
+        "time": "2026-07-26T00:09:24+03:00",
+        "doorNo": 1,
+        "serialNo": 10
+      },
+      {
+        "major": 5,
+        "minor": 21,
+        "time": "2026-07-26T00:09:24+03:00",
+        "doorNo": 1,
+        "serialNo": 11
+      }
+    ]
+  }
+}

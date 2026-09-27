@@ -1,0 +1,17 @@
+{
+  "UserRightHolidayGroupCfg": {
+    "groupNo": {
+      "@min": 1,
+      "@max": 64
+    },
+    "enable": "true,false",
+    "groupName": {
+      "@min": 0,
+      "@max": 32
+    },
+    "holidayPlanNo": {
+      "@min": 1,
+      "@max": 1024
+    }
+  }
+}

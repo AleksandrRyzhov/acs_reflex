@@ -1,0 +1,19 @@
+{
+  "EventStorageCfgCap": {
+    "mode": {
+      "@opt": [
+        "regular",
+        "time",
+        "cycle"
+      ]
+    },
+    "checkTime": {
+      "@min": 19,
+      "@max": 19
+    },
+    "period": {
+      "@min": 10,
+      "@max": 86400
+    }
+  }
+}

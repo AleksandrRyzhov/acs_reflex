@@ -1,0 +1,17 @@
+{
+  "statusCode": 1,
+  "statusString": "OK",
+  "subStatusCode": "ok",
+  "FDLib": [
+    {
+      "FDID": "1",
+      "faceLibType": "blackFD",
+      "name": ""
+    },
+    {
+      "FDID": "2",
+      "faceLibType": "infraredFD",
+      "name": ""
+    }
+  ]
+}

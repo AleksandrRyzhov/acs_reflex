@@ -1,0 +1,7 @@
+{
+  "statusCode": 6,
+  "statusString": "Invalid Content",
+  "subStatusCode": "beyondARGSRangeLimit",
+  "errorCode": 1610612773,
+  "errorMsg": "templateName"
+}

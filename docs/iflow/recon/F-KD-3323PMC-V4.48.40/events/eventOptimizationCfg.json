@@ -1,0 +1,6 @@
+{
+  "EventOptimizationCfg": {
+    "enable": true,
+    "isCombinedLinkageEvents": true
+  }
+}

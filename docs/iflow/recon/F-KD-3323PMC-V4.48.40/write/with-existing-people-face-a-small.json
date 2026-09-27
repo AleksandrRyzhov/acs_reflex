@@ -1,0 +1,7 @@
+{
+  "statusCode": 4,
+  "statusString": "Invalid Operation",
+  "subStatusCode": "alreadyExistThisFace",
+  "errorCode": 1073782792,
+  "errorMsg": "saveFacePic"
+}

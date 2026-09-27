@@ -1,0 +1,23 @@
+{
+  "ipAddress": "192.168.0.125",
+  "portNo": 80,
+  "protocol": "HTTP",
+  "macAddress": "88:de:39:00:00:00",
+  "channelID": 1,
+  "dateTime": "2026-09-28T00:24:21+03:00",
+  "activePostCount": 1,
+  "eventType": "AccessControllerEvent",
+  "eventState": "active",
+  "eventDescription": "Access Controller Event",
+  "shortSerialNumber": "GF0104572",
+  "AccessControllerEvent": {
+    "deviceName": "Access Controller",
+    "majorEventType": 5,
+    "subEventType": 21,
+    "doorNo": 1,
+    "serialNo": 1179,
+    "currentEvent": false,
+    "frontSerialNo": 1178,
+    "purePwdVerifyEnable": true
+  }
+}

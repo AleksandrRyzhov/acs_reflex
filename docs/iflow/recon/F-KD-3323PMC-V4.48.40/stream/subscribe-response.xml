@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>6</statusCode>
+<statusString>Invalid Content</statusString>
+<subStatusCode>MessageParametersLack</subStatusCode>
+<errorCode>1610612761</errorCode>
+<errorMsg>type</errorMsg>
+</ResponseStatus>

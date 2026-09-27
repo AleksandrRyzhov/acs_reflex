@@ -1,0 +1,88 @@
+{
+  "CardReaderCfg": {
+    "cardReaderNo": {
+      "@min": 1,
+      "@max": 2
+    },
+    "enable": "true,false",
+    "cardReaderName": {
+      "@min": 0,
+      "@max": 64
+    },
+    "okLedPolarity": {
+      "@opt": "cathode,anode"
+    },
+    "errorLedPolarity": {
+      "@opt": "cathode,anode"
+    },
+    "swipeInterval": {
+      "@min": 0,
+      "@max": 255
+    },
+    "pressTimeout": {
+      "@min": 1,
+      "@max": 255
+    },
+    "enableFailAlarm": "true,false",
+    "maxReadCardFailNum": {
+      "@min": 1,
+      "@max": 10
+    },
+    "enableTamperCheck": "true,false",
+    "offlineCheckTime": {
+      "@min": 0,
+      "@max": 255
+    },
+    "faceMatchThresholdN": {
+      "@min": 0,
+      "@max": 100
+    },
+    "faceRecogizeTimeOut": {
+      "@min": 1,
+      "@max": 20
+    },
+    "faceRecogizeInterval": {
+      "@min": 1,
+      "@max": 10
+    },
+    "cardReaderFunction": {
+      "@opt": "face,card"
+    },
+    "defaultVerifyMode": {
+      "@opt": "cardAndPw,card,cardOrPw,fp,fpAndPw,fpOrCard,fpAndCard,fpAndCardAndPw,faceOrFpOrCardOrPw,faceAndFp,faceAndPw,faceAndCard,face,employeeNoAndPw,fpOrPw,employeeNoAndFp,employeeNoAndFpAndPw,faceAndFpAndCard,faceAndPwAndFp,employeeNoAndFace,faceOrfaceAndCard,fpOrface,cardOrfaceOrPw,cardOrFace,cardOrFaceOrFp,faceOrPw,employeeNoAndFaceAndPw,cardOrFaceOrFaceAndCard,iris,faceOrFpOrCardOrPwOrIris,faceOrCardOrPwOrIris,cardOrFpOrFaceOrIris,fpOrFaceOrIrisOrPw,cardOrFpOrIrisOrPw,cardOrIrisOrPw,cardAndIris,fpAndIris,faceAndIris,irisAndPw,cardAndIrisAndPw,faceAndIrisAndPw,cardAndFaceAndIris,Pw,cardOrFpOrPw,faceOrFpOrPw,cardAndVp,faceAndVp,fpAndVp,pwAndVp,remoteControl,remoteControlAndFace,remoteControlOrFace,remoteControlOrCard,remoteControlOrFp,remoteControlOrPw,remoteControlOrCardOrFp,remoteControlOrCardOrFace,remoteControlOrCardOrPw,remoteControlOrFpOrFace,remoteControlOrFpOrPw,remoteControlOrFaceOrPw,remoteControlOrCardOrFpOrFace,remoteControlOrCardOrFpOrPw,remoteControlOrFpOrFaceOrPw,remoteControlOrCardOrFaceOrPw,remoteControlOrCardOrFpOrFaceOrPw,faceOrPPPV,cardOrPPPV,pwOrPPPV,faceOrCardOrPPPV,faceOrPwOrPPPV,faceOrCardOrPwOrPPPV,faceAndPPPV,cardAndPPPV,pwAndPPPV,faceAndCardAndPPPV,faceAndCardAndPwAndPPPV,PPPV,faceAndCardAndPw"
+    },
+    "cardReaderDescription": {
+      "@min": 1,
+      "@max": 16
+    },
+    "livingBodyDetect": "true,false",
+    "faceMatchThreshold1": {
+      "@min": 0,
+      "@max": 100
+    },
+    "liveDetLevelSet": {
+      "@opt": "general,enhancive,professional"
+    },
+    "liveDetAntiAttackCntLimit": {
+      "@min": 1,
+      "@max": 255
+    },
+    "enableLiveDetAntiAttack": "true,false",
+    "faceRecogizeEnable": {
+      "@opt": "1"
+    },
+    "enableReverseCardNo": "true,false",
+    "independSwipeIntervals": {
+      "@min": 0,
+      "@max": 65535
+    },
+    "maskFaceMatchThresholdN": {
+      "@min": 0,
+      "@max": 100
+    },
+    "maskFaceMatchThreshold1": {
+      "@min": 0,
+      "@max": 100
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "UserRightPlanTemplate": {
+    "enable": true,
+    "templateName": "Доступ никогда",
+    "weekPlanNo": 2,
+    "holidayGroupNo": ""
+  }
+}

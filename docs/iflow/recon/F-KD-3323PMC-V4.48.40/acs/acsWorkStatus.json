@@ -1,0 +1,34 @@
+{
+  "AcsWorkStatus": {
+    "doorLockStatus": [
+      0
+    ],
+    "doorStatus": [
+      4
+    ],
+    "magneticStatus": [
+      0
+    ],
+    "antiSneakStatus": "close",
+    "hostAntiDismantleStatus": "open",
+    "cardReaderOnlineStatus": [
+      1
+    ],
+    "cardReaderAntiDismantleStatus": [
+      1
+    ],
+    "cardReaderVerifyMode": [
+      24,
+      10
+    ],
+    "cardNum": 3,
+    "netStatus": "connect",
+    "sipStatus": "unregistered",
+    "ezvizStatus": "notEnabled",
+    "voipStatus": "notEnabled",
+    "doorOnlineStatus": [
+      1
+    ],
+    "dualFrequencyModuleStatus": "offline"
+  }
+}

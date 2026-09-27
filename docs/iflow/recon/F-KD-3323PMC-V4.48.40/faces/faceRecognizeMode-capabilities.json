@@ -1,0 +1,7 @@
+{
+  "FaceRecognizeMode": {
+    "mode": {
+      "@opt": "normalMode,deepMode"
+    }
+  }
+}

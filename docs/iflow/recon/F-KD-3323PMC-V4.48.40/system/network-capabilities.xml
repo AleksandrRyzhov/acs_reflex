@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NetworkCap version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<isSupportWireless>false</isSupportWireless>
+<isSupportWired>true</isSupportWired>
+<isSupportPPPoE>false</isSupportPPPoE>
+<isSupportBond>false</isSupportBond>
+<isSupport802_1x>false</isSupport802_1x>
+<isSupportFtp>false</isSupportFtp>
+<isSupportUpnp>false</isSupportUpnp>
+<isSupportDdns>false</isSupportDdns>
+<isSupportHttps>true</isSupportHttps>
+<SnmpCap>
+<isSupport>false</isSupport>
+</SnmpCap>
+<isSupportExtNetCfg>false</isSupportExtNetCfg>
+<isSupportSSH>true</isSupportSSH>
+<isSupportEZVIZ>true</isSupportEZVIZ>
+<isSupportEhome>true</isSupportEhome>
+<isSupportWirelessDial>false</isSupportWirelessDial>
+<isSupportWirelessServer>false</isSupportWirelessServer>
+<VerificationCodeModification>
+<verificationCodeType opt="normal,empty">empty</verificationCodeType>
+<isSupportDeclarationURL>true</isSupportDeclarationURL>
+<isSupportPrivacyPolicyURL>true</isSupportPrivacyPolicyURL>
+<verificationCodeModify opt="true,false">false</verificationCodeModify>
+<Hyperlinks>
+<declarationURL>https://www.guardingvision.com/views/terms/gv_termsofservice.html</declarationURL>
+<privacyPolicyURL>https://www.guardingvision.com/views/terms/gv_privacypolicy.html</privacyPolicyURL>
+</Hyperlinks>
+</VerificationCodeModification>
+<isSupportIntegrate>true</isSupportIntegrate>
+<isSupportWebSocket>true</isSupportWebSocket>
+<isSupportWebSocketS>true</isSupportWebSocketS>
+<isSupportSip>true</isSupportSip>
+<isSupportEZVIZQRCode>true</isSupportEZVIZQRCode>
+<isSupportEZVIZUnbind>true</isSupportEZVIZUnbind>
+<isSupportAsynPingTest>true</isSupportAsynPingTest>
+<isSupportDSTPServerCfg>true</isSupportDSTPServerCfg>
+<isSupportDSTPProtocolsCap>true</isSupportDSTPProtocolsCap>
+<isSupportPUSHCfg>true</isSupportPUSHCfg>
+</NetworkCap>

@@ -1,0 +1,35 @@
+{
+  "AcsCfg": {
+    "uploadCapPic": false,
+    "saveCapPic": false,
+    "uploadCapPicWhenCallEnabled": false,
+    "voicePrompt": true,
+    "protocol": "Private",
+    "showPicture": false,
+    "showEmployeeNo": false,
+    "showName": true,
+    "uploadVerificationPic": false,
+    "saveVerificationPic": false,
+    "desensitiseEmployeeNo": true,
+    "desensitiseName": true,
+    "saveFacePic": false,
+    "faceBatchModelingMode": "recognitionPriority",
+    "remoteCheckDoorEnabled": false,
+    "checkChannelType": "ISAPIListen",
+    "needDeviceCheck": true,
+    "remoteCheckTimeout": 5,
+    "remoteCheckVerifyMode": 14,
+    "offlineDevCheckOpenDoorEnabled": true,
+    "remoteCheckWithISAPIListen": "sync",
+    "remoteCheckUserTypeList": [
+      "normal",
+      "visitor",
+      "unregistered"
+    ],
+    "uploadVerificationPicType": 0,
+    "externalCardReaderEnabled": false,
+    "combinationAuthenticationLimitOrder": true,
+    "faceDuplicateCheckEnabled": true,
+    "userPassJudgeMode": "byAuthResult"
+  }
+}

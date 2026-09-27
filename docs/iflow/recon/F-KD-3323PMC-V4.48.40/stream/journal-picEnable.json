@@ -1,0 +1,59 @@
+{
+  "AcsEvent": {
+    "searchID": "recon-1790544332699",
+    "totalMatches": 1211,
+    "responseStatusStrg": "MORE",
+    "numOfMatches": 5,
+    "InfoList": [
+      {
+        "major": 5,
+        "minor": 22,
+        "time": "2026-09-28T00:26:30+03:00",
+        "doorNo": 1,
+        "serialNo": 1211
+      },
+      {
+        "major": 5,
+        "minor": 1,
+        "time": "2026-09-28T00:26:27+03:00",
+        "cardNo": "0555084040",
+        "cardType": 1,
+        "name": "Дфя Кбым",
+        "cardReaderNo": 1,
+        "doorNo": 1,
+        "employeeNoString": "mps12zosy3123ffg7b00mbw2b",
+        "serialNo": 1209,
+        "userType": "normal",
+        "currentVerifyMode": "cardOrfaceOrPw"
+      },
+      {
+        "major": 5,
+        "minor": 21,
+        "time": "2026-09-28T00:26:27+03:00",
+        "doorNo": 1,
+        "serialNo": 1210
+      },
+      {
+        "major": 5,
+        "minor": 22,
+        "time": "2026-09-28T00:26:26+03:00",
+        "doorNo": 1,
+        "serialNo": 1208
+      },
+      {
+        "major": 5,
+        "minor": 1,
+        "time": "2026-09-28T00:26:23+03:00",
+        "cardNo": "0555084040",
+        "cardType": 1,
+        "name": "Дфя Кбым",
+        "cardReaderNo": 1,
+        "doorNo": 1,
+        "employeeNoString": "mps12zosy3123ffg7b00mbw2b",
+        "serialNo": 1206,
+        "userType": "normal",
+        "currentVerifyMode": "cardOrfaceOrPw"
+      }
+    ]
+  }
+}

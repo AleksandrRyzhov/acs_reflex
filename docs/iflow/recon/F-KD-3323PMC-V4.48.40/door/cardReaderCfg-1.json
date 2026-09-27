@@ -1,0 +1,33 @@
+{
+  "CardReaderCfg": {
+    "enable": true,
+    "cardReaderName": "",
+    "okLedPolarity": "anode",
+    "errorLedPolarity": "anode",
+    "swipeInterval": 0,
+    "enableFailAlarm": false,
+    "maxReadCardFailNum": 5,
+    "pressTimeout": 10,
+    "enableTamperCheck": true,
+    "offlineCheckTime": 0,
+    "faceMatchThresholdN": 92,
+    "faceRecogizeTimeOut": 3,
+    "faceRecogizeInterval": 3,
+    "cardReaderFunction": [
+      "face",
+      "card"
+    ],
+    "cardReaderDescription": "F-KD-3323PMC",
+    "livingBodyDetect": true,
+    "faceMatchThreshold1": 92,
+    "liveDetLevelSet": "general",
+    "liveDetAntiAttackCntLimit": 100,
+    "enableLiveDetAntiAttack": true,
+    "defaultVerifyMode": "cardOrfaceOrPw",
+    "faceRecogizeEnable": 1,
+    "enableReverseCardNo": false,
+    "independSwipeIntervals": 0,
+    "maskFaceMatchThresholdN": 88,
+    "maskFaceMatchThreshold1": 88
+  }
+}

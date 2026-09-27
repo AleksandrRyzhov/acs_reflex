@@ -1,0 +1,33 @@
+{
+  "statusCode": 1,
+  "statusString": "OK",
+  "subStatusCode": "ok",
+  "FDNameMaxLen": 48,
+  "customInfoMaxLen": 0,
+  "FDMaxNum": 2,
+  "FDRecordDataMaxNum": 1500,
+  "supportFDFunction": "post,delete,get,put,setUp",
+  "isSuportFDSearch": true,
+  "isSupportFDSearchDataPackage": false,
+  "isSuportFSsearchByPic": false,
+  "isSuportFSsearchByPicGenerate": false,
+  "isSuportFDSearchDuplicate": false,
+  "isSuportFDSearchDuplicateGenerate": false,
+  "isSuportFCSearch": false,
+  "isSupportFCSearchDataPackage": false,
+  "isSupportFDExecuteControl": false,
+  "generateMaxNum": 0,
+  "faceLibType": "blackFD",
+  "modelMaxNum": 1,
+  "isSupportModelData": true,
+  "isSupportControlPersonRecordByHumanId": true,
+  "faceURLLen": 1024,
+  "featurePointTypeList": [
+    "face",
+    "leftEye",
+    "rightEye",
+    "leftMouthCorner",
+    "rightMouthCorner",
+    "nose"
+  ]
+}

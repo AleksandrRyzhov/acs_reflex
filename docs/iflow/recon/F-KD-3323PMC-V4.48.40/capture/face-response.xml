@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>3</statusCode>
+<statusString>Device Error</statusString>
+<subStatusCode>captureTimeout</subStatusCode>
+<errorCode>805330944</errorCode>
+<errorMsg>cancelFlag</errorMsg>
+</ResponseStatus>

@@ -1,0 +1,8 @@
+{
+  "UserRightPlanTemplate": {
+    "enable": true,
+    "templateName": "Доступ всегда",
+    "weekPlanNo": 128,
+    "holidayGroupNo": ""
+  }
+}

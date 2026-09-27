@@ -1,0 +1,37 @@
+{
+  "ipAddress": "192.168.0.125",
+  "portNo": 80,
+  "protocol": "HTTP",
+  "macAddress": "88:de:39:00:00:00",
+  "channelID": 1,
+  "dateTime": "2026-09-27T18:57:24+03:00",
+  "activePostCount": 1,
+  "eventType": "AccessControllerEvent",
+  "eventState": "active",
+  "eventDescription": "Access Controller Event",
+  "shortSerialNumber": "GF0104572",
+  "AccessControllerEvent": {
+    "deviceName": "Access Controller",
+    "majorEventType": 5,
+    "subEventType": 75,
+    "cardNo": "37269047246527681",
+    "cardType": 1,
+    "name": "Kibpjgwhqi Vgnt",
+    "cardReaderNo": 1,
+    "doorNo": 1,
+    "employeeNoString": "boh4rucuj193lvyxbmycec1j0",
+    "serialNo": 1145,
+    "userType": "normal",
+    "currentVerifyMode": "cardOrfaceOrPw",
+    "currentEvent": false,
+    "frontSerialNo": 1144,
+    "mask": "no",
+    "purePwdVerifyEnable": true,
+    "FaceRect": {
+      "height": 0.251,
+      "width": 0.14,
+      "x": 0.227,
+      "y": 0.69
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "statusCode": 1,
+  "statusString": "OK",
+  "subStatusCode": "ok",
+  "FDRecordDataInfo": [
+    {
+      "FDID": "1",
+      "faceLibType": "blackFD",
+      "name": "",
+      "recordDataNumber": 3
+    },
+    {
+      "FDID": "2",
+      "faceLibType": "infraredFD",
+      "name": "",
+      "recordDataNumber": 0
+    }
+  ]
+}
