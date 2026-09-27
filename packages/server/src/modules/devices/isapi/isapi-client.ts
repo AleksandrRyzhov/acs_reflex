@@ -12,11 +12,12 @@ import {
   IsapiError,
   classifyHttpStatus,
   classifyResponseStatus,
-  safeErrorMsg,
   stripQuery,
   type IsapiErrorClass,
   type IsapiErrorKind,
 } from './isapi-errors';
+import { isSuccessStatus, jsonResponseStatus, xmlResponseStatus, type ResponseStatus } from './response-status';
+import { XmlError, parseXml, type XmlElement } from './xml';
 
 /**
  * Timeout classes. Bun's `fetch` has no separate connect timeout, so each
@@ -103,6 +104,7 @@ export class IsapiResponse {
     /** ResponseStatus 7 «Reboot Required»: success, the device will reboot. */
     readonly rebootRequired: boolean,
     private readonly parsedJson: unknown,
+    private readonly parsedXml: XmlElement | undefined,
   ) {}
 
   text(): string {
@@ -116,19 +118,19 @@ export class IsapiResponse {
     }
     return this.parsedJson as T;
   }
-}
 
-type ResponseStatus = {
-  statusCode: number | undefined;
-  subStatusCode: string | undefined;
-  errorCode: number | undefined;
-  errorMsg: string | undefined;
-};
-
-/** 1 OK, 7 Reboot Required; 8 Batch Operation is a success only as `allSuccess`. */
-function isSuccessStatus(status: ResponseStatus): boolean {
-  if (status.statusCode === 1 || status.statusCode === 7) return true;
-  return status.statusCode === 8 && status.subStatusCode === 'allSuccess';
+  /**
+   * Root element of the XML body; `badResponse` when the device answered
+   * something else or the XML is broken (DOCTYPE, bad entity, over limits).
+   * The tree keeps unknown elements, so it can be changed and sent back
+   * whole (read-modify-write, plan «Настройки»).
+   */
+  xml(): XmlElement {
+    if (this.format !== 'xml' || this.parsedXml === undefined) {
+      throw new IsapiError({ kind: 'badResponse', errorClass: 'device', method: this.method, path: this.path, httpStatus: this.httpStatus });
+    }
+    return this.parsedXml;
+  }
 }
 
 // Network errors that happen before the request could reach the device:
@@ -204,7 +206,7 @@ export class IsapiClient {
 
   async request(request: IsapiRequest): Promise<IsapiResponse> {
     const safePath = stripQuery(request.path);
-    const fail = (kind: IsapiErrorKind, errorClass: IsapiErrorClass, extra: Partial<ResponseStatus> & { httpStatus?: number } = {}) =>
+    const fail = (kind: IsapiErrorKind, errorClass: IsapiErrorClass, extra: { httpStatus?: number } = {}) =>
       new IsapiError({ kind, errorClass, method: request.method, path: safePath, ...extra });
 
     if (this.stopped) throw fail('authStopped', 'device');
@@ -357,6 +359,7 @@ export class IsapiClient {
 
     const format = detectFormat(body);
     let parsedJson: unknown;
+    let parsedXml: XmlElement | undefined;
     let status: ResponseStatus | null = null;
     if (format === 'json') {
       try {
@@ -366,10 +369,18 @@ export class IsapiClient {
       }
       status = jsonResponseStatus(parsedJson);
     } else if (format === 'xml') {
-      status = xmlResponseStatus(body);
+      // Parsed once here: the status check needs it anyway, and `xml()` hands
+      // the same tree to the caller. Broken XML carries no status — the HTTP
+      // code decides, and `xml()` reports `badResponse` if the caller wants it.
+      try {
+        parsedXml = parseXml(body, { maxBytes: limit });
+      } catch (error) {
+        if (!(error instanceof XmlError)) throw error;
+      }
+      status = parsedXml ? xmlResponseStatus(parsedXml) : null;
     }
 
-    if (status && status.statusCode !== undefined && !isSuccessStatus(status)) {
+    if (status && !isSuccessStatus(status)) {
       throw new IsapiError({
         kind: 'status',
         errorClass: classifyResponseStatus(status.statusCode, status.subStatusCode),
@@ -385,7 +396,7 @@ export class IsapiClient {
     if (res.status < 200 || res.status >= 300) {
       throw new IsapiError({ kind: 'status', errorClass: classifyHttpStatus(res.status), method, path, httpStatus: res.status });
     }
-    return new IsapiResponse(method, path, res.status, res.headers, body, format, status?.statusCode === 7, parsedJson);
+    return new IsapiResponse(method, path, res.status, res.headers, body, format, status?.statusCode === 7, parsedJson, parsedXml);
   }
 
   private debugLine(method: string, path: string, status: number, started: number): void {
@@ -440,43 +451,4 @@ export function detectFormat(body: Uint8Array): IsapiBodyFormat {
   if (first === 0x7b /* { */ || first === 0x5b /* [ */) return 'json';
   if (first === 0x3c /* < */) return 'xml';
   return 'other';
-}
-
-function toNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value);
-  return undefined;
-}
-
-/** JSON ResponseStatus: `{ statusCode, statusString, subStatusCode, errorCode, errorMsg }` at the top level. */
-function jsonResponseStatus(parsed: unknown): ResponseStatus | null {
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const record = parsed as Record<string, unknown>;
-  const statusCode = toNumber(record.statusCode);
-  if (statusCode === undefined) return null;
-  return {
-    statusCode,
-    subStatusCode: typeof record.subStatusCode === 'string' ? record.subStatusCode : undefined,
-    errorCode: toNumber(record.errorCode),
-    errorMsg: safeErrorMsg(record.errorMsg),
-  };
-}
-
-/**
- * XML ResponseStatus — only the flat `<ResponseStatus>` root the devices send.
- * Deliberately narrow: step 87 brings the real XML parser and replaces this.
- */
-function xmlResponseStatus(body: Uint8Array): ResponseStatus | null {
-  // A ResponseStatus is a few hundred bytes; do not decode big documents for it.
-  const head = new TextDecoder().decode(body.subarray(0, 4096));
-  if (!/^\s*(?:﻿)?(?:<\?xml[^>]*\?>\s*)?<ResponseStatus[\s>]/.test(head)) return null;
-  const field = (name: string) => new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(head)?.[1];
-  const statusCode = toNumber(field('statusCode'));
-  if (statusCode === undefined) return null;
-  return {
-    statusCode,
-    subStatusCode: field('subStatusCode') || undefined,
-    errorCode: toNumber(field('errorCode')),
-    errorMsg: safeErrorMsg(field('errorMsg')),
-  };
 }

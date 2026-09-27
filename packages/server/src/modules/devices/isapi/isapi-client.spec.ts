@@ -241,6 +241,14 @@ describe('response body', () => {
       new Response('<?xml version="1.0" encoding="UTF-8"?>\n<DeviceInfo><model>X</model></DeviceInfo>', {
         headers: { 'Content-Type': 'application/json' },
       }),
+    '/xml-doctype': () =>
+      new Response('<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>'),
+    '/xml-broken': () => new Response('<DeviceInfo><model>X</DeviceInfo>'),
+    // The narrow parser of step 86 only looked at the first 4 KB.
+    '/status-late': () =>
+      new Response(
+        `<ResponseStatus><!-- ${'x'.repeat(5000)} --><statusCode>4</statusCode><subStatusCode>notSupport</subStatusCode></ResponseStatus>`,
+      ),
     '/bad-json-content': () =>
       new Response(
         JSON.stringify({
@@ -292,8 +300,23 @@ describe('response body', () => {
     expect(json.json<{ AcsCfg: { saveCapPic: boolean } }>().AcsCfg.saveCapPic).toBe(true);
     const xml = await get('/xml-as-json');
     expect(xml.format).toBe('xml');
+    expect(xml.xml().childText('model')).toBe('X');
     const error = await expectIsapiError(async () => xml.json());
     expect(error.kind).toBe('badResponse');
+    expect((await expectIsapiError(async () => json.xml())).kind).toBe('badResponse');
+  });
+
+  test('XML with a DOCTYPE or broken XML: no status, xml() is badResponse', async () => {
+    for (const path of ['/xml-doctype', '/xml-broken']) {
+      const response = await get(path);
+      expect(response.format).toBe('xml');
+      expect((await expectIsapiError(async () => response.xml())).kind).toBe('badResponse');
+    }
+  });
+
+  test('XML ResponseStatus is read past a big leading document part', async () => {
+    const error = await expectIsapiError(() => get('/status-late'));
+    expect(error.subStatusCode).toBe('notSupport');
   });
 
   test('badJsonContent → data; free-text errorMsg is dropped', async () => {

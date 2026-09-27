@@ -51,8 +51,11 @@
 6. **Формат — по первому непробельному байту тела** (`{`/`[` — JSON, `<` — XML, иначе — бинарный или
    multipart). `Content-Type` не используется.
 7. **`ResponseStatus` проверяется всегда, даже при HTTP 200.** Успех — `statusCode` 1, 7 («Reboot
-   Required»: признак `rebootRequired`) и 8/`allSuccess`. XML-статус пока читается узким разбором одного
-   плоского `<ResponseStatus>`; настоящий XML-парсер придёт на шаге 87 и заменит этот разбор.
+   Required»: признак `rebootRequired`) и 8/`allSuccess`. С шага 87 XML-тело разбирается целиком
+   своим парсером ([`xml.ts`](../../packages/server/src/modules/devices/isapi/xml.ts): без DOCTYPE, с лимитами,
+   пространства имён игнорируются), статус читается из дерева
+   ([`response-status.ts`](../../packages/server/src/modules/devices/isapi/response-status.ts)), дерево
+   отдаётся вызывающему через `xml()`. Битый XML статуса не несёт: решает HTTP-код, `xml()` — `badResponse`.
 8. Размер ответа ограничен (по умолчанию 2 МБ) и по `Content-Length`, и счётом байт потока.
 
 ### Таймауты
