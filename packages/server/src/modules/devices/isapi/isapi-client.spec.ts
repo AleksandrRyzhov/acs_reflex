@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { expectRejects } from '../../../testing/expect-rejects';
 import {
   DEFAULT_ISAPI_TRANSPORT_SETTINGS,
+  IsapiAuthGuard,
   IsapiClient,
   detectFormat,
   type IsapiRequest,
@@ -27,6 +28,8 @@ type DigestServerOptions = {
   /** Expired nonce: the terminal answers 401 without a challenge; `stale` — RFC-style stale=true. */
   expiredNonce?: 'silent' | 'stale';
   basicOnly?: boolean;
+  /** The next N correctly signed requests get 401 without a challenge: the nonce "died on the way". */
+  silentRefusals?: number;
   route: (request: Request, body: Uint8Array) => Response | Promise<Response>;
 };
 
@@ -47,6 +50,7 @@ function startDigestServer(options: DigestServerOptions) {
   // without real sleeps, which are flaky under the 4-thread test run.
   const nonces = new Set<string>();
   const seen: SeenRequest[] = [];
+  let silentRefusals = options.silentRefusals ?? 0;
 
   const challenge = (stale: boolean) => {
     const nonce = randomBytes(12).toString('hex');
@@ -82,6 +86,11 @@ function startDigestServer(options: DigestServerOptions) {
       const expected = hash(algorithm, `${ha1}:${p.nonce}:${p.nc}:${p.cnonce}:${p.qop}:${ha2}`);
       if (p.username !== LOGIN || p.uri !== target || p.response !== expected) {
         return new Response(null, { status: 401, headers: { 'WWW-Authenticate': challenge(false) } });
+      }
+      if (silentRefusals > 0) {
+        silentRefusals -= 1;
+        nonces.delete(p.nonce!);
+        return new Response(null, { status: 401 });
       }
       return options.route(request, body);
     },
@@ -130,6 +139,25 @@ describe('digest handshake', () => {
     await isapi.request({ method: 'GET', path: '/ISAPI/System/time' });
     // cached nonce refused silently → unauthenticated handshake → fresh nonce
     expect(server.seen.map((r) => r.withAuth)).toEqual([false, true, true, false, true]);
+    expect(isapi.authStopped).toBe(false);
+  });
+
+  test('a FRESH nonce refused without a challenge (expired on the way) → handshake again, not authFailed', async () => {
+    const server = startDigestServer({ route: okJson, silentRefusals: 1 });
+    const isapi = client(server.port);
+    const response = await isapi.request({ method: 'GET', path: '/ISAPI/System/time' });
+    expect(response.httpStatus).toBe(200);
+    expect(server.seen.map((r) => r.withAuth)).toEqual([false, true, false, true]);
+    expect(isapi.authStopped).toBe(false);
+  });
+
+  test('every nonce refused without a challenge → authExpired (transient) after a bounded loop, never stopped', async () => {
+    const server = startDigestServer({ route: okJson, silentRefusals: 1_000 });
+    const isapi = client(server.port);
+    const error = await expectIsapiError(() => isapi.request({ method: 'GET', path: '/ISAPI/System/time' }));
+    expect(error.kind).toBe('authExpired');
+    expect(error.errorClass).toBe('transient');
+    expect(server.seen.map((r) => r.withAuth)).toEqual([false, true, false, true, false, true]);
     expect(isapi.authStopped).toBe(false);
   });
 
@@ -222,6 +250,41 @@ describe('wrong password', () => {
     const again = await expectIsapiError(() => isapi.request({ method: 'GET', path: '/ISAPI/System/deviceInfo' }));
     expect(again.kind).toBe('authFailed');
     expect(server.seen.filter((r) => r.withAuth)).toHaveLength(2);
+  });
+
+  test('big body with a wrong password: one signed attempt, the photo is sent once', async () => {
+    const server = startDigestServer({ route: okJson });
+    const photo = new Uint8Array(40 * 1024).fill(7);
+    const isapi = client(server.port, {}, 'wrong-password');
+    const error = await expectIsapiError(() =>
+      isapi.request({
+        method: 'PUT',
+        path: '/ISAPI/Intelligent/FDLib/FDSetUp?format=json',
+        body: photo,
+        contentType: 'multipart/form-data; boundary=x',
+        timeout: 'upload',
+      }),
+    );
+    expect(error.kind).toBe('authFailed');
+    expect(server.seen.map((r) => [r.method, r.withAuth, r.body.byteLength])).toEqual([
+      ['GET', false, 0],
+      ['PUT', true, photo.byteLength],
+    ]);
+  });
+
+  test('a refusal on one channel stops every client sharing the guard — no attempt of their own', async () => {
+    const server = startDigestServer({ route: okJson });
+    const endpoint = { scheme: 'http' as const, host: '127.0.0.1', port: server.port };
+    const authGuard = new IsapiAuthGuard();
+    const wrong = { login: LOGIN, password: 'wrong-password' };
+    const queue = new IsapiClient(endpoint, wrong, { label: 'queue', authGuard });
+    const stream = new IsapiClient(endpoint, wrong, { label: 'stream', authGuard });
+
+    expect((await expectIsapiError(() => queue.request({ method: 'GET', path: '/ISAPI/System/deviceInfo' }))).kind).toBe('authFailed');
+    expect(stream.authStopped).toBe(true);
+    const seenBefore = server.seen.length;
+    expect((await expectIsapiError(() => stream.request({ method: 'GET', path: '/ISAPI/System/deviceInfo' }))).kind).toBe('authStopped');
+    expect(server.seen).toHaveLength(seenBefore);
   });
 
   test('Basic-only device → authProtocol, credentials never sent', async () => {

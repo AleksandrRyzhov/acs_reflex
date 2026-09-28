@@ -151,6 +151,35 @@ const WRITE_METHODS: ReadonlySet<IsapiMethod> = new Set(['PUT', 'POST', 'DELETE'
 /** Cheap resource for collecting a fresh challenge before a big upload. */
 const NONCE_PREFETCH_PATH = '/ISAPI/System/deviceInfo';
 
+/**
+ * "The device refused our password" — one per DEVICE, shared by all its
+ * clients (the request queue and the event stream). Each refusal counts
+ * toward the device's IP lock (Hikvision: ~30 min after 3–5 failures, the
+ * threshold differs by firmware), so a refusal on one channel must stop the
+ * others too, or every channel spends its own attempt.
+ *
+ * A refusal stops at once, without an automatic second attempt: the only
+ * 401 that is not about the password is the one WITHOUT a challenge (expired
+ * nonce), and it never gets here. Two automatic attempts plus the
+ * operator's "retry" would already reach a lock threshold of 3.
+ */
+export class IsapiAuthGuard {
+  private refused = false;
+
+  get stopped(): boolean {
+    return this.refused;
+  }
+
+  refuse(): void {
+    this.refused = true;
+  }
+
+  /** New password or the operator's "retry": exactly one more attempt. */
+  resume(): void {
+    this.refused = false;
+  }
+}
+
 export type IsapiClientOptions = {
   /** Label for debug lines (device id); never the address with credentials. */
   label: string;
@@ -161,7 +190,17 @@ export type IsapiClientOptions = {
    * context are expected to go one at a time (DeviceLane).
    */
   context?: DigestContext;
+  /** Shared by every client of one device; a client of its own by default. */
+  authGuard?: IsapiAuthGuard;
 };
+
+/**
+ * 401 without a challenge in one request before giving up with the transient
+ * `authExpired`: the cached nonce, then a fresh one that died on the way
+ * (a slow upload). A third in a row means the device refuses every nonce —
+ * DeviceLane retries later instead of this loop spinning.
+ */
+const MAX_EXPIRED_REFUSALS = 2;
 
 export class IsapiClient {
   private static readonly logger = new Logger('Isapi');
@@ -169,8 +208,8 @@ export class IsapiClient {
   private readonly settings: IsapiTransportSettings;
   private readonly context: DigestContext;
   private readonly label: string;
+  private readonly authGuard: IsapiAuthGuard;
   private credentials: DigestCredentials;
-  private stopped = false;
 
   constructor(
     private readonly endpoint: IsapiEndpoint,
@@ -181,27 +220,29 @@ export class IsapiClient {
     this.settings = options.settings ?? DEFAULT_ISAPI_TRANSPORT_SETTINGS;
     this.context = options.context ?? new DigestContext();
     this.label = options.label;
+    this.authGuard = options.authGuard ?? new IsapiAuthGuard();
   }
 
   /**
-   * `true` after the device refused our credentials on a fresh challenge.
-   * No request goes out until the operator changes the password
-   * (`setCredentials`) or presses retry (`resumeAfterAuthFailure`):
-   * Hikvision locks the client IP for ~30 min after ~5 failures.
+   * `true` after the device refused our credentials on a fresh challenge
+   * (here or on another client sharing the guard). No request goes out until
+   * the operator changes the password (`setCredentials`) or presses retry
+   * (`resumeAfterAuthFailure`) — see IsapiAuthGuard.
    */
   get authStopped(): boolean {
-    return this.stopped;
+    return this.authGuard.stopped;
   }
 
+  /** Other clients of the device need the new password too — the caller sets it on each. */
   setCredentials(credentials: DigestCredentials): void {
     this.credentials = credentials;
     this.context.forget();
-    this.stopped = false;
+    this.authGuard.resume();
   }
 
   resumeAfterAuthFailure(): void {
     this.context.forget();
-    this.stopped = false;
+    this.authGuard.resume();
   }
 
   async request(request: IsapiRequest): Promise<IsapiResponse> {
@@ -209,24 +250,28 @@ export class IsapiClient {
     const fail = (kind: IsapiErrorKind, errorClass: IsapiErrorClass, extra: { httpStatus?: number } = {}) =>
       new IsapiError({ kind, errorClass, method: request.method, path: safePath, ...extra });
 
-    if (this.stopped) throw fail('authStopped', 'device');
+    if (this.authGuard.stopped) throw fail('authStopped', 'device');
 
     // Encoded once: the same bytes are re-sent after a 401.
     const body = typeof request.body === 'string' ? new TextEncoder().encode(request.body) : request.body;
+    const bigBody = body !== undefined && body.byteLength > this.settings.prefetchNonceAboveBytes;
     const timeoutSignal = AbortSignal.timeout(this.settings.timeoutsMs[request.timeout ?? 'request']);
     const signal = request.signal ? AbortSignal.any([timeoutSignal, request.signal]) : timeoutSignal;
     const started = performance.now();
 
-    if (body && body.byteLength > this.settings.prefetchNonceAboveBytes && !this.context.usable(this.settings.nonceMaxAgeMs)) {
-      await this.prefetchNonce(request, signal, timeoutSignal);
-    }
-
-    // At most: cached nonce refused → unauthenticated handshake → fresh nonce.
-    // `fresh` — the cached challenge came from a 401 of THIS exchange.
+    // `fresh` — the cached challenge came from a 401 of THIS exchange, so a
+    // refusal WITH a challenge on it is about the password.
     let fresh = false;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const challenge = this.context.usable(this.settings.nonceMaxAgeMs);
+    let expiredRefusals = 0;
+    // Bound for the stale=true ping-pong; the other paths return or throw sooner.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let challenge = this.context.usable(this.settings.nonceMaxAgeMs);
       if (!challenge) fresh = false;
+      if (!challenge && bigBody) {
+        // A photo is not sent unsigned just to collect a challenge.
+        fresh = await this.prefetchNonce(request, signal, timeoutSignal);
+        challenge = this.context.usable(this.settings.nonceMaxAgeMs);
+      }
       const headers: Record<string, string> = {};
       if (request.contentType) headers['Content-Type'] = request.contentType;
       if (challenge) headers.Authorization = this.context.authorize(this.credentials, request.method, request.path);
@@ -248,11 +293,27 @@ export class IsapiClient {
         fresh = true;
         continue;
       }
-      if (fresh) {
-        // Refused on a challenge received moments ago in this same exchange:
-        // the login or password is wrong. Stop — no automatic retries.
+      if (!res.headers.has('www-authenticate')) {
+        // F-KD-3323PMC: an expired nonce gets 401 WITHOUT WWW-Authenticate,
+        // and a wrong password always comes with a challenge (ADR-0011, п. 1).
+        // So this is never "wrong password" — even on a nonce fresh from this
+        // exchange: it could expire on the way (a slow upload, a busy device).
+        // Handshake again; does not count toward the lock.
         this.context.forget();
-        this.stopped = true;
+        fresh = false;
+        expiredRefusals += 1;
+        if (expiredRefusals > MAX_EXPIRED_REFUSALS) {
+          this.debugLine(request.method, safePath, 401, started);
+          throw fail('authExpired', 'transient', { httpStatus: 401 });
+        }
+        continue;
+      }
+      if (fresh) {
+        // Refused WITH a challenge on a nonce received moments ago in this
+        // same exchange: the login or password is wrong. Stop every client of
+        // the device — no automatic retries (IsapiAuthGuard).
+        this.context.forget();
+        this.authGuard.refuse();
         this.debugLine(request.method, safePath, 401, started);
         throw fail('authFailed', 'device', { httpStatus: 401 });
       }
@@ -262,21 +323,28 @@ export class IsapiClient {
         this.context.remember(offered);
         fresh = true;
       } else {
-        // F-KD-3323PMC: an expired nonce gets 401 WITHOUT WWW-Authenticate.
-        // Handshake again; this is not "wrong password" (ADR-0011, п. 1).
+        // A challenge we cannot use (Basic, unknown algorithm) after our
+        // signature was accepted before: handshake again from scratch.
         this.context.forget();
+        fresh = false;
       }
     }
     throw fail('authProtocol', 'device', { httpStatus: 401 });
   }
 
-  /** Collects a fresh challenge with an unauthenticated GET before a big upload. */
-  private async prefetchNonce(request: IsapiRequest, signal: AbortSignal, timeoutSignal: AbortSignal): Promise<void> {
+  /**
+   * Collects a fresh challenge with an unauthenticated GET before a big
+   * upload. `true` — a challenge was received: it is fresh for this exchange,
+   * so a refusal of the upload signed with it is one wrong-password attempt,
+   * not a reason to send the photo again.
+   */
+  private async prefetchNonce(request: IsapiRequest, signal: AbortSignal, timeoutSignal: AbortSignal): Promise<boolean> {
     const res = await this.send(request, NONCE_PREFETCH_PATH, {}, undefined, signal, timeoutSignal, 'GET');
     await discard(res);
     const offered = res.status === 401 ? parseDigestChallenge(res.headers.get('www-authenticate')) : null;
     // No challenge — the main request will do the handshake itself.
     if (offered) this.context.remember(offered);
+    return offered !== null;
   }
 
   private origin(): string {

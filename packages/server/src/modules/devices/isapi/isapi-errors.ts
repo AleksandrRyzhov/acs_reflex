@@ -22,8 +22,10 @@ export type IsapiErrorClass = 'data' | 'conflict' | 'device' | 'transient' | 'un
 
 /**
  * Where it failed:
- * - `authFailed`   — 401 on a fresh challenge (wrong login/password); the client stops;
- * - `authStopped`  — refused locally: the client is stopped after `authFailed`;
+ * - `authFailed`   — 401 WITH a challenge on a fresh one (wrong login/password); the device's clients stop;
+ * - `authStopped`  — refused locally: the device's clients are stopped after `authFailed`;
+ * - `authExpired`  — the device kept answering 401 without a challenge (nonce expired, even a
+ *                    fresh one during a slow exchange). Not a password refusal — never stops;
  * - `authProtocol` — the device offers no usable Digest (Basic only, unknown algorithm);
  * - `status`       — the device answered with a ResponseStatus error or a bad HTTP status;
  * - `timeout`      — no complete answer within the timeout of the request class;
@@ -36,6 +38,7 @@ export type IsapiErrorClass = 'data' | 'conflict' | 'device' | 'transient' | 'un
 export type IsapiErrorKind =
   | 'authFailed'
   | 'authStopped'
+  | 'authExpired'
   | 'authProtocol'
   | 'status'
   | 'timeout'
