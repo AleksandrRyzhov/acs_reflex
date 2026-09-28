@@ -21,6 +21,20 @@ export const DEVICE_DIRECTIONS = ['in', 'out'] as const;
 export type DeviceDirection = (typeof DEVICE_DIRECTIONS)[number];
 
 /**
+ * Принятие устройства: `new` → `adopted` (шаг 116); `replaced` — карантин:
+ * по адресу принятого устройства ответил другой терминал (шаг 94).
+ */
+export const DEVICE_ADOPTION_STATES = ['new', 'adopted', 'replaced'] as const;
+export type DeviceAdoptionState = (typeof DEVICE_ADOPTION_STATES)[number];
+
+/** Включить / выключить устройство (шаг 96). */
+export const setDeviceEnabledSchema = z.object({
+  enabled: z.boolean(),
+});
+
+export type SetDeviceEnabledDto = z.infer<typeof setDeviceEnabledSchema>;
+
+/**
  * Параметры подключения (шаг 92). Полная замена, как у справочников, кроме
  * пароля: он только на запись — сервер его не отдаёт, пустая строка значит
  * «оставить прежний».
@@ -73,6 +87,9 @@ export interface DeviceItem {
   /** Сам пароль наружу не выходит никогда. */
   hasPassword: boolean;
   direction: DeviceDirection | null;
+  /** Выключено — связь не держим (обслуживание); терминал при этом продолжает пускать. */
+  enabled: boolean;
+  adoptionState: DeviceAdoptionState;
   /** Отпечаток закреплённого сертификата; `null` — HTTP или ещё не подтверждён. */
   certificateFingerprint: string | null;
 

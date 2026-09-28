@@ -33,10 +33,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Форма подключения и закрепление сертификата (шаг 92) — значок «настроено» и адрес в списке.
   'device.connectionChanged': [queryKeys.devices.all],
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
-  // devices.all накрывает и список, и будущие ключи статуса под ['devices', …] (шаг 96).
+  // devices.all накрывает и список, и ключи статуса и страницы под ['devices', …] (шаг 96).
   // device.syncProgress и accessEvents.appended пока некому инвалидировать —
   // их экраны появятся на шагах 118 и 104.
   'device.statusChanged': [queryKeys.devices.all],
+  // Шаг 96: включение, выключение и подтверждение замены другим оператором.
+  'device.enabled': [queryKeys.devices.all],
+  'device.disabled': [queryKeys.devices.all],
+  'device.replacementConfirmed': [queryKeys.devices.all],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.

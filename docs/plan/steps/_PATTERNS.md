@@ -235,9 +235,11 @@ Prisma 7 с адаптером `PrismaPg` не задокументирован�
 
 ## Экран справочника
 
-Эталон: [`routes/devices.tsx`](../../../packages/client/src/routes/devices.tsx) +
-[`components/devices/DeviceForm.tsx`](../../../packages/client/src/components/devices/DeviceForm.tsx)
-(шаг 45). Должности, подразделения, расписания и группы доступа копируют
+Эталон: [`routes/positions.tsx`](../../../packages/client/src/routes/positions.tsx) +
+[`components/positions/PositionForm.tsx`](../../../packages/client/src/components/positions/PositionForm.tsx)
+(шаг 46, копия экрана устройств шага 45). Экран устройств эталоном больше не
+служит: с этапа 2 на нём подключение, проверка связи и живой статус (шаги 92, 96).
+Подразделения, расписания и группы доступа копируют
 эту структуру без новых решений — общие куски (`PageHeader`, `NoAccess`,
 `GatedButton`, `ConfirmModal`, `zodFormValidator`, `applyServerFieldErrors`,
 `formatDateTime`) уже вынесены в `components/common/` и `lib/`, писать их

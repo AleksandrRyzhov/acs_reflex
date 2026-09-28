@@ -403,4 +403,113 @@ describe('Связь с устройством (e2e)', () => {
       fake.route('GET', '/ISAPI/AccessControl/AcsEvent/capabilities', () => new Response(body));
     }
   });
+
+  // --- Шаг 96: столбец статуса, включение и выключение, подтверждение замены ---
+
+  it('GET /devices/statuses — состояние каждого устройства одним запросом, по праву devices.view', async () => {
+    const online = await device();
+    const disabled = await device();
+    await e2e.prisma.device.update({ where: { id: disabled.id }, data: { enabled: false } });
+    await tick();
+
+    const viewer = await e2e.operator(['devices.view']);
+    const res = await viewer.get<DeviceStatus[]>('/devices/statuses');
+
+    expect(res.status).toBe(200);
+    const byId = new Map(res.body.map((item) => [item.deviceId, item]));
+    expect(byId.get(online.id)).toEqual(await status(online.id));
+    expect(byId.get(disabled.id)?.state).toBe('disabled');
+    // Every device, not only the ones the runtime keeps a connection to.
+    expect(res.body).toHaveLength(await e2e.prisma.device.count());
+
+    const nobody = await e2e.operator([]);
+    expect((await nobody.get<ErrorResponse>('/devices/statuses')).status).toBe(403);
+  });
+
+  it('выключение: связь не держим, запись в журнале; повторное — без записи; включение — снова на связи', async () => {
+    const item = await device();
+    await tick();
+    expect((await status(item.id)).state).toBe('online');
+
+    const off = await manager.put<DeviceItem>(`/devices/${item.id}/enabled`, { enabled: false });
+    expect(off.status).toBe(200);
+    expect(off.body.enabled).toBe(false);
+    fake.clearJournal();
+    await tick();
+    expect((await status(item.id)).state).toBe('disabled');
+    expect(fake.journal).toHaveLength(0);
+
+    expect((await manager.put(`/devices/${item.id}/enabled`, { enabled: false })).status).toBe(200);
+    const disabledEvents = await events(item.id, 'device.disabled');
+    expect(disabledEvents).toHaveLength(1);
+    expect(disabledEvents[0]!.summary).toBe(`Устройство ${item.name} выключено`);
+
+    const on = await manager.put<DeviceItem>(`/devices/${item.id}/enabled`, { enabled: true });
+    expect(on.body.enabled).toBe(true);
+    await tick();
+    expect((await status(item.id)).state).toBe('online');
+    expect(await events(item.id, 'device.enabled')).toHaveLength(1);
+  });
+
+  it('включение и выключение — только с devices.manage', async () => {
+    const item = await device();
+    const viewer = await e2e.operator(['devices.view']);
+
+    const res = await viewer.put<ErrorResponse>(`/devices/${item.id}/enabled`, { enabled: false });
+
+    expect(res.status).toBe(403);
+    expect((await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } })).enabled).toBe(true);
+  });
+
+  it('подтверждение замены: из карантина — в новые, запись в журнале, связь с новым терминалом', async () => {
+    const item = await device();
+    await tick();
+    await e2e.prisma.device.update({ where: { id: item.id }, data: { adoptionState: 'adopted' } });
+    fake.setIdentity({ serialNumber: 'DS-REPLACED-0096' });
+    await tick();
+    expect((await status(item.id)).state).toBe('identityMismatch');
+
+    const viewer = await e2e.operator(['devices.view']);
+    expect((await viewer.post(`/devices/${item.id}/confirm-replacement`, {})).status).toBe(403);
+
+    const res = await manager.post<DeviceItem>(`/devices/${item.id}/confirm-replacement`, {});
+    expect(res.status).toBe(200);
+    expect(res.body.adoptionState).toBe('new');
+    const audit = await events(item.id, 'device.replacementConfirmed');
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.summary).toBe(`Подтверждена замена терминала устройства ${item.name}`);
+
+    await tick();
+    expect((await status(item.id)).state).toBe('online');
+    // A new device takes the terminal's identity, as on a first connect.
+    expect((await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } })).serialNumber).toBe('DS-REPLACED-0096');
+  });
+
+  it('подтверждение замены не в карантине — 409 device.notReplaced, без записи в журнале', async () => {
+    const item = await device();
+
+    const res = await manager.post<ErrorResponse>(`/devices/${item.id}/confirm-replacement`, {});
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('device.notReplaced');
+    expect(res.body.params).toMatchObject({ deviceId: item.id });
+    expect(await events(item.id, 'device.replacementConfirmed')).toHaveLength(0);
+  });
+
+  it('подтверждение замены снимает сертификат прежнего терминала: новый подтверждают заново', async () => {
+    const item = await device({ scheme: 'https' });
+    await e2e.prisma.device.update({
+      where: { id: item.id },
+      data: { adoptionState: 'replaced', tlsCertificatePem: 'old terminal certificate' },
+    });
+
+    await manager.post<DeviceItem>(`/devices/${item.id}/confirm-replacement`, {});
+    await tick();
+
+    expect((await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } })).tlsCertificatePem).toBeNull();
+    const state = await status(item.id);
+    expect(state.state).toBe('unconfigured');
+    expect(state.error?.code).toBe('device.certificateNotConfirmed');
+    expect(fake.journal).toHaveLength(0);
+  });
 });

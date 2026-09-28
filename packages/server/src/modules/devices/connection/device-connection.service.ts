@@ -7,6 +7,7 @@ import {
   type DeviceProbeResult,
   type ProbeDeviceDto,
   type SaveDeviceConnectionDto,
+  type SetDeviceEnabledDto,
 } from '@reflex/shared';
 import type { User } from '../../../../generated/prisma/client';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
@@ -120,6 +121,60 @@ export class DeviceConnectionService {
     return this.devices.get(id);
   }
 
+  /**
+   * Enable / disable (step 96). Disabled = maintenance: the runtime drops the
+   * connection on its next tick, nothing is revoked on the terminal — the UI
+   * warns that it keeps admitting everyone stored on it (plan, «Принятие
+   * устройства, чужие люди, замена»).
+   */
+  async setEnabled(id: string, dto: SetDeviceEnabledDto, actor: User): Promise<DeviceItem> {
+    const device = await this.findOrThrow(id);
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+      // A repeated click changes nothing: no SD write beyond the check, no journal entry.
+      if (await this.repository.setEnabled(tx, id, dto.enabled)) {
+        await this.audit.write(tx, {
+          type: dto.enabled ? 'device.enabled' : 'device.disabled',
+          actor,
+          target: { device: { id: device.id, name: device.name } },
+          params: { name: device.name },
+        });
+      }
+      return { result: undefined };
+    });
+    this.connections.poke(id);
+    return this.devices.get(id);
+  }
+
+  /**
+   * The operator confirms that the quarantined device is now another
+   * terminal (step 96).
+   *
+   * The device becomes `new` again and loses the old terminal's pinned
+   * certificate. Chosen over "adopt the new terminal as is": a new device
+   * gets nothing but the connection (no people, pins or photos) until it is
+   * adopted, and adoption (step 116) is exactly what the plan asks of a
+   * confirmed replacement — clearing the terminal, a full upload, a new
+   * event epoch. Over HTTPS the operator then confirms the new certificate
+   * by a probe, as for a device connected for the first time.
+   */
+  async confirmReplacement(id: string, actor: User): Promise<DeviceItem> {
+    const device = await this.findOrThrow(id);
+    const params = { name: device.name, deviceId: device.id };
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+      // Conditional: of two operators confirming at once, the second gets a conflict, not a second entry.
+      if (!(await this.repository.confirmReplacement(tx, id))) throw new AppException('device.notReplaced', params);
+      await this.audit.write(tx, {
+        type: 'device.replacementConfirmed',
+        actor,
+        target: { device: { id: device.id, name: device.name } },
+        params: { name: device.name },
+      });
+      return { result: undefined };
+    });
+    this.connections.poke(id);
+    return this.devices.get(id);
+  }
+
   async probe(id: string, dto: ProbeDeviceDto, actor: User): Promise<DeviceProbeResult> {
     const device = await this.findOrThrow(id);
     const params = { name: device.name, deviceId: device.id };
@@ -160,7 +215,7 @@ export class DeviceConnectionService {
         endpoint = { scheme, host: device.host, port, pinnedCertificatePem: pinned };
       } else {
         // An adopted terminal with another certificate is a possible
-        // replacement: confirming that is its own flow (step 116), not a click here.
+        // replacement: confirming that is its own action (step 96), not a probe.
         if (adopted && pinned !== null) throw toDeviceException(tlsMismatch(), label);
         // Not confirmed yet: nothing, not even a digest response, goes to a
         // certificate the operator has not seen. Stricter than the ADR-0012
@@ -241,7 +296,7 @@ export class DeviceConnectionService {
   /**
    * An adopted device must keep answering as the same terminal: its people,
    * pins and photos would otherwise go to another one. Quarantine and
-   * confirmation are steps 94 and 116; the probe only refuses.
+   * confirmation are steps 94 and 96; the probe only refuses.
    * A new device takes whatever answers — that is what connecting it means.
    */
   private async assertSameTerminal(

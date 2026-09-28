@@ -4,12 +4,14 @@ import {
   probeDeviceSchema,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
+  setDeviceEnabledSchema,
   type DeviceItem,
   type DeviceProbeResult,
   type DeviceStatus,
   type ProbeDeviceDto,
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
+  type SetDeviceEnabledDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CsrfGuard } from '../auth/csrf.guard';
@@ -34,6 +36,17 @@ export class DevicesController {
   @RequirePermissions('devices.view')
   list(): Promise<DeviceItem[]> {
     return this.devices.list();
+  }
+
+  /**
+   * Connection state of every device — the list's status column (step 96).
+   * Declared before `:id`, or the router would take `statuses` for an id.
+   */
+  @Get('statuses')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  statuses(): Promise<DeviceStatus[]> {
+    return this.connections.statuses();
   }
 
   @Get(':id')
@@ -103,6 +116,30 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceProbeResult> {
     return this.connection.probe(id, dto, request.user);
+  }
+
+  /** Enable / disable (step 96): maintenance, nothing is revoked on the terminal. */
+  @Put(':id/enabled')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  setEnabled(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(setDeviceEnabledSchema)) dto: SetDeviceEnabledDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceItem> {
+    return this.connection.setEnabled(id, dto, request.user);
+  }
+
+  /** The quarantined device is now another terminal — confirmed by the operator (step 96). */
+  @Post(':id/confirm-replacement')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  confirmReplacement(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceItem> {
+    return this.connection.confirmReplacement(id, request.user);
   }
 
   @Delete(':id')

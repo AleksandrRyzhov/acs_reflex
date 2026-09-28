@@ -158,11 +158,30 @@ export class DevicesRepository {
     return count === 1;
   }
 
-  /** Quarantine: another terminal answers for an adopted device (confirmed on step 116). */
+  /** Quarantine: another terminal answers for an adopted device (confirmed by the operator, step 96). */
   async markReplaced(db: PrismaLike, id: string): Promise<boolean> {
     const { count } = await db.device.updateMany({
       where: { id, adoptionState: 'adopted' },
       data: { adoptionState: 'replaced' },
+    });
+    return count === 1;
+  }
+
+  /** `true` — flag changed; a repeated click writes nothing. */
+  async setEnabled(db: PrismaLike, id: string, enabled: boolean): Promise<boolean> {
+    const { count } = await db.device.updateMany({ where: { id, enabled: !enabled }, data: { enabled } });
+    return count === 1;
+  }
+
+  /**
+   * The operator confirmed the replacement (step 96): the device is new again
+   * and the old terminal's certificate is no longer trusted. `false` — it was
+   * not in quarantine (someone confirmed already).
+   */
+  async confirmReplacement(db: PrismaLike, id: string): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, adoptionState: 'replaced' },
+      data: { adoptionState: 'new', tlsCertificatePem: null },
     });
     return count === 1;
   }

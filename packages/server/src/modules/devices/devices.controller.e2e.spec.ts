@@ -123,6 +123,8 @@ describe('DevicesController (e2e)', () => {
         'login',
         'hasPassword',
         'direction',
+        'enabled',
+        'adoptionState',
         'certificateFingerprint',
         'model',
         'serialNumber',

@@ -211,8 +211,6 @@ export const UI_MESSAGES = {
 
     // Подключение и проверка связи (шаг 92).
     columnConnection: 'Подключение',
-    configured: 'Настроено',
-    notConfigured: 'Не настроено',
     connect: 'Подключение',
     connectionTitle: (name: string) => `Подключение: ${name}`,
     host: 'IP-адрес',
@@ -263,6 +261,54 @@ export const UI_MESSAGES = {
     capabilityCaptureCard: 'Считывание карты',
     capabilityDoorControl: 'Управление дверью',
     capabilityState: (capability: string, supported: boolean) => `${capability}: ${supported ? 'есть' : 'нет'}`,
+
+    // Статус и страница устройства (шаг 96).
+    columnStatus: 'Связь',
+    states: {
+      unconfigured: 'Не настроено',
+      connecting: 'Подключается',
+      online: 'На связи',
+      offline: 'Нет связи',
+      authFailed: 'Пароль отвергнут',
+      identityMismatch: 'Другой терминал',
+      unsupported: 'Не подходит',
+      disabled: 'Выключено',
+    },
+    backToList: '← К устройствам',
+    notFound: 'Устройство не найдено — возможно, его удалили',
+    statusTitle: 'Связь',
+    statusSince: 'В этом состоянии с',
+    nextAttempt: 'Следующая попытка',
+    lastSeen: 'Последний ответ терминала',
+    notTracked: 'нет данных с запуска сервера',
+    countsTitle: 'Записано на терминале',
+    countPersons: 'Людей',
+    countCards: 'Карт',
+    countFaces: 'Лиц',
+    countsChanged:
+      'Пока связи не было, на терминале изменилось число записей — возможно, его меняли не через систему',
+    address: 'Адрес',
+    certificate: 'Сертификат',
+    enable: 'Включить',
+    disable: 'Выключить',
+    enabledNotice: 'Устройство включено',
+    disabledNotice: 'Устройство выключено',
+    disabledHint:
+      'Устройство выключено: система не держит с ним связь. Терминал продолжает пускать всех, кто на нём записан.',
+    confirmDisableTitle: 'Выключение устройства',
+    // persons — по счётчику терминала при последнем подключении; null — неизвестно.
+    confirmDisableMessage: (name: string, persons: number | null) =>
+      `Система перестанет держать связь с устройством «${name}». На самом терминале ничего не отменяется: он продолжит пускать всех, кто на нём записан${
+        persons === null ? '' : ` (записано людей: ${persons})`
+      }.`,
+    replacementTitle: 'По адресу устройства отвечает другой терминал',
+    replacementText:
+      'Устройство в карантине: система не отправляет на него ни сотрудников, ни пин-коды, ни фото. Если терминал заменили вы — подтвердите замену. Если нет — выясните, что за устройство стоит по этому адресу.',
+    confirmReplacement: 'Подтвердить замену',
+    confirmReplacementTitle: 'Подтверждение замены терминала',
+    confirmReplacementMessage: (name: string) =>
+      `Терминал устройства «${name}» будет подключён как новый: сертификат прежнего терминала перестанет считаться доверенным, связь нужно будет проверить заново.`,
+    replacementConfirmed: 'Замена подтверждена',
   },
 
   /** Справочник должностей (шаг 46) — копия структуры экрана устройств. */

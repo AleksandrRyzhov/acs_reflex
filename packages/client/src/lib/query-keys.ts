@@ -24,6 +24,11 @@ export const queryKeys = {
   },
   devices: {
     all: ['devices'] as const,
+    // Под 'devices' (шаг 96): device.statusChanged и device.* инвалидируют
+    // devices.all — и список, и статусы, и страницу устройства.
+    statuses: ['devices', 'statuses'] as const,
+    detail: (id: string) => ['devices', 'detail', id] as const,
+    status: (id: string) => ['devices', 'status', id] as const,
   },
   positions: {
     all: ['positions'] as const,

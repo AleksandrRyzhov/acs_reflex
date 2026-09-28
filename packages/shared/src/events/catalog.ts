@@ -283,11 +283,27 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Сертификат устройства {name} сменился — возможно, терминал заменён. Устройство в карантине',
   },
+  // Без серийного номера (шаг 96): при карантине по сертификату его не
+  // прочитать — неподтверждённому сертификату пароль не уходит, а новый
+  // терминал читается только после подтверждения.
   'device.replacementConfirmed': {
     group: 'devices',
     title: 'Подтверждение замены устройства',
     requiredPermission: 'devices.view',
-    template: 'Подтверждена замена терминала устройства {name} (серийный номер {serialNumber})',
+    template: 'Подтверждена замена терминала устройства {name}',
+  },
+  // Шаг 96. Выключение — обслуживание: на терминале при этом ничего не отзывается.
+  'device.enabled': {
+    group: 'devices',
+    title: 'Включение устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} включено',
+  },
+  'device.disabled': {
+    group: 'devices',
+    title: 'Выключение устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} выключено',
   },
   'device.adopted': {
     group: 'devices',

@@ -247,6 +247,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Укажите пароль устройства',
   },
+  // Шаг 96: подтвердить замену можно только у устройства в карантине.
+  'device.notReplaced': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» не в карантине — подтверждать нечего',
+  },
   // Оператор подтвердил один отпечаток, а терминал к моменту подтверждения отдаёт другой.
   'device.certificateChanged': {
     status: ErrorStatus.conflict,

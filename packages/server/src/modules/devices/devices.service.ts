@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  type DeviceAdoptionState,
   type DeviceDirection,
   type DeviceItem,
   type DeviceScheme,
@@ -172,6 +173,9 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     login: device.login,
     hasPassword,
     direction: device.direction as DeviceDirection | null,
+    enabled: device.enabled,
+    // Written only by the runtime and confirmation: new / adopted / replaced.
+    adoptionState: device.adoptionState as DeviceAdoptionState,
     certificateFingerprint: device.tlsCertificatePem === null ? null : certificateFingerprint(device.tlsCertificatePem),
     model: device.model,
     serialNumber: device.serialNumber,

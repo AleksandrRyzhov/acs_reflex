@@ -158,7 +158,20 @@ export class DeviceConnections {
   async status(deviceId: string): Promise<DeviceStatus> {
     const device = await this.repository.findRuntimeDevice(this.prisma, deviceId);
     if (!device) throw new AppException('common.notFound');
+    return this.statusOf(device);
+  }
 
+  /**
+   * Every device at once — the status column of the list (step 96): one
+   * query for 1–40 rows instead of a request per row.
+   */
+  async statuses(): Promise<DeviceStatus[]> {
+    const devices = await this.repository.findAll(this.prisma);
+    return devices.map((device) => this.statusOf(device));
+  }
+
+  private statusOf(device: Device): DeviceStatus {
+    const deviceId = device.id;
     const blocked = this.blockedState(device);
     const entry = this.entries.get(deviceId);
     if (blocked || !entry) {
@@ -421,7 +434,7 @@ export class DeviceConnections {
     return true;
   }
 
-  /** Stored, so the runtime stays away after a restart too, until step 116 confirms the replacement. */
+  /** Stored, so the runtime stays away after a restart too, until the operator confirms the replacement (step 96). */
   private async quarantine(device: RuntimeDevice, entry: Entry, audit: AuditWriteInput): Promise<void> {
     await this.writeIf((tx) => this.repository.markReplaced(tx, device.id), audit);
     this.setState(entry, 'identityMismatch', { code: 'device.identityMismatch', params: paramsOf(device) });

@@ -1,7 +1,7 @@
-import { Alert, Badge, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
+import { Link, createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { devicesApi } from '../api/devices';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -10,6 +10,8 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceForm } from '../components/devices/DeviceForm';
+import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
+import { formatAddress } from '../components/devices/format-address';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
@@ -19,10 +21,9 @@ import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 
 /**
- * Справочник устройств (шаг 45) — эталон для должностей, подразделений,
- * расписаний и групп доступа: структура страницы, форма и удаление
- * копируются с этого экрана без новых решений (см. _PATTERNS.md,
- * «Экран справочника»).
+ * Список устройств. Начинался как справочник (шаг 45); с этапа 2 здесь
+ * подключение, проверка связи (шаг 92) и живой статус (шаг 96), поэтому
+ * эталон экрана справочника — должности (_PATTERNS.md).
  */
 function DevicesPage() {
   const queryClient = useQueryClient();
@@ -30,6 +31,14 @@ function DevicesPage() {
   const devices = useQuery({
     queryKey: queryKeys.devices.all,
     queryFn: () => devicesApi.list(),
+  });
+
+  // Состояние связи живёт в памяти сервера и обновляется по транзитному
+  // device.statusChanged (шаг 95) — отдельным запросом, одним на весь список.
+  const statuses = useQuery({
+    queryKey: queryKeys.devices.statuses,
+    queryFn: () => devicesApi.statuses(),
+    select: (items) => new Map(items.map((status) => [status.deviceId, status])),
   });
 
   const [editing, setEditing] = useState<DeviceItem | 'new' | null>(null);
@@ -95,6 +104,7 @@ function DevicesPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
+              <Table.Th>{UI_MESSAGES.devices.columnStatus}</Table.Th>
               <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
               <Table.Th>{UI_MESSAGES.devices.columnAccessGroupCount}</Table.Th>
               <Table.Th>{UI_MESSAGES.devices.columnUpdatedAt}</Table.Th>
@@ -104,18 +114,23 @@ function DevicesPage() {
           <Table.Tbody>
             {devices.data.map((device) => (
               <Table.Tr key={device.id}>
-                <Table.Td>{device.name}</Table.Td>
                 <Table.Td>
-                  <Group gap="xs" wrap="nowrap">
-                    <Badge variant="light" color={device.configured ? 'green' : 'gray'}>
-                      {device.configured ? UI_MESSAGES.devices.configured : UI_MESSAGES.devices.notConfigured}
-                    </Badge>
-                    {device.host !== null && (
-                      <Text size="sm" c="dimmed">
-                        {formatAddress(device)}
-                      </Text>
-                    )}
-                  </Group>
+                  <Anchor
+                    // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+                    renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: device.id }} />}
+                  >
+                    {device.name}
+                  </Anchor>
+                </Table.Td>
+                <Table.Td>
+                  {/* Пока статусы грузятся или не загрузились — пусто: состояние не угадываем. */}
+                  {statuses.data?.get(device.id) && <DeviceStatusBadge status={statuses.data.get(device.id)!} />}
+                </Table.Td>
+                {/* Значок «настроено» шага 92 заменён столбцом статуса: «не настроено» — одно из его состояний. */}
+                <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                  <Text size="sm" c="dimmed">
+                    {device.host === null ? '—' : formatAddress(device)}
+                  </Text>
                 </Table.Td>
                 <Table.Td>{device.accessGroupCount}</Table.Td>
                 <Table.Td>{formatDateTime(device.updatedAt)}</Table.Td>
@@ -212,12 +227,6 @@ function DevicesPage() {
       />
     </Stack>
   );
-}
-
-/** `host` или `host:порт`; IPv6 в квадратных скобках, чтобы порт не слился с адресом. */
-function formatAddress(device: DeviceItem): string {
-  const host = device.host?.includes(':') ? `[${device.host}]` : (device.host ?? '');
-  return device.port === null ? host : `${host}:${device.port}`;
 }
 
 export const devicesRoute = createRoute({
