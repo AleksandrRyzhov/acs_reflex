@@ -21,7 +21,7 @@ import { isForeignKeyViolation, isUniqueViolation, violatedConstraint } from '..
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
-import type { TransactionClient } from '../../database/transaction.types';
+import type { PrismaLike, TransactionClient } from '../../database/transaction.types';
 import { PrismaService } from '../../database/prisma.service';
 import { AccessGroupsRepository } from '../access-groups/access-groups.repository';
 import { AuditWriter } from '../audit/audit.writer';
@@ -162,7 +162,7 @@ export class PersonasService {
     const searchName = normalizePersonaName(dto);
 
     if (!dto.confirmDuplicateFio) {
-      await this.assertNoDuplicateFio(searchName);
+      await this.assertNoDuplicateFio(this.prisma, searchName);
     }
 
     const created = await this.wrapConstraintViolations(dto, async () =>
@@ -201,7 +201,7 @@ export class PersonasService {
 
     const searchName = normalizePersonaName(dto);
     if (searchName !== existing.searchName && !dto.confirmDuplicateFio) {
-      await this.assertNoDuplicateFio(searchName, id);
+      await this.assertNoDuplicateFio(this.prisma, searchName, id);
     }
 
     const updated = await this.wrapConstraintViolations(dto, async () =>
@@ -334,16 +334,18 @@ export class PersonasService {
     const deleted = await this.repository.findDeletedById(this.prisma, id);
     if (!deleted) throw new AppException('common.notFound');
 
-    // Как при создании: удалённого могли «вернуть» вручную, заведя заново.
-    if (!dto.confirmDuplicateFio) {
-      await this.assertNoDuplicateFio(deleted.searchName);
-    }
-
     try {
       return await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         // Второе параллельное восстановление ждёт здесь и после коммита первого
         // получает false: сотрудник уже не удалён.
         if (!(await this.repository.lockDeletedById(tx, id))) throw new AppException('common.notFound');
+
+        // Как при создании: удалённого могли «вернуть» вручную, заведя заново.
+        // Только после блокировки: до неё второе параллельное восстановление
+        // увидело бы восстановленного первым как тёзку и ответило 409, а не 404.
+        if (!dto.confirmDuplicateFio) {
+          await this.assertNoDuplicateFio(tx, deleted.searchName);
+        }
 
         const number = deleted.personnelNumber;
         const owner = number !== null ? await this.repository.findActiveByPersonnelNumber(tx, number) : null;
@@ -396,8 +398,8 @@ export class PersonasService {
   }
 
   /** Проверка однофамильцев — предупреждение, а не инвариант: гонка здесь не важна, идёт до транзакции. */
-  private async assertNoDuplicateFio(searchName: string, excludeId?: string): Promise<void> {
-    const duplicates = await this.repository.findActiveByName(this.prisma, searchName, excludeId);
+  private async assertNoDuplicateFio(db: PrismaLike, searchName: string, excludeId?: string): Promise<void> {
+    const duplicates = await this.repository.findActiveByName(db, searchName, excludeId);
     if (duplicates.length > 0) {
       const first = duplicates[0]!;
       throw new AppException('persona.fioExists', {
