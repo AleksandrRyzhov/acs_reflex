@@ -57,7 +57,8 @@ export interface BulkPersonaUpdate {
  *
  * Каждый метод чтения фильтрует `deletedAt: null`, если в названии явно
  * не сказано иное. Исключения — намеренные, и каждое названо в имени:
- * `existsIncludingDeleted` (история удалённого, шаг 71) и методы корзины
+ * `existsIncludingDeleted` (история удалённого, шаг 71),
+ * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91) и методы корзины
  * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
  * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
  *
@@ -112,6 +113,25 @@ export class PersonasRepository {
   async existsIncludingDeleted(db: PrismaLike, id: string): Promise<boolean> {
     const row = await db.persona.findUnique({ where: { id }, select: { id: true } });
     return row !== null;
+  }
+
+  /**
+   * `terminal_no` → id сотрудника пачкой (шаг 91), **включая удалённых** —
+   * намеренное исключение из фильтра deletedAt, названное в имени: проход
+   * удалённого, которого ещё не стёрли с терминала, должен приписаться ему,
+   * а не «неизвестному». Номера нет в карте — такого сотрудника нет вовсе
+   * (человек заведён на терминале другой программой).
+   */
+  async findIdsByTerminalNosIncludingDeleted(
+    db: PrismaLike,
+    terminalNos: readonly number[],
+  ): Promise<Map<number, string>> {
+    if (terminalNos.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { terminalNo: { in: [...new Set(terminalNos)] } },
+      select: { id: true, terminalNo: true },
+    });
+    return new Map(rows.map((row) => [row.terminalNo, row.id]));
   }
 
   async create(

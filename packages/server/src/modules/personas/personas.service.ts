@@ -531,6 +531,7 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
     middleName: persona.middleName,
     fio: personaFullName(persona),
     personnelNumber: persona.personnelNumber,
+    terminalNo: persona.terminalNo,
     department: persona.department,
     position: persona.position,
     accessGroup: persona.accessGroup,

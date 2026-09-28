@@ -16,16 +16,19 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** «Сведения» карточки сотрудника (шаг 70): телефон, примечание, даты создания и изменения. */
+/** «Сведения» карточки сотрудника (шаг 70): телефон, номер в терминале (шаг 91), примечание, даты создания и изменения. */
 export function PersonaDetails({ persona }: { persona: PersonaDetail }) {
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
         <Title order={3}>{T.detailsTitle}</Title>
         {/* На узком экране — одна колонка. */}
-        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+        <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing="md">
           <Field label={T.phone}>
             <Text>{persona.phone ?? UI_MESSAGES.common.emptyValue}</Text>
+          </Field>
+          <Field label={T.terminalNo}>
+            <Text>{persona.terminalNo}</Text>
           </Field>
           <Field label={T.createdAt}>
             <Text>{formatDateTime(persona.createdAt)}</Text>

@@ -94,6 +94,8 @@ export interface PersonaDetail {
   middleName: string | null;
   fio: string;
   personnelNumber: string | null;
+  /** Номер сотрудника в терминале (employeeNo, шаг 91) — только для чтения, выдаётся сервером. */
+  terminalNo: number;
   department: { id: string; name: string };
   position: { id: string; name: string } | null;
   accessGroup: { id: string; name: string };

@@ -496,6 +496,8 @@ export const UI_MESSAGES = {
     personnelNumber: (value: string) => `Таб. № ${value}`,
     detailsTitle: 'Сведения',
     phone: 'Телефон',
+    /** Номер сотрудника в терминале (шаг 91): под ним сотрудник записан на терминале и в его журнале проходов. */
+    terminalNo: 'Номер в терминале',
     note: 'Примечание',
     createdAt: 'Создан',
     updatedAt: 'Изменён',

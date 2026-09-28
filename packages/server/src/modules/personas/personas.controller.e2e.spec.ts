@@ -433,4 +433,26 @@ describe('PersonasController (e2e)', () => {
     expect(created.status).toBe(201);
     expect(created.body.position?.id).toBe(position.id);
   });
+
+  it('номер в терминале выдаёт сервер: приходит в деталях, из тела не принимается и при изменении не меняется', async () => {
+    const manager = await e2e.operator(['personas.create', 'personas.update', 'personas.view']);
+    const department = await createDepartment(`Отдел-${Date.now()}`);
+    const accessGroup = await createAccessGroup(`Группа-${Date.now()}`);
+    const refs = { departmentId: department.id, accessGroupId: accessGroup.id };
+
+    const created = await manager.post<PersonaDetail>('/personas', personaPayload({ ...refs, terminalNo: 999_999 }));
+    expect(created.status).toBe(201);
+    expect(Number.isInteger(created.body.terminalNo)).toBe(true);
+    expect(created.body.terminalNo).not.toBe(999_999);
+
+    const updated = await manager.put<PersonaDetail>(
+      `/personas/${created.body.id}`,
+      personaPayload({ ...refs, lastName: 'Петров', terminalNo: 999_999 }),
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.body.terminalNo).toBe(created.body.terminalNo);
+
+    const read = await manager.get<PersonaDetail>(`/personas/${created.body.id}`);
+    expect(read.body.terminalNo).toBe(created.body.terminalNo);
+  });
 });
