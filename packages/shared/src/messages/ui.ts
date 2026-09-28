@@ -850,3 +850,23 @@ export function welcomeMessage(displayName: string): string {
 export function serverUptimeMessage(environment: string, uptimeSeconds: number): string {
   return `Окружение: ${environment}, аптайм: ${uptimeSeconds} с`;
 }
+
+/**
+ * Длительность простоя для журнала: «40 с», «5 мин», «2 ч 5 мин», «3 дня 4 ч».
+ * Два старших разряда: «связи не было 2 ч 5 мин 12 с» — лишняя точность.
+ * Подставляется в шаблон `device.connectionRestored` ({downtime}, шаг 94).
+ */
+export function formatDowntime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} ${pluralizeDays(days)}`);
+  if (hours > 0) parts.push(`${hours} ч`);
+  if (minutes > 0) parts.push(`${minutes} мин`);
+  if (seconds > 0 || parts.length === 0) parts.push(`${seconds} с`);
+  return parts.slice(0, 2).join(' ');
+}

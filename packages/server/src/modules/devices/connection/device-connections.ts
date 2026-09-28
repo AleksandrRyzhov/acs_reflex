@@ -1,0 +1,541 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  AppException,
+  formatDowntime,
+  formatErrorMessage,
+  type DeviceConnectionState,
+  type DeviceIdentity,
+  type DeviceRecordCounts,
+  type DeviceStatus,
+  type ErrorCode,
+} from '@reflex/shared';
+import type { Device } from '../../../../generated/prisma/client';
+import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { DomainEventsService } from '../../../common/events/domain-events.service';
+import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
+import { withDomainEvents } from '../../../common/events/with-domain-events';
+import { PrismaService } from '../../../database/prisma.service';
+import type { TransactionClient } from '../../../database/transaction.types';
+import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
+import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
+import type { IsapiClient } from '../isapi/isapi-client';
+import { ISAPI_TRANSPORT_SETTINGS, type IsapiTransportSettings } from '../isapi/isapi-client';
+import { IsapiError } from '../isapi/isapi-errors';
+import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-certificate';
+import { DeviceLanes } from '../runtime/device-lanes';
+import { DeviceSemaphores } from '../runtime/semaphore';
+import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
+import { missingMandatoryFeatures, readDeviceCapabilities, readRecordCounts } from './device-capabilities';
+import { addressOf, connectionGap, connectionKey, DeviceClients, DEFAULT_DEVICE_PORT } from './device-clients';
+import { backoffDelayMs, DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
+import { toDeviceException } from './device-errors';
+import { parseDeviceIdentity } from './device-profile';
+
+type StatusError = { code: ErrorCode; params: Record<string, string> };
+
+/** What the runtime remembers about one device between ticks. Memory only (plan, principle 3). */
+type Entry = {
+  deviceId: string;
+  state: DeviceConnectionState;
+  /** When `state` began; `null` — before the first result since start. */
+  since: number | null;
+  error: StatusError | null;
+  /** Failed attempts in a row — the backoff exponent. */
+  failures: number;
+  /** When the next attempt (or liveness check, when online) is due. */
+  nextAt: number;
+  /** An attempt of this device is in flight: the tick does not start another. */
+  busy: boolean;
+  /** connectionKey of the row the entry was last worked with. */
+  key: string;
+  lastSeenAt: number | null;
+  /** Start of the current downtime; `null` — on the line. */
+  offlineSince: number | null;
+  /** «связь потеряна» for this downtime is in the journal (devices.connection_lost_at). */
+  lostAudited: boolean;
+  counts: DeviceRecordCounts | null;
+  countsChanged: boolean;
+};
+
+/**
+ * Why the runtime does not talk to a device at all. The same answer serves
+ * the tick (nothing is sent) and the status of a device outside the runtime.
+ */
+type Blocked = { state: DeviceConnectionState; error: StatusError | null };
+
+/**
+ * The connection state machine (step 94; stage2 plan, «Архитектура»,
+ * «Состояния связи»): `connecting` → `online` / `offline` (backoff with
+ * jitter up to 60 s) / `authFailed` / `identityMismatch` / `unsupported`,
+ * plus `unconfigured` and `disabled` from the device row.
+ *
+ * On every connect: `deviceInfo` (identity), the full capabilities when the
+ * firmware changed or the row is missing, the record counters. An online
+ * device is checked every `livenessIntervalMs` with one `deviceInfo` — until
+ * the event stream (step 101) brings heartbeats; the later steps hang their
+ * own "on connect" work (clock, events, sync) on the same transition.
+ *
+ * The state lives in memory; the database gets only transitions that must
+ * survive a restart: the password refusal, the quarantine, the downtime
+ * already written to the journal. Every exchange with the device goes through
+ * its lane (CLAUDE.md, «Устройства», п. 2) and happens outside a transaction
+ * (п. 4).
+ */
+@Injectable()
+export class DeviceConnections {
+  private readonly logger = new Logger(DeviceConnections.name);
+  private readonly entries = new Map<string, Entry>();
+  private readonly work = new BackgroundWork();
+  private readonly inFlight = new Set<Promise<void>>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly repository: DevicesRepository,
+    private readonly audit: AuditWriter,
+    private readonly domainEvents: DomainEventsService,
+    @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
+    private readonly lanes: DeviceLanes,
+    private readonly clients: DeviceClients,
+    private readonly semaphores: DeviceSemaphores,
+    @Inject(DEVICE_ADDRESS_POLICY) private readonly addressPolicy: DeviceAddressPolicy,
+    @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
+    @Inject(DEVICE_CONNECTION_SETTINGS) private readonly settings: DeviceConnectionSettings,
+  ) {}
+
+  /**
+   * One supervisor tick over the runtime devices: starts what is due and
+   * returns at once — a slow terminal must not hold up the tick of the others.
+   * Tests wait for the started work with `whenIdle()`.
+   */
+  maintain(devices: readonly RuntimeDevice[], now: number = Date.now()): void {
+    const ids = new Set(devices.map((device) => device.id));
+    for (const id of this.entries.keys()) if (!ids.has(id)) this.entries.delete(id);
+    this.clients.retainOnly(ids);
+
+    for (const device of devices) this.maintainOne(device, now);
+  }
+
+  /** Resolves when no attempt is in flight — for tests and callers after `maintain`. */
+  async whenIdle(): Promise<void> {
+    while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
+  }
+
+  /** Waits for the attempts in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
+  shutdown(deadlineMs: number): Promise<boolean> {
+    return this.work.stop({ deadlineMs });
+  }
+
+  /** The next tick attempts the device at once — after the operator changed or checked it. */
+  poke(deviceId: string): void {
+    const entry = this.entries.get(deviceId);
+    if (!entry) return;
+    entry.failures = 0;
+    entry.nextAt = 0;
+  }
+
+  /**
+   * The terminal refused the password (runtime or probe). Kept in the
+   * database so that a restart does not spend a new attempt (ADR-0012);
+   * journaled once, by whoever flipped the flag.
+   */
+  async recordAuthFailure(device: Pick<Device, 'id' | 'name'>): Promise<void> {
+    await this.writeIf(
+      (tx) => this.repository.markAuthFailed(tx, device.id, new Date()),
+      { type: 'device.authFailed', actor: null, target: { device }, params: { name: device.name } },
+    );
+    const entry = this.entries.get(device.id);
+    if (entry) this.setState(entry, 'authFailed', { code: 'device.authStopped', params: paramsOf(device) });
+  }
+
+  /** The operator's retry got through: the runtime may talk to the device again. */
+  async clearAuthFailure(deviceId: string): Promise<void> {
+    await this.semaphores.database.use(() => this.repository.clearAuthFailed(this.prisma, deviceId));
+    this.poke(deviceId);
+  }
+
+  async status(deviceId: string): Promise<DeviceStatus> {
+    const device = await this.repository.findRuntimeDevice(this.prisma, deviceId);
+    if (!device) throw new AppException('common.notFound');
+
+    const blocked = this.blockedState(device);
+    const entry = this.entries.get(deviceId);
+    if (blocked || !entry) {
+      // Outside the runtime (disabled, unconfigured, stopped) or not reached
+      // yet by a tick — nothing in memory to add.
+      const state = blocked ?? { state: 'connecting' as const, error: null };
+      return {
+        deviceId,
+        state: state.state,
+        since: entry && entry.state === state.state && entry.since !== null ? iso(entry.since) : null,
+        error: renderError(state.error),
+        nextAttemptAt: null,
+        lastSeenAt: entry?.lastSeenAt ? iso(entry.lastSeenAt) : null,
+        counts: entry?.counts ?? null,
+        countsChanged: entry?.countsChanged ?? false,
+      };
+    }
+    return {
+      deviceId,
+      state: entry.state,
+      since: entry.since === null ? null : iso(entry.since),
+      error: renderError(entry.error),
+      nextAttemptAt: entry.state === 'online' ? null : iso(entry.nextAt),
+      lastSeenAt: entry.lastSeenAt === null ? null : iso(entry.lastSeenAt),
+      counts: entry.counts,
+      countsChanged: entry.countsChanged,
+    };
+  }
+
+  private maintainOne(device: RuntimeDevice, now: number): void {
+    const entry = this.entryOf(device.id, device);
+    if (entry.busy) return;
+
+    const blocked = this.blockedState(device);
+    if (blocked) {
+      this.setState(entry, blocked.state, blocked.error, now);
+      return;
+    }
+
+    const key = connectionKey(device);
+    if (entry.key !== key) {
+      // New address, password or certificate: whatever was learned about the
+      // old parameters says nothing about the new ones — try at once, in full.
+      entry.key = key;
+      entry.failures = 0;
+      entry.nextAt = 0;
+      if (entry.state === 'online') this.setState(entry, 'connecting', null, now);
+    }
+
+    const lostDue =
+      entry.state === 'offline' &&
+      !entry.lostAudited &&
+      entry.offlineSince !== null &&
+      now - entry.offlineSince >= this.settings.lostAuditDelayMs;
+    if (lostDue) {
+      this.start(entry, () => this.writeConnectionLost(device, entry));
+      return;
+    }
+
+    if (now < entry.nextAt) return;
+    this.start(entry, () => this.attempt(device, entry));
+  }
+
+  private start(entry: Entry, job: () => Promise<void>): void {
+    const started = this.work.run(async () => {
+      try {
+        await job();
+      } catch (error) {
+        // Not a device failure (those are handled in attempt): the database.
+        // Retried on the backoff like an offline device; logged per failure
+        // streak, not per tick.
+        if (entry.failures === 0) {
+          this.logger.error('Device connection job failed', error instanceof Error ? error.stack : String(error));
+        }
+        entry.failures += 1;
+        entry.nextAt = Date.now() + backoffDelayMs(entry.failures, this.settings);
+      }
+    });
+    if (!started) return;
+    entry.busy = true;
+    const tracked = started.finally(() => {
+      entry.busy = false;
+      this.inFlight.delete(tracked);
+    });
+    this.inFlight.add(tracked);
+  }
+
+  /** A connect (not online yet) or a liveness check (online). */
+  private async attempt(device: RuntimeDevice, entry: Entry): Promise<void> {
+    const connecting = entry.state !== 'online';
+    let client: IsapiClient;
+    try {
+      client = this.clients.clientOf(device);
+    } catch {
+      // The password was encrypted with another PIN_MASTER_KEY: nothing to send
+      // until the operator enters it again (DeviceSecretKeyCheckService warns at start).
+      this.setState(entry, 'unconfigured', { code: 'device.credentialsKeyMismatch', params: paramsOf(device) });
+      entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+      return;
+    }
+    const lane = this.lanes.laneOf(device.id);
+
+    try {
+      const identity = await lane.run('settings', async ({ signal }) =>
+        parseDeviceIdentity(
+          (await client.request({ method: 'GET', path: '/ISAPI/System/deviceInfo', timeout: 'probe', signal })).xml(),
+        ),
+      );
+      entry.lastSeenAt = Date.now();
+      // The terminal answers — whatever its identity, the line is back.
+      if (entry.lostAudited) await this.writeConnectionRestored(device, entry);
+      entry.offlineSince = null;
+
+      if (!(await this.acceptIdentity(device, entry, identity))) return;
+
+      const firmware = identity.firmwareVersion ?? '';
+      let capabilities = device.capabilities;
+      if (capabilities === null || capabilities.firmwareVersion !== firmware) {
+        const row = await lane.run('settings', ({ signal }) => readDeviceCapabilities(client, firmware, signal));
+        capabilities = await this.semaphores.database.use(() =>
+          this.repository.saveCapabilities(this.prisma, device.id, row),
+        );
+      }
+      const missing = missingMandatoryFeatures(capabilities);
+      if (missing.length > 0) {
+        this.setState(entry, 'unsupported', {
+          code: 'device.unsupported',
+          params: { ...paramsOf(device), features: missing.join(', ') },
+        });
+        // A firmware update may fix it; re-checked rarely.
+        entry.failures = 0;
+        entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+        return;
+      }
+
+      if (connecting) {
+        const counts = await lane.run('settings', ({ signal }) => readRecordCounts(client, signal));
+        // Compared with the previous connection of this process: a change
+        // while the line was down is someone working on the terminal past the
+        // system. Against what we applied — step 117 (deep reconcile).
+        if (entry.counts !== null && !sameCounts(entry.counts, counts)) entry.countsChanged = true;
+        entry.counts = counts;
+      }
+
+      entry.failures = 0;
+      entry.nextAt = Date.now() + this.settings.livenessIntervalMs;
+      this.setState(entry, 'online', null);
+    } catch (error) {
+      if (!(error instanceof IsapiError)) throw error;
+      await this.failed(device, entry, error);
+    }
+  }
+
+  private async failed(device: RuntimeDevice, entry: Entry, error: IsapiError): Promise<void> {
+    // Shutdown cut the request: nothing is known about the device.
+    if (error.kind === 'aborted' && this.work.isStopped) return;
+
+    if (error.kind === 'authFailed') {
+      await this.recordAuthFailure(device);
+      return;
+    }
+    if (error.kind === 'authStopped') {
+      // Another client of the device got the refusal and records it.
+      this.setState(entry, 'authFailed', { code: 'device.authStopped', params: paramsOf(device) });
+      entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+      return;
+    }
+    if (error.kind === 'tls' && (await this.certificateReplaced(device, entry))) return;
+
+    // Anything else is "no connection": network, timeout, busy, odd answers.
+    // A terminal that cannot answer deviceInfo is not usable either way.
+    const now = Date.now();
+    entry.failures += 1;
+    entry.nextAt = now + backoffDelayMs(entry.failures, this.settings);
+    entry.offlineSince ??= now;
+    const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });
+    this.setState(entry, 'offline', { code: reason.code, params: stringParams(reason.params) }, now);
+  }
+
+  /**
+   * `false` — the attempt stops here (quarantine or another device's terminal).
+   *
+   * An adopted device must answer as the same terminal (serial number and
+   * MAC): its people, pins and photos would otherwise go to another one.
+   * A device not adopted yet takes whatever answers, as the probe does —
+   * nothing is sent to it before adoption (step 116).
+   */
+  private async acceptIdentity(device: RuntimeDevice, entry: Entry, identity: DeviceIdentity): Promise<boolean> {
+    if (device.adoptionState === 'adopted') {
+      const changed = (stored: string | null, reported: string | null) => stored !== null && stored !== reported;
+      if (changed(device.serialNumber, identity.serialNumber) || changed(device.macAddress, identity.macAddress)) {
+        await this.quarantine(device, entry, {
+          type: 'device.identityMismatch',
+          actor: null,
+          target: { device },
+          // '—': a terminal that does not report its serial number at all.
+          params: { name: device.name, serialNumber: identity.serialNumber ?? '—' },
+        });
+        return false;
+      }
+    } else if (identity.serialNumber !== null && identity.serialNumber !== device.serialNumber) {
+      const holder = await this.repository.findBySerialNumber(this.prisma, identity.serialNumber);
+      if (holder && holder.id !== device.id) {
+        // One terminal under two devices: the second one waits until the
+        // operator sorts it out; re-checked rarely.
+        this.setState(entry, 'identityMismatch', {
+          code: 'device.serialNumberTaken',
+          params: { name: holder.name, deviceId: holder.id },
+        });
+        entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+        return false;
+      }
+    }
+
+    const identityChanged =
+      device.model !== identity.model ||
+      device.serialNumber !== identity.serialNumber ||
+      device.macAddress !== identity.macAddress ||
+      device.firmwareVersion !== identity.firmwareVersion;
+    if (identityChanged) {
+      // What the terminal reports, not an operator's change — no journal entry
+      // (as the probe). For an adopted device only model and firmware can differ here.
+      await this.semaphores.database.use(() => this.repository.saveIdentity(this.prisma, device.id, identity));
+    }
+    return true;
+  }
+
+  /**
+   * A TLS failure on a pinned certificate: is it another certificate, or just
+   * a broken handshake? Only a bare handshake answers that — no HTTP, no
+   * digest goes to a certificate nobody confirmed (ADR-0012, п. 11).
+   */
+  private async certificateReplaced(device: RuntimeDevice, entry: Entry): Promise<boolean> {
+    const pinned = device.tlsCertificatePem;
+    if (pinned === null || device.host === null) return false;
+    const port = device.port ?? DEFAULT_DEVICE_PORT.https;
+    let fingerprint: string;
+    try {
+      const peer = await this.lanes
+        .laneOf(device.id)
+        .run('settings', () => fetchPeerCertificate(device.host!, port, this.transport.timeoutsMs.probe));
+      fingerprint = peer.fingerprint;
+    } catch {
+      return false;
+    }
+    if (fingerprint === certificateFingerprint(pinned)) return false;
+
+    if (device.adoptionState === 'adopted') {
+      await this.quarantine(device, entry, {
+        type: 'device.certificateMismatch',
+        actor: null,
+        target: { device },
+        params: { name: device.name },
+      });
+    } else {
+      // Not adopted: the operator confirms the new certificate by a probe.
+      this.setState(entry, 'identityMismatch', { code: 'device.certificateMismatch', params: paramsOf(device) });
+      entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+    }
+    return true;
+  }
+
+  /** Stored, so the runtime stays away after a restart too, until step 116 confirms the replacement. */
+  private async quarantine(device: RuntimeDevice, entry: Entry, audit: AuditWriteInput): Promise<void> {
+    await this.writeIf((tx) => this.repository.markReplaced(tx, device.id), audit);
+    this.setState(entry, 'identityMismatch', { code: 'device.identityMismatch', params: paramsOf(device) });
+  }
+
+  private async writeConnectionLost(device: RuntimeDevice, entry: Entry): Promise<void> {
+    const since = entry.offlineSince!;
+    await this.writeIf((tx) => this.repository.markConnectionLost(tx, device.id, new Date(since)), {
+      type: 'device.connectionLost',
+      actor: null,
+      target: { device },
+      params: { name: device.name },
+    });
+    entry.lostAudited = true;
+  }
+
+  private async writeConnectionRestored(device: RuntimeDevice, entry: Entry): Promise<void> {
+    const since = entry.offlineSince ?? entry.lastSeenAt!;
+    await this.writeIf((tx) => this.repository.clearConnectionLost(tx, device.id), {
+      type: 'device.connectionRestored',
+      actor: null,
+      target: { device },
+      params: { name: device.name, downtime: formatDowntime(Date.now() - since) },
+    });
+    entry.lostAudited = false;
+  }
+
+  /** A state flip and its journal entry in one transaction; the entry only if the flip happened. */
+  private async writeIf(
+    flip: (tx: TransactionClient) => Promise<boolean>,
+    audit: AuditWriteInput,
+  ): Promise<void> {
+    await this.semaphores.database.use(() =>
+      withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        if (await flip(tx)) await this.audit.write(tx, audit);
+        return { result: undefined };
+      }),
+    );
+  }
+
+  private blockedState(device: Device): Blocked | null {
+    const params = paramsOf(device);
+    if (!device.enabled) return { state: 'disabled', error: null };
+    const gap = connectionGap(device);
+    if (gap === 'notConfigured') return { state: 'unconfigured', error: { code: 'device.notConfigured', params } };
+    if (gap === 'certificateNotConfirmed') {
+      return { state: 'unconfigured', error: { code: 'device.certificateNotConfirmed', params } };
+    }
+    try {
+      // The allowed networks may have changed since the address was saved.
+      this.addressPolicy.assertAllowed(device.host!);
+    } catch (error) {
+      if (!(error instanceof AppException)) throw error;
+      return { state: 'unconfigured', error: { code: error.code, params: stringParams(error.params) } };
+    }
+    if (device.authFailedAt !== null) return { state: 'authFailed', error: { code: 'device.authStopped', params } };
+    if (device.adoptionState === 'replaced') {
+      return { state: 'identityMismatch', error: { code: 'device.identityMismatch', params } };
+    }
+    return null;
+  }
+
+  private entryOf(deviceId: string, device: Device): Entry {
+    let entry = this.entries.get(deviceId);
+    if (!entry) {
+      const lostAt = device.connectionLostAt;
+      entry = {
+        deviceId,
+        state: 'connecting',
+        since: null,
+        error: null,
+        failures: 0,
+        nextAt: 0,
+        busy: false,
+        key: connectionKey(device),
+        lastSeenAt: null,
+        // A downtime journaled before a restart continues: no second «потеряна»,
+        // and «восстановлена» counts from its real start.
+        offlineSince: lostAt?.getTime() ?? null,
+        lostAudited: lostAt !== null,
+        counts: null,
+        countsChanged: false,
+      };
+      this.entries.set(deviceId, entry);
+    }
+    return entry;
+  }
+
+  private setState(entry: Entry, state: DeviceConnectionState, error: StatusError | null, now = Date.now()): void {
+    const changed = entry.state !== state || entry.error?.code !== error?.code;
+    if (entry.state !== state) entry.since = now;
+    entry.state = state;
+    entry.error = error;
+    // Transitions only (plan, «Логи»): a device offline for a day writes one line, not 1440.
+    if (changed) this.logger.log(`Device ${entry.deviceId} ${state}${error ? ` (${error.code})` : ''}`);
+  }
+}
+
+function paramsOf(device: Pick<Device, 'id' | 'name'>): Record<string, string> {
+  return { name: device.name, deviceId: device.id };
+}
+
+function stringParams(params: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params ?? {})) out[key] = String(value);
+  return out;
+}
+
+function renderError(error: StatusError | null): DeviceStatus['error'] {
+  return error === null ? null : { code: error.code, message: formatErrorMessage(error.code, error.params) };
+}
+
+function sameCounts(a: DeviceRecordCounts, b: DeviceRecordCounts): boolean {
+  return a.persons === b.persons && a.cards === b.cards && a.faces === b.faces;
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}

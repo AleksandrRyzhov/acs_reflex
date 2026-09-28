@@ -10,6 +10,12 @@ import { DeviceSecretKeyCheckService } from './credentials/device-secret-key-che
 import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
+import { DeviceClients } from './connection/device-clients';
+import {
+  DEFAULT_DEVICE_CONNECTION_SETTINGS,
+  DEVICE_CONNECTION_SETTINGS,
+} from './connection/device-connection.constants';
+import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, ISAPI_TRANSPORT_SETTINGS } from './isapi/isapi-client';
 import { DeviceLanes } from './runtime/device-lanes';
@@ -31,7 +37,7 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // PermissionsModule — PermissionsGuard.
 // AuditModule — DevicesService пишет device.* события.
 // ISAPI_TRANSPORT_SETTINGS — таймауты и пороги транспорта (шаг 86); клиентов
-// создаёт связь с устройством (шаг 94) и проверка связи (шаг 92),
+// создают DeviceClients (шаг 94) и проверка связи (шаг 92),
 // тесты подменяют значения.
 // DeviceConnectionService — форма подключения и проверка связи (шаг 92).
 // DEVICE_SECRET_CIPHER, DEVICE_ADDRESS_POLICY — шаг 90; фабрики, а не useClass:
@@ -39,6 +45,9 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // Среда выполнения (шаг 93): DeviceSupervisor (тик), DeviceLanes (очереди
 // устройств, их берёт и проверка связи), DeviceSemaphores (общие лимиты Pi);
 // интервалы и лимиты — под DI-токенами, тесты их подменяют.
+// Связь (шаг 94): DeviceConnections — машина состояний связи, её зовёт тик;
+// DeviceClients — клиенты ISAPI и общий на устройство IsapiAuthGuard (его
+// берёт и проверка связи); DEVICE_CONNECTION_SETTINGS — паузы и интервалы.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [DevicesController],
@@ -46,6 +55,9 @@ import { DeviceSemaphores } from './runtime/semaphore';
     DevicesRepository,
     DevicesService,
     DeviceConnectionService,
+    DeviceClients,
+    DeviceConnections,
+    { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },
     DeviceLanes,
     DeviceSupervisor,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },

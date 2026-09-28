@@ -1,13 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
-import type { DeviceItem, DeviceProbeResult, ErrorResponse, SaveDeviceConnectionDto } from '@reflex/shared';
+import type { DeviceItem, DeviceProbeResult, DeviceStatus, ErrorResponse, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { createSelfSignedCertificate } from '../../../testing/self-signed-certificate';
 import { certificateFingerprint } from '../isapi/peer-certificate';
+import { DeviceSupervisor } from '../runtime/device-supervisor';
+import { DeviceConnections } from './device-connections';
 
 /**
  * Probe over HTTPS (step 92): the certificate is shown, confirmed by the
  * operator and pinned; the password goes only to a confirmed certificate.
+ * Also the background connection over HTTPS (step 94): pinned certificate,
+ * replaced certificate.
  */
 describe('Проверка связи по HTTPS и закрепление сертификата (e2e)', () => {
   const certificate = createSelfSignedCertificate();
@@ -21,7 +25,7 @@ describe('Проверка связи по HTTPS и закрепление се�
   beforeAll(async () => {
     fake = startFakeIsapiDevice({ tls: certificate });
     e2e = await createE2eApp('device-probe-https');
-    manager = await e2e.operator(['devices.manage']);
+    manager = await e2e.operator(['devices.manage', 'devices.view']);
   });
 
   afterAll(async () => {
@@ -145,6 +149,70 @@ describe('Проверка связи по HTTPS и закрепление се�
 
     const http = await manager.put<DeviceItem>(`/devices/${device.id}/connection`, connection({ scheme: 'http' }));
     expect(http.body.certificateFingerprint).toBeNull();
+  });
+
+  // Связь в фоне (шаг 94) — здесь, потому что нужен терминал с HTTPS.
+  describe('фоновая связь', () => {
+    beforeEach(async () => {
+      // Devices of the tests above leave the runtime: each test works with its own.
+      await e2e.prisma.device.updateMany({ data: { enabled: false } });
+    });
+
+    async function tick(): Promise<void> {
+      await e2e.get(DeviceSupervisor).runOnce();
+      await e2e.get(DeviceConnections).whenIdle();
+    }
+
+    const status = async (id: string) => (await manager.get<DeviceStatus>(`/devices/${id}/status`)).body;
+
+    it('подтверждённый сертификат: фон ходит по закреплённому и выходит на связь', async () => {
+      const device = await connectedDevice();
+      await probe(device.id, { trustedFingerprint: fingerprint });
+
+      await tick();
+
+      expect((await status(device.id)).state).toBe('online');
+    });
+
+    it('у принятого устройства сменился сертификат — карантин в БД и журнале, пароль не уходит', async () => {
+      const device = await connectedDevice();
+      await e2e.prisma.device.update({
+        where: { id: device.id },
+        data: { tlsCertificatePem: foreign, adoptionState: 'adopted' },
+      });
+      fake.clearJournal();
+
+      await tick();
+
+      const state = await status(device.id);
+      expect(state.state).toBe('identityMismatch');
+      expect(state.error?.code).toBe('device.identityMismatch');
+      // TLS handshakes only: not one HTTP request reached the terminal.
+      expect(fake.journal).toHaveLength(0);
+      const row = await e2e.prisma.device.findUniqueOrThrow({ where: { id: device.id } });
+      expect(row.adoptionState).toBe('replaced');
+      const audit = await e2e.prisma.event.findMany({ where: { deviceId: device.id, type: 'device.certificateMismatch' } });
+      expect(audit).toHaveLength(1);
+
+      await tick();
+      expect(await e2e.prisma.event.count({ where: { deviceId: device.id, type: 'device.certificateMismatch' } })).toBe(1);
+    });
+
+    it('у непринятого — identityMismatch без карантина: оператор подтверждает новый сертификат проверкой связи', async () => {
+      const device = await connectedDevice();
+      await e2e.prisma.device.update({ where: { id: device.id }, data: { tlsCertificatePem: foreign } });
+      fake.clearJournal();
+
+      await tick();
+
+      const state = await status(device.id);
+      expect(state.state).toBe('identityMismatch');
+      expect(state.error?.code).toBe('device.certificateMismatch');
+      expect(fake.journal).toHaveLength(0);
+      const row = await e2e.prisma.device.findUniqueOrThrow({ where: { id: device.id } });
+      expect(row.adoptionState).toBe('new');
+      expect(await e2e.prisma.event.count({ where: { deviceId: device.id, type: 'device.certificateMismatch' } })).toBe(0);
+    });
   });
 
   it('неверный формат отпечатка — 400 до всякой сети', async () => {

@@ -22,6 +22,8 @@ import { IsapiClient, ISAPI_TRANSPORT_SETTINGS, type IsapiEndpoint, type IsapiTr
 import { IsapiError } from '../isapi/isapi-errors';
 import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-certificate';
 import { DeviceLanes } from '../runtime/device-lanes';
+import { DeviceClients } from './device-clients';
+import { DeviceConnections } from './device-connections';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
 import { toDeviceException, type DeviceLabel } from './device-errors';
 import { readDeviceProfile } from './device-profile';
@@ -33,9 +35,11 @@ const DEFAULT_PORT = { http: 80, https: 443 } as const;
  *
  * The probe goes through the device's lane like any other request (CLAUDE.md,
  * «Устройства», п. 2), with the `settings` priority: it waits for the request
- * in flight, not for the whole queue of photos. It still uses a client of its
- * own (own nonce context, own auth guard) — the device's shared auth guard
- * appears with the connection state machine (step 94).
+ * in flight, not for the whole queue of photos. Its client has a nonce context
+ * of its own (it may pin a certificate the lane's client does not have yet),
+ * but the device's shared auth guard (step 94): the probe is the operator's
+ * "retry" after a password refusal — exactly one attempt per click, and a
+ * refusal is stored like one from the background runtime (ADR-0012).
  *
  * Every device exchange happens before the transaction (п. 4): the
  * transaction only stores what the probe learned.
@@ -53,6 +57,8 @@ export class DeviceConnectionService {
     @Inject(DEVICE_ADDRESS_POLICY) private readonly addressPolicy: DeviceAddressPolicy,
     @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
     private readonly lanes: DeviceLanes,
+    private readonly clients: DeviceClients,
+    private readonly connections: DeviceConnections,
   ) {}
 
   async updateConnection(id: string, dto: SaveDeviceConnectionDto, actor: User): Promise<DeviceItem> {
@@ -104,6 +110,12 @@ export class DeviceConnectionService {
 
       return { result: undefined };
     });
+
+    // After the commit: the runtime picks the new parameters up at once. A new
+    // password also lifts a refusal — the repository cleared the stored flag
+    // in the same write, the guard is lifted here (one attempt).
+    if (password) this.clients.guardOf(id).resume();
+    this.connections.poke(id);
 
     return this.devices.get(id);
   }
@@ -179,11 +191,26 @@ export class DeviceConnectionService {
       throw new AppException('device.credentialsKeyMismatch', params, { cause: error });
     }
 
-    // One client per probe: one attempt of the password per operator click.
-    const client = new IsapiClient(endpoint, { login: device.login, password }, { label: device.id, settings: this.transport });
-    const profile = await this.deviceCall(label, () =>
-      lane.run('settings', ({ signal }) => readDeviceProfile(client, signal)),
+    // One client per probe; the guard is the device's, lifted for exactly one
+    // attempt: this click is the operator's "retry" (ADR-0012, «Правила 401»).
+    const guard = this.clients.guardOf(device.id);
+    guard.resume();
+    const client = new IsapiClient(
+      endpoint,
+      { login: device.login, password },
+      { label: device.id, settings: this.transport, authGuard: guard },
     );
+    const profile = await this.deviceCall(label, async () => {
+      try {
+        return await lane.run('settings', ({ signal }) => readDeviceProfile(client, signal));
+      } catch (error) {
+        // Stored before the operator hears of it: a restart must not spend another attempt.
+        if (error instanceof IsapiError && error.kind === 'authFailed') await this.connections.recordAuthFailure(device);
+        throw error;
+      }
+    });
+    if (device.authFailedAt !== null) await this.connections.clearAuthFailure(device.id);
+    this.connections.poke(device.id);
 
     await this.assertSameTerminal(device, profile.identity, adopted);
     await this.saveProbeResult(device, profile.identity, pinNow?.pem ?? null, actor);

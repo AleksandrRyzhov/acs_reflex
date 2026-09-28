@@ -4,6 +4,7 @@ import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { ActivationService } from '../../license/activation.service';
 import { LicenseService } from '../../license/license.service';
+import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
 import { DeviceLanes } from './device-lanes';
 import { DEVICE_SHUTDOWN_DEADLINE_MS, DEVICE_SUPERVISOR_TICK_MS } from './device-runtime.constants';
@@ -15,11 +16,11 @@ export type SupervisorTick =
 
 /**
  * One timer for all devices (stage2 plan, «Архитектура», DeviceSupervisor):
- * every second it walks the devices and decides what is due. Step 93 lays the
- * frame — tick, readiness, lanes, shutdown; what is due per device
- * (reconnect with backoff, clock checks, safety polls and reconciles) comes
- * with the steps that own it, starting with the connection state machine
- * (step 94).
+ * every second it walks the devices and decides what is due. Step 93 laid the
+ * frame — tick, readiness, lanes, shutdown; step 94 added the first work per
+ * device, the connection state machine (DeviceConnections: connect, backoff,
+ * liveness). Clock checks, safety polls and reconciles come with the steps
+ * that own them.
  *
  * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
  * «Устройства», п. 9); tests call `runOnce()`, like `poke()`/`maintain()` of
@@ -49,6 +50,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly activation: ActivationService,
     private readonly repository: DevicesRepository,
     private readonly lanes: DeviceLanes,
+    private readonly connections: DeviceConnections,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
     @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
   ) {}
@@ -64,8 +66,11 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // queue; a tick waiting on a lane then ends with that rejection.
     const lanesDrained = this.lanes.shutdown(this.shutdownDeadlineMs);
     const ticksDrained = this.work.stop({ deadlineMs: this.shutdownDeadlineMs });
-    const [lanesOk, ticksOk] = await Promise.all([lanesDrained, ticksDrained]);
-    if (!lanesOk || !ticksOk) {
+    // Connection attempts end with the lanes' abort; their database writes
+    // (state flips) are short and awaited within the same deadline.
+    const connectionsDrained = this.connections.shutdown(this.shutdownDeadlineMs);
+    const drained = await Promise.all([lanesDrained, ticksDrained, connectionsDrained]);
+    if (drained.includes(false)) {
       this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);
     }
   }
@@ -81,8 +86,11 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     }
     this.logReadiness(true);
 
-    const deviceIds = await this.repository.findRuntimeDeviceIds(this.prisma);
+    const devices = await this.repository.findRuntimeDevices(this.prisma);
+    const deviceIds = devices.map((device) => device.id);
     this.lanes.retainOnly(new Set(deviceIds));
+    // Starts what is due and returns: the tick does not wait for terminals.
+    this.connections.maintain(devices);
     return { kind: 'ran', deviceIds };
   }
 

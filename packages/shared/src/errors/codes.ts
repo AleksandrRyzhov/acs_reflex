@@ -231,6 +231,16 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'По адресу устройства «{name}» отвечает другой терминал — подтвердите замену',
   },
+  // Связь (шаг 94): HTTPS, а отпечаток сертификата оператор ещё не подтвердил — пароль не отправляется.
+  'device.certificateNotConfirmed': {
+    status: ErrorStatus.conflict,
+    template: 'Сертификат устройства «{name}» не подтверждён: проверьте связь и подтвердите отпечаток',
+  },
+  // Связь (шаг 94): {features} — имена функций ISAPI (UserInfo, AcsEvent…), как их пишет терминал.
+  'device.unsupported': {
+    status: ErrorStatus.unprocessable,
+    template: 'Терминал устройства «{name}» не подходит: нет обязательных функций ISAPI ({features})',
+  },
   // Форма подключения (шаг 92): пароль только на запись, пустое поле — «не менять»;
   // у устройства без пароля «не менять» нечего.
   'device.passwordRequired': {

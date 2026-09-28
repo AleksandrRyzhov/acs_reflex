@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { DeviceItem, DeviceProbeResult, SaveDeviceConnectionDto } from '@reflex/shared';
+import type { DeviceItem, DeviceProbeResult, DeviceStatus, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import { DeviceConnections } from '../connection/device-connections';
 import { DeviceLanes } from './device-lanes';
 import { DeviceSupervisor } from './device-supervisor';
 
@@ -9,7 +10,8 @@ import { DeviceSupervisor } from './device-supervisor';
  * Supervisor and lanes inside the application (step 93): the device list of a
  * tick against a real database, and the operator's probe queued in the same
  * lane as background work. The timer is off (DEVICE_WORKERS_ENABLED=false in
- * tests) — the test calls runOnce() itself.
+ * tests) — the test calls runOnce() itself. The connection state machine the
+ * tick drives has its own file (device-connections.e2e.spec.ts).
  */
 describe('Супервизор устройств (e2e)', () => {
   let e2e: E2eApp;
@@ -56,18 +58,26 @@ describe('Супервизор устройств (e2e)', () => {
     await e2e.prisma.device.update({ where: { id: disabled.id }, data: { enabled: false } });
 
     const tick = await e2e.get(DeviceSupervisor).runOnce();
+    await e2e.get(DeviceConnections).whenIdle();
 
     expect(tick.kind).toBe('ran');
     const ids = tick.kind === 'ran' ? tick.deviceIds : [];
     expect(ids).toContain(configured.id);
     expect(ids).not.toContain(unconfigured.id);
     expect(ids).not.toContain(disabled.id);
-    // A tick of this step talks to no device.
-    expect(fake.journal).toHaveLength(0);
+    // Step 94: the tick connects the configured device — and only it.
+    const status = await manager.get<DeviceStatus>(`/devices/${configured.id}/status`);
+    expect(status.body.state).toBe('online');
+    expect((await manager.get<DeviceStatus>(`/devices/${disabled.id}/status`)).body.state).toBe('disabled');
+    expect((await manager.get<DeviceStatus>(`/devices/${unconfigured.id}/status`)).body.state).toBe('unconfigured');
   });
 
   it('проверка связи ждёт запрос устройства, который уже в полёте, — одна очередь на устройство', async () => {
     const device = await createDevice(true);
+    await e2e.get(DeviceConnections).whenIdle();
+    // The fake is one terminal, and the tick above gave its serial number to
+    // the first device: this one connects it afresh.
+    await e2e.prisma.device.updateMany({ data: { serialNumber: null } });
     fake.clearJournal();
 
     let release!: () => void;

@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseXml } from '../isapi/xml';
+import {
+  missingMandatoryFeatures,
+  parseDeviceCapabilities,
+  parseRecordCounts,
+  type CapabilityResources,
+} from './device-capabilities';
+
+/** Step 85 samples of F-KD-3323PMC V4.48.40 — what the row is built from on the real terminal. */
+const SAMPLES = join(import.meta.dir, '../../../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
+const json = (name: string): unknown => JSON.parse(readFileSync(join(SAMPLES, name), 'utf8'));
+const xml = (name: string) => parseXml(readFileSync(join(SAMPLES, name), 'utf8'));
+
+function recon(): CapabilityResources {
+  return {
+    accessControl: xml('acs/capabilities.xml'),
+    userInfo: json('users/capabilities.json'),
+    cardInfo: json('cards/capabilities.json'),
+    faceLibrary: json('faces/fdlib-capabilities.json'),
+    weekPlan: json('plans/weekPlan-capabilities.json'),
+    planTemplate: json('plans/template-capabilities.json'),
+    acsEvent: json('events/acsEvent-capabilities.json'),
+    subscribeEvent: xml('events/subscribeEventCap.xml'),
+    deployInfo: xml('acs/deployInfo-capabilities.xml'),
+    time: xml('system/time-capabilities.xml'),
+    door: xml('door/param-1-capabilities.xml'),
+  };
+}
+
+const NOTHING: CapabilityResources = {
+  accessControl: null,
+  userInfo: null,
+  cardInfo: null,
+  faceLibrary: null,
+  weekPlan: null,
+  planTemplate: null,
+  acsEvent: null,
+  subscribeEvent: null,
+  deployInfo: null,
+  time: null,
+  door: null,
+};
+
+describe('parseDeviceCapabilities', () => {
+  it('строка device_capabilities на ответах живого F-KD-3323PMC', () => {
+    expect(parseDeviceCapabilities('V4.48.40 build 250101', recon())).toEqual({
+      firmwareVersion: 'V4.48.40 build 250101',
+      maxPersons: 1500,
+      maxCards: 3000,
+      maxFaces: 1500,
+      maxCardsPerPerson: 50,
+      // Plans 1…128, templates 1…1024, 1 and 2 are factory (ADR-0011, п. 14).
+      templateNoFirst: 3,
+      templateNoLast: 128,
+      employeeNoMaxLength: 32,
+      nameMaxBytes: 128,
+      validMinDate: '2000-01-01',
+      validMaxDate: '2037-12-31',
+      faceMaxBytes: null,
+      eventPageSize: 30,
+      supportsSerialNoSearch: true,
+      supportsSubscribeEvent: true,
+      subscribeSlots: 5,
+      supportsCaptureFace: true,
+      supportsCaptureCard: true,
+      supportsManualTime: true,
+      supportsNtpTime: true,
+      doorOpenDurationMin: 1,
+      doorOpenDurationMax: 255,
+      doorAlarmTimeoutMin: 0,
+      doorAlarmTimeoutMax: 255,
+    });
+  });
+
+  it('терминал без ресурсов — NULL, а не выдуманные значения', () => {
+    const row = parseDeviceCapabilities('', NOTHING);
+    const { firmwareVersion, supportsSubscribeEvent, ...rest } = row;
+    expect(firmwareVersion).toBe('');
+    // No subscribeEventCap answer is itself an answer: the stream falls back to polling.
+    expect(supportsSubscribeEvent).toBe(false);
+    expect(Object.values(rest).every((value) => value === null)).toBe(true);
+  });
+
+  it('поиск по номеру — только когда есть и beginSerialNo, и endSerialNo (ADR-0011, п. 7)', () => {
+    const acsEvent = { AcsEvent: { AcsEventCond: { beginSerialNo: { '@min': 1, '@max': 10 } } } };
+    expect(parseDeviceCapabilities('', { ...NOTHING, acsEvent }).supportsSerialNoSearch).toBe(false);
+  });
+
+  it('диапазон шаблонов меньше заводских номеров — диапазона нет', () => {
+    const planTemplate = { UserRightPlanTemplate: { templateNo: { '@min': 1, '@max': 2 } } };
+    const weekPlan = { UserRightWeekPlanCfg: { planNo: { '@min': 1, '@max': 2 } } };
+    const row = parseDeviceCapabilities('', { ...NOTHING, planTemplate, weekPlan });
+    expect([row.templateNoFirst, row.templateNoLast]).toEqual([null, null]);
+  });
+});
+
+describe('missingMandatoryFeatures', () => {
+  it('у F-KD-3323PMC есть всё обязательное', () => {
+    expect(missingMandatoryFeatures(parseDeviceCapabilities('', recon()))).toEqual([]);
+  });
+
+  it('без людей, шаблонов и поиска событий по номеру работать нельзя', () => {
+    expect(missingMandatoryFeatures(parseDeviceCapabilities('', NOTHING))).toEqual([
+      'UserInfo',
+      'UserRightPlanTemplate',
+      'AcsEvent',
+    ]);
+  });
+});
+
+describe('parseRecordCounts', () => {
+  it('счётчики из образцов; лица — только видимой библиотеки (blackFD), не инфракрасной', () => {
+    expect(
+      parseRecordCounts({
+        userInfo: json('users/count.json'),
+        cardInfo: json('cards/count.json'),
+        faceLibrary: json('faces/fdlib-count.json'),
+      }),
+    ).toEqual({ persons: 3, cards: 3, faces: 3 });
+  });
+
+  it('нет ответа — null', () => {
+    expect(parseRecordCounts({ userInfo: null, cardInfo: null, faceLibrary: null })).toEqual({
+      persons: null,
+      cards: null,
+      faces: null,
+    });
+  });
+});

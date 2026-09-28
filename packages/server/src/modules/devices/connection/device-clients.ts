@@ -1,0 +1,129 @@
+import { createHash } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Device } from '../../../../generated/prisma/client';
+import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
+import {
+  IsapiAuthGuard,
+  IsapiClient,
+  ISAPI_TRANSPORT_SETTINGS,
+  type IsapiEndpoint,
+  type IsapiTransportSettings,
+} from '../isapi/isapi-client';
+
+export const DEFAULT_DEVICE_PORT = { http: 80, https: 443 } as const;
+
+/** The columns a client is built from. */
+export type DeviceConnectionFields = Pick<
+  Device,
+  | 'id'
+  | 'host'
+  | 'port'
+  | 'scheme'
+  | 'login'
+  | 'passwordNonce'
+  | 'passwordCipher'
+  | 'passwordTag'
+  | 'passwordKeyId'
+  | 'tlsCertificatePem'
+>;
+
+/**
+ * Why the runtime cannot talk to a device at all — nothing is sent then:
+ * - `notConfigured` — no address, login or password;
+ * - `certificateNotConfirmed` — HTTPS, but the operator has not confirmed the
+ *   certificate yet (step 92): the password goes only to a pinned one.
+ */
+export type ConnectionGap = 'notConfigured' | 'certificateNotConfirmed';
+
+export function connectionGap(device: DeviceConnectionFields): ConnectionGap | null {
+  if (device.host === null || device.login === null || device.passwordCipher === null) return 'notConfigured';
+  if (device.scheme !== 'http' && device.tlsCertificatePem === null) return 'certificateNotConfirmed';
+  return null;
+}
+
+/**
+ * The ISAPI clients of the devices, one per device, plus the one thing every
+ * client of a device must share — its IsapiAuthGuard (ADR-0012, «Правила
+ * 401»): a password refusal on one channel stops the others, or each channel
+ * spends its own attempt toward the terminal's IP lock.
+ *
+ * The client is the one the device's lane uses (main slot — one nonce context,
+ * one request at a time). It is rebuilt when the connection parameters change;
+ * the guard is not: a new address does not undo a password refusal (only a
+ * new password or the operator's retry does — DeviceConnections).
+ */
+@Injectable()
+export class DeviceClients {
+  private readonly guards = new Map<string, IsapiAuthGuard>();
+  private readonly clients = new Map<string, { key: string; client: IsapiClient }>();
+
+  constructor(
+    @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
+    @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
+  ) {}
+
+  guardOf(deviceId: string): IsapiAuthGuard {
+    let guard = this.guards.get(deviceId);
+    if (!guard) {
+      guard = new IsapiAuthGuard();
+      this.guards.set(deviceId, guard);
+    }
+    return guard;
+  }
+
+  /**
+   * The lane's client of a configured device (`connectionGap` is `null`).
+   * Throws what `DeviceSecretCipher.decrypt` throws when the password was
+   * encrypted with another key.
+   */
+  clientOf(device: DeviceConnectionFields): IsapiClient {
+    const key = connectionKey(device);
+    const cached = this.clients.get(device.id);
+    if (cached?.key === key) return cached.client;
+
+    const password = this.cipher.decrypt(device.id, {
+      nonce: device.passwordNonce!,
+      ciphertext: device.passwordCipher!,
+      tag: device.passwordTag!,
+      keyId: device.passwordKeyId!,
+    });
+    const client = new IsapiClient(
+      endpointOf(device),
+      { login: device.login!, password },
+      { label: device.id, settings: this.transport, authGuard: this.guardOf(device.id) },
+    );
+    this.clients.set(device.id, { key, client });
+    return client;
+  }
+
+  /** Forgets devices outside `deviceIds` (removed); their guard goes with them. */
+  retainOnly(deviceIds: ReadonlySet<string>): void {
+    for (const id of this.clients.keys()) if (!deviceIds.has(id)) this.clients.delete(id);
+    for (const id of this.guards.keys()) if (!deviceIds.has(id)) this.guards.delete(id);
+  }
+}
+
+export function endpointOf(device: DeviceConnectionFields): IsapiEndpoint {
+  const port = device.port ?? undefined;
+  if (device.scheme === 'http') return { scheme: 'http', host: device.host!, port };
+  return { scheme: 'https', host: device.host!, port, pinnedCertificatePem: device.tlsCertificatePem };
+}
+
+/** `host` or `host:port` as the operator entered it — for messages. */
+export function addressOf(device: Pick<Device, 'host' | 'port'>): string {
+  const host = device.host ?? '';
+  // IPv6 in brackets, or the port merges into the address.
+  if (device.port === null) return host;
+  return `${host.includes(':') ? `[${host}]` : host}:${device.port}`;
+}
+
+/**
+ * Everything a client is built from. The password enters as its ciphertext
+ * nonce (a new password always gets a new nonce), the certificate as a hash:
+ * the key is compared, never shown, but there is no reason to keep secrets in it.
+ */
+export function connectionKey(device: DeviceConnectionFields): string {
+  const pem = device.tlsCertificatePem === null ? '' : createHash('sha256').update(device.tlsCertificatePem).digest('hex');
+  const nonce = device.passwordNonce === null ? '' : Buffer.from(device.passwordNonce).toString('hex');
+  return [device.scheme, device.host, device.port, device.login, nonce, device.passwordKeyId, pem].join('|');
+}

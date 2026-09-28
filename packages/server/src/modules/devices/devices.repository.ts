@@ -1,8 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
-import type { Device } from '../../../generated/prisma/client';
+import type { Device, DeviceCapabilities } from '../../../generated/prisma/client';
+import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
+import type { DeviceCapabilitiesRow } from './connection/device-capabilities';
 import type { EncryptedDeviceSecret } from './credentials/device-secret-cipher';
+
+/** A device as the connection runtime sees it (step 94). */
+export type RuntimeDevice = Device & { capabilities: DeviceCapabilities | null };
 
 /** Устройство со счётчиком групп доступа, в которых оно используется. */
 export interface DeviceWithAccessGroupCount extends Device {
@@ -69,6 +74,9 @@ export class DevicesRepository {
           passwordCipher: new Uint8Array(password.ciphertext),
           passwordTag: new Uint8Array(password.tag),
           passwordKeyId: password.keyId,
+          // A new password is one of the two ways out of "the terminal refused
+          // the password" (ADR-0012): the runtime gets one attempt with it.
+          authFailedAt: null,
         }),
       },
     });
@@ -90,14 +98,73 @@ export class DevicesRepository {
 
   /**
    * Devices the runtime keeps a connection to: enabled and configured
-   * (address and password set). Only ids — read every supervisor tick.
+   * (address and password set). Read every supervisor tick — one query for
+   * all devices (1–40 rows), with what the connection state machine needs:
+   * parameters, identity, stored flags and the firmware of the capabilities.
    */
-  async findRuntimeDeviceIds(db: PrismaLike): Promise<string[]> {
-    const rows = await db.device.findMany({
+  async findRuntimeDevices(db: PrismaLike): Promise<RuntimeDevice[]> {
+    return db.device.findMany({
       where: { enabled: true, host: { not: null }, passwordCipher: { not: null } },
-      select: { id: true },
+      include: { capabilities: true },
     });
-    return rows.map((row) => row.id);
+  }
+
+  /** One device with its capabilities — the status of a device outside the runtime. */
+  async findRuntimeDevice(db: PrismaLike, id: string): Promise<RuntimeDevice | null> {
+    return db.device.findUnique({ where: { id }, include: { capabilities: true } });
+  }
+
+  /** Identity read on a connect (step 94), for a device not yet adopted. */
+  async saveIdentity(db: PrismaLike, id: string, identity: DeviceIdentity): Promise<void> {
+    await db.device.update({ where: { id }, data: identity });
+  }
+
+  /** Whole row: a new firmware may drop what the old one reported. */
+  async saveCapabilities(db: PrismaLike, id: string, row: DeviceCapabilitiesRow): Promise<DeviceCapabilities> {
+    const data = { ...row, readAt: new Date(), validMinDate: toDbDate(row.validMinDate), validMaxDate: toDbDate(row.validMaxDate) };
+    return db.deviceCapabilities.upsert({ where: { deviceId: id }, create: { deviceId: id, ...data }, update: data });
+  }
+
+  // The marks below are conditional updates: `true` — this call changed the
+  // flag. The probe and the background runtime may hit the same refusal at
+  // once; only the one that flipped the flag writes the journal entry.
+
+  /** The terminal refused the password. */
+  async markAuthFailed(db: PrismaLike, id: string, at: Date): Promise<boolean> {
+    const { count } = await db.device.updateMany({ where: { id, authFailedAt: null }, data: { authFailedAt: at } });
+    return count === 1;
+  }
+
+  /** The password is accepted again (the operator's retry succeeded). */
+  async clearAuthFailed(db: PrismaLike, id: string): Promise<boolean> {
+    const { count } = await db.device.updateMany({ where: { id, authFailedAt: { not: null } }, data: { authFailedAt: null } });
+    return count === 1;
+  }
+
+  /** `since` — start of the downtime being written to the journal. */
+  async markConnectionLost(db: PrismaLike, id: string, since: Date): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, connectionLostAt: null },
+      data: { connectionLostAt: since },
+    });
+    return count === 1;
+  }
+
+  async clearConnectionLost(db: PrismaLike, id: string): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, connectionLostAt: { not: null } },
+      data: { connectionLostAt: null },
+    });
+    return count === 1;
+  }
+
+  /** Quarantine: another terminal answers for an adopted device (confirmed on step 116). */
+  async markReplaced(db: PrismaLike, id: string): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, adoptionState: 'adopted' },
+      data: { adoptionState: 'replaced' },
+    });
+    return count === 1;
   }
 
   async deleteById(db: PrismaLike, id: string): Promise<void> {

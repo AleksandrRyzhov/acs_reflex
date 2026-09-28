@@ -6,6 +6,7 @@ import {
   saveDeviceSchema,
   type DeviceItem,
   type DeviceProbeResult,
+  type DeviceStatus,
   type ProbeDeviceDto,
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
@@ -17,6 +18,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { DeviceConnectionService } from './connection/device-connection.service';
+import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 
 @Controller('devices')
@@ -24,6 +26,7 @@ export class DevicesController {
   constructor(
     private readonly devices: DevicesService,
     private readonly connection: DeviceConnectionService,
+    private readonly connections: DeviceConnections,
   ) {}
 
   @Get()
@@ -38,6 +41,17 @@ export class DevicesController {
   @RequirePermissions('devices.view')
   get(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceItem> {
     return this.devices.get(id);
+  }
+
+  /**
+   * Connection state (step 94). From the server's memory: nothing is sent to
+   * the device for it, so `devices.view` is enough.
+   */
+  @Get(':id/status')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  status(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceStatus> {
+    return this.connections.status(id);
   }
 
   @Post()

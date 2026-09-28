@@ -111,6 +111,62 @@ export interface DeviceCapabilitySummary {
 }
 
 /**
+ * Состояние связи сервера с устройством (шаг 94, stage2-devices.md, «Архитектура»):
+ * - `unconfigured`     — нет адреса или пароля, сертификат HTTPS не подтверждён,
+ *                        адрес вне разрешённых сетей, пароль зашифрован другим ключом;
+ * - `connecting`       — первое подключение ещё не завершилось;
+ * - `online`           — на связи;
+ * - `offline`          — нет связи, повтор по расписанию (пауза растёт до минуты);
+ * - `authFailed`       — терминал не принял пароль: связь остановлена до смены пароля
+ *                        или повторной проверки связи оператором;
+ * - `identityMismatch` — отвечает другой терминал (серийный номер, MAC, сертификат);
+ * - `unsupported`      — терминал не умеет обязательного;
+ * - `disabled`         — выключено оператором.
+ */
+export const DEVICE_CONNECTION_STATES = [
+  'unconfigured',
+  'connecting',
+  'online',
+  'offline',
+  'authFailed',
+  'identityMismatch',
+  'unsupported',
+  'disabled',
+] as const;
+export type DeviceConnectionState = (typeof DEVICE_CONNECTION_STATES)[number];
+
+/** Число записей на терминале (UserInfo/Count, CardInfo/Count, FDLib/Count); `null` — не сообщил. */
+export interface DeviceRecordCounts {
+  persons: number | null;
+  cards: number | null;
+  faces: number | null;
+}
+
+/**
+ * Состояние связи — `GET /devices/:id/status`. Живёт в памяти сервера: после
+ * перезапуска время начала состояния неизвестно, пока устройство не ответит.
+ */
+export interface DeviceStatus {
+  deviceId: string;
+  state: DeviceConnectionState;
+  /** Когда устройство перешло в это состояние; `null` — не отслеживалось с запуска сервера. */
+  since: string | null;
+  /** Причина состояния — в том же виде, что ошибка API; `null` — причины нет (на связи). */
+  error: { code: string; message: string } | null;
+  /** Следующая попытка подключения; `null` — не запланирована (на связи или остановлено). */
+  nextAttemptAt: string | null;
+  /** Последний успешный обмен с устройством с запуска сервера. */
+  lastSeenAt: string | null;
+  /** Счётчики, прочитанные при последнем подключении. */
+  counts: DeviceRecordCounts | null;
+  /**
+   * Счётчики изменились, пока связи не было: на терминале что-то меняли не
+   * через систему. Повод для глубокой сверки (шаг 117).
+   */
+  countsChanged: boolean;
+}
+
+/**
  * Итог проверки связи.
  *
  * `certificateUntrusted` — терминал по HTTPS отдал сертификат, который ещё не

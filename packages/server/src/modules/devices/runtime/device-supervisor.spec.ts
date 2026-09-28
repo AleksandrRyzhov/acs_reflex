@@ -3,7 +3,8 @@ import type { AppConfigService } from '../../../config/app-config.service';
 import type { PrismaService } from '../../../database/prisma.service';
 import type { ActivationService } from '../../license/activation.service';
 import type { LicenseService } from '../../license/license.service';
-import type { DevicesRepository } from '../devices.repository';
+import type { DeviceConnections } from '../connection/device-connections';
+import type { DevicesRepository, RuntimeDevice } from '../devices.repository';
 import { DeviceLanes } from './device-lanes';
 import { DeviceSupervisor } from './device-supervisor';
 
@@ -18,6 +19,7 @@ type Stubs = {
   workersEnabled: boolean;
   stageCalls: number;
   listCalls: number;
+  maintained: string[][];
 };
 
 const supervisors: DeviceSupervisor[] = [];
@@ -34,6 +36,7 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
     workersEnabled: false,
     stageCalls: 0,
     listCalls: 0,
+    maintained: [],
     ...overrides,
   };
   const lanes = new DeviceLanes(15_000);
@@ -48,12 +51,19 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
       },
     } as unknown as ActivationService,
     {
-      findRuntimeDeviceIds: async () => {
+      findRuntimeDevices: async () => {
         stubs.listCalls++;
-        return stubs.deviceIds;
+        return stubs.deviceIds.map((id) => ({ id }) as RuntimeDevice);
       },
     } as unknown as DevicesRepository,
     lanes,
+    // The state machine has its own tests (device-connections.e2e.spec.ts).
+    {
+      maintain: (devices: readonly RuntimeDevice[]) => {
+        stubs.maintained.push(devices.map((device) => device.id));
+      },
+      shutdown: async () => true,
+    } as unknown as DeviceConnections,
     options.tickMs ?? 1_000,
     options.deadlineMs ?? 8_000,
   );
@@ -77,6 +87,14 @@ describe('DeviceSupervisor', () => {
     await supervisor.runOnce();
     // Setup is checked until it is done, then never again: no extra query a second.
     expect(stubs.stageCalls).toBe(2);
+  });
+
+  it('тик отдаёт устройства машине состояний связи; без готовности — нет', async () => {
+    const { supervisor, stubs } = makeSupervisor({ deviceIds: ['a', 'b'] });
+    await supervisor.runOnce();
+    stubs.activated = false;
+    await supervisor.runOnce();
+    expect(stubs.maintained).toEqual([['a', 'b']]);
   });
 
   it('лицензия, ставшая неактивной, останавливает работу и после завершённой настройки', async () => {

@@ -264,6 +264,15 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'По адресу устройства {name} отвечает другой терминал (серийный номер {serialNumber}) — устройство в карантине',
   },
+  // Шаг 94: сертификат закреплённого терминала сменился. Серийного номера нет:
+  // терминалу с неподтверждённым сертификатом пароль не отправляется, а без
+  // него deviceInfo не прочитать.
+  'device.certificateMismatch': {
+    group: 'devices',
+    title: 'Подмена устройства',
+    requiredPermission: 'devices.view',
+    template: 'Сертификат устройства {name} сменился — возможно, терминал заменён. Устройство в карантине',
+  },
   'device.replacementConfirmed': {
     group: 'devices',
     title: 'Подтверждение замены устройства',
