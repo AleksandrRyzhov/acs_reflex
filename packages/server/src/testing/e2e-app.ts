@@ -46,9 +46,10 @@ export interface E2eApp {
   anonymous(): E2eClient;
   /**
    * Провайдер приложения — для публичных методов фоновых служб
-   * (`DeviceSupervisor.runOnce()`), которые тест зовёт вместо таймера.
+   * (`DeviceSupervisor.runOnce()`), которые тест зовёт вместо таймера;
+   * строка или символ — провайдер под DI-токеном (`OUTBOX_POKER`), тип тогда указывает тест.
    */
-  get<T>(type: Type<T>): T;
+  get<T>(type: Type<T> | string | symbol): T;
   /** Закрывает приложение и удаляет схему БД. Вызывать в afterAll. */
   close(): Promise<void>;
 }
@@ -234,8 +235,8 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
     anonymous(): E2eClient {
       return buildClient();
     },
-    get<T>(type: Type<T>): T {
-      return app.get(type);
+    get<T>(type: Type<T> | string | symbol): T {
+      return app.get<T>(type);
     },
     async close(): Promise<void> {
       await app.close();

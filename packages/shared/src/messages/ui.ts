@@ -309,6 +309,44 @@ export const UI_MESSAGES = {
     confirmReplacementMessage: (name: string) =>
       `Терминал устройства «${name}» будет подключён как новый: сертификат прежнего терминала перестанет считаться доверенным, связь нужно будет проверить заново.`,
     replacementConfirmed: 'Замена подтверждена',
+
+    // Блок «Время» на странице устройства (шаг 97).
+    clockTitle: 'Время',
+    clockOutcome: 'Часы',
+    clockOutcomes: {
+      inSync: 'Идут верно',
+      corrected: 'Поправлены сервером',
+      untrusted: 'Не выставлены: время сервера не подтверждено',
+      failed: 'Не удалось проверить',
+    },
+    clockDeviceTime: 'Время терминала при проверке',
+    // Измерено до поправки: после неё терминал идёт по серверу.
+    clockSkew: 'Расхождение при проверке',
+    clockMode: 'Режим',
+    clockModeManual: 'вручную (выставляет сервер)',
+    clockModeNtp: 'NTP',
+    clockZone: 'Пояс',
+    clockCheckedAt: 'Проверено',
+    clockCorrectedAt: 'Последняя поправка',
+    clockNotChecked: 'Часы терминала ещё не проверялись: проверка идёт при подключении и раз в час.',
+  },
+
+  /**
+   * Баннер доверия к часам сервера (шаг 97). Время терминалам выставляет
+   * сервер; пока его часам нет доверия (у Pi нет батарейки часов), время не
+   * выставляется — иначе «уехавшие» часы испортили бы все терминалы разом.
+   */
+  serverClock: {
+    untrustedTitle: 'Время сервера не подтверждено',
+    untrustedText:
+      'Сервер не синхронизирует часы по сети, поэтому время терминалам не выставляется. Если время ниже верное — подтвердите его. Если нет — исправьте время сервера.',
+    forcedText:
+      'Время терминалам не выставляется: так задано в настройках сервера (DEVICE_CLOCK_TRUST).',
+    serverTime: 'Время сервера',
+    confirm: 'Время верное',
+    confirmTitle: 'Подтверждение времени сервера',
+    confirmed: 'Время сервера подтверждено — терминалы получат его при следующей проверке',
+    suspectTitle: 'Похоже, неверно время сервера',
   },
 
   /** Справочник должностей (шаг 46) — копия структуры экрана устройств. */
@@ -915,4 +953,54 @@ export function formatDowntime(ms: number): string {
   if (minutes > 0) parts.push(`${minutes} мин`);
   if (seconds > 0 || parts.length === 0) parts.push(`${seconds} с`);
   return parts.slice(0, 2).join(' ');
+}
+
+/** Смещение пояса: 180 → «UTC+03:00», −300 → «UTC−05:00». */
+export function formatUtcOffsetLabel(offsetMinutes: number): string {
+  const abs = Math.abs(offsetMinutes);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  return `UTC${offsetMinutes < 0 ? '−' : '+'}${hh}:${mm}`;
+}
+
+/**
+ * Момент по часам с данным смещением: «29.09.2026 14:03:12 (UTC+03:00)».
+ * Не зависит от пояса того, кто форматирует: сервер подставляет так своё время
+ * в журнал (`system.clockConfirmed`), и читатель видит его без пересчёта.
+ */
+export function formatClockMoment(ms: number, offsetMinutes: number): string {
+  const shifted = new Date(Math.floor(ms / 1000) * 1000 + offsetMinutes * 60_000);
+  const p = (value: number) => String(value).padStart(2, '0');
+  return (
+    `${p(shifted.getUTCDate())}.${p(shifted.getUTCMonth() + 1)}.${shifted.getUTCFullYear()} ` +
+    `${p(shifted.getUTCHours())}:${p(shifted.getUTCMinutes())}:${p(shifted.getUTCSeconds())} ` +
+    `(${formatUtcOffsetLabel(offsetMinutes)})`
+  );
+}
+
+/** Расхождение часов терминала (шаг 97): «спешат на 10 мин 5 с», «отстают на 2 с», «меньше секунды». */
+export function formatClockSkew(skewMs: number): string {
+  if (Math.abs(skewMs) < 1000) return 'меньше секунды';
+  return `${skewMs > 0 ? 'спешат' : 'отстают'} на ${formatDowntime(Math.abs(skewMs))}`;
+}
+
+/** {drift} шаблона `device.clockCorrected`: «10 мин 5 с (спешили)». */
+export function formatClockCorrection(skewMs: number): string {
+  return `${formatDowntime(Math.abs(skewMs))} (${skewMs > 0 ? 'спешили' : 'отставали'})`;
+}
+
+/** Баннер «похоже, неверно время сервера»: медиана расхождения терминалов. */
+export function serverClockSuspectMessage(medianSkewMs: number): string {
+  return (
+    `Часы терминалов в среднем ${formatClockSkew(medianSkewMs)} относительно сервера. ` +
+    'Скорее всего, неверно время сервера — проверьте его.'
+  );
+}
+
+/** Вопрос в подтверждении «время верное». */
+export function confirmServerClockMessage(serverTime: string): string {
+  return (
+    `Сейчас на сервере ${serverTime}. Подтвердите, только если это время верное: ` +
+    'сервер выставит его всем терминалам, а от времени терминала зависят расписания доступа и время проходов в журнале.'
+  );
 }

@@ -257,6 +257,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Сертификат устройства «{name}» сменился после проверки — проверьте связь ещё раз',
   },
+  // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
+  'device.clockTrustForced': {
+    status: ErrorStatus.conflict,
+    template: 'Доверие к часам сервера задано настройкой сервера — подтверждение оператора не действует',
+  },
 
   // --- Расписания ---
   'schedule.nameTaken': {

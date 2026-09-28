@@ -13,8 +13,9 @@
  * - read-only answers come from the step 85 samples, with the same lying
  *   `Content-Type`; unknown resources are 404 `notSupport`.
  *
- * It has no state yet (people, cards, faces, templates, the event ring): the
- * steps that need them register their own routes with `route()`.
+ * State: the clock (`System/time` read and write, step 97). No people, cards,
+ * faces, templates or event ring yet: the steps that need them register their
+ * own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
  * in `afterAll` — `stop()` also cuts open streams, an unclosed streaming
@@ -25,7 +26,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DigestCredentials } from '../modules/devices/isapi/digest';
 import type { IsapiEndpoint } from '../modules/devices/isapi/isapi-client';
+import {
+  formatDeviceTimeZone,
+  formatIsapiDateTime,
+  parseDeviceTimeZone,
+  parseIsapiDateTime,
+  wallClockToInstant,
+} from '../modules/devices/isapi/time';
 import { parseXml, serializeXml } from '../modules/devices/isapi/xml';
+import { serverUtcOffsetMinutes } from '../modules/devices/runtime/device-time';
 
 const SAMPLES_DIR = join(import.meta.dir, '../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
 
@@ -115,6 +124,32 @@ const NOT_SUPPORT_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </ResponseStatus>
 `;
 
+// A successful write, as the terminal answers it (write/door-full-same.xml).
+const OK_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>1</statusCode>
+<statusString>OK</statusString>
+<subStatusCode>ok</subStatusCode>
+</ResponseStatus>
+`;
+
+// An invalid field value. The exact answer of the terminal to a bad `System/time`
+// was not recorded (recon wrote only valid ones); the shape is the one of the
+// ISAPI spec, and only "a refusal" matters to the tests.
+const BAD_XML_CONTENT_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>6</statusCode>
+<statusString>Invalid Content</statusString>
+<subStatusCode>badXmlContent</subStatusCode>
+</ResponseStatus>
+`;
+
+function xmlResponse(body: string, status = 200): Response {
+  return new Response(body, { status, headers: { 'Content-Type': 'application/xml' } });
+}
+
 /** 404 `notSupport`, as the terminal answers a resource it does not have. */
 export function notSupportResponse(): Response {
   return new Response(NOT_SUPPORT_XML, { status: 404, headers: { 'Content-Type': 'application/xml' } });
@@ -183,6 +218,12 @@ export type FakeIsapiRequestRecord = {
   body: Uint8Array;
 };
 
+/**
+ * The terminal's clock (step 97): `skewMs` from the host clock (plus — ahead),
+ * the POSIX zone string as `System/time` carries it, the mode.
+ */
+export type FakeIsapiClock = { skewMs: number; timeZone: string; timeMode: string };
+
 /** `deviceInfo` fields a test may change — a replaced terminal has another serial. */
 export type FakeIsapiIdentity = Partial<Record<'serialNumber' | 'macAddress' | 'model' | 'firmwareVersion', string>>;
 
@@ -198,6 +239,11 @@ export type FakeIsapiDeviceOptions = {
   lockAfterFailures?: number;
   lockoutMs?: number;
   identity?: FakeIsapiIdentity;
+  /**
+   * By default the clock agrees with the host and the zone is the host's
+   * current offset: a test that is not about time sees no correction.
+   */
+  clock?: Partial<FakeIsapiClock>;
   /**
    * Serve HTTPS with this certificate (testing/self-signed-certificate.ts) —
    * the terminal's default channel (ADR-0011, п. 4). HTTP when absent.
@@ -241,6 +287,7 @@ export class FakeIsapiDevice {
   private readonly routes = new Map<string, FakeIsapiHandler>();
   private faults: ActiveFault[] = [];
   private identity: FakeIsapiIdentity;
+  private clockState: FakeIsapiClock;
   private readonly tls: { cert: string; key: string } | undefined;
   private consecutiveFailures = 0;
   private lockedUntil = 0;
@@ -253,6 +300,12 @@ export class FakeIsapiDevice {
     this.lockAfterFailures = options.lockAfterFailures ?? 5;
     this.lockoutMs = options.lockoutMs ?? 30 * 60_000;
     this.identity = options.identity ?? {};
+    this.clockState = {
+      skewMs: 0,
+      timeZone: formatDeviceTimeZone(serverUtcOffsetMinutes(Date.now())),
+      timeMode: 'manual',
+      ...options.clock,
+    };
     this.tls = options.tls;
 
     for (const [path, name] of Object.entries(FAKE_SAMPLE_ROUTES)) {
@@ -266,6 +319,11 @@ export class FakeIsapiDevice {
       const body = this.deviceInfo();
       return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
     });
+    this.route('GET', '/ISAPI/System/time', ({ url }) => {
+      const body = this.timeXml();
+      return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
+    });
+    this.route('PUT', '/ISAPI/System/time', (request) => this.setTime(request.text()));
 
     this.server = Bun.serve({
       port: 0,
@@ -306,6 +364,15 @@ export class FakeIsapiDevice {
     this.identity = { ...this.identity, ...identity };
   }
 
+  get clock(): Readonly<FakeIsapiClock> {
+    return this.clockState;
+  }
+
+  /** Moves the terminal's clock, zone or mode — as someone at the terminal would. */
+  setClock(clock: Partial<FakeIsapiClock>): void {
+    this.clockState = { ...this.clockState, ...clock };
+  }
+
   /** "3 seconds have passed" without sleeping: every issued nonce becomes unknown. */
   expireNonces(): void {
     this.nonces.clear();
@@ -340,6 +407,45 @@ export class FakeIsapiDevice {
       if (value !== undefined) root.child(field)?.setText(value);
     }
     return serializeXml(root);
+  }
+
+  /** `System/time` from the sample, with the fake's clock: `localTime` with the offset, as the terminal writes it. */
+  private timeXml(): string {
+    const root = parseXml(sample(FAKE_SAMPLE_ROUTES['/ISAPI/System/time']!));
+    const offset = parseDeviceTimeZone(this.clockState.timeZone)?.offsetMinutes ?? 0;
+    root.child('timeMode')?.setText(this.clockState.timeMode);
+    root.child('localTime')?.setText(formatIsapiDateTime(new Date(Date.now() + this.clockState.skewMs), offset));
+    root.child('timeZone')?.setText(this.clockState.timeZone);
+    return serializeXml(root);
+  }
+
+  /**
+   * `PUT /ISAPI/System/time`: the terminal takes `localTime` with an offset,
+   * with `Z` or without (= in the new zone) — recon В12. Anything it could not
+   * read is refused whole, nothing half-applied.
+   */
+  private setTime(body: string): Response {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    const timeZone = root.childText('timeZone')?.trim() ?? this.clockState.timeZone;
+    const zone = parseDeviceTimeZone(timeZone);
+    const timeMode = root.childText('timeMode')?.trim() ?? this.clockState.timeMode;
+    const localTime = root.childText('localTime')?.trim();
+    const parsed = localTime === undefined ? undefined : parseIsapiDateTime(localTime);
+    if (zone === null || parsed === null || (timeMode !== 'manual' && timeMode !== 'NTP')) {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    let skewMs = this.clockState.skewMs;
+    if (parsed !== undefined) {
+      const instant = parsed.kind === 'absolute' ? parsed.instant : wallClockToInstant(parsed.wall, zone.offsetMinutes);
+      skewMs = instant.getTime() - Date.now();
+    }
+    this.clockState = { skewMs, timeZone, timeMode };
+    return xmlResponse(OK_XML);
   }
 
   private async handle(request: Request): Promise<Response> {

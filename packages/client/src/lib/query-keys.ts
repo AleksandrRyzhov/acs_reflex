@@ -29,6 +29,9 @@ export const queryKeys = {
     statuses: ['devices', 'statuses'] as const,
     detail: (id: string) => ['devices', 'detail', id] as const,
     status: (id: string) => ['devices', 'status', id] as const,
+    // Под 'devices' (шаг 97): device.statusChanged после проверки часов терминала
+    // обновляет и баннер «время сервера не подтверждено».
+    clock: ['devices', 'clock'] as const,
   },
   positions: {
     all: ['positions'] as const,

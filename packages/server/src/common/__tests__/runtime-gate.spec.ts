@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { HealthController } from '../../modules/health/health.controller';
+import { DeviceClocks } from '../../modules/devices/runtime/device-clocks';
 
 /**
  * Закрепляет результат GATE-шага 3: NestJS работает на Bun.
@@ -40,7 +41,8 @@ describe('GATE: NestJS на Bun', () => {
     // Без emitDecoratorMetadata здесь был бы undefined,
     // и DI не смог бы определить, что внедрять в конструктор.
     expect(paramTypes).toBeDefined();
-    expect(paramTypes).toEqual([AppConfigService]);
+    // DeviceClocks — доверие к часам в ответе health (шаг 97).
+    expect(paramTypes).toEqual([AppConfigService, DeviceClocks]);
   });
 
   it('применяет глобальный фильтр исключений к ответам', async () => {

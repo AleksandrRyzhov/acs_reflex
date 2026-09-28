@@ -30,6 +30,14 @@ import {
   DEVICE_SUPERVISOR_TICK_MS,
   type DeviceRuntimeLimits,
 } from './runtime/device-runtime.constants';
+import { CLOCK_TRUST_PROBE, ClockTrust, SYSTEM_CLOCK_TRUST_PROBE } from './runtime/clock-trust';
+import {
+  DEFAULT_DEVICE_CLOCK_SETTINGS,
+  DEVICE_CLOCK_SETTINGS,
+  DeviceClocks,
+  SERVER_CLOCK,
+  SYSTEM_SERVER_CLOCK,
+} from './runtime/device-clocks';
 import { DeviceSupervisor } from './runtime/device-supervisor';
 import { DeviceSemaphores } from './runtime/semaphore';
 
@@ -48,6 +56,10 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // Связь (шаг 94): DeviceConnections — машина состояний связи, её зовёт тик;
 // DeviceClients — клиенты ISAPI и общий на устройство IsapiAuthGuard (его
 // берёт и проверка связи); DEVICE_CONNECTION_SETTINGS — паузы и интервалы.
+// Время (шаг 97): ClockTrust — доверие к часам сервера, DeviceClocks — часы
+// терминалов (их зовёт DeviceConnections); CLOCK_TRUST_PROBE и SERVER_CLOCK —
+// признаки хоста и часы сервера, тесты их подменяют. DeviceClocks экспортируется
+// для health.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [DevicesController],
@@ -58,6 +70,11 @@ import { DeviceSemaphores } from './runtime/semaphore';
     DeviceClients,
     DeviceConnections,
     { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },
+    ClockTrust,
+    DeviceClocks,
+    { provide: CLOCK_TRUST_PROBE, useValue: SYSTEM_CLOCK_TRUST_PROBE },
+    { provide: DEVICE_CLOCK_SETTINGS, useValue: DEFAULT_DEVICE_CLOCK_SETTINGS },
+    { provide: SERVER_CLOCK, useValue: SYSTEM_SERVER_CLOCK },
     DeviceLanes,
     DeviceSupervisor,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
@@ -90,6 +107,7 @@ import { DeviceSemaphores } from './runtime/semaphore';
     DEVICE_SECRET_CIPHER,
     DEVICE_ADDRESS_POLICY,
     DeviceSecretKeyCheckService,
+    DeviceClocks,
   ],
 })
 export class DevicesModule {}

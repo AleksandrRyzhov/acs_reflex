@@ -203,6 +203,20 @@ export class DevicesRepository {
     });
     return items.map((item) => item.accessGroup);
   }
+
+  /** Загрузка ОС, в которую оператор подтвердил время сервера (шаг 97); `null` — не подтверждал. */
+  async findClockConfirmationBootId(db: PrismaLike): Promise<string | null> {
+    const row = await db.serverClockConfirmation.findUnique({ where: { id: 1 } });
+    return row?.bootId ?? null;
+  }
+
+  async saveClockConfirmation(db: PrismaLike, bootId: string, at: Date): Promise<void> {
+    await db.serverClockConfirmation.upsert({
+      where: { id: 1 },
+      create: { id: 1, bootId, confirmedAt: at },
+      update: { bootId, confirmedAt: at },
+    });
+  }
 }
 
 function toDeviceWithCount(device: Device & { _count: { accessGroupItems: number } }): DeviceWithAccessGroupCount {

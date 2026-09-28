@@ -181,6 +181,63 @@ export interface DeviceStatus {
    * через систему. Повод для глубокой сверки (шаг 117).
    */
   countsChanged: boolean;
+  /** Часы терминала при последней проверке (шаг 97); `null` — с запуска сервера не проверялись. */
+  clock: DeviceClockStatus | null;
+}
+
+/**
+ * Итог последней проверки часов терминала (шаг 97, stage2-devices.md, «Время»):
+ * - `inSync`    — расхождение в пределах допуска, пояс и режим верные;
+ * - `corrected` — время, пояс или режим выставлены сервером;
+ * - `untrusted` — часам сервера нет доверия: время терминалу не выставлялось;
+ * - `failed`    — терминал не отдал время или не принял его (причина — в `error`).
+ */
+export const DEVICE_CLOCK_OUTCOMES = ['inSync', 'corrected', 'untrusted', 'failed'] as const;
+export type DeviceClockOutcome = (typeof DEVICE_CLOCK_OUTCOMES)[number];
+
+/** Часы терминала — живут в памяти сервера, как и состояние связи. */
+export interface DeviceClockStatus {
+  outcome: DeviceClockOutcome;
+  /** Когда проверено. */
+  checkedAt: string;
+  /** Время терминала в момент проверки; `null` — прочитать не удалось. */
+  deviceTime: string | null;
+  /** Терминал минус сервер, мс, до поправки: плюс — спешит, минус — отстаёт. */
+  skewMs: number | null;
+  /** `manual` / `NTP` — как сообщил терминал. */
+  timeMode: string | null;
+  /** Смещение пояса терминала, минуты к востоку от UTC. */
+  utcOffsetMinutes: number | null;
+  /** Последняя поправка с запуска сервера. */
+  correctedAt: string | null;
+  error: { code: string; message: string } | null;
+}
+
+/**
+ * Часы сервера (шаг 97): доверяем ли им настолько, чтобы выставлять время
+ * терминалам. Источник доверия:
+ * - `forced`      — задано переменной `DEVICE_CLOCK_TRUST` (`trusted` или `never`);
+ * - `systemd`     — systemd-timesyncd подтвердил синхронизацию;
+ * - `operator`    — оператор подтвердил время после загрузки сервера;
+ * - `development` — режим разработки.
+ */
+export const SERVER_CLOCK_TRUST_SOURCES = ['forced', 'systemd', 'operator', 'development'] as const;
+export type ServerClockTrustSource = (typeof SERVER_CLOCK_TRUST_SOURCES)[number];
+
+export interface ServerClockStatus {
+  trusted: boolean;
+  /** Почему доверяем или (для `forced`) почему нет; `null` — не доверяем и подтверждения нет. */
+  source: ServerClockTrustSource | null;
+  /** Время сервера в момент ответа — оператор сверяет его со своими часами. */
+  serverTime: string;
+  /** Смещение пояса сервера, минуты к востоку от UTC: его получают терминалы. */
+  utcOffsetMinutes: number;
+  /** Подтверждение оператора возможно: доверие не задано переменной и ещё не получено. */
+  canConfirm: boolean;
+  /** Медиана расхождения часов терминалов с сервером, мс; `null` — не с чем сравнить. */
+  devicesMedianSkewMs: number | null;
+  /** Часы терминалов в среднем расходятся с сервером больше чем на 2 мин — похоже, неверно время сервера. */
+  suspect: boolean;
 }
 
 /**

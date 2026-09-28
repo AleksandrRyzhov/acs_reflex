@@ -19,8 +19,8 @@ export type SupervisorTick =
  * every second it walks the devices and decides what is due. Step 93 laid the
  * frame — tick, readiness, lanes, shutdown; step 94 added the first work per
  * device, the connection state machine (DeviceConnections: connect, backoff,
- * liveness). Clock checks, safety polls and reconciles come with the steps
- * that own them.
+ * liveness), with the clock checks of step 97 inside it (DeviceClocks). Safety
+ * polls and reconciles come with the steps that own them.
  *
  * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
  * «Устройства», п. 9); tests call `runOnce()`, like `poke()`/`maintain()` of

@@ -41,6 +41,10 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],
   'device.replacementConfirmed': [queryKeys.devices.all],
+  // Шаг 97: большая поправка часов терминала и подтверждение времени сервера —
+  // блок «Время» на странице устройства и баннер под ключами ['devices', …].
+  'device.clockCorrected': [queryKeys.devices.all],
+  'system.clockConfirmed': [queryKeys.devices.all],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.

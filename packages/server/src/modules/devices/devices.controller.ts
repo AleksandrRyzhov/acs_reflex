@@ -11,6 +11,7 @@ import {
   type ProbeDeviceDto,
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
+  type ServerClockStatus,
   type SetDeviceEnabledDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -22,6 +23,7 @@ import { RequirePermissions } from '../permissions/require-permissions.decorator
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
+import { DeviceClocks } from './runtime/device-clocks';
 
 @Controller('devices')
 export class DevicesController {
@@ -29,6 +31,7 @@ export class DevicesController {
     private readonly devices: DevicesService,
     private readonly connection: DeviceConnectionService,
     private readonly connections: DeviceConnections,
+    private readonly clocks: DeviceClocks,
   ) {}
 
   @Get()
@@ -47,6 +50,31 @@ export class DevicesController {
   @RequirePermissions('devices.view')
   statuses(): Promise<DeviceStatus[]> {
     return this.connections.statuses();
+  }
+
+  /**
+   * The server's clock as the device runtime sees it (step 97): trusted or
+   * not, and whether the terminals' clocks suggest it is wrong. Under
+   * `devices`: it is what the operator of devices needs, the banner of
+   * `devices.view` holders. Declared before `:id`.
+   */
+  @Get('clock')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  clock(): ServerClockStatus {
+    return this.clocks.serverStatus();
+  }
+
+  /**
+   * «Время верное». `devices.manage`: after it the server sets every
+   * terminal's clock — a change to devices, not a view.
+   */
+  @Post('clock/confirm')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  confirmClock(@Req() request: AuthenticatedRequest): Promise<ServerClockStatus> {
+    return this.clocks.confirm(request.user);
   }
 
   @Get(':id')

@@ -510,6 +510,14 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Удалено партиций журнала событий: {count}',
   },
+  // Шаг 97: после него сервер выставляет время терминалам. devices.view, а не
+  // users.view: это видят те же операторы, что и баннер «время не подтверждено».
+  'system.clockConfirmed': {
+    group: 'system',
+    title: 'Подтверждение времени сервера',
+    requiredPermission: 'devices.view',
+    template: 'Время сервера подтверждено: {serverTime}',
+  },
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID
   // не удаётся догнать (лимит 500 или запись уже вычищена) — не через

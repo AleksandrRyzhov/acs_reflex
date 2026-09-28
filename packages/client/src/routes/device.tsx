@@ -1,5 +1,13 @@
 import { Alert, Anchor, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import { UI_MESSAGES, type DeviceItem, type DeviceStatus } from '@reflex/shared';
+import {
+  UI_MESSAGES,
+  formatClockMoment,
+  formatClockSkew,
+  formatUtcOffsetLabel,
+  type DeviceClockStatus,
+  type DeviceItem,
+  type DeviceStatus,
+} from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute, useParams } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
@@ -21,7 +29,8 @@ import { rootRoute } from './root';
 
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
- * сообщил о себе, подключение; включить / выключить, подтвердить замену.
+ * сообщил о себе, подключение; включить / выключить, подтвердить замену;
+ * часы терминала (шаг 97).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -159,7 +168,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
 
-      <SimpleGrid cols={{ base: 1, md: 3 }}>
+      <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
         <Section title={UI_MESSAGES.devices.statusTitle}>
           <Fields
             rows={[
@@ -203,6 +212,10 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
               </Code>
             </Stack>
           )}
+        </Section>
+
+        <Section title={UI_MESSAGES.devices.clockTitle}>
+          <DeviceClockFields clock={status?.clock ?? null} />
         </Section>
 
         <Section title={UI_MESSAGES.devices.columnConnection}>
@@ -295,6 +308,53 @@ function Fields({ rows }: { rows: Array<[string, string | null]> }) {
         ))}
       </Table.Tbody>
     </Table>
+  );
+}
+
+/**
+ * Часы терминала (шаг 97): проверяются при подключении и раз в час, живут в
+ * памяти сервера. Время терминала — в его собственном поясе: так его видно на
+ * экране терминала и в его журнале.
+ */
+function DeviceClockFields({ clock }: { clock: DeviceClockStatus | null }) {
+  if (clock === null) {
+    return (
+      <Text size="sm" c="dimmed">
+        {UI_MESSAGES.devices.clockNotChecked}
+      </Text>
+    );
+  }
+  const deviceTime =
+    clock.deviceTime === null
+      ? null
+      : clock.utcOffsetMinutes === null
+        ? formatDateTime(clock.deviceTime)
+        : formatClockMoment(Date.parse(clock.deviceTime), clock.utcOffsetMinutes);
+  const mode =
+    clock.timeMode === 'manual'
+      ? UI_MESSAGES.devices.clockModeManual
+      : clock.timeMode === 'NTP'
+        ? UI_MESSAGES.devices.clockModeNtp
+        : clock.timeMode;
+  return (
+    <>
+      <Fields
+        rows={[
+          [UI_MESSAGES.devices.clockOutcome, UI_MESSAGES.devices.clockOutcomes[clock.outcome]],
+          [UI_MESSAGES.devices.clockDeviceTime, deviceTime],
+          [UI_MESSAGES.devices.clockSkew, clock.skewMs === null ? null : formatClockSkew(clock.skewMs)],
+          [UI_MESSAGES.devices.clockMode, mode],
+          [
+            UI_MESSAGES.devices.clockZone,
+            clock.utcOffsetMinutes === null ? null : formatUtcOffsetLabel(clock.utcOffsetMinutes),
+          ],
+          [UI_MESSAGES.devices.clockCheckedAt, formatDateTime(clock.checkedAt)],
+          [UI_MESSAGES.devices.clockCorrectedAt, formatMoment(clock.correctedAt)],
+        ]}
+      />
+      {/* Причина — готовым текстом с сервера. */}
+      {clock.error && <Alert color="orange">{clock.error.message}</Alert>}
+    </>
   );
 }
 

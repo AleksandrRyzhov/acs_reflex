@@ -23,6 +23,7 @@ import type { IsapiClient } from '../isapi/isapi-client';
 import { ISAPI_TRANSPORT_SETTINGS, type IsapiTransportSettings } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-certificate';
+import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
@@ -74,7 +75,8 @@ type Blocked = { state: DeviceConnectionState; error: StatusError | null };
  * firmware changed or the row is missing, the record counters. An online
  * device is checked every `livenessIntervalMs` with one `deviceInfo` — until
  * the event stream (step 101) brings heartbeats; the later steps hang their
- * own "on connect" work (clock, events, sync) on the same transition.
+ * own "on connect" work (events, sync) on the same transition. The clock
+ * (step 97, DeviceClocks) is checked on connect and hourly within the attempts.
  *
  * The state lives in memory; the database gets only transitions that must
  * survive a restart: the password refusal, the quarantine, the downtime
@@ -102,6 +104,7 @@ export class DeviceConnections {
     @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
     @Inject(DEVICE_CONNECTION_SETTINGS) private readonly settings: DeviceConnectionSettings,
     private readonly transientEvents: TransientEventsPublisher,
+    private readonly clocks: DeviceClocks,
   ) {}
 
   /**
@@ -113,6 +116,7 @@ export class DeviceConnections {
     const ids = new Set(devices.map((device) => device.id));
     for (const id of this.entries.keys()) if (!ids.has(id)) this.entries.delete(id);
     this.clients.retainOnly(ids);
+    this.clocks.retainOnly(ids);
 
     for (const device of devices) this.maintainOne(device, now);
   }
@@ -187,6 +191,7 @@ export class DeviceConnections {
         lastSeenAt: entry?.lastSeenAt ? iso(entry.lastSeenAt) : null,
         counts: entry?.counts ?? null,
         countsChanged: entry?.countsChanged ?? false,
+        clock: this.clocks.statusOf(deviceId),
       };
     }
     return {
@@ -198,6 +203,7 @@ export class DeviceConnections {
       lastSeenAt: entry.lastSeenAt === null ? null : iso(entry.lastSeenAt),
       counts: entry.counts,
       countsChanged: entry.countsChanged,
+      clock: this.clocks.statusOf(deviceId),
     };
   }
 
@@ -228,6 +234,14 @@ export class DeviceConnections {
       now - entry.offlineSince >= this.settings.lostAuditDelayMs;
     if (lostDue) {
       this.start(entry, () => this.writeConnectionLost(device, entry));
+      return;
+    }
+
+    // Hourly, on a change of the server's offset, once the clock is trusted
+    // (step 97). The connect checks the clock itself; this is for a device
+    // that stays online.
+    if (entry.state === 'online' && this.clocks.due(device.id, now)) {
+      this.start(entry, () => this.checkClock(device, entry));
       return;
     }
 
@@ -314,11 +328,32 @@ export class DeviceConnections {
         // system. Against what we applied — step 117 (deep reconcile).
         if (entry.counts !== null && !sameCounts(entry.counts, counts)) entry.countsChanged = true;
         entry.counts = counts;
+        // Before the device counts as online: its clock decides what its
+        // schedules and passage times mean (step 97).
+        await this.clocks.check(device, client, lane);
       }
 
       entry.failures = 0;
       entry.nextAt = Date.now() + this.settings.livenessIntervalMs;
       this.setState(entry, 'online', null);
+    } catch (error) {
+      if (!(error instanceof IsapiError)) throw error;
+      await this.failed(device, entry, error);
+    }
+  }
+
+  /** The hourly clock check of an online device; failing to reach it is a connection failure. */
+  private async checkClock(device: RuntimeDevice, entry: Entry): Promise<void> {
+    let client: IsapiClient;
+    try {
+      client = this.clients.clientOf(device);
+    } catch {
+      // Password under another key: the next attempt reports it (attempt above).
+      return;
+    }
+    try {
+      await this.clocks.check(device, client, this.lanes.laneOf(device.id));
+      entry.lastSeenAt = Date.now();
     } catch (error) {
       if (!(error instanceof IsapiError)) throw error;
       await this.failed(device, entry, error);

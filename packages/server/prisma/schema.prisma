@@ -798,3 +798,18 @@ model EventOutboxCursor {
 
   @@map("event_outbox_cursor")
 }
+
+/// Оператор подтвердил время сервера (шаг 97, ClockTrust). Строка одна (id = 1,
+/// приём License): значимо только подтверждение текущей загрузки ОС — после
+/// перезагрузки у Pi без батарейки часов время снова под вопросом, а boot_id
+/// другой. Переживает перезапуск сервера (обновление, systemd restart), ради
+/// этого и лежит в БД, а не в памяти.
+model ServerClockConfirmation {
+  id Int @id @default(1)
+
+  /// /proc/sys/kernel/random/boot_id загрузки, в которую подтверждено.
+  bootId      String   @map("boot_id")
+  confirmedAt DateTime @map("confirmed_at")
+
+  @@map("server_clock_confirmations")
+}

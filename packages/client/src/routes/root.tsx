@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
+import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { AppNavbar } from '../components/layout/AppNavbar';
 import { notify } from '../lib/notify';
 import { useSseStatus } from '../lib/sse/SseProvider';
@@ -145,6 +146,7 @@ function RootLayout() {
 
       <AppShell.Main>
         <DegradedBanner />
+        {isAuthenticated && <ServerClockBanner />}
         <Outlet />
       </AppShell.Main>
     </AppShell>

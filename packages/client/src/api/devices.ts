@@ -5,6 +5,7 @@ import type {
   SaveDeviceConnectionDto,
   SaveDeviceDto,
   DeviceStatus,
+  ServerClockStatus,
   SetDeviceEnabledDto,
 } from '@reflex/shared';
 import { api } from './client';
@@ -22,4 +23,7 @@ export const devicesApi = {
   status: (id: string) => api.get<DeviceStatus>(`/devices/${id}/status`),
   setEnabled: (id: string, dto: SetDeviceEnabledDto) => api.put<DeviceItem>(`/devices/${id}/enabled`, dto),
   confirmReplacement: (id: string) => api.post<DeviceItem>(`/devices/${id}/confirm-replacement`, {}),
+  // Часы сервера (шаг 97): доверие и подтверждение оператором «время верное».
+  clock: () => api.get<ServerClockStatus>('/devices/clock'),
+  confirmClock: () => api.post<ServerClockStatus>('/devices/clock/confirm', {}),
 };
