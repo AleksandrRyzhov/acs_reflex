@@ -28,6 +28,7 @@ import { LicenseService } from './license.service';
       useClass: ActivationGuard,
     },
   ],
-  exports: [LicenseService, HwidService],
+  // ActivationService — DeviceSupervisor (шаг 93) работает только после завершённой настройки.
+  exports: [LicenseService, HwidService, ActivationService],
 })
 export class LicenseModule {}

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { type ErrorResponse, setupZodLocale } from '@reflex/shared';
 import { AppModule } from '../app.module';
@@ -44,6 +44,11 @@ export interface E2eApp {
   operator(permissions?: string[]): Promise<E2eClient>;
   /** Клиент без сессии. */
   anonymous(): E2eClient;
+  /**
+   * Провайдер приложения — для публичных методов фоновых служб
+   * (`DeviceSupervisor.runOnce()`), которые тест зовёт вместо таймера.
+   */
+  get<T>(type: Type<T>): T;
   /** Закрывает приложение и удаляет схему БД. Вызывать в afterAll. */
   close(): Promise<void>;
 }
@@ -228,6 +233,9 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
     },
     anonymous(): E2eClient {
       return buildClient();
+    },
+    get<T>(type: Type<T>): T {
+      return app.get(type);
     },
     async close(): Promise<void> {
       await app.close();

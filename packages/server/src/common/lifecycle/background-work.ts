@@ -36,9 +36,27 @@ export class BackgroundWork {
     return promise;
   }
 
-  /** Refuses new tasks and waits for the started ones. Their failures are the callers' concern. */
-  async stop(): Promise<void> {
+  /**
+   * Refuses new tasks and waits for the started ones. Their failures are the callers' concern.
+   *
+   * `deadlineMs` bounds the wait (device runtime, step 93: a request to a
+   * silent terminal must not eat systemd's TimeoutStopSec). The caller aborts
+   * its tasks first — the deadline is for the ones that ignore the signal.
+   * Returns `false` when the deadline passed with tasks still running.
+   */
+  async stop(options: { deadlineMs?: number } = {}): Promise<boolean> {
     this.stopped = true;
-    await Promise.allSettled([...this.running]);
+    const settled = Promise.allSettled([...this.running]).then(() => true);
+    if (options.deadlineMs === undefined) return settled;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), options.deadlineMs);
+    });
+    try {
+      return await Promise.race([settled, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

@@ -94,13 +94,13 @@ async function optional<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 /**
- * Five GETs, one at a time — the queue rule "one request in flight per
- * device" (plan, DeviceLane), even before the lane exists (step 93).
- * `deviceInfo` goes first and is the only mandatory one: it is also the
- * password check.
+ * Five GETs, one at a time: the whole read is one DeviceLane task, and a task
+ * holds the device's one request in flight. `deviceInfo` goes first and is
+ * the only mandatory one: it is also the password check. `signal` is the
+ * lane's — shutdown cuts the read short.
  */
-export async function readDeviceProfile(client: IsapiClient): Promise<DeviceProfile> {
-  const get = (path: string) => client.request({ method: 'GET', path, timeout: 'probe' });
+export async function readDeviceProfile(client: IsapiClient, signal?: AbortSignal): Promise<DeviceProfile> {
+  const get = (path: string) => client.request({ method: 'GET', path, timeout: 'probe', signal });
 
   const identity = parseDeviceIdentity((await get('/ISAPI/System/deviceInfo')).xml());
   const accessControl = await optional(async () => (await get('/ISAPI/AccessControl/capabilities')).xml());

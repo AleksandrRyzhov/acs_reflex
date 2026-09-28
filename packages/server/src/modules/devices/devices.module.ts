@@ -12,16 +12,33 @@ import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DevicesService } from './devices.service';
 import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, ISAPI_TRANSPORT_SETTINGS } from './isapi/isapi-client';
+import { DeviceLanes } from './runtime/device-lanes';
+import {
+  DEFAULT_DEVICE_LANE_AGING_STEP_MS,
+  DEFAULT_DEVICE_RUNTIME_LIMITS,
+  DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS,
+  DEFAULT_DEVICE_SUPERVISOR_TICK_MS,
+  DEVICE_LANE_AGING_STEP_MS,
+  DEVICE_RUNTIME_LIMITS,
+  DEVICE_SHUTDOWN_DEADLINE_MS,
+  DEVICE_SUPERVISOR_TICK_MS,
+  type DeviceRuntimeLimits,
+} from './runtime/device-runtime.constants';
+import { DeviceSupervisor } from './runtime/device-supervisor';
+import { DeviceSemaphores } from './runtime/semaphore';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
 // AuditModule — DevicesService пишет device.* события.
 // ISAPI_TRANSPORT_SETTINGS — таймауты и пороги транспорта (шаг 86); клиентов
-// создаёт среда выполнения устройств (шаг 93) и проверка связи (шаг 92),
+// создаёт связь с устройством (шаг 94) и проверка связи (шаг 92),
 // тесты подменяют значения.
 // DeviceConnectionService — форма подключения и проверка связи (шаг 92).
 // DEVICE_SECRET_CIPHER, DEVICE_ADDRESS_POLICY — шаг 90; фабрики, а не useClass:
 // параметры конструктора берутся из конфигурации, DI их не знает.
+// Среда выполнения (шаг 93): DeviceSupervisor (тик), DeviceLanes (очереди
+// устройств, их берёт и проверка связи), DeviceSemaphores (общие лимиты Pi);
+// интервалы и лимиты — под DI-токенами, тесты их подменяют.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
   controllers: [DevicesController],
@@ -29,6 +46,17 @@ import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, ISAPI_TRANSPORT_SETTINGS } from './is
     DevicesRepository,
     DevicesService,
     DeviceConnectionService,
+    DeviceLanes,
+    DeviceSupervisor,
+    { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
+    { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
+    { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },
+    { provide: DEVICE_RUNTIME_LIMITS, useValue: DEFAULT_DEVICE_RUNTIME_LIMITS },
+    {
+      provide: DeviceSemaphores,
+      useFactory: (limits: DeviceRuntimeLimits) => new DeviceSemaphores(limits),
+      inject: [DEVICE_RUNTIME_LIMITS],
+    },
     { provide: ISAPI_TRANSPORT_SETTINGS, useValue: DEFAULT_ISAPI_TRANSPORT_SETTINGS },
     {
       provide: DEVICE_SECRET_CIPHER,

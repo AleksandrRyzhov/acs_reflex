@@ -58,6 +58,27 @@ describe('BackgroundWork', () => {
   it('завершённые задачи не держатся в памяти и stop() без задач возвращается сразу', async () => {
     const work = new BackgroundWork();
     await work.run(async () => undefined);
-    await work.stop();
+    expect(await work.stop()).toBe(true);
+  });
+
+  it('stop() с дедлайном не ждёт зависшую задачу дольше дедлайна', async () => {
+    const work = new BackgroundWork();
+    const task = deferred();
+    work.run(() => task.promise);
+
+    const started = performance.now();
+    expect(await work.stop({ deadlineMs: 30 })).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    task.resolve();
+  });
+
+  it('stop() с дедлайном возвращает true, если задачи успели завершиться', async () => {
+    const work = new BackgroundWork();
+    const task = deferred();
+    work.run(() => task.promise);
+
+    const stopping = work.stop({ deadlineMs: 5_000 });
+    task.resolve();
+    expect(await stopping).toBe(true);
   });
 });

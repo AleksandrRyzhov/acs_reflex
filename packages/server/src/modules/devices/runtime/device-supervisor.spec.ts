@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import type { AppConfigService } from '../../../config/app-config.service';
+import type { PrismaService } from '../../../database/prisma.service';
+import type { ActivationService } from '../../license/activation.service';
+import type { LicenseService } from '../../license/license.service';
+import type { DevicesRepository } from '../devices.repository';
+import { DeviceLanes } from './device-lanes';
+import { DeviceSupervisor } from './device-supervisor';
+
+/**
+ * Supervisor logic on stubs: readiness, timer, lanes, shutdown. The device
+ * list query itself runs against a real database in device-supervisor.e2e.spec.ts.
+ */
+type Stubs = {
+  activated: boolean;
+  stage: 'activation' | 'setup' | 'ready';
+  deviceIds: string[];
+  workersEnabled: boolean;
+  stageCalls: number;
+  listCalls: number;
+};
+
+const supervisors: DeviceSupervisor[] = [];
+
+afterEach(async () => {
+  for (const supervisor of supervisors.splice(0)) await supervisor.onModuleDestroy();
+});
+
+function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: number; deadlineMs?: number } = {}) {
+  const stubs: Stubs = {
+    activated: true,
+    stage: 'ready',
+    deviceIds: [],
+    workersEnabled: false,
+    stageCalls: 0,
+    listCalls: 0,
+    ...overrides,
+  };
+  const lanes = new DeviceLanes(15_000);
+  const supervisor = new DeviceSupervisor(
+    { get deviceWorkersEnabled() { return stubs.workersEnabled; } } as unknown as AppConfigService,
+    {} as PrismaService,
+    { getState: () => ({ activated: stubs.activated, degraded: false, changedComponents: [] }) } as unknown as LicenseService,
+    {
+      stage: async () => {
+        stubs.stageCalls++;
+        return stubs.stage;
+      },
+    } as unknown as ActivationService,
+    {
+      findRuntimeDeviceIds: async () => {
+        stubs.listCalls++;
+        return stubs.deviceIds;
+      },
+    } as unknown as DevicesRepository,
+    lanes,
+    options.tickMs ?? 1_000,
+    options.deadlineMs ?? 8_000,
+  );
+  supervisors.push(supervisor);
+  return { supervisor, lanes, stubs };
+}
+
+describe('DeviceSupervisor', () => {
+  it('без активной лицензии устройства не трогаются: даже список не читается', async () => {
+    const { supervisor, stubs } = makeSupervisor({ activated: false });
+    expect(await supervisor.runOnce()).toEqual({ kind: 'notReady' });
+    expect(stubs.listCalls).toBe(0);
+  });
+
+  it('пока настройка не завершена — не работает; завершённая настройка запоминается', async () => {
+    const { supervisor, stubs } = makeSupervisor({ stage: 'setup', deviceIds: ['a'] });
+    expect(await supervisor.runOnce()).toEqual({ kind: 'notReady' });
+
+    stubs.stage = 'ready';
+    expect(await supervisor.runOnce()).toEqual({ kind: 'ran', deviceIds: ['a'] });
+    await supervisor.runOnce();
+    // Setup is checked until it is done, then never again: no extra query a second.
+    expect(stubs.stageCalls).toBe(2);
+  });
+
+  it('лицензия, ставшая неактивной, останавливает работу и после завершённой настройки', async () => {
+    const { supervisor, stubs } = makeSupervisor();
+    expect((await supervisor.runOnce()).kind).toBe('ran');
+    stubs.activated = false;
+    expect((await supervisor.runOnce()).kind).toBe('notReady');
+  });
+
+  it('тик убирает простаивающие очереди устройств, которых больше нет в работе, и не трогает занятые', async () => {
+    const { supervisor, lanes, stubs } = makeSupervisor({ deviceIds: ['kept'] });
+    lanes.laneOf('kept');
+    const removed = lanes.laneOf('removed');
+    let release!: () => void;
+    const busyTask = lanes.laneOf('busy').run('settings', () => new Promise<void>((resolve) => (release = resolve)));
+
+    await supervisor.runOnce();
+    expect(lanes.deviceIds().sort()).toEqual(['busy', 'kept']);
+    expect(removed.closed).toBe(true);
+
+    release();
+    await busyTask;
+    stubs.deviceIds = [];
+    await supervisor.runOnce();
+    expect(lanes.deviceIds()).toEqual([]);
+  });
+
+  it('при выключенных воркерах таймер не запускается', async () => {
+    const { supervisor, stubs } = makeSupervisor({ workersEnabled: false }, { tickMs: 5 });
+    supervisor.onModuleInit();
+    await Bun.sleep(40);
+    expect(stubs.listCalls).toBe(0);
+  });
+
+  it('при включённых воркерах тик идёт по таймеру', async () => {
+    const { supervisor, stubs } = makeSupervisor({ workersEnabled: true }, { tickMs: 5 });
+    supervisor.onModuleInit();
+    await Bun.sleep(60);
+    expect(stubs.listCalls).toBeGreaterThan(1);
+  });
+
+  it('остановка обрывает запрос в полёте и отклоняет очередь', async () => {
+    const { supervisor, lanes } = makeSupervisor();
+    const lane = lanes.laneOf('device');
+    let aborted = false;
+    const inFlight = lane.run('bulk', ({ signal }) => {
+      return new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          resolve();
+        });
+      });
+    });
+    const queued = lane.run('apply', async () => 'never').catch(() => 'rejected');
+
+    await supervisor.onModuleDestroy();
+    await inFlight;
+    expect(aborted).toBe(true);
+    expect(await queued).toBe('rejected');
+    // After shutdown a lane refuses at once: no request goes out after app.close().
+    expect(await lanes.laneOf('device').run('door', async () => 'late').catch(() => 'refused')).toBe('refused');
+  });
+
+  it('остановка укладывается в дедлайн, даже если задача не слушает сигнал', async () => {
+    const { supervisor, lanes } = makeSupervisor({}, { deadlineMs: 50 });
+    let finish!: () => void;
+    void lanes.laneOf('device').run('bulk', () => new Promise<void>((resolve) => (finish = resolve)));
+    await Bun.sleep(0);
+
+    const started = performance.now();
+    await supervisor.onModuleDestroy();
+    expect(performance.now() - started).toBeLessThan(1_000);
+    finish();
+  });
+});

@@ -1,0 +1,133 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { AppConfigService } from '../../../config/app-config.service';
+import { PrismaService } from '../../../database/prisma.service';
+import { ActivationService } from '../../license/activation.service';
+import { LicenseService } from '../../license/license.service';
+import { DevicesRepository } from '../devices.repository';
+import { DeviceLanes } from './device-lanes';
+import { DEVICE_SHUTDOWN_DEADLINE_MS, DEVICE_SUPERVISOR_TICK_MS } from './device-runtime.constants';
+
+export type SupervisorTick =
+  /** License not active or setup not finished: no device is touched. */
+  | { readonly kind: 'notReady' }
+  | { readonly kind: 'ran'; readonly deviceIds: readonly string[] };
+
+/**
+ * One timer for all devices (stage2 plan, «Архитектура», DeviceSupervisor):
+ * every second it walks the devices and decides what is due. Step 93 lays the
+ * frame — tick, readiness, lanes, shutdown; what is due per device
+ * (reconnect with backoff, clock checks, safety polls and reconciles) comes
+ * with the steps that own it, starting with the connection state machine
+ * (step 94).
+ *
+ * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
+ * «Устройства», п. 9); tests call `runOnce()`, like `poke()`/`maintain()` of
+ * stage 1.
+ *
+ * The supervisor owns shutdown of the whole runtime, lanes included: they are
+ * aborted in the same hook that waits for them, so no other hook can run in
+ * between and wait on a request nobody aborted.
+ */
+@Injectable()
+export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(DeviceSupervisor.name);
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private readonly work = new BackgroundWork();
+  /** A tick in flight: the next timer tick is skipped, not queued behind it. */
+  private ticking = false;
+  /** Setup cannot be undone (the superadmin is never deleted) — once seen, not asked again. */
+  private setupDone = false;
+  /** Last logged state, so that only transitions reach the log (plan, «Логи»). */
+  private lastReady: boolean | undefined;
+  private failing = false;
+
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
+    private readonly license: LicenseService,
+    private readonly activation: ActivationService,
+    private readonly repository: DevicesRepository,
+    private readonly lanes: DeviceLanes,
+    @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
+    @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
+  ) {}
+
+  onModuleInit(): void {
+    if (!this.config.deviceWorkersEnabled) return;
+    this.timer = setInterval(() => this.tick(), this.tickMs);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    // Abort first, then wait: the lanes abort their requests and reject the
+    // queue; a tick waiting on a lane then ends with that rejection.
+    const lanesDrained = this.lanes.shutdown(this.shutdownDeadlineMs);
+    const ticksDrained = this.work.stop({ deadlineMs: this.shutdownDeadlineMs });
+    const [lanesOk, ticksOk] = await Promise.all([lanesDrained, ticksDrained]);
+    if (!lanesOk || !ticksOk) {
+      this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);
+    }
+  }
+
+  /**
+   * One pass over the devices. Public for tests and for callers that must not
+   * wait for the next tick; safe to call alongside the timer.
+   */
+  async runOnce(): Promise<SupervisorTick> {
+    if (!(await this.isReady())) {
+      this.logReadiness(false);
+      return { kind: 'notReady' };
+    }
+    this.logReadiness(true);
+
+    const deviceIds = await this.repository.findRuntimeDeviceIds(this.prisma);
+    this.lanes.retainOnly(new Set(deviceIds));
+    return { kind: 'ran', deviceIds };
+  }
+
+  private tick(): void {
+    if (this.ticking) return;
+    const started = this.work.run(() => this.runOnce());
+    if (!started) return;
+
+    this.ticking = true;
+    started
+      .then(
+        () => {
+          if (this.failing) this.logger.log('Device supervisor recovered');
+          this.failing = false;
+        },
+        (error: unknown) => {
+          // Once per failure streak: a database outage must not write a line a second.
+          if (!this.failing) {
+            this.logger.error('Device supervisor tick failed', error instanceof Error ? error.stack : String(error));
+          }
+          this.failing = true;
+        },
+      )
+      .finally(() => {
+        this.ticking = false;
+      });
+  }
+
+  /**
+   * Devices are worked only with an active license and finished setup (plan,
+   * DeviceSupervisor) — the same conditions ActivationGuard puts on requests.
+   * The license state is in memory; setup costs one query until it is done.
+   */
+  private async isReady(): Promise<boolean> {
+    if (!this.license.getState().activated) return false;
+    if (!this.setupDone) this.setupDone = (await this.activation.stage()) === 'ready';
+    return this.setupDone;
+  }
+
+  private logReadiness(ready: boolean): void {
+    if (this.lastReady === ready) return;
+    // The first "not ready" at start is the normal state of an unset system — not worth a line.
+    if (ready || this.lastReady !== undefined) {
+      this.logger.log(ready ? 'Device runtime running' : 'Device runtime paused: license not active or setup not finished');
+    }
+    this.lastReady = ready;
+  }
+}

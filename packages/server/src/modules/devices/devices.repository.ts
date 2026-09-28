@@ -88,6 +88,18 @@ export class DevicesRepository {
     return db.device.findFirst({ where: { serialNumber }, select: { id: true, name: true } });
   }
 
+  /**
+   * Devices the runtime keeps a connection to: enabled and configured
+   * (address and password set). Only ids — read every supervisor tick.
+   */
+  async findRuntimeDeviceIds(db: PrismaLike): Promise<string[]> {
+    const rows = await db.device.findMany({
+      where: { enabled: true, host: { not: null }, passwordCipher: { not: null } },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   async deleteById(db: PrismaLike, id: string): Promise<void> {
     await db.device.delete({ where: { id } });
   }

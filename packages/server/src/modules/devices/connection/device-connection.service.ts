@@ -21,6 +21,7 @@ import { DevicesService } from '../devices.service';
 import { IsapiClient, ISAPI_TRANSPORT_SETTINGS, type IsapiEndpoint, type IsapiTransportSettings } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-certificate';
+import { DeviceLanes } from '../runtime/device-lanes';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
 import { toDeviceException, type DeviceLabel } from './device-errors';
 import { readDeviceProfile } from './device-profile';
@@ -30,10 +31,11 @@ const DEFAULT_PORT = { http: 80, https: 443 } as const;
 /**
  * Connection form and "check connection" (step 92).
  *
- * The probe is a one-off operator action, so it talks to the terminal with
- * its own IsapiClient (own nonce context, own auth guard): there is no device
- * runtime yet. When DeviceLane appears (step 93) the probe goes through the
- * device's lane like any other request (CLAUDE.md, «Устройства», п. 2).
+ * The probe goes through the device's lane like any other request (CLAUDE.md,
+ * «Устройства», п. 2), with the `settings` priority: it waits for the request
+ * in flight, not for the whole queue of photos. It still uses a client of its
+ * own (own nonce context, own auth guard) — the device's shared auth guard
+ * appears with the connection state machine (step 94).
  *
  * Every device exchange happens before the transaction (п. 4): the
  * transaction only stores what the probe learned.
@@ -50,6 +52,7 @@ export class DeviceConnectionService {
     @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
     @Inject(DEVICE_ADDRESS_POLICY) private readonly addressPolicy: DeviceAddressPolicy,
     @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
+    private readonly lanes: DeviceLanes,
   ) {}
 
   async updateConnection(id: string, dto: SaveDeviceConnectionDto, actor: User): Promise<DeviceItem> {
@@ -126,13 +129,17 @@ export class DeviceConnectionService {
       address: device.port === null ? device.host : `${device.host.includes(':') ? `[${device.host}]` : device.host}:${device.port}`,
     };
     const adopted = device.adoptionState !== 'new';
+    const lane = this.lanes.laneOf(device.id);
 
     let endpoint: IsapiEndpoint;
     let pinNow: { pem: string; fingerprint: string } | null = null;
     let fingerprint: string | null = null;
 
     if (scheme === 'https') {
-      const peer = await this.deviceCall(label, () => fetchPeerCertificate(device.host!, port, this.transport.timeoutsMs.probe));
+      // The bare TLS handshake is an exchange with the terminal too — through the lane.
+      const peer = await this.deviceCall(label, () =>
+        lane.run('settings', () => fetchPeerCertificate(device.host!, port, this.transport.timeoutsMs.probe)),
+      );
       const pinned = device.tlsCertificatePem;
       const pinnedFingerprint = pinned === null ? null : certificateFingerprint(pinned);
       fingerprint = peer.fingerprint;
@@ -174,7 +181,9 @@ export class DeviceConnectionService {
 
     // One client per probe: one attempt of the password per operator click.
     const client = new IsapiClient(endpoint, { login: device.login, password }, { label: device.id, settings: this.transport });
-    const profile = await this.deviceCall(label, () => readDeviceProfile(client));
+    const profile = await this.deviceCall(label, () =>
+      lane.run('settings', ({ signal }) => readDeviceProfile(client, signal)),
+    );
 
     await this.assertSameTerminal(device, profile.identity, adopted);
     await this.saveProbeResult(device, profile.identity, pinNow?.pem ?? null, actor);
