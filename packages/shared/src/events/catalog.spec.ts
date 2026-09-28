@@ -6,6 +6,9 @@ import {
   EVENT_GROUPS,
   formatEventSummary,
   isEventType,
+  isTransientEventType,
+  journalEventTypes,
+  TRANSIENT_EVENT_TYPES,
   visibleEventTypes,
   type EventType,
 } from './catalog';
@@ -95,6 +98,39 @@ describe('каталог событий', () => {
   it('ALL_EVENT_TYPES перечисляет весь каталог без дублей', () => {
     expect(ALL_EVENT_TYPES).toHaveLength(entries.length);
     expect(new Set(ALL_EVENT_TYPES).size).toBe(entries.length);
+  });
+});
+
+describe('транзитные события', () => {
+  it('служебные кадры SSE и сигналы устройств и проходов помечены transient', () => {
+    expect(new Set<string>(TRANSIENT_EVENT_TYPES)).toEqual(
+      new Set([
+        'accessEvents.appended',
+        'device.statusChanged',
+        'device.syncProgress',
+        'sse.heartbeat',
+        'sse.resyncRequired',
+      ]),
+    );
+  });
+
+  it('события журнала аудита транзитными не помечены', () => {
+    expect(isTransientEventType('persona.created')).toBe(false);
+    expect(isTransientEventType('device.connectionLost')).toBe(false);
+  });
+
+  it('журнал не предлагает транзитные типы даже при полном наборе прав', () => {
+    const journal = journalEventTypes(new Set<Permission>(ALL_PERMISSIONS));
+
+    for (const type of TRANSIENT_EVENT_TYPES) expect(journal, type).not.toContain(type);
+    expect(journal).toContain('device.connectionLost');
+    expect(journal).toHaveLength(ALL_EVENT_TYPES.length - TRANSIENT_EVENT_TYPES.length);
+  });
+
+  it('права транзитного сигнала — как у данных, о которых он сообщает', () => {
+    expect(EVENT_CATALOG['accessEvents.appended'].requiredPermission).toBe('accessEvents.view');
+    expect(EVENT_CATALOG['device.statusChanged'].requiredPermission).toBe('devices.view');
+    expect(EVENT_CATALOG['device.syncProgress'].requiredPermission).toBe('devices.view');
   });
 });
 

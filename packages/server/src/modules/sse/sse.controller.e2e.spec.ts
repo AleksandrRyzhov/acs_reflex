@@ -20,6 +20,7 @@ import { PasswordService } from '../auth/password.service';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
+import { TransientEventsPublisher } from './transient-events.publisher';
 
 setupZodLocale();
 
@@ -319,6 +320,45 @@ describe('SseController (e2e)', () => {
     expect(response.status).toBe(429);
     const body = (await response.json()) as ErrorResponse;
     expect(body.code).toBe('sse.tooManyConnections');
+  });
+
+  describe('транзитные кадры (шаг 95)', () => {
+    it('доходят до потока без id:, фильтруются по правам и не пишутся ни в outbox, ни в журнал', async () => {
+      const publisher = app.get(TransientEventsPublisher);
+      const operator = await createOperator();
+      const admin = await openStream(await createSessionFor(adminId));
+      const withoutRights = await openStream(await createSessionFor(operator.id));
+      const outboxBefore = await prisma.eventOutbox.count();
+      const eventsBefore = await prisma.event.count();
+
+      const deviceId = randomUUID();
+      publisher.publish({ type: 'device.statusChanged', deviceId });
+
+      const [frame] = await readEventFrames(admin.reader, 1);
+      expect(frame).toEqual({ event: 'device.statusChanged', data: JSON.stringify({ deviceId }) });
+      await expect(readEventFrames(withoutRights.reader, 1, 300)).rejects.toThrow();
+
+      expect(await prisma.eventOutbox.count()).toBe(outboxBefore);
+      expect(await prisma.event.count()).toBe(eventsBefore);
+    });
+
+    it('транзитный кадр между событиями журнала не ломает Last-Event-ID', async () => {
+      const publisher = app.get(TransientEventsPublisher);
+      const { reader } = await openStream(await createSessionFor(adminId));
+
+      await writeUserCreatedEvent('before-transient');
+      const [first] = await readEventFrames(reader, 1);
+      publisher.publish({ type: 'device.statusChanged', deviceId: randomUUID() });
+      await readEventFrames(reader, 1);
+      await reader.cancel();
+
+      await writeUserCreatedEvent('after-transient');
+      const resumed = await openStream(await createSessionFor(adminId), first!.id!);
+      const [replayed] = await readEventFrames(resumed.reader, 1);
+
+      expect(replayed?.event).toBe('user.created');
+      expect(BigInt(replayed!.id!)).toBeGreaterThan(BigInt(first!.id!));
+    });
   });
 
   describe('Last-Event-ID и reconnect (шаг 40)', () => {

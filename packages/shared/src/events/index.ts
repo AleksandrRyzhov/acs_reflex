@@ -4,8 +4,13 @@ export {
   EVENT_GROUPS,
   formatEventSummary,
   isEventType,
+  isTransientEventType,
+  journalEventTypes,
+  TRANSIENT_EVENT_TYPES,
   visibleEventTypes,
   type EventGroup,
   type EventSummaryParams,
   type EventType,
+  type JournalEventType,
+  type TransientEventType,
 } from './catalog';

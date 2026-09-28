@@ -37,6 +37,16 @@ export const SSE_REPLAY_LIMIT = 500;
  */
 export const SSE_OUTBOX_RETENTION_MS = 5 * 60_000;
 
+/** Токен DI окна троттлинга транзитных кадров — тест подменяет его, чтобы не ждать секунду. */
+export const SSE_TRANSIENT_THROTTLE_MS = 'SSE_TRANSIENT_THROTTLE_MS';
+
+/**
+ * Не чаще одного транзитного кадра в секунду на ключ (stage2-devices.md,
+ * «Транзитный SSE»): каждый кадр — инвалидация и перезапрос во всех вкладках,
+ * а человеку на экране чаще раза в секунду обновление не нужно.
+ */
+export const DEFAULT_SSE_TRANSIENT_THROTTLE_MS = 1_000;
+
 /** Токен DI периода очистки устаревших записей outbox — тест подменяет его, чтобы не ждать реальный интервал. */
 export const SSE_OUTBOX_CLEANUP_INTERVAL_MS = 'SSE_OUTBOX_CLEANUP_INTERVAL_MS';
 

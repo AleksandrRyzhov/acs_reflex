@@ -164,6 +164,73 @@ describe('SseHub', () => {
     expect(ok).toHaveBeenCalledTimes(1);
   });
 
+  describe('broadcastTransient (шаг 95)', () => {
+    it('кадр без строки id: — не сдвигает Last-Event-ID и не участвует в догоне', () => {
+      const hub = new SseHub();
+      const write = mock((_chunk: string) => true);
+      hub.register(
+        fakeConnection({ permissions: new Set(['devices.view']), response: { write } as unknown as Response }),
+      );
+
+      hub.broadcastTransient('device.statusChanged', { deviceId: 'd1' });
+
+      expect(write.mock.calls[0]?.[0]).toBe('event: device.statusChanged\ndata: {"deviceId":"d1"}\n\n');
+    });
+
+    it('уходит только соединениям с правом из каталога', () => {
+      const hub = new SseHub();
+      const allowed = mock(() => true);
+      const denied = mock(() => true);
+      hub.register(
+        fakeConnection({ permissions: new Set(['accessEvents.view']), response: { write: allowed } as unknown as Response }),
+      );
+      hub.register(
+        fakeConnection({ permissions: new Set(['devices.view']), response: { write: denied } as unknown as Response }),
+      );
+
+      hub.broadcastTransient('accessEvents.appended', {});
+
+      expect(allowed).toHaveBeenCalledTimes(1);
+      expect(denied).not.toHaveBeenCalled();
+    });
+
+    it('порог minBroadcastId транзитные кадры не отсекает — он про записи outbox', () => {
+      const hub = new SseHub();
+      const write = mock(() => true);
+      hub.register(
+        fakeConnection({
+          permissions: new Set(['devices.view']),
+          response: { write } as unknown as Response,
+          minBroadcastId: 1_000n,
+        }),
+      );
+
+      hub.broadcastTransient('device.syncProgress', { deviceId: 'd1' });
+
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('падение записи в одно соединение не прерывает рассылку остальным', () => {
+      const hub = new SseHub();
+      const ok = mock(() => true);
+      hub.register(
+        fakeConnection({
+          permissions: new Set(['devices.view']),
+          response: {
+            write: () => {
+              throw new Error('сокет разорван');
+            },
+          } as unknown as Response,
+        }),
+      );
+      hub.register(fakeConnection({ permissions: new Set(['devices.view']), response: { write: ok } as unknown as Response }));
+
+      hub.broadcastTransient('device.statusChanged', { deviceId: 'd1' });
+
+      expect(ok).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('connectionsOf возвращает соединения только указанного пользователя', () => {
     const hub = new SseHub();
     const connection = fakeConnection({ userId: 'user-1' });

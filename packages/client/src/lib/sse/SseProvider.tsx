@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useActivationStatus } from '../../hooks/useActivationStatus';
 import { queryKeys } from '../query-keys';
 import { notify } from '../notify';
-import { invalidationKeysFor, JOURNAL_TRIGGER_TYPES } from './invalidation-map';
+import { invalidationKeysFor, JOURNAL_TRIGGER_TYPES, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
 
 /** Состояние соединения потока, видимое индикатору в шапке. */
 export type SseStatus = 'connecting' | 'open' | 'reconnecting';
@@ -78,6 +78,11 @@ export function SseProvider({ children }: { children: ReactNode }) {
       markAlive();
       setStatus('open');
       if (wasReconnecting) {
+        // Журнальные события догонит Last-Event-ID, транзитные — нет (шаг 95):
+        // пропущенный за время обрыва сигнал не придёт никогда.
+        for (const queryKey of TRANSIENT_INVALIDATION_KEYS) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
         notify.info(UI_MESSAGES.sse.resynced);
       }
     };

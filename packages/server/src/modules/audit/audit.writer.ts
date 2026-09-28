@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { formatEventSummary, type EventSummaryParams, type EventType } from '@reflex/shared';
+import { formatEventSummary, type EventSummaryParams, type JournalEventType } from '@reflex/shared';
 import type {
   AccessGroup,
   Department,
@@ -49,7 +49,8 @@ export interface AuditTarget {
 }
 
 export interface AuditWriteInput {
-  readonly type: EventType;
+  /** Транзитный тип (шаг 95) сюда не пройдёт компиляцию: он не пишется в `events`. */
+  readonly type: JournalEventType;
   readonly actor: AuditActor;
   readonly context?: AuditRequestContext;
   readonly target?: AuditTarget;

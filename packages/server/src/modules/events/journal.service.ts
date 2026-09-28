@@ -4,7 +4,7 @@ import {
   JOURNAL_DEFAULT_RANGE_HOURS,
   JOURNAL_PAGE_SIZE,
   isEventType,
-  visibleEventTypes,
+  journalEventTypes,
   type EventType,
   type JournalPage,
   type JournalQueryDto,
@@ -35,7 +35,8 @@ export class JournalService {
     // Видимость по правам — обязательно на сервере (задание шага): тип,
     // на который у оператора нет requiredPermission, не должен попасть
     // в выдачу, даже если он явно перечислен в query.types.
-    const permitted = visibleEventTypes(operatorPermissions);
+    // journalEventTypes — без транзитных (шаг 95): в events их нет.
+    const permitted = journalEventTypes(operatorPermissions);
     const requested = query.types?.filter(isEventType);
     const visibleTypes = requested ? permitted.filter((type) => requested.includes(type)) : permitted;
 

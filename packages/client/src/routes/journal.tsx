@@ -14,7 +14,7 @@ import {
   EVENT_CATALOG,
   EVENT_GROUPS,
   UI_MESSAGES,
-  visibleEventTypes,
+  journalEventTypes,
   type EventType,
   type JournalEntry,
 } from '@reflex/shared';
@@ -31,14 +31,15 @@ import { rootRoute } from './root';
  * Журнал событий (шаг 43): фильтры, бесконечная прокрутка по
  * keyset-курсору и отдельная кнопка для новых событий, пришедших по SSE.
  *
- * Список типов для фильтра — только видимые оператору (`visibleEventTypes`,
- * шаг 34): показывать в фильтре тип, для которого сервер всё равно вернёт
- * пусто, значило бы дать оператору молчаливый тупик.
+ * Список типов для фильтра — только видимые оператору (шаг 34) и без
+ * транзитных (шаг 95) — `journalEventTypes`: показывать в фильтре тип,
+ * для которого сервер всё равно вернёт пусто, значило бы дать оператору
+ * молчаливый тупик.
  */
 function JournalPage() {
   const queryClient = useQueryClient();
   const permissions = usePermissions();
-  const visibleTypes = useMemo(() => visibleEventTypes(permissions), [permissions]);
+  const visibleTypes = useMemo(() => journalEventTypes(permissions), [permissions]);
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');

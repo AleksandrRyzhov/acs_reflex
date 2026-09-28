@@ -31,6 +31,7 @@ export const EVENT_GROUPS = {
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
   devices: 'Устройства',
+  accessEvents: 'Проходы',
   system: 'Система',
 } as const;
 
@@ -43,6 +44,15 @@ interface EventDefinition {
   readonly requiredPermission: Permission;
   /** Шаблон summary на русском с плейсхолдерами `{имя}`. */
   readonly template: string;
+  /**
+   * Транзитный SSE-кадр (шаг 95, ADR-0013): не пишется ни в `events`, ни в
+   * `event_outbox`, уходит без строки `id:` и не догоняется по Last-Event-ID.
+   * Это сигнал «перечитай», и его можно потерять без вреда: данные лежат
+   * в своей таблице или в памяти сервера. В журнале таких событий нет —
+   * `journalEventTypes` и `JOURNAL_TRIGGER_TYPES` на клиенте исключают их
+   * по этому признаку, а не по именам.
+   */
+  readonly transient?: true;
 }
 
 export const EVENT_CATALOG = {
@@ -347,6 +357,35 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Запущена полная пересинхронизация устройства {name}',
   },
+  // Транзитные сигналы устройств (шаг 95), данные кадра — {deviceId}: состояние
+  // связи живёт в памяти (шаг 94), ход синхронизации — тоже (шаг 112).
+  // Троттлинг — 1 с на устройство.
+  'device.statusChanged': {
+    group: 'devices',
+    title: 'Изменение состояния устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменилось состояние устройства',
+    transient: true,
+  },
+  'device.syncProgress': {
+    group: 'devices',
+    title: 'Ход синхронизации устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменился ход синхронизации устройства',
+    transient: true,
+  },
+
+  // --- Проходы ---
+  // Сигнал «в access_events появились строки» (шаги 100, 103): проход уже
+  // записан, SSE только будит экран. Один ключ троттлинга на все устройства —
+  // иначе каждый проход был бы отдельным кадром в каждой вкладке.
+  'accessEvents.appended': {
+    group: 'accessEvents',
+    title: 'Новые проходы',
+    requiredPermission: 'accessEvents.view',
+    template: 'Появились новые проходы',
+    transient: true,
+  },
 
   // --- Сотрудники ---
   'persona.created': {
@@ -467,6 +506,7 @@ export const EVENT_CATALOG = {
     title: 'Требуется полная перезагрузка данных',
     requiredPermission: 'users.view',
     template: 'Пропущено слишком много событий, требуется перезагрузка данных',
+    transient: true,
   },
   // Именованный heartbeat (шаг 41, ADR-0007): без него клиентский watchdog
   // не отличил бы «соединение живо, просто тихо» от «соединение мертво» —
@@ -479,12 +519,28 @@ export const EVENT_CATALOG = {
     title: 'Проверка активности соединения',
     requiredPermission: 'users.view',
     template: 'Проверка активности SSE-соединения',
+    transient: true,
   },
 } as const satisfies Record<string, EventDefinition>;
 
 export type EventType = keyof typeof EVENT_CATALOG;
 
 export const ALL_EVENT_TYPES = Object.keys(EVENT_CATALOG) as EventType[];
+
+/** Типы с `transient: true` — выводятся из каталога, отдельного списка имён нет. */
+export type TransientEventType = {
+  [K in EventType]: (typeof EVENT_CATALOG)[K] extends { readonly transient: true } ? K : never;
+}[EventType];
+
+/** Типы, которые пишет `AuditWriter` и показывает журнал событий. */
+export type JournalEventType = Exclude<EventType, TransientEventType>;
+
+/** Транзитный ли тип — по признаку каталога (шаг 95). */
+export function isTransientEventType(type: EventType): type is TransientEventType {
+  return (EVENT_CATALOG[type] as EventDefinition).transient === true;
+}
+
+export const TRANSIENT_EVENT_TYPES: readonly TransientEventType[] = ALL_EVENT_TYPES.filter(isTransientEventType);
 
 /** Проверяет, что строка — известный тип события. */
 export function isEventType(value: string): value is EventType {
@@ -499,6 +555,14 @@ export function isEventType(value: string): value is EventType {
  */
 export function visibleEventTypes(permissions: ReadonlySet<Permission>): EventType[] {
   return ALL_EVENT_TYPES.filter((type) => permissions.has(EVENT_CATALOG[type].requiredPermission));
+}
+
+/**
+ * Типы, видимые в журнале событий с данным набором прав: `visibleEventTypes`
+ * без транзитных — их нет в `events`, и в фильтре журнала они были бы тупиком.
+ */
+export function journalEventTypes(permissions: ReadonlySet<Permission>): JournalEventType[] {
+  return visibleEventTypes(permissions).filter((type): type is JournalEventType => !isTransientEventType(type));
 }
 
 /** Значения параметров, подставляемых в шаблон summary. */

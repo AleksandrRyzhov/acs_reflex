@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { DeviceItem, DeviceProbeResult, DeviceStatus, ErrorResponse, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import { SseHub } from '../../sse/sse.hub';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
 import { DeviceConnections } from './device-connections';
@@ -126,6 +127,30 @@ describe('Связь с устройством (e2e)', () => {
     });
     // Identity from the terminal is not an operator's change: nothing in the journal.
     expect(await e2e.prisma.event.count({ where: { deviceId: item.id, type: { not: 'device.created' } } })).toBe(1);
+  });
+
+  it('смена состояния — транзитный device.statusChanged; проверка «на связи» без перемен кадра не даёт', async () => {
+    const hub = e2e.get(SseHub);
+    const signals: { type: string; data: Readonly<Record<string, string>> }[] = [];
+    const original = hub.broadcastTransient.bind(hub);
+    hub.broadcastTransient = (type, data) => {
+      signals.push({ type, data });
+      original(type, data);
+    };
+    try {
+      const item = await device();
+      const ofDevice = () => signals.filter((signal) => signal.data.deviceId === item.id);
+
+      await tick();
+      expect(ofDevice()).toEqual([{ type: 'device.statusChanged', data: { deviceId: item.id } }]);
+
+      await tick();
+      expect(ofDevice()).toHaveLength(1);
+      // Nothing of it reaches the journal: the state lives in memory.
+      expect(await e2e.prisma.event.count({ where: { deviceId: item.id, type: 'device.statusChanged' } })).toBe(0);
+    } finally {
+      hub.broadcastTransient = original;
+    }
   });
 
   it('состояние — по праву devices.view; без него 403', async () => {

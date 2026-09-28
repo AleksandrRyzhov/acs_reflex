@@ -1,4 +1,4 @@
-import { ALL_EVENT_TYPES, type EventType } from '@reflex/shared';
+import { ALL_EVENT_TYPES, isTransientEventType, TRANSIENT_EVENT_TYPES, type EventType } from '@reflex/shared';
 import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
 
@@ -32,6 +32,11 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all],
   // Форма подключения и закрепление сертификата (шаг 92) — значок «настроено» и адрес в списке.
   'device.connectionChanged': [queryKeys.devices.all],
+  // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
+  // devices.all накрывает и список, и будущие ключи статуса под ['devices', …] (шаг 96).
+  // device.syncProgress и accessEvents.appended пока некому инвалидировать —
+  // их экраны появятся на шагах 118 и 104.
+  'device.statusChanged': [queryKeys.devices.all],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.
@@ -78,10 +83,19 @@ export function invalidationKeysFor(type: EventType): readonly QueryKey[] {
  * устаревшей (шаг 43) — журнал не ведёт отдельный список типов-триггеров,
  * это был бы третий источник правды рядом с EVENT_CATALOG.
  *
- * Только `sse.resyncRequired`/`sse.heartbeat` исключены: они не пишутся
- * в events (см. комментарий к ним в events/catalog.ts) и в журнале
- * появиться не могут.
+ * Транзитные исключены по признаку каталога, а не по именам (шаг 95): они
+ * не пишутся в events, и иначе каждый проход увеличивал бы счётчик
+ * «Новых событий» в журнале операторов.
  */
 export const JOURNAL_TRIGGER_TYPES: readonly EventType[] = ALL_EVENT_TYPES.filter(
-  (type) => type !== 'sse.resyncRequired' && type !== 'sse.heartbeat',
+  (type) => !isTransientEventType(type),
+);
+
+/**
+ * Ключи, живущие на транзитных сигналах (шаг 95). Такие кадры не догоняются
+ * по Last-Event-ID: всё, что пришло бы, пока соединения не было, потеряно,
+ * поэтому после переподключения эти ключи перечитываются целиком.
+ */
+export const TRANSIENT_INVALIDATION_KEYS: readonly QueryKey[] = TRANSIENT_EVENT_TYPES.flatMap((type) =>
+  invalidationKeysFor(type),
 );

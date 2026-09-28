@@ -17,6 +17,7 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { ISAPI_TRANSPORT_SETTINGS, type IsapiTransportSettings } from '../isapi/isapi-client';
@@ -100,6 +101,7 @@ export class DeviceConnections {
     @Inject(DEVICE_ADDRESS_POLICY) private readonly addressPolicy: DeviceAddressPolicy,
     @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
     @Inject(DEVICE_CONNECTION_SETTINGS) private readonly settings: DeviceConnectionSettings,
+    private readonly transientEvents: TransientEventsPublisher,
   ) {}
 
   /**
@@ -513,8 +515,12 @@ export class DeviceConnections {
     if (entry.state !== state) entry.since = now;
     entry.state = state;
     entry.error = error;
+    if (!changed) return;
     // Transitions only (plan, «Логи»): a device offline for a day writes one line, not 1440.
-    if (changed) this.logger.log(`Device ${entry.deviceId} ${state}${error ? ` (${error.code})` : ''}`);
+    this.logger.log(`Device ${entry.deviceId} ${state}${error ? ` (${error.code})` : ''}`);
+    // A transient frame, not an audit entry (step 95): the state lives in
+    // memory, the client re-reads GET /devices/:id/status on the signal.
+    this.transientEvents.publish({ type: 'device.statusChanged', deviceId: entry.deviceId });
   }
 }
 

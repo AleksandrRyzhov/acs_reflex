@@ -1,5 +1,12 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { AppException, visibleEventTypes, type EventType, type Permission } from '@reflex/shared';
+import {
+  AppException,
+  EVENT_CATALOG,
+  visibleEventTypes,
+  type EventType,
+  type Permission,
+  type TransientEventType,
+} from '@reflex/shared';
 import type { Response } from 'express';
 
 /** Одно активное подключение к общему потоку. */
@@ -98,6 +105,32 @@ export class SseHub implements OnModuleDestroy {
       } catch {
         // Соединение уже мертво — 'close' на request его уберёт из реестра;
         // рассылку остальным это падение прерывать не должно.
+      }
+    }
+  }
+
+  /**
+   * Транзитный кадр (шаг 95, ADR-0013): без строки `id:` — браузер не
+   * сдвигает Last-Event-ID, кадр не участвует в догоне и не отсекается
+   * порогом `minBroadcastId` (он про записи outbox). Фильтр по правам —
+   * тот же, что у `broadcast()`.
+   *
+   * Напрямую не вызывается: сигналы идут через `TransientEventsPublisher`,
+   * который держит троттлинг. Служебные `sse.heartbeat`/`sse.resyncRequired`
+   * адресны одному соединению и пишутся `SseController` сам.
+   */
+  broadcastTransient(type: TransientEventType, data: Readonly<Record<string, string>>): void {
+    if (this.connections.size === 0) return;
+
+    const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+
+    for (const connection of this.connections.values()) {
+      if (!connection.permissions.has(EVENT_CATALOG[type].requiredPermission)) continue;
+
+      try {
+        connection.response.write(payload);
+      } catch {
+        // Как в broadcast(): мёртвое соединение уберёт 'close'.
       }
     }
   }
