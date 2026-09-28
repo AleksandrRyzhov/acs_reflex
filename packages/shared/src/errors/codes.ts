@@ -231,6 +231,17 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'По адресу устройства «{name}» отвечает другой терминал — подтвердите замену',
   },
+  // Форма подключения (шаг 92): пароль только на запись, пустое поле — «не менять»;
+  // у устройства без пароля «не менять» нечего.
+  'device.passwordRequired': {
+    status: ErrorStatus.unprocessable,
+    template: 'Укажите пароль устройства',
+  },
+  // Оператор подтвердил один отпечаток, а терминал к моменту подтверждения отдаёт другой.
+  'device.certificateChanged': {
+    status: ErrorStatus.conflict,
+    template: 'Сертификат устройства «{name}» сменился после проверки — проверьте связь ещё раз',
+  },
 
   // --- Расписания ---
   'schedule.nameTaken': {

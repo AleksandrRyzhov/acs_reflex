@@ -198,6 +198,11 @@ export type FakeIsapiDeviceOptions = {
   lockAfterFailures?: number;
   lockoutMs?: number;
   identity?: FakeIsapiIdentity;
+  /**
+   * Serve HTTPS with this certificate (testing/self-signed-certificate.ts) —
+   * the terminal's default channel (ADR-0011, п. 4). HTTP when absent.
+   */
+  tls?: { cert: string; key: string };
 };
 
 const DEFAULT_CREDENTIALS: DigestCredentials = { login: 'admin', password: 'Fake-Passw0rd-89' };
@@ -236,6 +241,7 @@ export class FakeIsapiDevice {
   private readonly routes = new Map<string, FakeIsapiHandler>();
   private faults: ActiveFault[] = [];
   private identity: FakeIsapiIdentity;
+  private readonly tls: { cert: string; key: string } | undefined;
   private consecutiveFailures = 0;
   private lockedUntil = 0;
   /** `Authorization` of dropped requests — to recognise Bun's replay of them. */
@@ -247,6 +253,7 @@ export class FakeIsapiDevice {
     this.lockAfterFailures = options.lockAfterFailures ?? 5;
     this.lockoutMs = options.lockoutMs ?? 30 * 60_000;
     this.identity = options.identity ?? {};
+    this.tls = options.tls;
 
     for (const [path, name] of Object.entries(FAKE_SAMPLE_ROUTES)) {
       this.route('GET', path, ({ url }) => {
@@ -266,6 +273,7 @@ export class FakeIsapiDevice {
       // Bun closes a connection idle for 10 s by default — the event stream
       // with a 10 s heartbeat would be cut (stage2 plan, «Тестирование»).
       idleTimeout: 0,
+      ...(this.tls ? { tls: this.tls } : {}),
       fetch: (request) => this.handle(request),
     });
   }
@@ -274,7 +282,9 @@ export class FakeIsapiDevice {
     return this.server.port!;
   }
 
+  /** With HTTPS — pinned to the device's own certificate. */
   get endpoint(): IsapiEndpoint {
+    if (this.tls) return { scheme: 'https', host: '127.0.0.1', port: this.port, pinnedCertificatePem: this.tls.cert };
     return { scheme: 'http', host: '127.0.0.1', port: this.port };
   }
 

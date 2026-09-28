@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
+import { Alert, Badge, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
@@ -8,7 +8,10 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceForm } from '../components/devices/DeviceForm';
+import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
+import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
@@ -31,6 +34,18 @@ function DevicesPage() {
 
   const [editing, setEditing] = useState<DeviceItem | 'new' | null>(null);
   const [deleting, setDeleting] = useState<DeviceItem | null>(null);
+  const [connecting, setConnecting] = useState<DeviceItem | null>(null);
+  const [probing, setProbing] = useState<DeviceItem | null>(null);
+  const probe = useDeviceProbe();
+
+  // Проверка запускается действием оператора (кнопкой или сохранением
+  // подключения), а не эффектом при открытии окна: каждая попытка с неверным
+  // паролем приближает блокировку адреса сервера на терминале.
+  const startProbe = (device: DeviceItem) => {
+    setProbing(device);
+    probe.reset();
+    probe.mutate({ deviceId: device.id });
+  };
 
   const remove = useMutation({
     mutationFn: (id: string) => devicesApi.remove(id),
@@ -80,6 +95,7 @@ function DevicesPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
+              <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
               <Table.Th>{UI_MESSAGES.devices.columnAccessGroupCount}</Table.Th>
               <Table.Th>{UI_MESSAGES.devices.columnUpdatedAt}</Table.Th>
               <Table.Th />
@@ -89,6 +105,18 @@ function DevicesPage() {
             {devices.data.map((device) => (
               <Table.Tr key={device.id}>
                 <Table.Td>{device.name}</Table.Td>
+                <Table.Td>
+                  <Group gap="xs" wrap="nowrap">
+                    <Badge variant="light" color={device.configured ? 'green' : 'gray'}>
+                      {device.configured ? UI_MESSAGES.devices.configured : UI_MESSAGES.devices.notConfigured}
+                    </Badge>
+                    {device.host !== null && (
+                      <Text size="sm" c="dimmed">
+                        {formatAddress(device)}
+                      </Text>
+                    )}
+                  </Group>
+                </Table.Td>
                 <Table.Td>{device.accessGroupCount}</Table.Td>
                 <Table.Td>{formatDateTime(device.updatedAt)}</Table.Td>
                 <Table.Td>
@@ -100,6 +128,23 @@ function DevicesPage() {
                       onClick={() => setEditing(device)}
                     >
                       {UI_MESSAGES.common.edit}
+                    </GatedButton>
+                    <GatedButton
+                      permission="devices.manage"
+                      size="xs"
+                      variant="light"
+                      onClick={() => setConnecting(device)}
+                    >
+                      {UI_MESSAGES.devices.connect}
+                    </GatedButton>
+                    <GatedButton
+                      permission="devices.manage"
+                      size="xs"
+                      variant="light"
+                      disabled={!device.configured}
+                      onClick={() => startProbe(device)}
+                    >
+                      {UI_MESSAGES.devices.probe}
                     </GatedButton>
                     <GatedButton
                       permission="devices.manage"
@@ -129,6 +174,32 @@ function DevicesPage() {
         )}
       </Modal>
 
+      <Modal
+        opened={connecting !== null}
+        onClose={() => setConnecting(null)}
+        title={connecting ? UI_MESSAGES.devices.connectionTitle(connecting.name) : ''}
+      >
+        {connecting && (
+          <DeviceConnectionForm
+            device={connecting}
+            onSaved={(saved) => {
+              setConnecting(null);
+              // Сразу проверяем: так новый пароль и адрес проверяются при вводе (ADR-0012).
+              startProbe(saved);
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        opened={probing !== null}
+        onClose={() => setProbing(null)}
+        title={probing ? UI_MESSAGES.devices.probeTitle(probing.name) : ''}
+        size="lg"
+      >
+        {probing && <DeviceProbePanel deviceId={probing.id} probe={probe} />}
+      </Modal>
+
       <ConfirmModal
         opened={deleting !== null}
         title={UI_MESSAGES.devices.confirmDeleteTitle}
@@ -141,6 +212,12 @@ function DevicesPage() {
       />
     </Stack>
   );
+}
+
+/** `host` или `host:порт`; IPv6 в квадратных скобках, чтобы порт не слился с адресом. */
+function formatAddress(device: DeviceItem): string {
+  const host = device.host?.includes(':') ? `[${device.host}]` : (device.host ?? '');
+  return device.port === null ? host : `${host}:${device.port}`;
 }
 
 export const devicesRoute = createRoute({

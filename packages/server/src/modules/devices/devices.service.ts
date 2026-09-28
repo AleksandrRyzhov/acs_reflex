@@ -1,5 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AppException, formatErrorMessage, type DeviceItem, type SaveDeviceDto } from '@reflex/shared';
+import {
+  AppException,
+  formatErrorMessage,
+  type DeviceDirection,
+  type DeviceItem,
+  type DeviceScheme,
+  type SaveDeviceDto,
+} from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
@@ -8,6 +15,7 @@ import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
 import { DevicesRepository, type DeviceWithAccessGroupCount } from './devices.repository';
+import { certificateFingerprint } from './isapi/peer-certificate';
 
 @Injectable()
 export class DevicesService {
@@ -146,11 +154,29 @@ export class DevicesService {
   }
 }
 
-function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
+/**
+ * The only way a device leaves the server: the password ciphertext and the
+ * PEM stay inside, the item carries "password set" and the fingerprint.
+ */
+export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
+  const hasPassword = device.passwordCipher !== null;
   return {
     id: device.id,
     name: device.name,
     accessGroupCount: device.accessGroupCount,
+    configured: device.host !== null && device.login !== null && hasPassword,
+    host: device.host,
+    port: device.port,
+    // CHECK devices_scheme keeps the column to these two values.
+    scheme: device.scheme as DeviceScheme,
+    login: device.login,
+    hasPassword,
+    direction: device.direction as DeviceDirection | null,
+    certificateFingerprint: device.tlsCertificatePem === null ? null : certificateFingerprint(device.tlsCertificatePem),
+    model: device.model,
+    serialNumber: device.serialNumber,
+    macAddress: device.macAddress,
+    firmwareVersion: device.firmwareVersion,
     createdAt: device.createdAt.toISOString(),
     updatedAt: device.updatedAt.toISOString(),
   };

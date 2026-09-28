@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
 import type { Device } from '../../../generated/prisma/client';
 import type { PrismaLike } from '../../database/transaction.types';
+import type { EncryptedDeviceSecret } from './credentials/device-secret-cipher';
 
 /** Устройство со счётчиком групп доступа, в которых оно используется. */
 export interface DeviceWithAccessGroupCount extends Device {
@@ -38,6 +40,52 @@ export class DevicesRepository {
 
   async update(db: PrismaLike, id: string, name: string): Promise<Device> {
     return db.device.update({ where: { id }, data: { name } });
+  }
+
+  /**
+   * Connection parameters (step 92). `password` absent — keep the stored one;
+   * `tlsCertificatePem: null` — drop the pin (switched to HTTP).
+   */
+  async updateConnection(
+    db: PrismaLike,
+    id: string,
+    data: {
+      host: string;
+      port: number | null;
+      scheme: DeviceScheme;
+      login: string;
+      direction: DeviceDirection | null;
+      password?: EncryptedDeviceSecret;
+      tlsCertificatePem?: null;
+    },
+  ): Promise<void> {
+    const { password, ...rest } = data;
+    await db.device.update({
+      where: { id },
+      data: {
+        ...rest,
+        ...(password && {
+          passwordNonce: new Uint8Array(password.nonce),
+          passwordCipher: new Uint8Array(password.ciphertext),
+          passwordTag: new Uint8Array(password.tag),
+          passwordKeyId: password.keyId,
+        }),
+      },
+    });
+  }
+
+  /** Identity read by a successful probe and, when the operator confirmed it, the pinned certificate. */
+  async saveProbeResult(
+    db: PrismaLike,
+    id: string,
+    data: DeviceIdentity & { tlsCertificatePem?: string },
+  ): Promise<void> {
+    await db.device.update({ where: { id }, data });
+  }
+
+  /** The device that already has this terminal — one terminal is connected once. */
+  async findBySerialNumber(db: PrismaLike, serialNumber: string): Promise<{ id: string; name: string } | null> {
+    return db.device.findFirst({ where: { serialNumber }, select: { id: true, name: true } });
   }
 
   async deleteById(db: PrismaLike, id: string): Promise<void> {

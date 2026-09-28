@@ -30,6 +30,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.created': [queryKeys.devices.all, queryKeys.accessGroups.all],
   'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all],
   'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all],
+  // Форма подключения и закрепление сертификата (шаг 92) — значок «настроено» и адрес в списке.
+  'device.connectionChanged': [queryKeys.devices.all],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.

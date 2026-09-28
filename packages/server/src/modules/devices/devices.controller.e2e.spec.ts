@@ -7,6 +7,7 @@ interface DeviceItemBody {
   id: string;
   name: string;
   accessGroupCount: number;
+  configured: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -109,10 +110,31 @@ describe('DevicesController (e2e)', () => {
 
     const created = await manager.post<DeviceItemBody>('/devices', { name: `Проходная-${Date.now()}` });
     expect(created.status).toBe(201);
+    // Пароль и сертификат — только признаком и отпечатком (шаг 92).
     expect(Object.keys(created.body).sort()).toEqual(
-      ['id', 'name', 'accessGroupCount', 'createdAt', 'updatedAt'].sort(),
+      [
+        'id',
+        'name',
+        'accessGroupCount',
+        'configured',
+        'host',
+        'port',
+        'scheme',
+        'login',
+        'hasPassword',
+        'direction',
+        'certificateFingerprint',
+        'model',
+        'serialNumber',
+        'macAddress',
+        'firmwareVersion',
+        'createdAt',
+        'updatedAt',
+      ].sort(),
     );
     expect(created.body.accessGroupCount).toBe(0);
+    // Новое устройство — «не настроено», пока нет адреса, логина и пароля.
+    expect(created.body.configured).toBe(false);
 
     const newName = `Изменено-${Date.now()}`;
     const updated = await manager.put<DeviceItemBody>(`/devices/${created.body.id}`, { name: newName });
