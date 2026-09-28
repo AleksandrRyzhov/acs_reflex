@@ -230,6 +230,115 @@ export const EVENT_CATALOG = {
     template: 'Удалено устройство {name}',
   },
 
+  // Этап 2 (шаг 90 заводит типы, пишут их шаги 92–123). {name} — имя устройства.
+  // Секретов в параметрах нет: ни пароля, ни сертификата, ни тел запросов.
+  // Адрес, порт, логин, пароль — без значений пароля.
+  'device.connectionChanged': {
+    group: 'devices',
+    title: 'Изменение подключения устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменены параметры подключения устройства {name}',
+  },
+  // Пишется с задержкой (офлайн дольше 2 мин) — против мигания.
+  'device.connectionLost': {
+    group: 'devices',
+    title: 'Потеря связи с устройством',
+    requiredPermission: 'devices.view',
+    template: 'Потеряна связь с устройством {name}',
+  },
+  'device.connectionRestored': {
+    group: 'devices',
+    title: 'Восстановление связи с устройством',
+    requiredPermission: 'devices.view',
+    template: 'Восстановлена связь с устройством {name}, связи не было {downtime}',
+  },
+  'device.authFailed': {
+    group: 'devices',
+    title: 'Устройство не принимает пароль',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} не принимает пароль — связь остановлена',
+  },
+  'device.identityMismatch': {
+    group: 'devices',
+    title: 'Подмена устройства',
+    requiredPermission: 'devices.view',
+    template: 'По адресу устройства {name} отвечает другой терминал (серийный номер {serialNumber}) — устройство в карантине',
+  },
+  'device.replacementConfirmed': {
+    group: 'devices',
+    title: 'Подтверждение замены устройства',
+    requiredPermission: 'devices.view',
+    template: 'Подтверждена замена терминала устройства {name} (серийный номер {serialNumber})',
+  },
+  'device.adopted': {
+    group: 'devices',
+    title: 'Принятие устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} принято',
+  },
+  'device.cleared': {
+    group: 'devices',
+    title: 'Очистка устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} очищено',
+  },
+  'device.foreignPersonsRemoved': {
+    group: 'devices',
+    title: 'Удаление чужих людей с устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name}: удалено людей, которых нет в системе — {count}',
+  },
+  'device.eventLogReset': {
+    group: 'devices',
+    title: 'Сброс журнала устройства',
+    requiredPermission: 'devices.view',
+    template: 'Журнал событий устройства {name} сброшен',
+  },
+  'device.eventsGap': {
+    group: 'devices',
+    title: 'Потеря событий устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name}: потеряны события с № {from} по № {to}',
+  },
+  // Только большая поправка (> 1 мин); мелкие — без записи, износ SD.
+  'device.clockCorrected': {
+    group: 'devices',
+    title: 'Поправка часов устройства',
+    requiredPermission: 'devices.view',
+    template: 'Часы устройства {name} поправлены на {drift}',
+  },
+  // {command} — текст команды из словаря (шаг 120), как {operation} у persona.bulkUpdated.
+  'device.doorControlled': {
+    group: 'devices',
+    title: 'Управление дверью',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name}: {command}',
+  },
+  'device.rebooted': {
+    group: 'devices',
+    title: 'Перезагрузка устройства',
+    requiredPermission: 'devices.view',
+    template: 'Устройство {name} перезагружено',
+  },
+  'device.networkChanged': {
+    group: 'devices',
+    title: 'Смена адреса устройства',
+    requiredPermission: 'devices.view',
+    template: 'Адрес устройства {name} изменён: {oldHost} → {newHost}',
+  },
+  'device.settingsChanged': {
+    group: 'devices',
+    title: 'Изменение настроек устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменены настройки устройства {name}',
+  },
+  'device.fullResyncRequested': {
+    group: 'devices',
+    title: 'Полная пересинхронизация устройства',
+    requiredPermission: 'devices.view',
+    template: 'Запущена полная пересинхронизация устройства {name}',
+  },
+
   // --- Сотрудники ---
   'persona.created': {
     group: 'personas',

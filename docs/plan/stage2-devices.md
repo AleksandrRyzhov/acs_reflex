@@ -584,9 +584,13 @@ WHERE p.deleted_at IS NULL
 
 ## Эксплуатация
 
-- **Остановка:** Nest вызывает все `onModuleDestroy` раньше `beforeApplicationShutdown`, и
-  `PrismaService.$disconnect` может отработать раньше, чем воркеры закончат. `$disconnect` переносится в
-  `onApplicationShutdown` (+ тест порядка). Порядок: оборвать все потоки (AbortController), дать текущим
+- **Остановка:** воркер обязан **дождаться** начатой работы в своём `onModuleDestroy`: Prisma после
+  `$disconnect` молча переподключается, и запрос, не дождавшийся остановки, уходит уже после
+  `app.close()`. Инструмент — `common/lifecycle/background-work.ts` (шаг 90: так были исправлены
+  `OutboxDispatcher` и `EventsPartitionService`, в e2e это давало `deadlock detected`). Переносить
+  `$disconnect` в `onApplicationShutdown` не нужно: Nest закрывает модули в обратном порядке инициализации,
+  а глобальный `DatabaseModule` — последним (проверено по исходникам Nest 12, тест
+  `database/prisma-shutdown.spec.ts`). Порядок: оборвать все потоки (AbortController), дать текущим
   запросам ≤ 8 с, сбросить пачки применённого состояния — в пределах `TimeoutStopSec=30`.
 - **Логи:** только переходы состояний и ошибки, повторяющиеся — с ограничением частоты; в файл — никогда.
 - **Переменные окружения** (и в `test-app-config.ts`): `DEVICE_WORKERS_ENABLED`, `ACCESS_EVENTS_RETENTION_DAYS`
@@ -727,7 +731,8 @@ WHERE p.deleted_at IS NULL
 
 **93. Супервизор устройств** · 90
 - Тик 1 с, `DeviceLane` с приоритетами и резервным слотом, семафоры, условие «лицензия активна»,
-  `runOnce()`; остановка с дедлайном; `$disconnect` Prisma → `onApplicationShutdown` + тест порядка.
+  `runOnce()`; остановка с дедлайном через `BackgroundWork` (порядок закрытия базы уже проверен на шаге 90 —
+  см. «Эксплуатация»).
 
 **94. Связь и идентичность** · 93, 89
 - Машина состояний, backoff с джиттером, идентичность и capabilities при каждом подключении, карантин при

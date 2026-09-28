@@ -26,7 +26,9 @@ export const ErrorStatus = {
   unprocessable: 422,
   tooManyRequests: 429,
   internal: 500,
+  badGateway: 502,
   serviceUnavailable: 503,
+  gatewayTimeout: 504,
 } as const;
 
 export type ErrorStatusValue = (typeof ErrorStatus)[keyof typeof ErrorStatus];
@@ -151,6 +153,83 @@ export const ERROR_CATALOG = {
   'device.inUse': {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» используется в группах доступа: {accessGroups}',
+  },
+
+  // Подключение и секреты (шаг 90). Во всех — {name} и deviceId в params.
+  // Тексты ошибок устройства не содержат ни пароля, ни тел запросов (CLAUDE.md, «Устройства», п. 1).
+  'device.notConfigured': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» не настроено: укажите адрес, логин и пароль',
+  },
+  'device.disabled': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» выключено',
+  },
+  'device.addressNotIp': {
+    status: ErrorStatus.unprocessable,
+    template: 'Укажите IP-адрес устройства, например 192.168.1.64, а не имя узла',
+  },
+  'device.addressNotAllowed': {
+    status: ErrorStatus.unprocessable,
+    template: 'Адрес {host} не входит в разрешённые сети устройств. Список сетей задаёт администратор сервера',
+  },
+  'device.serialNumberTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Этот терминал уже подключён как устройство «{name}»',
+  },
+  'device.credentialsKeyMismatch': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Пароль устройства «{name}» зашифрован другим ключом сервера — введите пароль устройства заново',
+  },
+  // Отказы терминала — поверх классов транспорта ISAPI (ADR-0012).
+  'device.authFailed': {
+    status: ErrorStatus.unprocessable,
+    // Предупреждение о блокировке — часть текста: после 3–5 неудач Hikvision
+    // блокирует адрес сервера примерно на 30 минут (ADR-0012, «Правила 401»).
+    template:
+      'Устройство «{name}» не принимает логин или пароль. Проверьте их: после нескольких неудачных попыток терминал блокирует вход примерно на 30 минут',
+  },
+  'device.authStopped': {
+    status: ErrorStatus.conflict,
+    template:
+      'Связь с устройством «{name}» остановлена: терминал не принял пароль. Смените пароль или повторите попытку',
+  },
+  'device.authProtocol': {
+    status: ErrorStatus.badGateway,
+    template: 'Устройство «{name}» не поддерживает защищённый вход по паролю (digest)',
+  },
+  'device.unreachable': {
+    status: ErrorStatus.badGateway,
+    template: 'Устройство «{name}» не отвечает по адресу {address}',
+  },
+  'device.timeout': {
+    status: ErrorStatus.gatewayTimeout,
+    template: 'Устройство «{name}» не ответило вовремя',
+  },
+  'device.busy': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Устройство «{name}» занято — повторите позже',
+  },
+  'device.certificateMismatch': {
+    status: ErrorStatus.badGateway,
+    template: 'Сертификат устройства «{name}» не совпадает с закреплённым: возможно, терминал заменён',
+  },
+  'device.notSupported': {
+    status: ErrorStatus.unprocessable,
+    template: 'Устройство «{name}» не поддерживает эту операцию',
+  },
+  'device.rejected': {
+    status: ErrorStatus.unprocessable,
+    // {reason} — код устройства (subStatusCode, например badJsonContent): для разбора с терминалом.
+    template: 'Устройство «{name}» отклонило запрос (код {reason})',
+  },
+  'device.badResponse': {
+    status: ErrorStatus.badGateway,
+    template: 'Устройство «{name}» ответило не так, как терминал ISAPI: проверьте адрес и порт',
+  },
+  'device.identityMismatch': {
+    status: ErrorStatus.conflict,
+    template: 'По адресу устройства «{name}» отвечает другой терминал — подтвердите замену',
   },
 
   // --- Расписания ---

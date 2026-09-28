@@ -42,6 +42,18 @@ export function createTestAppConfig(
     // свой через mkdtemp; остальные e2e сюда ничего не пишут.
     photoStorageDir: join(tmpdir(), 'reflex-test-photos'),
     photoXAccelPrefix: null,
+    // Фоновая работа с устройствами в тестах выключена: тест зовёт runOnce() сам
+    // и поднимает своё фейковое устройство (CLAUDE.md, «Устройства», п. 9).
+    deviceWorkersEnabled: false,
+    deviceDebug: false,
+    // Не зависеть от systemd машины, где идут тесты; тест ClockTrust задаёт режим сам.
+    deviceClockTrust: 'trusted',
+    // Значения по умолчанию из env.schema.ts; loopback фейкового устройства
+    // разрешён тем, что nodeEnv здесь не production.
+    deviceAllowedNetworks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+    accessEventsRetentionDays: 0,
+    passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
+    passagePhotosRetentionDays: 90,
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,

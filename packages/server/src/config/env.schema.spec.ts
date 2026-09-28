@@ -81,6 +81,49 @@ describe('parseEnv', () => {
     expect(env.PHOTO_X_ACCEL_PREFIX).toBe('');
   });
 
+  describe('устройства', () => {
+    it('значения по умолчанию: фон включён, частные сети, журнал проходов бессрочно, кадры 90 дней', () => {
+      const env = parseEnv(valid);
+
+      expect(env.DEVICE_WORKERS_ENABLED).toBe(true);
+      expect(env.DEVICE_DEBUG).toBe(false);
+      expect(env.DEVICE_CLOCK_TRUST).toBe('auto');
+      expect(env.DEVICE_ALLOWED_NETWORKS).toEqual(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']);
+      expect(env.ACCESS_EVENTS_RETENTION_DAYS).toBe(0);
+      expect(env.PASSAGE_PHOTOS_DIR).toBe('data/passage-photos');
+      expect(env.PASSAGE_PHOTOS_RETENTION_DAYS).toBe(90);
+    });
+
+    it('DEVICE_WORKERS_ENABLED=false выключает фон — строка "false" не превращается в true', () => {
+      expect(parseEnv({ ...valid, DEVICE_WORKERS_ENABLED: 'false' }).DEVICE_WORKERS_ENABLED).toBe(false);
+      expect(parseEnv({ ...valid, DEVICE_DEBUG: 'true' }).DEVICE_DEBUG).toBe(true);
+      expect(() => parseEnv({ ...valid, DEVICE_WORKERS_ENABLED: 'maybe' })).toThrow(/DEVICE_WORKERS_ENABLED/);
+    });
+
+    it('DEVICE_CLOCK_TRUST — только auto, trusted, never', () => {
+      expect(parseEnv({ ...valid, DEVICE_CLOCK_TRUST: 'never' }).DEVICE_CLOCK_TRUST).toBe('never');
+      expect(() => parseEnv({ ...valid, DEVICE_CLOCK_TRUST: 'always' })).toThrow(/DEVICE_CLOCK_TRUST/);
+    });
+
+    it('DEVICE_ALLOWED_NETWORKS: список CIDR, пробелы и пустые элементы отбрасываются', () => {
+      const env = parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: ' 192.168.10.0/24, ,10.1.0.0/16 ' });
+
+      expect(env.DEVICE_ALLOWED_NETWORKS).toEqual(['192.168.10.0/24', '10.1.0.0/16']);
+    });
+
+    it('DEVICE_ALLOWED_NETWORKS: адрес без префикса, имя узла и пустой список — падает', () => {
+      expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: '192.168.10.1' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
+      expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: 'lan/24' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
+      expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: ' , ' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
+    });
+
+    it('сроки хранения: проходы допускают 0 (бессрочно), кадры — нет', () => {
+      expect(parseEnv({ ...valid, ACCESS_EVENTS_RETENTION_DAYS: '730' }).ACCESS_EVENTS_RETENTION_DAYS).toBe(730);
+      expect(() => parseEnv({ ...valid, ACCESS_EVENTS_RETENTION_DAYS: '-1' })).toThrow();
+      expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' })).toThrow();
+    });
+  });
+
   it('подсказывает про .env.example', () => {
     expect(() => parseEnv({})).toThrow(/\.env\.example/);
   });

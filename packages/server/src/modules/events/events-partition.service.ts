@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BackgroundWork } from '../../common/lifecycle/background-work';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
@@ -45,6 +46,8 @@ function addMonths(monthStart: Date, count: number): Date {
 export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventsPartitionService.name);
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** A timer-started maintain() in flight — onModuleDestroy waits for it (see BackgroundWork). */
+  private readonly work = new BackgroundWork();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -60,11 +63,14 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     // тиком таймера — иначе сервер, поднятый впритык к 1-му числу,
     // мог бы обнаружить недостающую партицию раньше первого maintain().
     await this.maintain();
-    this.timer = setInterval(() => void this.maintain(), this.intervalMs);
+    this.timer = setInterval(() => void this.work.run(() => this.maintain()), this.intervalMs);
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    // Дождаться начатого по таймеру обслуживания: иначе его следующий запрос
+    // уйдёт уже после закрытия приложения.
+    await this.work.stop();
   }
 
   /**

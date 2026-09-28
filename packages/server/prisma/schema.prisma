@@ -237,19 +237,118 @@ model ScheduleInterval {
   @@map("schedule_intervals")
 }
 
-/// Устройства. На этапе 1 — заглушка для целостности ссылок;
-/// поля подключения и синхронизации добавятся вместе с ISAPI.
+/// Устройства — терминалы ISAPI (этап 2, stage2-devices.md, «Модель данных»).
+/// Строки этапа 1 (заглушки с одним именем) остаются с host = NULL — «не настроено».
+/// Строковые перечисления — CHECK в миграции, как везде в схеме.
 model Device {
   id   String @id @default(uuid()) @db.Uuid
   name String @unique
 
+  /// IP-адрес терминала. NULL — устройство не настроено: связь не держим.
+  host   String?
+  /// NULL — стандартный порт схемы (443 / 80).
+  port   Int?
+  /// `https` (по умолчанию, ADR-0011: сертификат терминала закрепляется) или `http`.
+  scheme String  @default("https")
+  login  String?
+
+  /// Пароль устройства шифром AES-256-GCM (DeviceSecretCipher): подключ HKDF
+  /// из PIN_MASTER_KEY, AAD = id устройства + key_id. Четыре колонки заполнены
+  /// все или ни одной (CHECK). Наружу не выходит — только признак «пароль задан».
+  passwordNonce  Bytes?  @map("password_nonce")
+  passwordCipher Bytes?  @map("password_cipher")
+  passwordTag    Bytes?  @map("password_tag")
+  /// Отпечаток ключа — по нему при старте видно, что PIN_MASTER_KEY не тот.
+  passwordKeyId  String? @map("password_key_id")
+
+  /// Закреплённый сертификат HTTPS (PEM). NULL — HTTP или закрепления ещё нет.
+  tlsCertificatePem String? @map("tls_certificate_pem")
+
+  /// Выключено — связь не держим, синхронизации нет (обслуживание).
+  enabled       Boolean @default(true)
+  /// `new` → `adopted`; `replaced` — карантин: подключён другой терминал.
+  adoptionState String  @default("new") @map("adoption_state")
+
+  /// Идентичность, прочитанная с устройства. Серийный номер уникален среди
+  /// заданных (частичный индекс в миграции): один терминал нельзя завести дважды.
+  serialNumber    String? @map("serial_number")
+  macAddress      String? @map("mac_address")
+  model           String?
+  firmwareVersion String? @map("firmware_version")
+
+  /// Направление проходов для отчётов: `in` / `out` / NULL — не задано.
+  direction String?
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  capabilities     DeviceCapabilities?
   accessGroupItems AccessGroupItem[]
   events           Event[]
 
   @@map("devices")
+}
+
+/// Что умеет устройство и его лимиты (1:1). Отдельная таблица, а не колонки
+/// devices: перечитывается целиком при смене прошивки.
+///
+/// Колонки — только то, что использует код (лимиты и форматы — из этой таблицы,
+/// не константами: CLAUDE.md, «Устройства», п. 5). NULL — устройство не сообщило:
+/// вызывающий код решает сам, работать осторожно или отказать.
+model DeviceCapabilities {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  /// Прошивка, с которой прочитано: не совпала с devices.firmware_version — перечитать.
+  firmwareVersion String   @map("firmware_version")
+  readAt          DateTime @default(now()) @map("read_at")
+
+  /// Ёмкость терминала.
+  maxPersons        Int? @map("max_persons")
+  maxCards          Int? @map("max_cards")
+  maxFaces          Int? @map("max_faces")
+  maxCardsPerPerson Int? @map("max_cards_per_person")
+
+  /// Номера шаблонов прав, которые можно выдавать: диапазон устройства за
+  /// вычетом заводских в начале (у F-KD-3323PMC 1 и 2 — ADR-0011, п. 14).
+  templateNoFirst Int? @map("template_no_first")
+  templateNoLast  Int? @map("template_no_last")
+
+  /// UserInfo: длина employeeNo и лимит имени в байтах (не в символах: кириллица — 2 байта).
+  /// Допустимые символы employeeNo не хранятся: номер в терминале — только цифры
+  /// (шаг 91), а цифры принимает любая известная прошивка.
+  employeeNoMaxLength Int? @map("employee_no_max_length")
+  nameMaxBytes        Int? @map("name_max_bytes")
+
+  /// Диапазон `Valid` (у F-KD-3323PMC 2000-01-01 … 2037-12-31).
+  validMinDate DateTime? @map("valid_min_date") @db.Date
+  validMaxDate DateTime? @map("valid_max_date") @db.Date
+
+  /// Размер фото для библиотеки лиц.
+  faceMaxBytes Int? @map("face_max_bytes")
+
+  /// События: размер страницы AcsEvent, выборка по номеру (beginSerialNo + endSerialNo),
+  /// поток subscribeEvent и число его слотов.
+  eventPageSize          Int?     @map("event_page_size")
+  supportsSerialNoSearch Boolean? @map("supports_serial_no_search")
+  supportsSubscribeEvent Boolean? @map("supports_subscribe_event")
+  subscribeSlots         Int?     @map("subscribe_slots")
+
+  /// Снятие фото и карты терминалом.
+  supportsCaptureFace Boolean? @map("supports_capture_face")
+  supportsCaptureCard Boolean? @map("supports_capture_card")
+
+  /// Режимы времени.
+  supportsManualTime Boolean? @map("supports_manual_time")
+  supportsNtpTime    Boolean? @map("supports_ntp_time")
+
+  /// Диапазоны полей двери, секунды: время открытия замка и тревога «дверь не закрыта».
+  doorOpenDurationMin   Int? @map("door_open_duration_min")
+  doorOpenDurationMax   Int? @map("door_open_duration_max")
+  doorAlarmTimeoutMin   Int? @map("door_alarm_timeout_min")
+  doorAlarmTimeoutMax   Int? @map("door_alarm_timeout_max")
+
+  @@map("device_capabilities")
 }
 
 /// Группы доступа: набор пар «устройство + расписание».

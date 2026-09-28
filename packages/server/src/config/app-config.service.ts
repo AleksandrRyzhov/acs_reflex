@@ -60,6 +60,37 @@ export class AppConfigService {
     return this.config.get('PHOTO_X_ACCEL_PREFIX', { infer: true }) || null;
   }
 
+  get deviceWorkersEnabled(): boolean {
+    return this.config.get('DEVICE_WORKERS_ENABLED', { infer: true });
+  }
+
+  get deviceDebug(): boolean {
+    return this.config.get('DEVICE_DEBUG', { infer: true });
+  }
+
+  get deviceClockTrust(): Env['DEVICE_CLOCK_TRUST'] {
+    return this.config.get('DEVICE_CLOCK_TRUST', { infer: true });
+  }
+
+  /** CIDR-строки, уже проверенные схемой. */
+  get deviceAllowedNetworks(): string[] {
+    return this.config.get('DEVICE_ALLOWED_NETWORKS', { infer: true });
+  }
+
+  /** 0 — бессрочно. */
+  get accessEventsRetentionDays(): number {
+    return this.config.get('ACCESS_EVENTS_RETENTION_DAYS', { infer: true });
+  }
+
+  /** Абсолютный путь — по той же причине, что у photoStorageDir. */
+  get passagePhotosDir(): string {
+    return resolve(this.config.get('PASSAGE_PHOTOS_DIR', { infer: true }));
+  }
+
+  get passagePhotosRetentionDays(): number {
+    return this.config.get('PASSAGE_PHOTOS_RETENTION_DAYS', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

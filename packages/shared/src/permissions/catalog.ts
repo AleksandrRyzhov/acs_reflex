@@ -20,6 +20,7 @@ export const PERMISSION_GROUPS = {
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
   devices: 'Устройства',
+  accessEvents: 'Проходы',
   users: 'Пользователи системы',
   journal: 'Журнал событий',
 } as const;
@@ -88,6 +89,12 @@ export const PERMISSION_CATALOG = {
   // --- Устройства ---
   'devices.view': { group: 'devices', title: 'Просмотр устройств' },
   'devices.manage': { group: 'devices', title: 'Управление устройствами', implies: ['devices.view'] },
+  // Отдельно от devices.manage: открыть дверь опаснее, чем переименовать устройство (stage2-devices.md).
+  'devices.control': { group: 'devices', title: 'Управление дверями', implies: ['devices.view'] },
+
+  // --- Проходы ---
+  // Журнал проходов — персональные данные: кто и когда был у двери. Не входит в journal.view.
+  'accessEvents.view': { group: 'accessEvents', title: 'Просмотр проходов' },
 
   // --- Пользователи системы ---
   'users.view': { group: 'users', title: 'Просмотр пользователей' },

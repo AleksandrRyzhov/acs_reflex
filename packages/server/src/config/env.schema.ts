@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseCidr } from '../common/net/cidr';
 
 /**
  * Схема переменных окружения.
@@ -78,6 +79,62 @@ export const envSchema = z.object({
    * файл сам (режим разработки).
    */
   PHOTO_X_ACCEL_PREFIX: z.string().trim().default(''),
+
+  // --- Устройства (этап 2, stage2-devices.md, «Эксплуатация») ---
+
+  /**
+   * Фоновая работа с устройствами: связь, приём событий, синхронизация.
+   * В тестах выключена — они зовут `runOnce()` сами (CLAUDE.md, «Устройства», п. 9).
+   */
+  DEVICE_WORKERS_ENABLED: z.stringbool().default(true),
+
+  /**
+   * Строка на каждый запрос к устройству: метод, путь без query, статус, время.
+   * Тела, заголовок Authorization и пароль не пишутся и с этим флагом (ADR-0012).
+   */
+  DEVICE_DEBUG: z.stringbool().default(false),
+
+  /**
+   * Доверять ли часам сервера при установке времени устройствам: `auto` —
+   * по признаку синхронизации systemd или подтверждению оператора; `trusted` /
+   * `never` — принудительно (stage2-devices.md, «Время»).
+   */
+  DEVICE_CLOCK_TRUST: z.enum(['auto', 'trusted', 'never']).default('auto'),
+
+  /**
+   * Сети, в которых может стоять устройство, — CIDR через запятую. По умолчанию
+   * частные диапазоны: сервер сам подключается к адресу, который ввёл оператор,
+   * и без списка им можно было бы достучаться куда угодно. Loopback разрешён
+   * только вне production — для фейкового устройства в тестах и разработке.
+   */
+  DEVICE_ALLOWED_NETWORKS: z
+    .string()
+    .default('10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((network) => network.trim())
+        .filter((network) => network.length > 0),
+    )
+    .refine((networks) => networks.length > 0, { message: 'DEVICE_ALLOWED_NETWORKS: нужна хотя бы одна сеть' })
+    .refine((networks) => networks.every((network) => parseCidr(network) !== null), {
+      message: 'DEVICE_ALLOWED_NETWORKS: сети в виде CIDR через запятую, например 192.168.10.0/24',
+    }),
+
+  /**
+   * Срок хранения журнала проходов в днях; 0 — бессрочно. По решению заказчика
+   * ротации нет (требование Т10); переменная оставлена на будущее.
+   */
+  ACCESS_EVENTS_RETENTION_DAYS: z.coerce.number().int().min(0).default(0),
+
+  /**
+   * Каталог кадров проходов. Относительный путь считается от текущего каталога
+   * процесса и приводится к абсолютному в AppConfigService.
+   */
+  PASSAGE_PHOTOS_DIR: z.string().trim().min(1).default('data/passage-photos'),
+
+  /** Срок хранения кадров проходов в днях: фото в сотни раз тяжелее строки события, SD не выдержит бессрочно. */
+  PASSAGE_PHOTOS_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
 });
 
 /**

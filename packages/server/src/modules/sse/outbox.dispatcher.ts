@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { isEventType, visibleEventTypes, type EventType, type Permission } from '@reflex/shared';
+import { BackgroundWork } from '../../common/lifecycle/background-work';
 import { DomainEventsService, type Unsubscribe } from '../../common/events/domain-events.service';
 import { PrismaService } from '../../database/prisma.service';
 import {
@@ -49,6 +50,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | undefined;
   private cleanupTimer: ReturnType<typeof setInterval> | undefined;
   private unsubscribePermissionsChanged: Unsubscribe | undefined;
+  /** Batches and cleanups in flight — onModuleDestroy waits for them (see BackgroundWork). */
+  private readonly work = new BackgroundWork();
 
   /** Идёт обработка пачки прямо сейчас. */
   private processing = false;
@@ -97,10 +100,14 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  onModuleDestroy(): void {
+  async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
     this.unsubscribePermissionsChanged?.();
+    // Дождаться начатой пачки и очистки: иначе их следующий запрос уйдёт уже
+    // после закрытия приложения. Повторный проход по pending после остановки
+    // не начнётся — poke() его отклонит.
+    await this.work.stop();
   }
 
   /** Вызывается после коммита транзакции, записавшей событие (см. withDomainEvents/AuditWriter). */
@@ -110,21 +117,26 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    this.processing = true;
-    this.run()
-      .catch((error) => {
+    const batch = this.work.run(() =>
+      this.run().catch((error: unknown) => {
         this.logger.error(
           'Рассылка event_outbox упала',
           error instanceof Error ? error.stack : String(error),
         );
-      })
-      .finally(() => {
-        this.processing = false;
-        if (this.pending) {
-          this.pending = false;
-          this.poke();
-        }
-      });
+      }),
+    );
+    // Остановка началась: новых пачек нет. Неразосланное догонит по
+    // Last-Event-ID клиент, переподключившийся к следующему процессу.
+    if (!batch) return;
+
+    this.processing = true;
+    void batch.finally(() => {
+      this.processing = false;
+      if (this.pending) {
+        this.pending = false;
+        this.poke();
+      }
+    });
   }
 
   private async run(): Promise<void> {
@@ -177,6 +189,10 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
    * реального интервала таймера — тот же приём, что и у poke().
    */
   async cleanup(): Promise<void> {
+    await this.work.run(() => this.purgeStale());
+  }
+
+  private async purgeStale(): Promise<void> {
     try {
       const threshold = new Date(Date.now() - SSE_OUTBOX_RETENTION_MS);
       const stale = await this.prisma.eventOutbox.findMany({

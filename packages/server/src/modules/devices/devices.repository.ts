@@ -44,6 +44,11 @@ export class DevicesRepository {
     await db.device.delete({ where: { id } });
   }
 
+  /** Устройства с паролем, зашифрованным не текущим ключом, — проверка ключа при старте. */
+  async countWithOtherPasswordKey(db: PrismaLike, keyId: string): Promise<number> {
+    return db.device.count({ where: { passwordKeyId: { not: keyId } } });
+  }
+
   /** Группы доступа, в которые входит устройство — для сообщения об отказе в удалении. */
   async findAccessGroupsUsing(db: PrismaLike, deviceId: string): Promise<Array<{ id: string; name: string }>> {
     const items = await db.accessGroupItem.findMany({
