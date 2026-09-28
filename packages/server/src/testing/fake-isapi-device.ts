@@ -1,0 +1,442 @@
+/**
+ * Fake ISAPI device for tests (stage2 plan, «Тестирование»; ADR-0011, ADR-0012).
+ *
+ * `Bun.serve` on port 0 that behaves like the iFlow F-KD-3323PMC where it
+ * matters to the transport:
+ * - real digest (MD5, `qop="auth"`, `opaque=""`, no `algorithm`), checked with
+ *   node:crypto directly — independently of digest.ts, so a bug there cannot
+ *   hide itself;
+ * - a nonce lives ~3 s from issue; an expired one gets 401 WITHOUT
+ *   `WWW-Authenticate` (ADR-0011, п. 1), and such refusals never count toward
+ *   the lock (recon В2);
+ * - after N wrong signatures in a row the client is locked out;
+ * - read-only answers come from the step 85 samples, with the same lying
+ *   `Content-Type`; unknown resources are 404 `notSupport`.
+ *
+ * It has no state yet (people, cards, faces, templates, the event ring): the
+ * steps that need them register their own routes with `route()`.
+ *
+ * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
+ * in `afterAll` — `stop()` also cuts open streams, an unclosed streaming
+ * `fetch` hangs the `bun test` thread.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { DigestCredentials } from '../modules/devices/isapi/digest';
+import type { IsapiEndpoint } from '../modules/devices/isapi/isapi-client';
+import { parseXml, serializeXml } from '../modules/devices/isapi/xml';
+
+const SAMPLES_DIR = join(import.meta.dir, '../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
+
+/**
+ * Read-only resources answered from the step 85 samples (read.log.md there
+ * maps each sample to its request). Only what does not depend on device
+ * state: counts, searches, plans 1–2 and the event totals belong to the
+ * steps that give the fake people, templates and events.
+ */
+export const FAKE_SAMPLE_ROUTES: Readonly<Record<string, string>> = {
+  '/ISAPI/System/deviceInfo': 'system/deviceInfo.xml',
+  '/ISAPI/System/capabilities': 'system/capabilities.xml',
+  '/ISAPI/System/time': 'system/time.xml',
+  '/ISAPI/System/time/capabilities': 'system/time-capabilities.xml',
+  '/ISAPI/System/time/ntpServers': 'system/time-ntpServers.xml',
+  '/ISAPI/System/Network/interfaces': 'system/network-interfaces.xml',
+  '/ISAPI/System/Network/interfaces/1/ipAddress': 'system/network-interface1-ipAddress.xml',
+  '/ISAPI/System/Network/capabilities': 'system/network-capabilities.xml',
+  '/ISAPI/Security/capabilities': 'system/security-capabilities.xml',
+  '/ISAPI/System/DeviceLanguage': 'system/deviceLanguage.xml',
+  '/ISAPI/System/DeviceLanguage/capabilities': 'system/deviceLanguage-capabilities.xml',
+  '/ISAPI/AccessControl/capabilities': 'acs/capabilities.xml',
+  '/ISAPI/AccessControl/AcsCfg': 'acs/acsCfg.json',
+  '/ISAPI/AccessControl/AcsCfg/capabilities': 'acs/acsCfg-capabilities.json',
+  '/ISAPI/AccessControl/AcsWorkStatus': 'acs/acsWorkStatus.json',
+  '/ISAPI/AccessControl/DeployInfo': 'acs/deployInfo.xml',
+  '/ISAPI/AccessControl/DeployInfo/capabilities': 'acs/deployInfo-capabilities.xml',
+  '/ISAPI/AccessControl/UserInfo/capabilities': 'users/capabilities.json',
+  '/ISAPI/AccessControl/UserInfoDetail/Delete/capabilities': 'users/delete-capabilities.json',
+  '/ISAPI/AccessControl/ClearPlansCfg/capabilities': 'users/clearPlansCfg-capabilities.json',
+  '/ISAPI/AccessControl/CardInfo/capabilities': 'cards/capabilities.json',
+  '/ISAPI/AccessControl/CaptureCardInfo/capabilities': 'cards/captureCardInfo-capabilities.json',
+  '/ISAPI/Intelligent/FDLib': 'faces/fdlib.json',
+  '/ISAPI/Intelligent/FDLib/capabilities': 'faces/fdlib-capabilities.json',
+  '/ISAPI/AccessControl/FaceRecognizeMode': 'faces/faceRecognizeMode.json',
+  '/ISAPI/AccessControl/FaceRecognizeMode/capabilities': 'faces/faceRecognizeMode-capabilities.json',
+  '/ISAPI/AccessControl/CaptureFaceData/capabilities': 'faces/captureFaceData-capabilities.xml',
+  '/ISAPI/AccessControl/UserRightWeekPlanCfg/capabilities': 'plans/weekPlan-capabilities.json',
+  '/ISAPI/AccessControl/UserRightPlanTemplate/capabilities': 'plans/template-capabilities.json',
+  '/ISAPI/AccessControl/UserRightHolidayGroupCfg/capabilities': 'plans/holidayGroup-capabilities.json',
+  '/ISAPI/AccessControl/AcsEvent/capabilities': 'events/acsEvent-capabilities.json',
+  '/ISAPI/AccessControl/AcsEventTotalNum/capabilities': 'events/acsEventTotalNum-capabilities.json',
+  '/ISAPI/AccessControl/AcsEvent/StorageCfg': 'events/storageCfg.json',
+  '/ISAPI/AccessControl/AcsEvent/StorageCfg/capabilities': 'events/storageCfg-capabilities.json',
+  '/ISAPI/AccessControl/EventOptimizationCfg': 'events/eventOptimizationCfg.json',
+  '/ISAPI/Event/notification/subscribeEventCap': 'events/subscribeEventCap.xml',
+  '/ISAPI/Event/notification/httpHosts/capabilities': 'events/httpHosts-capabilities.xml',
+  '/ISAPI/AccessControl/Door/param/1': 'door/param-1.xml',
+  '/ISAPI/AccessControl/Door/param/1/capabilities': 'door/param-1-capabilities.xml',
+  '/ISAPI/AccessControl/RemoteControl/door/capabilities': 'door/remoteControl-capabilities.xml',
+  '/ISAPI/AccessControl/CardReaderCfg/1': 'door/cardReaderCfg-1.json',
+  '/ISAPI/AccessControl/CardReaderCfg/capabilities': 'door/cardReaderCfg-capabilities.json',
+  '/ISAPI/AccessControl/Configuration/lockType': 'door/lockType.json',
+  '/ISAPI/AccessControl/VerifyWeekPlanCfg/1': 'door/verifyWeekPlan-1.json',
+  '/ISAPI/AccessControl/VerifyPlanTemplate/1': 'door/verifyPlanTemplate-1.json',
+  '/ISAPI/AccessControl/CardReaderPlan/1': 'door/cardReaderPlan-1.json',
+};
+
+/** FDLib without `?format=json` is 404 `notSupport` on the terminal (recon В1). */
+const FORMAT_JSON_REQUIRED = new Set(['/ISAPI/Intelligent/FDLib']);
+
+// Read once per test process: several devices and many requests share them.
+const sampleCache = new Map<string, string>();
+
+function sample(name: string): string {
+  let text = sampleCache.get(name);
+  if (text === undefined) {
+    text = readFileSync(join(SAMPLES_DIR, name), 'utf8');
+    // Recon replaced secrets with a literal `<redacted>` — in XML that is an
+    // unclosed tag (door/param-1.xml, superPassword). The fake answers an
+    // empty value instead: it has no secret to give and must stay parseable.
+    if (name.endsWith('.xml')) text = text.replaceAll('<redacted>', '');
+    sampleCache.set(name, text);
+  }
+  return text;
+}
+
+// The exact body the terminal sends for an unknown resource (faces/fdlib.alt.xml).
+const NOT_SUPPORT_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>4</statusCode>
+<statusString>Invalid Operation</statusString>
+<subStatusCode>notSupport</subStatusCode>
+<errorCode>1073741825</errorCode>
+<errorMsg>notSupport</errorMsg>
+</ResponseStatus>
+`;
+
+/** 404 `notSupport`, as the terminal answers a resource it does not have. */
+export function notSupportResponse(): Response {
+  return new Response(NOT_SUPPORT_XML, { status: 404, headers: { 'Content-Type': 'application/xml' } });
+}
+
+/**
+ * The terminal's `Content-Type` does not follow the body (ADR-0011, п. 2):
+ * an XML resource asked with `?format=json` comes as `application/json`.
+ * Reproduced so the client's "format by the first byte" is exercised.
+ */
+function lyingContentType(body: string, url: URL): string {
+  if (body.trimStart().startsWith('<')) {
+    return url.searchParams.get('format') === 'json' ? 'application/json' : 'application/xml';
+  }
+  return 'application/json';
+}
+
+export type FakeIsapiRequest = {
+  method: string;
+  url: URL;
+  body: Uint8Array;
+  text(): string;
+  json<T = unknown>(): T;
+};
+
+/** Handler of an authenticated request. Registered with `route()`. */
+export type FakeIsapiHandler = (request: FakeIsapiRequest) => Response | Promise<Response>;
+
+/**
+ * - `delay`  — answer `ms` later (a slow terminal; the client's timeout fires);
+ * - `busy`   — 503 without a body. What the terminal itself sends when busy was
+ *              not observed in recon, so no ResponseStatus is made up;
+ * - `drop`   — the handler RUNS (a write is applied), then the connection is
+ *              reset without an answer: the "was it applied?" case of class e.
+ *              Bun's automatic replay of the request is dropped too and also
+ *              runs the handler — a dropped write may be applied twice.
+ */
+export type FakeIsapiFault = { kind: 'delay'; ms: number } | { kind: 'busy' } | { kind: 'drop' };
+
+export type FakeIsapiFaultMatch = {
+  method?: string;
+  /** Path without query: exact string or a pattern. */
+  path?: string | RegExp;
+  /** How many requests it hits; unlimited by default (until `clearFaults`). */
+  times?: number;
+};
+
+/**
+ * - `none`         — no `Authorization`: 401 with a challenge (the handshake);
+ * - `expiredNonce` — unknown or expired nonce: 401 with NO challenge;
+ * - `wrong`        — bad signature (password, login, uri): 401 with a challenge, counts toward the lock;
+ * - `locked`       — refused during a lockout, whatever the signature;
+ * - `ok`           — authenticated; the handler (or a fault) answered.
+ */
+export type FakeIsapiAuthOutcome = 'none' | 'expiredNonce' | 'wrong' | 'locked' | 'ok';
+
+export type FakeIsapiRequestRecord = {
+  method: string;
+  /** Request target as received, query included. */
+  path: string;
+  auth: FakeIsapiAuthOutcome;
+  /** HTTP status sent, or `dropped` for the `drop` fault. */
+  status: number | 'dropped';
+  fault?: FakeIsapiFault['kind'];
+  /** Kept for assertions on what the server sent; the journal is never logged. */
+  body: Uint8Array;
+};
+
+/** `deviceInfo` fields a test may change — a replaced terminal has another serial. */
+export type FakeIsapiIdentity = Partial<Record<'serialNumber' | 'macAddress' | 'model' | 'firmwareVersion', string>>;
+
+export type FakeIsapiDeviceOptions = {
+  credentials?: DigestCredentials;
+  /** F-KD-3323PMC: ~3 s from issue, use does not extend it (recon В2). */
+  nonceTtlMs?: number;
+  /**
+   * Consecutive wrong signatures before the lock. Hikvision documents ~5 and
+   * ~30 min; recon deliberately did not try it on the live terminal
+   * (ADR-0011, «Что осталось открытым»), so these are the plan's figures.
+   */
+  lockAfterFailures?: number;
+  lockoutMs?: number;
+  identity?: FakeIsapiIdentity;
+};
+
+const DEFAULT_CREDENTIALS: DigestCredentials = { login: 'admin', password: 'Fake-Passw0rd-89' };
+
+/**
+ * Resets the connection without an answer, at once: a body stream that fails
+ * before its first byte makes Bun abort the socket, so no status line goes
+ * out — the client sees a network error, as with the real terminal cutting an
+ * oversized upload (recon В10). (`server.timeout()` would close it only on
+ * Bun's ~4 s timer tick — past the nonce lifetime.) `error()` without a
+ * reason: with one, Bun reports it as an uncaught error of the test.
+ */
+function dropConnection(): Response {
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error();
+      },
+    }),
+  );
+}
+
+type ActiveFault = { fault: FakeIsapiFault; match: FakeIsapiFaultMatch; left: number };
+
+export class FakeIsapiDevice {
+  readonly credentials: DigestCredentials;
+  readonly journal: FakeIsapiRequestRecord[] = [];
+
+  private readonly server: ReturnType<typeof Bun.serve>;
+  private readonly realm = 'DS-FAKE0089';
+  private readonly nonceTtlMs: number;
+  private readonly lockAfterFailures: number;
+  private readonly lockoutMs: number;
+  /** Nonce → issue time. */
+  private readonly nonces = new Map<string, number>();
+  private readonly routes = new Map<string, FakeIsapiHandler>();
+  private faults: ActiveFault[] = [];
+  private identity: FakeIsapiIdentity;
+  private consecutiveFailures = 0;
+  private lockedUntil = 0;
+  /** `Authorization` of dropped requests — to recognise Bun's replay of them. */
+  private readonly droppedAuthorizations = new Set<string>();
+
+  constructor(options: FakeIsapiDeviceOptions = {}) {
+    this.credentials = options.credentials ?? DEFAULT_CREDENTIALS;
+    this.nonceTtlMs = options.nonceTtlMs ?? 3_000;
+    this.lockAfterFailures = options.lockAfterFailures ?? 5;
+    this.lockoutMs = options.lockoutMs ?? 30 * 60_000;
+    this.identity = options.identity ?? {};
+
+    for (const [path, name] of Object.entries(FAKE_SAMPLE_ROUTES)) {
+      this.route('GET', path, ({ url }) => {
+        if (FORMAT_JSON_REQUIRED.has(path) && url.searchParams.get('format') !== 'json') return notSupportResponse();
+        const body = sample(name);
+        return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
+      });
+    }
+    this.route('GET', '/ISAPI/System/deviceInfo', ({ url }) => {
+      const body = this.deviceInfo();
+      return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
+    });
+
+    this.server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      // Bun closes a connection idle for 10 s by default — the event stream
+      // with a 10 s heartbeat would be cut (stage2 plan, «Тестирование»).
+      idleTimeout: 0,
+      fetch: (request) => this.handle(request),
+    });
+  }
+
+  get port(): number {
+    return this.server.port!;
+  }
+
+  get endpoint(): IsapiEndpoint {
+    return { scheme: 'http', host: '127.0.0.1', port: this.port };
+  }
+
+  /** Adds or replaces a handler; later steps add their resources this way. */
+  route(method: string, path: string, handler: FakeIsapiHandler): void {
+    this.routes.set(`${method.toUpperCase()} ${path}`, handler);
+  }
+
+  /** Faults are checked in the order added; the first matching one applies. */
+  inject(fault: FakeIsapiFault, match: FakeIsapiFaultMatch = {}): void {
+    this.faults.push({ fault, match, left: match.times ?? Number.POSITIVE_INFINITY });
+  }
+
+  clearFaults(): void {
+    this.faults = [];
+  }
+
+  setIdentity(identity: FakeIsapiIdentity): void {
+    this.identity = { ...this.identity, ...identity };
+  }
+
+  /** "3 seconds have passed" without sleeping: every issued nonce becomes unknown. */
+  expireNonces(): void {
+    this.nonces.clear();
+  }
+
+  get locked(): boolean {
+    return performance.now() < this.lockedUntil;
+  }
+
+  get failures(): number {
+    return this.consecutiveFailures;
+  }
+
+  /** Ends a lockout early (the terminal's own timer, or a reboot). */
+  unlock(): void {
+    this.lockedUntil = 0;
+    this.consecutiveFailures = 0;
+  }
+
+  clearJournal(): void {
+    this.journal.length = 0;
+  }
+
+  /** Stops the server and cuts every open connection, streams included. */
+  async stop(): Promise<void> {
+    await this.server.stop(true);
+  }
+
+  private deviceInfo(): string {
+    const root = parseXml(sample(FAKE_SAMPLE_ROUTES['/ISAPI/System/deviceInfo']!));
+    for (const [field, value] of Object.entries(this.identity)) {
+      if (value !== undefined) root.child(field)?.setText(value);
+    }
+    return serializeXml(root);
+  }
+
+  private async handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const target = url.pathname + url.search;
+    const body = new Uint8Array(await request.arrayBuffer());
+    const record: FakeIsapiRequestRecord = { method: request.method, path: target, auth: 'none', status: 0, body };
+    this.journal.push(record);
+
+    const authorization = request.headers.get('authorization');
+    const auth = this.authenticate(request.method, target, authorization);
+    record.auth = auth;
+    if (auth !== 'ok') {
+      // Expired nonce: no challenge at all — the F-KD-3323PMC quirk (ADR-0011, п. 1).
+      const headers: Record<string, string> = auth === 'expiredNonce' ? {} : { 'WWW-Authenticate': this.challenge() };
+      record.status = 401;
+      return new Response(null, { status: 401, headers });
+    }
+
+    // Bun's `fetch` silently repeats a request once, same headers, when a
+    // reused keep-alive connection is reset before an answer. That replay is
+    // part of the dropped exchange, not a new request: it is dropped too, or
+    // the client would never see the drop. The handler still runs for it —
+    // the real terminal would get and apply the replay as well.
+    const replayOfDropped = authorization !== null && this.droppedAuthorizations.delete(authorization);
+    const fault: FakeIsapiFault | undefined = replayOfDropped ? { kind: 'drop' } : this.takeFault(request.method, url.pathname);
+    if (fault) record.fault = fault.kind;
+    if (fault?.kind === 'delay') await Bun.sleep(fault.ms);
+    if (fault?.kind === 'busy') {
+      record.status = 503;
+      return new Response(null, { status: 503 });
+    }
+
+    const handler = this.routes.get(`${request.method} ${url.pathname}`);
+    const response = handler
+      ? await handler({
+          method: request.method,
+          url,
+          body,
+          text: () => new TextDecoder().decode(body),
+          json: <T>() => JSON.parse(new TextDecoder().decode(body)) as T,
+        })
+      : notSupportResponse();
+
+    if (fault?.kind === 'drop') {
+      record.status = 'dropped';
+      // Only the first drop of an exchange waits for Bun's replay.
+      if (!replayOfDropped && authorization !== null) this.droppedAuthorizations.add(authorization);
+      return dropConnection();
+    }
+    record.status = response.status;
+    return response;
+  }
+
+  private takeFault(method: string, path: string): FakeIsapiFault | undefined {
+    const active = this.faults.find(
+      ({ match, left }) =>
+        left > 0 &&
+        (match.method === undefined || match.method.toUpperCase() === method) &&
+        (match.path === undefined || (typeof match.path === 'string' ? match.path === path : match.path.test(path))),
+    );
+    if (!active) return undefined;
+    active.left -= 1;
+    return active.fault;
+  }
+
+  private challenge(): string {
+    const nonce = randomBytes(16).toString('hex');
+    this.nonces.set(nonce, performance.now());
+    // The exact form F-KD-3323PMC sends: no `algorithm` (= MD5), empty opaque.
+    return `Digest qop="auth", realm="${this.realm}", nonce="${nonce}", stale="false", opaque="", domain="::"`;
+  }
+
+  private authenticate(method: string, target: string, header: string | null): FakeIsapiAuthOutcome {
+    if (!header || !/^Digest\s/i.test(header)) return 'none';
+    if (this.locked) return 'locked';
+
+    const p = Object.fromEntries(
+      [...header.matchAll(/(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g)].map((m) => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? '']),
+    );
+    const now = performance.now();
+    for (const [nonce, issuedAt] of this.nonces) {
+      if (now - issuedAt > this.nonceTtlMs) this.nonces.delete(nonce);
+    }
+    if (!this.nonces.has(p.nonce ?? '')) return 'expiredNonce';
+
+    const md5 = (value: string) => createHash('md5').update(value, 'utf8').digest('hex');
+    const ha1 = md5(`${this.credentials.login}:${this.realm}:${this.credentials.password}`);
+    const ha2 = md5(`${method}:${target}`);
+    const expected = md5(`${ha1}:${p.nonce}:${p.nc}:${p.cnonce}:auth:${ha2}`);
+    const valid =
+      p.username === this.credentials.login &&
+      p.realm === this.realm &&
+      p.uri === target &&
+      p.qop === 'auth' &&
+      (p.algorithm === undefined || p.algorithm.toUpperCase() === 'MD5') &&
+      p.response === expected;
+    if (valid) {
+      this.consecutiveFailures = 0;
+      return 'ok';
+    }
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures >= this.lockAfterFailures) this.lockedUntil = now + this.lockoutMs;
+    return 'wrong';
+  }
+}
+
+export function startFakeIsapiDevice(options: FakeIsapiDeviceOptions = {}): FakeIsapiDevice {
+  return new FakeIsapiDevice(options);
+}
