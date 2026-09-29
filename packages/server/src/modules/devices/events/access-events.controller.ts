@@ -1,20 +1,40 @@
 import { createReadStream } from 'node:fs';
-import { Controller, Get, Param, Res, StreamableFile, UseGuards } from '@nestjs/common';
-import { AppException, accessEventPhotoParamsSchema, type AccessEventPhotoParamsDto } from '@reflex/shared';
+import { Controller, Get, Param, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import {
+  AppException,
+  accessEventPhotoParamsSchema,
+  accessEventsQuerySchema,
+  type AccessEventPhotoParamsDto,
+  type AccessEventsPage,
+  type AccessEventsQueryDto,
+} from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { SessionGuard } from '../../auth/session.guard';
 import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
+import { AccessEventsService } from './access-events.service';
 import { PassagePhotoStorage } from './passage-photo-storage';
 
 /**
- * Passage photos (step 102; ADR-0017). The journal of passages (step 103)
- * builds the link from its row: `passagePhotoKeyOfRow`.
+ * The journal of passages (step 103) and passage photos (step 102;
+ * ADR-0017). `accessEvents.view` for both: passages are personal data
+ * (stage2 plan, «Права»), apart from the operators' journal (`journal.view`).
  */
 @Controller('access-events')
-export class AccessEventPhotosController {
-  constructor(private readonly storage: PassagePhotoStorage) {}
+export class AccessEventsController {
+  constructor(
+    private readonly accessEvents: AccessEventsService,
+    private readonly storage: PassagePhotoStorage,
+  ) {}
+
+  /** Newest first, by pages of 50; the period is a day unless `from` says otherwise. */
+  @Get()
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('accessEvents.view')
+  list(@Query(new ZodValidationPipe(accessEventsQuerySchema)) query: AccessEventsQueryDto): Promise<AccessEventsPage> {
+    return this.accessEvents.getPage(query);
+  }
 
   /**
    * `accessEvents.view`: a photo of a passage is as personal as the passage.

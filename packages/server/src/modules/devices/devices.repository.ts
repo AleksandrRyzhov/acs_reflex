@@ -39,6 +39,13 @@ export class DevicesRepository {
     return device ? toDeviceWithCount(device) : null;
   }
 
+  /** Current names by id — the journal of passages (step 103); a deleted device is absent. */
+  async findNamesByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.device.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
   async create(db: PrismaLike, name: string): Promise<Device> {
     return db.device.create({ data: { name } });
   }

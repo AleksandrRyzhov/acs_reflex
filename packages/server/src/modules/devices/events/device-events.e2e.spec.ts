@@ -9,6 +9,7 @@ import {
 } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents, type DeviceEventSettings } from './device-events';
@@ -162,6 +163,29 @@ describe('Приём событий по курсору (e2e)', () => {
     await fetchOnce(item.id);
     expect(await serials(item.id)).toEqual([1, 3]);
     expect(await cursor(item.id)).toMatchObject({ lastSerialNo: 3n });
+  });
+
+  it('записаны проходы — транзитный сигнал accessEvents.appended после коммита; только шум — сигнала нет (шаг 103)', async () => {
+    const item = await started();
+    const publisher = e2e.get(TransientEventsPublisher);
+    const sent: string[] = [];
+    const original = publisher.publish.bind(publisher);
+    publisher.publish = (signal) => {
+      sent.push(signal.type);
+      original(signal);
+    };
+    try {
+      fake.addEvents(LOCK_OPENED);
+      await fetchOnce(item.id);
+      expect(sent).not.toContain('accessEvents.appended');
+
+      fake.addEvents(PASS);
+      await fetchOnce(item.id);
+      expect(await serials(item.id)).toEqual([2]);
+      expect(sent.filter((type) => type === 'accessEvents.appended')).toHaveLength(1);
+    } finally {
+      publisher.publish = original;
+    }
   });
 
   it('сотрудник по номеру в терминале — и удалённый, с подразделением на момент прохода; чужой — имя с устройства', async () => {

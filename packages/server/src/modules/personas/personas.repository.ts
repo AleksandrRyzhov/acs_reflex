@@ -58,7 +58,8 @@ export interface BulkPersonaUpdate {
  * Каждый метод чтения фильтрует `deletedAt: null`, если в названии явно
  * не сказано иное. Исключения — намеренные, и каждое названо в имени:
  * `existsIncludingDeleted` (история удалённого, шаг 71),
- * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91) и методы корзины
+ * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91),
+ * `findNamesByIdsIncludingDeleted` (ФИО в журнале проходов, шаг 103) и методы корзины
  * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
  * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
  *
@@ -135,6 +136,29 @@ export class PersonasRepository {
       select: { id: true, terminalNo: true, departmentId: true },
     });
     return new Map(rows.map((row) => [row.terminalNo, { id: row.id, departmentId: row.departmentId }]));
+  }
+
+  /**
+   * Names for the journal of passages (step 103): a passage stays the
+   * person's after they are deleted — the row keeps only `persona_id`, the
+   * name is resolved on reading (ADR-0015, п. 8). Deleted ones included and
+   * marked.
+   */
+  async findNamesByIdsIncludingDeleted(
+    db: PrismaLike,
+    ids: readonly string[],
+  ): Promise<Map<string, { lastName: string; firstName: string; middleName: string | null; deleted: boolean }>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, lastName: true, firstName: true, middleName: true, deletedAt: true },
+    });
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        { lastName: row.lastName, firstName: row.firstName, middleName: row.middleName, deleted: row.deletedAt !== null },
+      ]),
+    );
   }
 
   async create(

@@ -46,7 +46,9 @@ import {
   DEVICE_EVENT_STREAM_SETTINGS,
   DeviceEventStreams,
 } from './events/device-event-streams';
-import { AccessEventPhotosController } from './events/access-event-photos.controller';
+import { AccessEventsController } from './events/access-events.controller';
+import { AccessEventsRepository } from './events/access-events.repository';
+import { AccessEventsService } from './events/access-events.service';
 import { DevicePassagePhotos } from './events/device-passage-photos';
 import {
   DEFAULT_PASSAGE_PHOTO_SETTINGS,
@@ -55,6 +57,7 @@ import {
   PassagePhotoStorage,
   SYSTEM_FREE_DISK_SPACE,
 } from './events/passage-photo-storage';
+import { DepartmentsModule } from '../departments/departments.module';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
@@ -87,16 +90,18 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
 // Кадры проходов (шаг 102): DevicePassagePhotos — выгрузка кадров на терминале
 // по переключателю устройства и приём кадров из потока, PassagePhotoStorage — файлы
-// по дням и срок хранения, AccessEventPhotosController — отдача кадра;
-// PASSAGE_PHOTO_SETTINGS — лимиты и интервалы, FREE_DISK_SPACE — свободное
-// место (тесты «заполняют диск» подменой).
+// по дням и срок хранения; PASSAGE_PHOTO_SETTINGS — лимиты и интервалы,
+// FREE_DISK_SPACE — свободное место (тесты «заполняют диск» подменой).
+// Журнал проходов (шаг 103): AccessEventsController — список и кадр прохода,
+// AccessEventsService — имена при чтении, AccessEventsRepository — чтение
+// access_events. DepartmentsModule — имена подразделений и поддеревья для фильтра.
 // PersonasRepository — провайдером здесь, а не импортом PersonasModule:
 // тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
 // бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
 // не делит.
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
-  controllers: [DevicesController, AccessEventPhotosController],
+  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
+  controllers: [DevicesController, AccessEventsController],
   providers: [
     DevicesRepository,
     DevicesService,
@@ -116,6 +121,8 @@ import { DeviceSemaphores } from './runtime/semaphore';
     DeviceEventStreams,
     { provide: DEVICE_EVENT_STREAM_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_STREAM_SETTINGS },
     DevicePassagePhotos,
+    AccessEventsService,
+    AccessEventsRepository,
     PassagePhotoStorage,
     { provide: PASSAGE_PHOTO_SETTINGS, useValue: DEFAULT_PASSAGE_PHOTO_SETTINGS },
     { provide: FREE_DISK_SPACE, useValue: SYSTEM_FREE_DISK_SPACE },

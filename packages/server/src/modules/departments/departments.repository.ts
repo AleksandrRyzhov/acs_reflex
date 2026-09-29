@@ -18,6 +18,13 @@ export class DepartmentsRepository {
     });
   }
 
+  /** Names by id — the journal of passages (step 103); an id that is gone is absent. */
+  async findNamesByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.department.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
   async findById(db: PrismaLike, id: string): Promise<Department | null> {
     return db.department.findUnique({ where: { id } });
   }

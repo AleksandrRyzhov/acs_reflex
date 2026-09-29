@@ -11,6 +11,7 @@ import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { PersonasRepository } from '../../personas/personas.repository';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
@@ -216,6 +217,7 @@ export class DeviceEvents {
     private readonly clocks: DeviceClocks,
     private readonly trust: ClockTrust,
     private readonly semaphores: DeviceSemaphores,
+    private readonly transientEvents: TransientEventsPublisher,
     @Inject(DEVICE_EVENT_SETTINGS) private readonly settings: DeviceEventSettings,
   ) {}
 
@@ -636,6 +638,10 @@ export class DeviceEvents {
     position.lastSerialNo = cursor;
     position.lastEventAt = lastEventAt;
     this.noteStorageAlarms(device, entry, events);
+    // After the commit, and only for stored rows (step 103, ADR-0013): the
+    // journal of passages rereads; noise and moves of the cursor alone say
+    // nothing new to it. Throttled to one frame a second for all devices.
+    if (stored.length > 0) this.transientEvents.publish({ type: 'accessEvents.appended' });
   }
 
   private async resetEpoch(device: RuntimeDevice, position: Position): Promise<void> {
