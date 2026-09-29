@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { describeAccessEvent, formatErrorMessage, type ErrorCode, type PassagePhotoMode } from '@reflex/shared';
+import { formatErrorMessage, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { addressOf, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
@@ -21,18 +21,7 @@ import {
 export const ACS_CFG_PATH = '/ISAPI/AccessControl/AcsCfg?format=json';
 
 /**
- * Is the photo of this event kept under the device's mode? `denied` — the
- * catalog's refusals only (step 99): a stranger or a refused card is what
- * the photo is for; `all` — every event the terminal took a picture of.
- */
-export function keepsPassagePhoto(mode: PassagePhotoMode, major: number, minor: number): boolean {
-  if (mode === 'none') return false;
-  if (mode === 'all') return true;
-  return describeAccessEvent(major, minor).category === 'denied';
-}
-
-/**
- * The terminal's `AcsCfg` brought to the mode (recon `stream-pictures.log.md`):
+ * The terminal's `AcsCfg` brought to the switch (recon `stream-pictures.log.md`):
  * - `uploadVerificationPic` («Выгрузить снятое изображение при аутентификации»)
  *   makes the terminal send the picture in the event stream — the only way it
  *   gives pictures out: the log search has no `pictureURL` (recon В17);
@@ -40,7 +29,7 @@ export function keepsPassagePhoto(mode: PassagePhotoMode, major: number, minor: 
  *   terminal. Both were on when the terminal re-sent the pictures of events
  *   missed while the stream was closed; which of the two that needs was not
  *   separated, so they go together.
- * `none` turns both off: the photo is taken nowhere. Other picture fields
+ * Off turns both off: the photo is taken nowhere. Other picture fields
  * (`saveCapPic`, `uploadCapPic` — the «linkage» snapshot) are not ours.
  *
  * - `same`        — nothing to write;
@@ -51,11 +40,10 @@ export function keepsPassagePhoto(mode: PassagePhotoMode, major: number, minor: 
  */
 export function acsCfgUpdate(
   body: unknown,
-  mode: PassagePhotoMode,
+  wanted: boolean,
 ): { kind: 'same' } | { kind: 'update'; body: string } | { kind: 'unsupported' } {
   const cfg = isRecord(body) && isRecord(body.AcsCfg) ? body.AcsCfg : null;
   if (cfg === null || typeof cfg.uploadVerificationPic !== 'boolean') return { kind: 'unsupported' };
-  const wanted = mode !== 'none';
   const hasSave = typeof cfg.saveVerificationPic === 'boolean';
   if (cfg.uploadVerificationPic === wanted && (!hasSave || cfg.saveVerificationPic === wanted)) return { kind: 'same' };
   const next = { ...cfg, uploadVerificationPic: wanted, ...(hasSave && { saveVerificationPic: wanted }) };
@@ -71,9 +59,9 @@ export type PassagePhotoOutcome = PassagePhotoSaveOutcome | 'notKept' | 'noEvent
 type StatusError = { code: ErrorCode; params: Record<string, string> };
 
 type Entry = {
-  /** Mode of the device as of the last tick: the stream asks it per picture. `null` — not managed. */
-  mode: PassagePhotoMode | null;
-  /** `onlineSince:mode` the terminal's setting was last brought to (or tried). */
+  /** The device's switch as of the last tick: the stream asks it per picture. `null` — not managed. */
+  enabled: boolean | null;
+  /** `onlineSince:enabled` the terminal's setting was last brought to (or tried). */
   target: string | null;
   nextAt: number;
   running: Promise<void> | null;
@@ -84,27 +72,28 @@ type Entry = {
 
 /** What the passage photos know about a device, in memory — for health (step 125). */
 export type DevicePassagePhotosStatus = {
-  mode: PassagePhotoMode | null;
+  enabled: boolean | null;
   error: { code: ErrorCode; message: string } | null;
 };
 
 /**
  * Passage photos (step 102; stage2 plan, «Кадры проходов»; ADR-0017).
  *
- * - The terminal's picture upload follows the device's mode: on each
- *   connection, when the mode changes, and hourly — read `AcsCfg`, write the
- *   whole object only when it differs. Only adopted devices, as for events:
- *   the photos are of passages we read. No mode (`null`, the default) — the
+ * - The terminal's picture upload follows the device's switch: on each
+ *   connection, when it changes, and hourly — read `AcsCfg`, write the whole
+ *   object only when it differs. Only adopted devices, as for events: the
+ *   photos are of passages we read. Not chosen (`null`, the default) — the
  *   terminal is not touched and no photo is kept: its settings change only
  *   by the operator's choice in our UI (the customer's decision, step 102).
  * - The pictures come in the event stream, each right after its event
- *   (DeviceEventStreams → `accept`); what the mode keeps goes to
- *   PassagePhotoStorage, filed by the event's number and device time.
+ *   (DeviceEventStreams → `accept`); with the switch on, every one goes to
+ *   PassagePhotoStorage, filed by the event's number and device time. No
+ *   "refusals only": the customer asked for photos on or off.
  * - Days older than `PASSAGE_PHOTOS_RETENTION_DAYS` are swept hourly.
  *
  * Every exchange goes through the device's lane at the `settings` priority
  * and outside a transaction (CLAUDE.md, «Устройства», п. 2, 4). No database:
- * the mode comes with the runtime devices of the tick.
+ * the switch comes with the runtime devices of the tick.
  */
 @Injectable()
 export class DevicePassagePhotos {
@@ -131,7 +120,7 @@ export class DevicePassagePhotos {
   }
 
   /**
-   * One supervisor tick: notes each device's mode, brings the terminals'
+   * One supervisor tick: notes each device's switch, brings the terminals'
    * setting to it where due, sweeps old days when due. Returns at once.
    */
   maintain(devices: readonly RuntimeDevice[], now: number = Date.now()): void {
@@ -140,44 +129,43 @@ export class DevicePassagePhotos {
 
     for (const device of devices) {
       const entry = this.entryOf(device);
-      // CHECK devices_passage_photos_mode keeps the column to the three modes or NULL.
-      const mode = device.passagePhotosMode as PassagePhotoMode | null;
-      entry.mode = mode;
+      const enabled = device.passagePhotos;
+      entry.enabled = enabled;
       const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;
-      if (onlineSince === null || mode === null) {
-        // Brought to the mode again on the next connection or choice of a mode.
+      if (onlineSince === null || enabled === null) {
+        // Brought to the switch again on the next connection or choice.
         entry.target = null;
         continue;
       }
-      const target = `${onlineSince}:${mode}`;
+      const target = `${onlineSince}:${enabled}`;
       if (entry.target !== target) {
         entry.target = target;
         entry.nextAt = 0;
       }
       if (entry.running || now < entry.nextAt) continue;
-      this.start(entry, () => this.bringTerminal(device, entry, mode));
+      this.start(entry, () => this.bringTerminal(device, entry, enabled));
     }
 
     if (!this.sweeping && now >= this.nextSweepAt) this.sweep(now);
   }
 
-  /** Is a picture of this device buffered from its stream at all (a mode is chosen and it is not `none`)? */
+  /** Is a picture of this device buffered from its stream at all (photos switched on)? */
   keepsPictures(deviceId: string): boolean {
-    const mode = this.entries.get(deviceId)?.mode;
-    return mode === 'denied' || mode === 'all';
+    return this.entries.get(deviceId)?.enabled === true;
   }
 
   /**
-   * A picture from the stream, with the event it followed. Kept when the
-   * device's mode keeps that event; filed by the device's own time of the
-   * event, read the way the log search reads it (`deviceTimeOf`). Disk
-   * errors are logged, not thrown: the stream must go on.
+   * A picture from the stream, with the event it followed. Kept while the
+   * device's photos are on — whatever the event: the terminal takes a picture
+   * only when it recognised a face (recon), the server does not choose.
+   * Filed by the device's own time of the event, read the way the log search
+   * reads it (`deviceTimeOf`). Disk errors are logged, not thrown: the stream
+   * must go on.
    */
   async accept(deviceId: string, event: StreamEvent, jpeg: Uint8Array): Promise<PassagePhotoOutcome> {
-    // Not managed keeps nothing, even if someone turned the upload on at the terminal.
-    const mode = this.entries.get(deviceId)?.mode ?? 'none';
-    if (event.serialNo === null || event.major === null || event.minor === null) return 'noEvent';
-    if (!keepsPassagePhoto(mode, event.major, event.minor)) return 'notKept';
+    if (event.serialNo === null) return 'noEvent';
+    // Off or not managed keeps nothing, even if someone turned the upload on at the terminal.
+    if (!this.keepsPictures(deviceId)) return 'notKept';
     const deviceTime = deviceTimeOf(event.time, undefined, this.clocks.utcOffsetOf(deviceId));
     if (deviceTime === null) return 'noTime';
     try {
@@ -196,7 +184,7 @@ export class DevicePassagePhotos {
     const entry = this.entries.get(deviceId);
     if (!entry) return null;
     return {
-      mode: entry.mode,
+      enabled: entry.enabled,
       error: entry.error === null ? null : { code: entry.error.code, message: formatErrorMessage(entry.error.code, entry.error.params) },
     };
   }
@@ -233,7 +221,7 @@ export class DevicePassagePhotos {
     entry.running = running;
   }
 
-  private async bringTerminal(device: RuntimeDevice, entry: Entry, mode: PassagePhotoMode): Promise<void> {
+  private async bringTerminal(device: RuntimeDevice, entry: Entry, enabled: boolean): Promise<void> {
     let client: IsapiClient;
     try {
       client = this.clients.clientOf(device);
@@ -244,9 +232,9 @@ export class DevicePassagePhotos {
     const lane = this.lanes.laneOf(device.id);
     try {
       const current = await lane.run('settings', ({ signal }) => client.request({ method: 'GET', path: ACS_CFG_PATH, signal }));
-      const update = acsCfgUpdate(current.json(), mode);
+      const update = acsCfgUpdate(current.json(), enabled);
       if (update.kind === 'unsupported') {
-        // Asked again only on the next connection or mode change.
+        // Asked again only on the next connection or change of the switch.
         entry.nextAt = Number.POSITIVE_INFINITY;
         this.fail(device, entry, { code: 'device.notSupported', params: { name: device.name, deviceId: device.id } });
         return;
@@ -255,7 +243,7 @@ export class DevicePassagePhotos {
         await lane.run('settings', ({ signal }) =>
           client.request({ method: 'PUT', path: ACS_CFG_PATH, body: update.body, contentType: 'application/json', signal }),
         );
-        this.logger.log(`Device ${device.id}: terminal picture upload ${mode === 'none' ? 'off' : 'on'} (mode ${mode})`);
+        this.logger.log(`Device ${device.id}: terminal picture upload ${enabled ? 'on' : 'off'}`);
       }
       entry.nextAt = Date.now() + this.settings.terminalRecheckMs;
       if (entry.failing) this.logger.log(`Device ${device.id}: terminal picture setting recovered`);
@@ -304,7 +292,7 @@ export class DevicePassagePhotos {
     let entry = this.entries.get(device.id);
     if (!entry) {
       entry = {
-        mode: device.passagePhotosMode as PassagePhotoMode | null,
+        enabled: device.passagePhotos,
         target: null,
         nextAt: 0,
         running: null,

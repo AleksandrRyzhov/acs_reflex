@@ -6,9 +6,8 @@ import {
   type DeviceDirection,
   type DeviceItem,
   type DeviceScheme,
-  type PassagePhotoMode,
   type SaveDeviceDto,
-  type SetPassagePhotosModeDto,
+  type SetPassagePhotosDto,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
@@ -89,19 +88,19 @@ export class DevicesService {
   }
 
   /**
-   * Passage photos mode (step 102, ADR-0017). Only the database: the runtime
-   * (DevicePassagePhotos) sees the new mode on its next tick and turns the
-   * terminal's picture upload on or off — no device call from here (CLAUDE.md,
-   * «Устройства», п. 3). `device.settingsChanged`: the mode is one of the
+   * Passage photos on / off / not managed (step 102, ADR-0017). Only the
+   * database: the runtime (DevicePassagePhotos) sees it on its next tick and
+   * turns the terminal's picture upload on or off — no device call from here
+   * (CLAUDE.md, «Устройства», п. 3). `device.settingsChanged`: it is one of the
    * device's settings (plan, «Настройки»; step 121 adds the rest).
    */
-  async setPassagePhotosMode(id: string, dto: SetPassagePhotosModeDto, actor: User): Promise<DeviceItem> {
+  async setPassagePhotos(id: string, dto: SetPassagePhotosDto, actor: User): Promise<DeviceItem> {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
 
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       // A repeated save changes nothing: no SD write beyond the check, no journal entry.
-      if (await this.repository.setPassagePhotosMode(tx, id, dto.mode)) {
+      if (await this.repository.setPassagePhotos(tx, id, dto.enabled)) {
         await this.audit.write(tx, {
           type: 'device.settingsChanged',
           actor,
@@ -202,8 +201,7 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     login: device.login,
     hasPassword,
     direction: device.direction as DeviceDirection | null,
-    // CHECK devices_passage_photos_mode keeps the column to the three modes.
-    passagePhotosMode: device.passagePhotosMode as PassagePhotoMode | null,
+    passagePhotos: device.passagePhotos,
     enabled: device.enabled,
     // Written only by the runtime and confirmation: new / adopted / replaced.
     adoptionState: device.adoptionState as DeviceAdoptionState,

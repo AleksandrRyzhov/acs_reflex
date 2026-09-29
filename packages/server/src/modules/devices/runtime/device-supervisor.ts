@@ -116,8 +116,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // After the connections: a device that came online in an earlier tick
     // gets its reset probe and catch-up (step 100).
     this.events.maintain(devices);
-    // Before the streams: a picture in a stream is kept by the mode noted
-    // here; the terminal's picture upload follows the mode (step 102).
+    // Before the streams: a picture in a stream is kept by the switch noted
+    // here; the terminal's picture upload follows the switch (step 102).
     this.photos.maintain(devices);
     // After the events: a signal finds the device's ingestion entry (step 101).
     this.streams.maintain(devices);

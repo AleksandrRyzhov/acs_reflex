@@ -5,7 +5,7 @@ import {
   saveDeviceConnectionSchema,
   saveDeviceSchema,
   setDeviceEnabledSchema,
-  setPassagePhotosModeSchema,
+  setPassagePhotosSchema,
   type DeviceItem,
   type DeviceProbeResult,
   type DeviceStatus,
@@ -14,7 +14,7 @@ import {
   type SaveDeviceDto,
   type ServerClockStatus,
   type SetDeviceEnabledDto,
-  type SetPassagePhotosModeDto,
+  type SetPassagePhotosDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CsrfGuard } from '../auth/csrf.guard';
@@ -161,18 +161,18 @@ export class DevicesController {
   }
 
   /**
-   * Passage photos: none / refusals only / all, or `null` — not managed (step
-   * 102). The terminal follows on the next tick.
+   * Passage photos on / off, or `null` — not managed (step 102). The terminal
+   * follows on the next tick.
    */
   @Put(':id/passage-photos')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
-  setPassagePhotosMode(
+  setPassagePhotos(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
-    @Body(new ZodValidationPipe(setPassagePhotosModeSchema)) dto: SetPassagePhotosModeDto,
+    @Body(new ZodValidationPipe(setPassagePhotosSchema)) dto: SetPassagePhotosDto,
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
-    return this.devices.setPassagePhotosMode(id, dto, request.user);
+    return this.devices.setPassagePhotos(id, dto, request.user);
   }
 
   /** The quarantined device is now another terminal — confirmed by the operator (step 96). */

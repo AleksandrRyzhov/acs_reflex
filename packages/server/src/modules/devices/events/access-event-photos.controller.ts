@@ -19,7 +19,7 @@ export class AccessEventPhotosController {
   /**
    * `accessEvents.view`: a photo of a passage is as personal as the passage.
    * Checked on every request — the files are never served as static.
-   * 404 — no photo: the mode did not keep it, the terminal took none (a card
+   * 404 — no photo: photos were off, the terminal took none (a card
    * passage), or it is past the retention; the journal tells these apart
    * by the event and its age, not by this answer.
    *

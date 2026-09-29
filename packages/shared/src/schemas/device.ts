@@ -21,19 +21,16 @@ export const DEVICE_DIRECTIONS = ['in', 'out'] as const;
 export type DeviceDirection = (typeof DEVICE_DIRECTIONS)[number];
 
 /**
- * Кадры проходов (шаг 102, ADR-0017): `none` — не сохранять, `denied` — только
- * отказы, `all` — все. Хранятся `PASSAGE_PHOTOS_RETENTION_DAYS`.
+ * Кадры проходов (шаг 102, ADR-0017): `true` — терминал снимает и присылает кадры,
+ * сервер хранит их `PASSAGE_PHOTOS_RETENTION_DAYS`; `false` — выключено на терминале.
  * `null` (по умолчанию) — не управляем: настройку терминала сервер не трогает,
- * кадров не хранит, пока оператор не выбрал режим.
+ * кадров не хранит, пока оператор не выбрал.
  */
-export const PASSAGE_PHOTO_MODES = ['none', 'denied', 'all'] as const;
-export type PassagePhotoMode = (typeof PASSAGE_PHOTO_MODES)[number];
-
-export const setPassagePhotosModeSchema = z.object({
-  mode: z.enum(PASSAGE_PHOTO_MODES).nullable(),
+export const setPassagePhotosSchema = z.object({
+  enabled: z.boolean().nullable(),
 });
 
-export type SetPassagePhotosModeDto = z.infer<typeof setPassagePhotosModeSchema>;
+export type SetPassagePhotosDto = z.infer<typeof setPassagePhotosSchema>;
 
 /**
  * Принятие устройства: `new` → `adopted` (шаг 116); `replaced` — карантин:
@@ -102,8 +99,8 @@ export interface DeviceItem {
   /** Сам пароль наружу не выходит никогда. */
   hasPassword: boolean;
   direction: DeviceDirection | null;
-  /** `null` — не управляем (оператор режим не выбирал). */
-  passagePhotosMode: PassagePhotoMode | null;
+  /** Кадры проходов; `null` — не управляем (оператор не выбирал). */
+  passagePhotos: boolean | null;
   /** Выключено — связь не держим (обслуживание); терминал при этом продолжает пускать. */
   enabled: boolean;
   adoptionState: DeviceAdoptionState;

@@ -86,7 +86,7 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // сигнал для DeviceEvents и признак «на связи» для DeviceConnections;
 // DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
 // Кадры проходов (шаг 102): DevicePassagePhotos — выгрузка кадров на терминале
-// по режиму устройства и приём кадров из потока, PassagePhotoStorage — файлы
+// по переключателю устройства и приём кадров из потока, PassagePhotoStorage — файлы
 // по дням и срок хранения, AccessEventPhotosController — отдача кадра;
 // PASSAGE_PHOTO_SETTINGS — лимиты и интервалы, FREE_DISK_SPACE — свободное
 // место (тесты «заполняют диск» подменой).

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { DeviceDirection, DeviceIdentity, DeviceScheme, PassagePhotoMode } from '@reflex/shared';
+import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
 import type { Device, DeviceCapabilities } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -173,11 +173,14 @@ export class DevicesRepository {
     return count === 1;
   }
 
-  /** `true` — the mode changed; the same mode again writes nothing. `null` — not managed. */
-  async setPassagePhotosMode(db: PrismaLike, id: string, mode: PassagePhotoMode | null): Promise<boolean> {
-    // `<> 'all'` is not true for NULL in SQL: "not managed yet" is listed apart.
-    const differs = mode === null ? { passagePhotosMode: { not: null } } : { OR: [{ passagePhotosMode: null }, { passagePhotosMode: { not: mode } }] };
-    const { count } = await db.device.updateMany({ where: { id, ...differs }, data: { passagePhotosMode: mode } });
+  /** `true` — the switch changed; the same value again writes nothing. `null` — not managed. */
+  async setPassagePhotos(db: PrismaLike, id: string, enabled: boolean | null): Promise<boolean> {
+    // `<> true` is not true for NULL in SQL: "not managed yet" is listed apart.
+    const differs =
+      enabled === null
+        ? { passagePhotos: { not: null } }
+        : { OR: [{ passagePhotos: null }, { passagePhotos: !enabled }] };
+    const { count } = await db.device.updateMany({ where: { id, ...differs }, data: { passagePhotos: enabled } });
     return count === 1;
   }
 

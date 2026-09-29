@@ -26,7 +26,7 @@ export type PassagePhotoSettings = {
   sweepIntervalMs: number;
   /**
    * The terminal's picture upload is read again this often after it was
-   * brought to the mode — someone may switch it in the terminal's web page
+   * brought to the switch — someone may switch it in the terminal's web page
    * (plan, «Настройки»: on save, on connect and hourly).
    */
   terminalRecheckMs: number;
@@ -135,7 +135,7 @@ export class PassagePhotoStorage {
     return join(this.root, passagePhotoRelativePath(key));
   }
 
-  /** The file of the key, or `null` — never taken, not kept by the mode, or removed by the retention. */
+  /** The file of the key, or `null` — never taken, photos off, or removed by the retention. */
   async find(key: PassagePhotoKey): Promise<string | null> {
     const path = this.absolutePath(key);
     try {

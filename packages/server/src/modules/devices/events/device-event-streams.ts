@@ -241,8 +241,8 @@ export class DeviceEventStreams {
     this.setState(entry, 'live', null);
     this.events.streamChanged(device.id, true);
 
-    // Pictures (step 102) are buffered only while the device's mode keeps any —
-    // asked per part, so a mode changed while the stream is open applies at
+    // Pictures (step 102) are buffered only while the device's photos are on —
+    // asked per part, so a switch changed while the stream is open applies at
     // once. The part limit is the photo's: a textual part over 64 KB is as
     // much a runaway as before, only bounded higher.
     const multipart = {
