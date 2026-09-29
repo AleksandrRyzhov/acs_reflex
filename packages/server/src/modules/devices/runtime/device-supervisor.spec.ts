@@ -7,6 +7,7 @@ import type { DeviceConnections } from '../connection/device-connections';
 import type { DevicesRepository, RuntimeDevice } from '../devices.repository';
 import type { DeviceEventStreams } from '../events/device-event-streams';
 import type { DeviceEvents } from '../events/device-events';
+import type { DevicePassagePhotos } from '../events/device-passage-photos';
 import { DeviceLanes } from './device-lanes';
 import { DeviceSupervisor } from './device-supervisor';
 
@@ -70,6 +71,8 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
     { maintain: () => undefined, shutdown: async () => true } as unknown as DeviceEvents,
     // The streams have their own tests (device-event-streams.e2e.spec.ts).
     { maintain: () => undefined, shutdown: async () => true } as unknown as DeviceEventStreams,
+    // Passage photos too (device-passage-photos.e2e.spec.ts).
+    { maintain: () => undefined, shutdown: async () => true } as unknown as DevicePassagePhotos,
     options.tickMs ?? 1_000,
     options.deadlineMs ?? 8_000,
   );

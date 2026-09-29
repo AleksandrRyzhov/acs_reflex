@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
+import type { DeviceDirection, DeviceIdentity, DeviceScheme, PassagePhotoMode } from '@reflex/shared';
 import type { Device, DeviceCapabilities } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -170,6 +170,15 @@ export class DevicesRepository {
   /** `true` — flag changed; a repeated click writes nothing. */
   async setEnabled(db: PrismaLike, id: string, enabled: boolean): Promise<boolean> {
     const { count } = await db.device.updateMany({ where: { id, enabled: !enabled }, data: { enabled } });
+    return count === 1;
+  }
+
+  /** `true` — the mode changed; the same mode again writes nothing. */
+  async setPassagePhotosMode(db: PrismaLike, id: string, mode: PassagePhotoMode): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, passagePhotosMode: { not: mode } },
+      data: { passagePhotosMode: mode },
+    });
     return count === 1;
   }
 

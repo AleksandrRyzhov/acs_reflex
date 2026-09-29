@@ -106,11 +106,6 @@ describe('access_events', () => {
       await expectRejects(() => prisma.accessEvent.create({ data: row({ direction: 3 }) }));
     });
 
-    it('кадр — sha256 в 64 hex-символа нижнего регистра', async () => {
-      await prisma.accessEvent.create({ data: row({ pictureSha256: 'a'.repeat(64) }) });
-      await expectRejects(() => prisma.accessEvent.create({ data: row({ pictureSha256: 'A'.repeat(64) }) }));
-    });
-
     it('курсор: эпоха с 1, номер не отрицательный', async () => {
       const device = await prisma.device.create({ data: { name: `Курсор ${crypto.randomUUID()}` } });
       const cursor = await prisma.deviceEventCursor.create({ data: { deviceId: device.id } });

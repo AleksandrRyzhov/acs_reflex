@@ -21,6 +21,19 @@ export const DEVICE_DIRECTIONS = ['in', 'out'] as const;
 export type DeviceDirection = (typeof DEVICE_DIRECTIONS)[number];
 
 /**
+ * Кадры проходов (шаг 102, ADR-0017): `none` — не сохранять, `denied` — только
+ * отказы (по умолчанию), `all` — все. Хранятся `PASSAGE_PHOTOS_RETENTION_DAYS`.
+ */
+export const PASSAGE_PHOTO_MODES = ['none', 'denied', 'all'] as const;
+export type PassagePhotoMode = (typeof PASSAGE_PHOTO_MODES)[number];
+
+export const setPassagePhotosModeSchema = z.object({
+  mode: z.enum(PASSAGE_PHOTO_MODES),
+});
+
+export type SetPassagePhotosModeDto = z.infer<typeof setPassagePhotosModeSchema>;
+
+/**
  * Принятие устройства: `new` → `adopted` (шаг 116); `replaced` — карантин:
  * по адресу принятого устройства ответил другой терминал (шаг 94).
  */
@@ -87,6 +100,7 @@ export interface DeviceItem {
   /** Сам пароль наружу не выходит никогда. */
   hasPassword: boolean;
   direction: DeviceDirection | null;
+  passagePhotosMode: PassagePhotoMode;
   /** Выключено — связь не держим (обслуживание); терминал при этом продолжает пускать. */
   enabled: boolean;
   adoptionState: DeviceAdoptionState;

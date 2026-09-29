@@ -31,7 +31,7 @@
 | В14 | `Door/param` | Полный PUT того же объекта — ок; **частичный PUT меняет только переданное поле**, остальное не сбрасывает. `superPassword` приходит в GET и должен уходить обратно без изменений | [settings.log.md](settings.log.md) |
 | В15 | Смена IP | не проверено (см. «Что не сделано») | |
 | В16 | `CaptureFaceData` | **Синхронный** `POST` (XML `dataType=binary`): держит соединение, пока лицо не снято (11 с в опыте), окно ~15 с, затем 400 `captureTimeout`. Ответ — `multipart/form-data; boundary=MIME_boundary`: XML `captureProgress=100` + `FaceData.jpg` (**352×432, ~11 КБ**) | [capture-face.log.md](capture-face.log.md) |
-| В17 | Кадры проходов | `AcsCfg.saveCapPic=true` принимается, у проходов лицом `picturesNumber=1`, но **`pictureURL` не появляется ни в выборке с `picEnable`, ни в потоке**. Кандидат — `saveVerificationPic` (не проверен). Журнал кольцевой (`EventStorageCfg.mode=cycle`) | [stream-alert.log.md](stream-alert.log.md) |
+| В17 | Кадры проходов | **Шаг 102:** `pictureURL` в журнале нет (ни с `saveCapPic`, ни с `picEnable`). Кадр отдаётся **только в потоке** при `uploadVerificationPic=true` («Выгрузить снятое изображение при аутентификации»): часть `name="Picture"`, `image/jpeg`, ~30–35 КБ — сразу после своего события; при переподключении досылается вместе с событием. Кадр — при распознавании лица, у проходов картой его нет. Отказ в потоке не проверен (в журнале у 5/0x68 `picturesNumber=1`). Журнал кольцевой (`EventStorageCfg.mode=cycle`) | [stream-pictures.log.md](stream-pictures.log.md), [stream-alert.log.md](stream-alert.log.md) |
 
 ## Коды ответов, которые встретились
 
@@ -53,5 +53,6 @@
   агента отнесла к необратимому удалению (на терминале трое живых людей). Команда готова:
   `isapi-recon.ts wipe --face <jpeg>`.
 - **Смена IP (В15)** — заблокирована той же системой. Команда: `isapi-recon.ts network --new-ip <свободный адрес>`.
-- **В17** — нужен ещё один проход с `saveVerificationPic=true`.
+- **В17** — закрыт на шаге 102 ([stream-pictures.log.md](stream-pictures.log.md)); не проверено только, что
+  кадр отказа приходит в потоке (шаг 129).
 - **Блокировка IP после неверного пароля** — сознательно не проверялась (неверный пароль не отправлялся).

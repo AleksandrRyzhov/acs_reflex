@@ -13,8 +13,9 @@
  * - read-only answers come from the step 85 samples, with the same lying
  *   `Content-Type`; unknown resources are 404 `notSupport`.
  *
- * State: the clock (`System/time` read and write, step 97) and the event log
- * (`AcsEvent` search, step 100). No people, cards, faces or templates yet: the
+ * State: the clock (`System/time` read and write, step 97), the event log
+ * (`AcsEvent` search, step 100) with its stream (step 101) and `AcsCfg` with
+ * the pictures it sends after events (step 102). No people, cards, faces or templates yet: the
  * steps that need them register their own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
@@ -262,8 +263,13 @@ export type FakeAcsEvent = {
   cardReaderNo?: number;
 };
 
-/** What a test adds: the serial number is the log's next one; the time — the terminal's clock by default. */
-export type FakeAcsEventInput = Omit<FakeAcsEvent, 'serialNo' | 'time'> & { time?: Date };
+/**
+ * What a test adds: the serial number is the log's next one; the time — the
+ * terminal's clock by default. `picture` — the terminal took one (a face at
+ * the camera): sent in the stream after the event while `AcsCfg.uploadVerificationPic`
+ * is on (recon `stream-pictures.log.md`); never in the log search.
+ */
+export type FakeAcsEventInput = Omit<FakeAcsEvent, 'serialNo' | 'time'> & { time?: Date; picture?: Uint8Array };
 
 /** `AcsEvent` pages are at most this long, whatever `maxResults` asks (recon В4). */
 export const FAKE_ACS_EVENT_PAGE_LIMIT = 30;
@@ -357,6 +363,8 @@ export class FakeIsapiDevice {
   private readonly subscribers = new Set<Subscriber>();
   private readonly streamHeartbeatMs: number | undefined;
   private streamsSilent = false;
+  /** `AcsCfg` from the sample: every picture field off, as the terminal came (recon `acs/acsCfg.json`). */
+  private acsCfg = (JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> }).AcsCfg;
 
   constructor(options: FakeIsapiDeviceOptions = {}) {
     this.credentials = options.credentials ?? DEFAULT_CREDENTIALS;
@@ -390,6 +398,8 @@ export class FakeIsapiDevice {
     });
     this.route('PUT', '/ISAPI/System/time', (request) => this.setTime(request.text()));
     this.route('POST', '/ISAPI/AccessControl/AcsEvent', (request) => this.searchEvents(request));
+    this.route('GET', '/ISAPI/AccessControl/AcsCfg', () => jsonResponse(JSON.stringify({ AcsCfg: this.acsCfg }, null, 2)));
+    this.route('PUT', '/ISAPI/AccessControl/AcsCfg', (request) => this.putAcsConfig(request));
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
 
     this.server = Bun.serve({
@@ -456,13 +466,27 @@ export class FakeIsapiDevice {
    * by `hideEvents`: the terminal sends first and writes its log after.
    */
   addEvents(...events: FakeAcsEventInput[]): number[] {
-    return events.map((event) => {
+    return events.map(({ picture, ...event }) => {
       const serialNo = this.nextSerialNo++;
       const logged: FakeAcsEvent = { ...event, serialNo, time: event.time ?? new Date(Date.now() + this.clockState.skewMs) };
       this.eventLog.push(logged);
-      this.broadcast(this.streamPart('AccessControllerEvent', this.eventAlert(logged)));
+      const upload = picture !== undefined && this.acsCfg.uploadVerificationPic === true;
+      // One write, as the terminal sends them: the picture right after its event.
+      const parts = [this.streamPart('AccessControllerEvent', this.eventAlert(logged, upload))];
+      if (upload) parts.push(this.picturePart(picture));
+      this.broadcast(concatBytes(parts));
       return serialNo;
     });
+  }
+
+  /** `AcsCfg` as the terminal holds it now — what the server wrote. */
+  get acsConfig(): Readonly<Record<string, unknown>> {
+    return this.acsCfg;
+  }
+
+  /** Changes `AcsCfg` — as someone in the terminal's web page would. */
+  setAcsConfig(fields: Record<string, unknown>): void {
+    this.acsCfg = { ...this.acsCfg, ...fields };
   }
 
   /** Open `subscribeEvent` streams. */
@@ -621,9 +645,12 @@ export class FakeIsapiDevice {
     };
   }
 
-  private eventAlert(event: FakeAcsEvent): Record<string, unknown> {
+  /** `dateTime` is the event's own time, also for re-sent events (recon `stream/alert-part-*`). */
+  private eventAlert(event: FakeAcsEvent, picture: boolean): Record<string, unknown> {
+    const offset = parseDeviceTimeZone(this.clockState.timeZone)?.offsetMinutes ?? 0;
     return {
       ...this.alert('AccessControllerEvent'),
+      dateTime: formatIsapiDateTime(event.time, offset),
       AccessControllerEvent: {
         deviceName: 'Access Controller',
         majorEventType: event.major,
@@ -632,8 +659,36 @@ export class FakeIsapiDevice {
         serialNo: event.serialNo,
         currentEvent: true,
         frontSerialNo: event.serialNo - 1,
+        ...(picture && { picturesNumber: 1 }),
       },
     };
+  }
+
+  /** The picture part as the terminal writes it (recon `stream-pictures.log.md`). */
+  private picturePart(jpeg: Uint8Array): Uint8Array {
+    const headers = [
+      'Content-Disposition: form-data; name="Picture"; filename="Picture.jpg"',
+      'Content-Type: image/jpeg',
+      `Content-Length: ${jpeg.length}`,
+      'Content-ID: pictureImage',
+    ];
+    const encoder = new TextEncoder();
+    return concatBytes([encoder.encode(`--${STREAM_BOUNDARY}\r\n${headers.join('\r\n')}\r\n\r\n`), jpeg, encoder.encode('\r\n')]);
+  }
+
+  /**
+   * `PUT /ISAPI/AccessControl/AcsCfg`: the whole object back (recon wrote it
+   * so, `stream/acsCfg-saveCapPic-put.json`); the fields given replace the held ones.
+   */
+  private putAcsConfig(request: FakeIsapiRequest): Response {
+    try {
+      const body = request.json<{ AcsCfg?: unknown }>();
+      if (typeof body.AcsCfg !== 'object' || body.AcsCfg === null || Array.isArray(body.AcsCfg)) throw new Error('no AcsCfg');
+      this.acsCfg = { ...this.acsCfg, ...(body.AcsCfg as Record<string, unknown>) };
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
   }
 
   /** A JSON part; events carry `Content-Disposition` with the event type, heartbeats do not (recon). */
@@ -882,4 +937,14 @@ export class FakeIsapiDevice {
 
 export function startFakeIsapiDevice(options: FakeIsapiDeviceOptions = {}): FakeIsapiDevice {
   return new FakeIsapiDevice(options);
+}
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }

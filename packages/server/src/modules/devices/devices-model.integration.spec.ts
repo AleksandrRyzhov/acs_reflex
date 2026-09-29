@@ -83,6 +83,12 @@ describe('Устройство: подключение и секреты — п�
     await prisma.device.create({ data: { name: 'Вход', direction: 'in' } });
   });
 
+  it('режим кадров проходов — none, denied, all; по умолчанию denied', async () => {
+    await expectRejects(() => prisma.device.create({ data: { name: 'Проходная', passagePhotosMode: 'faces' } }));
+    const device = await prisma.device.create({ data: { name: 'Кадры' } });
+    expect(device.passagePhotosMode).toBe('denied');
+  });
+
   it('пароль хранится шифром целиком: половина колонок шифра не записывается', async () => {
     const device = await prisma.device.create({ data: { name: 'Проходная' } });
     const { passwordKeyId: _, ...withoutKeyId } = passwordColumns(device.id);

@@ -153,10 +153,19 @@ function resolveTime(
 }
 
 function readDeviceTime(raw: Record<string, unknown>, deviceOffsetMinutes: number | null): Date | null {
-  if (typeof raw.time !== 'string') return null;
+  return deviceTimeOf(raw.time, raw.timeDiff, deviceOffsetMinutes);
+}
+
+/**
+ * The instant of a device time string — shared with the event stream (step
+ * 102): a passage photo is filed under the time the log search reads for the
+ * same event, so both must read it the same way. `null` — unreadable, or a
+ * wall clock while the device's offset is unknown.
+ */
+export function deviceTimeOf(time: unknown, timeDiff: unknown, deviceOffsetMinutes: number | null): Date | null {
+  if (typeof time !== 'string') return null;
   // `timeDiff` accompanies a `Z` time on some firmware (ISAPI spec 4.2.4).
-  const timeDiff = typeof raw.timeDiff === 'string' ? raw.timeDiff : undefined;
-  const parsed = parseIsapiDateTime(raw.time, timeDiff);
+  const parsed = parseIsapiDateTime(time, typeof timeDiff === 'string' ? timeDiff : undefined);
   if (parsed === null) return null;
   if (parsed.kind === 'absolute') return parsed.instant;
   // A bare wall clock is the DEVICE's zone, never the server's (isapi/time.ts).

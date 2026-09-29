@@ -8,6 +8,7 @@ import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
 import { DeviceEventStreams } from '../events/device-event-streams';
 import { DeviceEvents } from '../events/device-events';
+import { DevicePassagePhotos } from '../events/device-passage-photos';
 import { DeviceLanes } from './device-lanes';
 import { DEVICE_SHUTDOWN_DEADLINE_MS, DEVICE_SUPERVISOR_TICK_MS } from './device-runtime.constants';
 
@@ -23,8 +24,8 @@ export type SupervisorTick =
  * device, the connection state machine (DeviceConnections: connect, backoff,
  * liveness), with the clock checks of step 97 inside it (DeviceClocks); step
  * 100 — event ingestion of the online adopted devices (DeviceEvents); step
- * 101 — their event streams (DeviceEventStreams). Reconciles come with the
- * steps that own them.
+ * 101 — their event streams (DeviceEventStreams); step 102 — passage photos
+ * (DevicePassagePhotos). Reconciles come with the steps that own them.
  *
  * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
  * «Устройства», п. 9); tests call `runOnce()`, like `poke()`/`maintain()` of
@@ -57,6 +58,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly connections: DeviceConnections,
     private readonly events: DeviceEvents,
     private readonly streams: DeviceEventStreams,
+    private readonly photos: DevicePassagePhotos,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
     @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
   ) {}
@@ -80,7 +82,16 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     const eventsDrained = this.events.shutdown(this.shutdownDeadlineMs);
     // The streams go past the lanes: cut here, or they would never end.
     const streamsDrained = this.streams.shutdown(this.shutdownDeadlineMs);
-    const drained = await Promise.all([lanesDrained, ticksDrained, connectionsDrained, eventsDrained, streamsDrained]);
+    // The terminal's picture setting ends with the lanes' abort; a sweep finishes its folder.
+    const photosDrained = this.photos.shutdown(this.shutdownDeadlineMs);
+    const drained = await Promise.all([
+      lanesDrained,
+      ticksDrained,
+      connectionsDrained,
+      eventsDrained,
+      streamsDrained,
+      photosDrained,
+    ]);
     if (drained.includes(false)) {
       this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);
     }
@@ -105,6 +116,9 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // After the connections: a device that came online in an earlier tick
     // gets its reset probe and catch-up (step 100).
     this.events.maintain(devices);
+    // Before the streams: a picture in a stream is kept by the mode noted
+    // here; the terminal's picture upload follows the mode (step 102).
+    this.photos.maintain(devices);
     // After the events: a signal finds the device's ingestion entry (step 101).
     this.streams.maintain(devices);
     return { kind: 'ran', deviceIds };

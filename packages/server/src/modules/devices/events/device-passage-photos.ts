@@ -1,0 +1,324 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { describeAccessEvent, formatErrorMessage, type ErrorCode, type PassagePhotoMode } from '@reflex/shared';
+import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { addressOf, DeviceClients } from '../connection/device-clients';
+import { DeviceConnections } from '../connection/device-connections';
+import { toDeviceException } from '../connection/device-errors';
+import type { RuntimeDevice } from '../devices.repository';
+import type { IsapiClient } from '../isapi/isapi-client';
+import { IsapiError } from '../isapi/isapi-errors';
+import { DeviceClocks } from '../runtime/device-clocks';
+import { DeviceLanes } from '../runtime/device-lanes';
+import { fetchable } from './device-events';
+import { deviceTimeOf } from './normalize-acs-event';
+import {
+  PASSAGE_PHOTO_SETTINGS,
+  PassagePhotoStorage,
+  type PassagePhotoSaveOutcome,
+  type PassagePhotoSettings,
+} from './passage-photo-storage';
+
+export const ACS_CFG_PATH = '/ISAPI/AccessControl/AcsCfg?format=json';
+
+/**
+ * Is the photo of this event kept under the device's mode? `denied` — the
+ * catalog's refusals only (step 99): a stranger or a refused card is what
+ * the photo is for; `all` — every event the terminal took a picture of.
+ */
+export function keepsPassagePhoto(mode: PassagePhotoMode, major: number, minor: number): boolean {
+  if (mode === 'none') return false;
+  if (mode === 'all') return true;
+  return describeAccessEvent(major, minor).category === 'denied';
+}
+
+/**
+ * The terminal's `AcsCfg` brought to the mode (recon `stream-pictures.log.md`):
+ * - `uploadVerificationPic` («Выгрузить снятое изображение при аутентификации»)
+ *   makes the terminal send the picture in the event stream — the only way it
+ *   gives pictures out: the log search has no `pictureURL` (recon В17);
+ * - `saveVerificationPic` («Сохранить снятое изображение…») keeps it on the
+ *   terminal. Both were on when the terminal re-sent the pictures of events
+ *   missed while the stream was closed; which of the two that needs was not
+ *   separated, so they go together.
+ * `none` turns both off: the photo is taken nowhere. Other picture fields
+ * (`saveCapPic`, `uploadCapPic` — the «linkage» snapshot) are not ours.
+ *
+ * - `same`        — nothing to write;
+ * - `update`      — the whole object back with the two fields changed (plan,
+ *                   «Настройки»: read, compare, write the full object);
+ * - `unsupported` — no `uploadVerificationPic` in the answer: this firmware
+ *                   cannot send pictures in the stream.
+ */
+export function acsCfgUpdate(
+  body: unknown,
+  mode: PassagePhotoMode,
+): { kind: 'same' } | { kind: 'update'; body: string } | { kind: 'unsupported' } {
+  const cfg = isRecord(body) && isRecord(body.AcsCfg) ? body.AcsCfg : null;
+  if (cfg === null || typeof cfg.uploadVerificationPic !== 'boolean') return { kind: 'unsupported' };
+  const wanted = mode !== 'none';
+  const hasSave = typeof cfg.saveVerificationPic === 'boolean';
+  if (cfg.uploadVerificationPic === wanted && (!hasSave || cfg.saveVerificationPic === wanted)) return { kind: 'same' };
+  const next = { ...cfg, uploadVerificationPic: wanted, ...(hasSave && { saveVerificationPic: wanted }) };
+  return { kind: 'update', body: JSON.stringify({ AcsCfg: next }) };
+}
+
+/** An event of the stream, as the picture after it needs it. */
+export type StreamEvent = { serialNo: bigint | null; major: number | null; minor: number | null; time: string | null };
+
+/** Why a picture was not written, besides the storage's own reasons. */
+export type PassagePhotoOutcome = PassagePhotoSaveOutcome | 'notKept' | 'noEvent' | 'noTime' | 'failed';
+
+type StatusError = { code: ErrorCode; params: Record<string, string> };
+
+type Entry = {
+  /** Mode of the device as of the last tick: the stream asks it per picture. */
+  mode: PassagePhotoMode;
+  /** `onlineSince:mode` the terminal's setting was last brought to (or tried). */
+  target: string | null;
+  nextAt: number;
+  running: Promise<void> | null;
+  error: StatusError | null;
+  /** A failure streak is logged once. */
+  failing: boolean;
+};
+
+/** What the passage photos know about a device, in memory — for health (step 125). */
+export type DevicePassagePhotosStatus = {
+  mode: PassagePhotoMode;
+  error: { code: ErrorCode; message: string } | null;
+};
+
+/**
+ * Passage photos (step 102; stage2 plan, «Кадры проходов»; ADR-0017).
+ *
+ * - The terminal's picture upload follows the device's mode: on each
+ *   connection, when the mode changes, and hourly — read `AcsCfg`, write the
+ *   whole object only when it differs. Only adopted devices, as for events:
+ *   the photos are of passages we read.
+ * - The pictures come in the event stream, each right after its event
+ *   (DeviceEventStreams → `accept`); what the mode keeps goes to
+ *   PassagePhotoStorage, filed by the event's number and device time.
+ * - Days older than `PASSAGE_PHOTOS_RETENTION_DAYS` are swept hourly.
+ *
+ * Every exchange goes through the device's lane at the `settings` priority
+ * and outside a transaction (CLAUDE.md, «Устройства», п. 2, 4). No database:
+ * the mode comes with the runtime devices of the tick.
+ */
+@Injectable()
+export class DevicePassagePhotos {
+  private readonly logger = new Logger(DevicePassagePhotos.name);
+  private readonly entries = new Map<string, Entry>();
+  private readonly work = new BackgroundWork();
+  private sweeping: Promise<void> | null = null;
+  private nextSweepAt = 0;
+  private sweepFailing = false;
+  private saveFailing = false;
+
+  constructor(
+    private readonly storage: PassagePhotoStorage,
+    private readonly clocks: DeviceClocks,
+    private readonly connections: DeviceConnections,
+    private readonly clients: DeviceClients,
+    private readonly lanes: DeviceLanes,
+    @Inject(PASSAGE_PHOTO_SETTINGS) private readonly settings: PassagePhotoSettings,
+  ) {}
+
+  /** Largest picture part the stream buffers. */
+  get maxPhotoBytes(): number {
+    return this.settings.maxPhotoBytes;
+  }
+
+  /**
+   * One supervisor tick: notes each device's mode, brings the terminals'
+   * setting to it where due, sweeps old days when due. Returns at once.
+   */
+  maintain(devices: readonly RuntimeDevice[], now: number = Date.now()): void {
+    const ids = new Set(devices.map((device) => device.id));
+    for (const id of this.entries.keys()) if (!ids.has(id)) this.entries.delete(id);
+
+    for (const device of devices) {
+      const entry = this.entryOf(device);
+      // CHECK devices_passage_photos_mode keeps the column to the three modes.
+      entry.mode = device.passagePhotosMode as PassagePhotoMode;
+      const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;
+      if (onlineSince === null) {
+        // Brought to the mode again on the next connection.
+        entry.target = null;
+        continue;
+      }
+      const target = `${onlineSince}:${entry.mode}`;
+      if (entry.target !== target) {
+        entry.target = target;
+        entry.nextAt = 0;
+      }
+      if (entry.running || now < entry.nextAt) continue;
+      this.start(entry, () => this.bringTerminal(device, entry, entry.mode));
+    }
+
+    if (!this.sweeping && now >= this.nextSweepAt) this.sweep(now);
+  }
+
+  /** Is a picture of this device buffered from its stream at all (the mode is not `none`)? */
+  keepsPictures(deviceId: string): boolean {
+    const mode = this.entries.get(deviceId)?.mode;
+    return mode !== undefined && mode !== 'none';
+  }
+
+  /**
+   * A picture from the stream, with the event it followed. Kept when the
+   * device's mode keeps that event; filed by the device's own time of the
+   * event, read the way the log search reads it (`deviceTimeOf`). Disk
+   * errors are logged, not thrown: the stream must go on.
+   */
+  async accept(deviceId: string, event: StreamEvent, jpeg: Uint8Array): Promise<PassagePhotoOutcome> {
+    const mode = this.entries.get(deviceId)?.mode ?? 'none';
+    if (event.serialNo === null || event.major === null || event.minor === null) return 'noEvent';
+    if (!keepsPassagePhoto(mode, event.major, event.minor)) return 'notKept';
+    const deviceTime = deviceTimeOf(event.time, undefined, this.clocks.utcOffsetOf(deviceId));
+    if (deviceTime === null) return 'noTime';
+    try {
+      const outcome = await this.storage.save({ deviceId, serialNo: event.serialNo, deviceTime }, jpeg);
+      if (this.saveFailing) this.logger.log('Passage photos are written again');
+      this.saveFailing = false;
+      return outcome;
+    } catch (error) {
+      if (!this.saveFailing) this.logger.error('Passage photo not written', error instanceof Error ? error.stack : String(error));
+      this.saveFailing = true;
+      return 'failed';
+    }
+  }
+
+  statusOf(deviceId: string): DevicePassagePhotosStatus | null {
+    const entry = this.entries.get(deviceId);
+    if (!entry) return null;
+    return {
+      mode: entry.mode,
+      error: entry.error === null ? null : { code: entry.error.code, message: formatErrorMessage(entry.error.code, entry.error.params) },
+    };
+  }
+
+  /** Terminal settings in flight and a sweep (tests). */
+  async whenIdle(): Promise<void> {
+    for (;;) {
+      const waits = [...this.entries.values()].flatMap((entry) => (entry.running ? [entry.running] : []));
+      if (this.sweeping) waits.push(this.sweeping);
+      if (waits.length === 0) return;
+      await Promise.allSettled(waits);
+    }
+  }
+
+  /** Waits for the work in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
+  shutdown(deadlineMs: number): Promise<boolean> {
+    return this.work.stop({ deadlineMs });
+  }
+
+  private start(entry: Entry, job: () => Promise<void>): void {
+    const started = this.work.run(async () => {
+      try {
+        await job();
+      } catch (error) {
+        // Not the device (handled in bringTerminal): the database, recording a refused password.
+        this.logger.error('Passage photos: terminal setting failed', error instanceof Error ? error.stack : String(error));
+        entry.nextAt = Date.now() + this.settings.terminalRetryMs;
+      }
+    });
+    if (!started) return;
+    const running = started.finally(() => {
+      if (entry.running === running) entry.running = null;
+    });
+    entry.running = running;
+  }
+
+  private async bringTerminal(device: RuntimeDevice, entry: Entry, mode: PassagePhotoMode): Promise<void> {
+    let client: IsapiClient;
+    try {
+      client = this.clients.clientOf(device);
+    } catch {
+      // Password under another PIN_MASTER_KEY: DeviceConnections reports it.
+      return;
+    }
+    const lane = this.lanes.laneOf(device.id);
+    try {
+      const current = await lane.run('settings', ({ signal }) => client.request({ method: 'GET', path: ACS_CFG_PATH, signal }));
+      const update = acsCfgUpdate(current.json(), mode);
+      if (update.kind === 'unsupported') {
+        // Asked again only on the next connection or mode change.
+        entry.nextAt = Number.POSITIVE_INFINITY;
+        this.fail(device, entry, { code: 'device.notSupported', params: { name: device.name, deviceId: device.id } });
+        return;
+      }
+      if (update.kind === 'update') {
+        await lane.run('settings', ({ signal }) =>
+          client.request({ method: 'PUT', path: ACS_CFG_PATH, body: update.body, contentType: 'application/json', signal }),
+        );
+        this.logger.log(`Device ${device.id}: terminal picture upload ${mode === 'none' ? 'off' : 'on'} (mode ${mode})`);
+      }
+      entry.nextAt = Date.now() + this.settings.terminalRecheckMs;
+      if (entry.failing) this.logger.log(`Device ${device.id}: terminal picture setting recovered`);
+      entry.failing = false;
+      entry.error = null;
+    } catch (error) {
+      if (!(error instanceof IsapiError)) throw error;
+      // Shutdown cut the request: nothing is known.
+      if (error.kind === 'aborted' && this.work.isStopped) return;
+      if (error.kind === 'authFailed') {
+        // One refusal stops every client of the device; whoever got it records it (ADR-0012).
+        await this.connections.recordAuthFailure(device);
+        return;
+      }
+      entry.nextAt = Date.now() + this.settings.terminalRetryMs;
+      const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });
+      this.fail(device, entry, { code: reason.code, params: stringParams(reason.params) });
+    }
+  }
+
+  private fail(device: RuntimeDevice, entry: Entry, error: StatusError): void {
+    entry.error = error;
+    if (!entry.failing) this.logger.warn(`Device ${device.id}: terminal picture setting not applied (${error.code})`);
+    entry.failing = true;
+  }
+
+  private sweep(now: number): void {
+    this.nextSweepAt = now + this.settings.sweepIntervalMs;
+    const started = this.work.run(async () => {
+      try {
+        const removed = await this.storage.sweep(now);
+        if (removed > 0) this.logger.log(`Passage photos: ${removed} day(s) past the retention removed`);
+        this.sweepFailing = false;
+      } catch (error) {
+        if (!this.sweepFailing) this.logger.error('Passage photos sweep failed', error instanceof Error ? error.stack : String(error));
+        this.sweepFailing = true;
+      }
+    });
+    if (!started) return;
+    this.sweeping = started.finally(() => {
+      this.sweeping = null;
+    });
+  }
+
+  private entryOf(device: RuntimeDevice): Entry {
+    let entry = this.entries.get(device.id);
+    if (!entry) {
+      entry = {
+        mode: device.passagePhotosMode as PassagePhotoMode,
+        target: null,
+        nextAt: 0,
+        running: null,
+        error: null,
+        failing: false,
+      };
+      this.entries.set(device.id, entry);
+    }
+    return entry;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringParams(params: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params ?? {})) out[key] = String(value);
+  return out;
+}

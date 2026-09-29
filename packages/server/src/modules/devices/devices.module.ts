@@ -46,6 +46,15 @@ import {
   DEVICE_EVENT_STREAM_SETTINGS,
   DeviceEventStreams,
 } from './events/device-event-streams';
+import { AccessEventPhotosController } from './events/access-event-photos.controller';
+import { DevicePassagePhotos } from './events/device-passage-photos';
+import {
+  DEFAULT_PASSAGE_PHOTO_SETTINGS,
+  FREE_DISK_SPACE,
+  PASSAGE_PHOTO_SETTINGS,
+  PassagePhotoStorage,
+  SYSTEM_FREE_DISK_SPACE,
+} from './events/passage-photo-storage';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
@@ -76,13 +85,18 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // Поток событий (шаг 101): DeviceEventStreams — подписка subscribeEvent как
 // сигнал для DeviceEvents и признак «на связи» для DeviceConnections;
 // DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
+// Кадры проходов (шаг 102): DevicePassagePhotos — выгрузка кадров на терминале
+// по режиму устройства и приём кадров из потока, PassagePhotoStorage — файлы
+// по дням и срок хранения, AccessEventPhotosController — отдача кадра;
+// PASSAGE_PHOTO_SETTINGS — лимиты и интервалы, FREE_DISK_SPACE — свободное
+// место (тесты «заполняют диск» подменой).
 // PersonasRepository — провайдером здесь, а не импортом PersonasModule:
 // тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
 // бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
 // не делит.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
-  controllers: [DevicesController],
+  controllers: [DevicesController, AccessEventPhotosController],
   providers: [
     DevicesRepository,
     DevicesService,
@@ -101,6 +115,10 @@ import { DeviceSemaphores } from './runtime/semaphore';
     { provide: DEVICE_EVENT_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_SETTINGS },
     DeviceEventStreams,
     { provide: DEVICE_EVENT_STREAM_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_STREAM_SETTINGS },
+    DevicePassagePhotos,
+    PassagePhotoStorage,
+    { provide: PASSAGE_PHOTO_SETTINGS, useValue: DEFAULT_PASSAGE_PHOTO_SETTINGS },
+    { provide: FREE_DISK_SPACE, useValue: SYSTEM_FREE_DISK_SPACE },
     DeviceLanes,
     DeviceSupervisor,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },

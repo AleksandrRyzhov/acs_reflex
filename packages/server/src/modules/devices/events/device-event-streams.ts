@@ -8,9 +8,10 @@ import { toDeviceException } from '../connection/device-errors';
 import type { RuntimeDevice } from '../devices.repository';
 import type { IsapiClient, IsapiStream } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
-import { readMultipart } from '../isapi/multipart';
+import { DEFAULT_MULTIPART_LIMITS, isTextualPart, readMultipart, type MultipartPartHead } from '../isapi/multipart';
 import { DeviceEvents, fetchable } from './device-events';
-import { parseStreamPart, subscribeEventBody, SUBSCRIBE_EVENT_PATH } from './event-stream';
+import { DevicePassagePhotos, type StreamEvent } from './device-passage-photos';
+import { isPicturePart, parseStreamPart, subscribeEventBody, SUBSCRIBE_EVENT_PATH } from './event-stream';
 
 /** DI token of the stream's intervals (plan, «Эксплуатация»: constants with DI tokens). */
 export const DEVICE_EVENT_STREAM_SETTINGS = Symbol('DEVICE_EVENT_STREAM_SETTINGS');
@@ -92,10 +93,11 @@ type Entry = {
 /**
  * The event stream of each adopted online device, as a SIGNAL (step 101;
  * stage2 plan, «События устройств»; ADR-0011, п. 8; ADR-0016): `subscribeEvent`
- * with a 10 s heartbeat. What it carries is never stored — an event in it
- * makes DeviceEvents search the log by cursor, the one writer of
- * `access_events`; its heartbeats tell DeviceConnections that the terminal is
- * on the line.
+ * with a 10 s heartbeat. No event row comes from it — an event in it makes
+ * DeviceEvents search the log by cursor, the one writer of `access_events`;
+ * its heartbeats tell DeviceConnections that the terminal is on the line. The
+ * pictures after the events go to DevicePassagePhotos (step 102): the
+ * terminal gives them out nowhere else.
  *
  * - One stream per device, past the device's lane (plan, DeviceLane: "поток
  *   тревог идёт мимо очереди"): it would hold the lane's one slot forever.
@@ -118,6 +120,7 @@ export class DeviceEventStreams {
     private readonly clients: DeviceClients,
     private readonly connections: DeviceConnections,
     private readonly events: DeviceEvents,
+    private readonly photos: DevicePassagePhotos,
     @Inject(DEVICE_EVENT_STREAM_SETTINGS) private readonly settings: DeviceEventStreamSettings,
   ) {}
 
@@ -238,12 +241,27 @@ export class DeviceEventStreams {
     this.setState(entry, 'live', null);
     this.events.streamChanged(device.id, true);
 
+    // Pictures (step 102) are buffered only while the device's mode keeps any —
+    // asked per part, so a mode changed while the stream is open applies at
+    // once. The part limit is the photo's: a textual part over 64 KB is as
+    // much a runaway as before, only bounded higher.
+    const multipart = {
+      boundary: opened.boundary,
+      keep: (head: MultipartPartHead) =>
+        isTextualPart(head) || (isPicturePart(head) && this.photos.keepsPictures(device.id)),
+      limits: { maxPartBytes: Math.max(DEFAULT_MULTIPART_LIMITS.maxPartBytes, this.photos.maxPhotoBytes) },
+    };
+    // A picture belongs to the event right before it (recon: `Content-ID:
+    // pictureImage` follows the event's JSON part).
+    let lastEvent: StreamEvent | null = null;
     let failure: unknown = null;
     try {
-      for await (const part of readMultipart(this.watched(opened.chunks(), stream), { boundary: opened.boundary })) {
+      for await (const part of readMultipart(this.watched(opened.chunks(), stream), multipart)) {
         this.connections.noteAlive(device.id, stream.lastDataAt);
         const message = parseStreamPart(part);
         if (message.kind === 'event') this.events.signal(device.id, message.serialNo);
+        if (message.kind === 'picture' && lastEvent !== null) await this.photos.accept(device.id, lastEvent, message.jpeg);
+        lastEvent = message.kind === 'event' ? message : null;
       }
     } catch (error) {
       failure = error;

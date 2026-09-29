@@ -15,7 +15,8 @@
  *   nonce-lifetime [--minutes N]      reuse one nonce until the terminal refuses it
  *   stream [--seconds N] [--mode alert|subscribe]   record the event stream
  *   long-stream [--minutes N]         keep alertStream open, measure gaps (В6)
- *     stream options: --save-cap-pic (turn on pass pictures, В17),
+ *     stream options: --save-cap-pic (the «linkage» snapshot — NOT the pass
+ *                     picture: that is uploadVerificationPic, step 102, ADR-0017),
  *                     --open-door-at N (remote door open N s after start)
  *
  * Write commands — ONLY on a test terminal (recon-write.ts):
@@ -636,7 +637,8 @@ async function commandStream(): Promise<void> {
   rec.log(`# stream (${mode}, ${seconds} s)`);
   const startedAt = new Date();
   if (process.argv.includes('--save-cap-pic')) {
-    // В17: make the terminal keep a picture per pass, so events get pictureURL.
+    // В17, step 85's guess: saveCapPic gives no pictureURL. Pass pictures come
+    // only in the stream with uploadVerificationPic (stream-pictures.log.md).
     const cfg = await client.request('GET', '/ISAPI/AccessControl/AcsCfg?format=json');
     const body = JSON.parse(cfg.text) as { AcsCfg: Record<string, unknown> };
     const put = await client.request('PUT', '/ISAPI/AccessControl/AcsCfg?format=json', {
