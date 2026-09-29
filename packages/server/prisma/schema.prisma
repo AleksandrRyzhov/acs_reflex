@@ -283,7 +283,7 @@ model Device {
   /// памяти: перезапуск сервера не должен тратить новую попытку — серия
   /// перезапусков заблокировала бы адрес сервера на терминале. Сбрасывают
   /// только новый пароль и «повторить» оператора (проверка связи).
-  authFailedAt DateTime? @map("auth_failed_at")
+  authFailedAt     DateTime? @map("auth_failed_at")
   /// Начало простоя, о котором уже написано в журнал «связь потеряна» (шаг 94).
   /// NULL — связь есть или простой ещё не записан. Переживает перезапуск:
   /// иначе каждый старт сервера при выключенном терминале писал бы
@@ -294,6 +294,7 @@ model Device {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   capabilities     DeviceCapabilities?
+  eventCursor      DeviceEventCursor?
   accessGroupItems AccessGroupItem[]
   events           Event[]
 
@@ -354,12 +355,37 @@ model DeviceCapabilities {
   supportsNtpTime    Boolean? @map("supports_ntp_time")
 
   /// Диапазоны полей двери, секунды: время открытия замка и тревога «дверь не закрыта».
-  doorOpenDurationMin   Int? @map("door_open_duration_min")
-  doorOpenDurationMax   Int? @map("door_open_duration_max")
-  doorAlarmTimeoutMin   Int? @map("door_alarm_timeout_min")
-  doorAlarmTimeoutMax   Int? @map("door_alarm_timeout_max")
+  doorOpenDurationMin Int? @map("door_open_duration_min")
+  doorOpenDurationMax Int? @map("door_open_duration_max")
+  doorAlarmTimeoutMin Int? @map("door_alarm_timeout_min")
+  doorAlarmTimeoutMax Int? @map("door_alarm_timeout_max")
 
   @@map("device_capabilities")
+}
+
+/// Курсор приёма событий устройства (1:1, stage2-devices.md, «События устройств»).
+/// Отдельно от devices: курсор двигается каждой страницей журнала, а UPDATE
+/// переписывает строку целиком — короткую, а не широкую строку устройства
+/// (износ SD). Нет строки — события устройства ещё не читались.
+///
+/// Двигается в той же транзакции, что и вставка страницы в access_events
+/// (шаг 100): после kill -9 курсор и события не расходятся.
+model DeviceEventCursor {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  /// Номер эпохи журнала устройства: растёт, когда журнал сброшен (serial на
+  /// устройстве меньше курсора) или терминал заменён. serial_no в access_events
+  /// в разных эпохах повторяется — дубли различает occurred_at в PK.
+  epoch        Int       @default(1)
+  /// Наибольший serialNo непрерывного префикса прочитанного (ADR-0011: выдача
+  /// AcsEvent упорядочена по времени, а не по номеру). BIGINT: у терминала
+  /// endSerialNo доходит до 3 000 000 000 — за пределы INTEGER.
+  lastSerialNo BigInt    @default(0) @map("last_serial_no")
+  /// Время последнего принятого события — для отставания приёма в health.
+  lastEventAt  DateTime? @map("last_event_at")
+
+  @@map("device_event_cursors")
 }
 
 /// Группы доступа: набор пар «устройство + расписание».
@@ -434,21 +460,21 @@ model Persona {
   /// Снаружи не принимается: пишет только последовательность.
   terminalNo Int @unique @default(autoincrement()) @map("terminal_no")
 
-  departmentId String @map("department_id") @db.Uuid
+  departmentId String     @map("department_id") @db.Uuid
   /// Restrict: у сотрудника всегда должно быть подразделение — удалить то,
   /// на которое кто-то ссылается (в том числе мягко удалённый сотрудник),
   /// нельзя, иначе запись осиротеет без возможности восстановить связь.
-  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
 
-  accessGroupId String @map("access_group_id") @db.Uuid
+  accessGroupId String      @map("access_group_id") @db.Uuid
   /// Restrict — по той же причине, что и у подразделения: у сотрудника
   /// не бывает «никакой» группы доступа, это активный набор прав прохода.
-  accessGroup AccessGroup @relation(fields: [accessGroupId], references: [id], onDelete: Restrict)
+  accessGroup   AccessGroup @relation(fields: [accessGroupId], references: [id], onDelete: Restrict)
 
-  positionId String? @map("position_id") @db.Uuid
+  positionId String?   @map("position_id") @db.Uuid
   /// SetNull — должность необязательна и удаляется свободно (как и раньше,
   /// когда сотрудников ещё не было): значение просто обнуляется.
-  position Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  position   Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
 
   phone String?
   note  String?
@@ -812,4 +838,73 @@ model ServerClockConfirmation {
   confirmedAt DateTime @map("confirmed_at")
 
   @@map("server_clock_confirmations")
+}
+
+/// Журнал проходов и событий устройств (шаг 98, ADR-0015). Не путать с events:
+/// тот отвечает «кто что изменил в системе», этот — «что было у дверей»; объём
+/// в сотни раз больше, срок и права другие.
+///
+/// Партиционирована по месяцам occurred_at ручным SQL (как events, ADR-0008);
+/// партиции ведёт EventsPartitionService. DEFAULT-партиции нет.
+///
+/// **Без FK** — ни на devices, ни на personas, ни на departments: SetNull при
+/// удалении устройства переписал бы миллионы строк, а проверка FK на каждую
+/// вставку может уронить приём событий. Ссылки «мягкие», как у event_outbox.
+///
+/// Неизменяема (как events, запрет №4): из кода — только INSERT.
+/// Вид, категория и название события не хранятся — берутся из каталога по
+/// major:minor при чтении (каталог меняется без миграций).
+model AccessEvent {
+  /// PK (device_id, serial_no, occurred_at) — он же дедупликация повторно
+  /// прочитанного (createMany с skipDuplicates). occurred_at в нём потому, что
+  /// уникальный ключ партиционированной таблицы обязан включать ключ партиций.
+  deviceId   String   @map("device_id") @db.Uuid
+  serialNo   BigInt   @map("serial_no")
+  /// UTC, как events. Время устройства, если оно правдоподобно; иначе —
+  /// received_at, а время устройства — в device_reported_at.
+  occurredAt DateTime @map("occurred_at")
+
+  /// Имя устройства на момент приёма: строка читается и после удаления устройства.
+  deviceNameSnapshot String @map("device_name_snapshot")
+
+  /// Код события ISAPI (docs/iflow/event-codes.md).
+  major Int @db.SmallInt
+  minor Int @db.SmallInt
+
+  /// Сотрудник по employeeNo (= personas.terminal_no), включая мягко удалённых.
+  /// ФИО не хранится — разрешается при чтении через PersonasRepository.
+  personaId      String? @map("persona_id") @db.Uuid
+  /// Подразделение сотрудника на момент прохода: отчёты по подразделениям
+  /// верны задним числом и не требуют JOIN personas.
+  departmentId   String? @map("department_id") @db.Uuid
+  /// employeeNo как пришёл с устройства — и когда сотрудник не найден.
+  employeeNo     String? @map("employee_no")
+  /// Имя с устройства — только если сотрудник не найден (чужой человек на терминале).
+  deviceUserName String? @map("device_user_name")
+
+  cardNo           String? @map("card_no")
+  /// Способ прохода (currentVerifyMode терминала, например `cardOrfaceOrPw`).
+  verifyMode       String? @map("verify_mode")
+  attendanceStatus String? @map("attendance_status")
+  doorNo           Int?    @map("door_no") @db.SmallInt
+  readerNo         Int?    @map("reader_no") @db.SmallInt
+  /// Из настройки устройства на момент приёма: 1 — вход, 2 — выход, NULL — не
+  /// задано (CHECK в миграции). Число, а не строка `in`/`out`: строк миллионы.
+  direction        Int?    @db.SmallInt
+
+  /// Когда сервер принял событие.
+  receivedAt       DateTime  @map("received_at")
+  /// Время устройства — только когда оно неправдоподобно и в occurred_at
+  /// записано received_at. Обычно NULL.
+  deviceReportedAt DateTime? @map("device_reported_at")
+
+  /// Кадр прохода: sha256 файла (шаг 102). Файл удаляется по сроку, строка — нет.
+  pictureSha256 String? @map("picture_sha256")
+
+  // Второй индекс — (persona_id, occurred_at DESC) WHERE persona_id IS NOT NULL —
+  // частичный, он только в миграции: Prisma частичные индексы не описывает
+  // (так же, как devices_serial_number_key).
+  @@id([deviceId, serialNo, occurredAt])
+  @@index([occurredAt(sort: Desc)])
+  @@map("access_events")
 }

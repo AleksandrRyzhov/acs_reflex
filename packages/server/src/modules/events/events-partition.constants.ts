@@ -21,3 +21,10 @@ export const EVENTS_PARTITION_LOOKAHEAD_MONTHS = 2;
 
 /** Токен DI срока хранения партиций в днях — тест подменяет его вместо чтения EVENTS_RETENTION_DAYS из окружения. */
 export const EVENTS_RETENTION_DAYS = 'EVENTS_RETENTION_DAYS';
+
+/**
+ * Токен DI срока хранения партиций `access_events` в днях; 0 — бессрочно
+ * (требование Т10, ADR-0015). Отдельный от EVENTS_RETENTION_DAYS: журнал
+ * аудита и журнал проходов хранятся по разным правилам.
+ */
+export const ACCESS_EVENTS_RETENTION_DAYS = 'ACCESS_EVENTS_RETENTION_DAYS';

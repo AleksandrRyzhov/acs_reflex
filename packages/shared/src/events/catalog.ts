@@ -510,6 +510,15 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Удалено партиций журнала событий: {count}',
   },
+  // Шаг 98: пишется, только если задан ACCESS_EVENTS_RETENTION_DAYS > 0 — по
+  // умолчанию журнал проходов бессрочный (требование Т10). accessEvents.view:
+  // удалены проходы, их и касается.
+  'system.accessEventsRotated': {
+    group: 'system',
+    title: 'Ротация журнала проходов',
+    requiredPermission: 'accessEvents.view',
+    template: 'Удалено партиций журнала проходов: {count}',
+  },
   // Шаг 97: после него сервер выставляет время терминалам. devices.view, а не
   // users.view: это видят те же операторы, что и баннер «время не подтверждено».
   'system.clockConfirmed': {

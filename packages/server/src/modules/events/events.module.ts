@@ -4,6 +4,7 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import {
+  ACCESS_EVENTS_RETENTION_DAYS,
   DEFAULT_EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS,
   EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS,
   EVENTS_RETENTION_DAYS,
@@ -31,6 +32,11 @@ import { JournalService } from './journal.service';
     {
       provide: EVENTS_RETENTION_DAYS,
       useFactory: (config: AppConfigService) => config.eventsRetentionDays,
+      inject: [AppConfigService],
+    },
+    {
+      provide: ACCESS_EVENTS_RETENTION_DAYS,
+      useFactory: (config: AppConfigService) => config.accessEventsRetentionDays,
       inject: [AppConfigService],
     },
   ],
