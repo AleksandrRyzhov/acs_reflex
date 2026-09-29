@@ -12,6 +12,7 @@ export * from './departments/tree';
 export * from './errors';
 export * from './schedules/intervals';
 export * from './events/catalog';
+export * from './events/access-catalog';
 export * from './events/sse-timing';
 export * from './messages/ui';
 export * from './permissions/catalog';
