@@ -22,13 +22,15 @@ export type DeviceDirection = (typeof DEVICE_DIRECTIONS)[number];
 
 /**
  * Кадры проходов (шаг 102, ADR-0017): `none` — не сохранять, `denied` — только
- * отказы (по умолчанию), `all` — все. Хранятся `PASSAGE_PHOTOS_RETENTION_DAYS`.
+ * отказы, `all` — все. Хранятся `PASSAGE_PHOTOS_RETENTION_DAYS`.
+ * `null` (по умолчанию) — не управляем: настройку терминала сервер не трогает,
+ * кадров не хранит, пока оператор не выбрал режим.
  */
 export const PASSAGE_PHOTO_MODES = ['none', 'denied', 'all'] as const;
 export type PassagePhotoMode = (typeof PASSAGE_PHOTO_MODES)[number];
 
 export const setPassagePhotosModeSchema = z.object({
-  mode: z.enum(PASSAGE_PHOTO_MODES),
+  mode: z.enum(PASSAGE_PHOTO_MODES).nullable(),
 });
 
 export type SetPassagePhotosModeDto = z.infer<typeof setPassagePhotosModeSchema>;
@@ -100,7 +102,8 @@ export interface DeviceItem {
   /** Сам пароль наружу не выходит никогда. */
   hasPassword: boolean;
   direction: DeviceDirection | null;
-  passagePhotosMode: PassagePhotoMode;
+  /** `null` — не управляем (оператор режим не выбирал). */
+  passagePhotosMode: PassagePhotoMode | null;
   /** Выключено — связь не держим (обслуживание); терминал при этом продолжает пускать. */
   enabled: boolean;
   adoptionState: DeviceAdoptionState;

@@ -160,7 +160,10 @@ export class DevicesController {
     return this.connection.setEnabled(id, dto, request.user);
   }
 
-  /** Passage photos: none / refusals only / all (step 102). The terminal follows on the next tick. */
+  /**
+   * Passage photos: none / refusals only / all, or `null` — not managed (step
+   * 102). The terminal follows on the next tick.
+   */
   @Put(':id/passage-photos')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')

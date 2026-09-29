@@ -173,12 +173,11 @@ export class DevicesRepository {
     return count === 1;
   }
 
-  /** `true` — the mode changed; the same mode again writes nothing. */
-  async setPassagePhotosMode(db: PrismaLike, id: string, mode: PassagePhotoMode): Promise<boolean> {
-    const { count } = await db.device.updateMany({
-      where: { id, passagePhotosMode: { not: mode } },
-      data: { passagePhotosMode: mode },
-    });
+  /** `true` — the mode changed; the same mode again writes nothing. `null` — not managed. */
+  async setPassagePhotosMode(db: PrismaLike, id: string, mode: PassagePhotoMode | null): Promise<boolean> {
+    // `<> 'all'` is not true for NULL in SQL: "not managed yet" is listed apart.
+    const differs = mode === null ? { passagePhotosMode: { not: null } } : { OR: [{ passagePhotosMode: null }, { passagePhotosMode: { not: mode } }] };
+    const { count } = await db.device.updateMany({ where: { id, ...differs }, data: { passagePhotosMode: mode } });
     return count === 1;
   }
 

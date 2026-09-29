@@ -19,6 +19,12 @@
 | Сохранить зарегистрированное изображение | `saveFacePic` |
 | Загрузка захваченного изображения во время вызова | `uploadCapPicWhenCallEnabled` |
 
+Подтверждено и запросами самой веб-страницы терминала (заказчик снял их в браузере; сессия и cookie сюда
+не записаны): «Сохранить» страница пишет `PUT /ISAPI/AccessControl/AcsCfg?format=json` **объектом
+целиком** (переключатели — ровно поля выше) и тут же `PUT /ISAPI/AccessControl/SnapConfig` (XML, с
+прежними значениями: `snapTimes=1`, `snapWaitTime=0`, `snapMode=1`, `pictureSize=0xff`,
+`picSizeUpperLimit=0`) — кадры распознавания от `SnapConfig` не зависят, сервер его не трогает.
+
 «Cap» — снимок по привязке к событию (`EventCardLinkageCfg`, `capturePic`; `SnapConfig`), «Verification» —
 кадр распознавания. Шаг 85 проверял `saveCapPic` — снимок по привязке, а не кадр распознавания.
 

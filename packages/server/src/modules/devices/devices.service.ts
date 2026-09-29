@@ -203,7 +203,7 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     hasPassword,
     direction: device.direction as DeviceDirection | null,
     // CHECK devices_passage_photos_mode keeps the column to the three modes.
-    passagePhotosMode: device.passagePhotosMode as PassagePhotoMode,
+    passagePhotosMode: device.passagePhotosMode as PassagePhotoMode | null,
     enabled: device.enabled,
     // Written only by the runtime and confirmation: new / adopted / replaced.
     adoptionState: device.adoptionState as DeviceAdoptionState,

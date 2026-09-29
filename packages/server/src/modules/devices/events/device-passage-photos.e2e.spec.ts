@@ -112,7 +112,8 @@ describe('Кадры проходов (e2e)', () => {
   }
 
   let counter = 0;
-  async function device(options: { adopted?: boolean } = {}): Promise<DeviceItem> {
+  /** Connected and (unless said otherwise) adopted with its stream live; `mode` — chosen by the operator after that. */
+  async function device(options: { adopted?: boolean; mode?: 'none' | 'denied' | 'all' } = {}): Promise<DeviceItem> {
     counter += 1;
     const created = await manager.post<DeviceItem>('/devices', { name: `Кадры ${counter}-${Date.now()}` });
     expect(created.status).toBe(201);
@@ -132,6 +133,12 @@ describe('Кадры проходов (e2e)', () => {
       await tick();
       await until(() => e2e.get(DeviceEventStreams).statusOf(created.body.id).state === 'live');
       await tick();
+    }
+    if (options.mode) {
+      const chosen = await manager.put<DeviceItem>(`/devices/${created.body.id}/passage-photos`, { mode: options.mode });
+      expect(chosen.status).toBe(200);
+      await tick();
+      return chosen.body;
     }
     return res.body;
   }
@@ -153,9 +160,19 @@ describe('Кадры проходов (e2e)', () => {
   }
 
   describe('выгрузка кадров на терминале', () => {
-    it('принятое устройство: режим по умолчанию (отказы) включает выгрузку и хранение кадров на терминале, один раз', async () => {
+    it('режим не выбран (по умолчанию) — настройку терминала сервер не читает и не пишет', async () => {
       const item = await device();
-      expect(item.passagePhotosMode).toBe('denied');
+      expect(item.passagePhotosMode).toBeNull();
+      await tick();
+
+      expect(acsCfgReads()).toHaveLength(0);
+      expect(acsCfgWrites()).toHaveLength(0);
+      expect(fake.acsConfig.uploadVerificationPic).toBe(false);
+    });
+
+    it('оператор выбрал «только отказы» — выгрузка и хранение кадров на терминале включаются, один раз', async () => {
+      fake.clearJournal();
+      await device({ mode: 'denied' });
 
       expect(fake.acsConfig).toMatchObject({ uploadVerificationPic: true, saveVerificationPic: true });
       expect(acsCfgWrites()).toHaveLength(1);
@@ -169,15 +186,15 @@ describe('Кадры проходов (e2e)', () => {
       expect(acsCfgWrites()).toHaveLength(0);
     });
 
-    it('непринятое устройство: настройку терминала не трогаем', async () => {
-      await device({ adopted: false });
+    it('непринятое устройство: настройку терминала не трогаем даже с выбранным режимом', async () => {
+      await device({ adopted: false, mode: 'all' });
       await tick();
       expect(acsCfgReads()).toHaveLength(0);
       expect(fake.acsConfig.uploadVerificationPic).toBe(false);
     });
 
-    it('выгрузку выключили на самом терминале — раз в час сервер возвращает её по режиму', async () => {
-      await device();
+    it('выгрузку выключили на самом терминале — раз в час сервер возвращает её по выбранному режиму', async () => {
+      await device({ mode: 'denied' });
       fake.setAcsConfig({ uploadVerificationPic: false });
       await tick();
       expect(fake.acsConfig.uploadVerificationPic).toBe(false);
@@ -204,12 +221,27 @@ describe('Кадры проходов (e2e)', () => {
 
       const audit = await e2e.prisma.event.findMany({ where: { deviceId: item.id, type: 'device.settingsChanged' } });
       expect(audit).toHaveLength(1);
+
+      // Назад к «не управляем» — тоже изменение настройки; повтор — без записи.
+      const unmanaged = await manager.put<DeviceItem>(`/devices/${item.id}/passage-photos`, { mode: null });
+      expect(unmanaged.body.passagePhotosMode).toBeNull();
+      await manager.put(`/devices/${item.id}/passage-photos`, { mode: null });
+      expect(await e2e.prisma.event.count({ where: { deviceId: item.id, type: 'device.settingsChanged' } })).toBe(2);
+    });
+
+    it('не управляем: выгрузку включили на самом терминале — кадры всё равно не храним и терминал не трогаем', async () => {
+      const item = await device();
+      fake.setAcsConfig({ uploadVerificationPic: true, saveVerificationPic: true });
+      fake.addEvents({ ...FACE_DENIED, picture: jpeg(7) });
+
+      const [denied] = await rowsWithPhotos(item.id, 1);
+      expect(denied!.path).toBeNull();
+      expect(fake.acsConfig.uploadVerificationPic).toBe(true);
     });
 
     it('none: выгрузка на терминале выключается — кадров нет нигде', async () => {
-      const item = await device();
-      await manager.put(`/devices/${item.id}/passage-photos`, { mode: 'none' });
-      await tick();
+      fake.setAcsConfig({ uploadVerificationPic: true, saveVerificationPic: true });
+      const item = await device({ mode: 'none' });
 
       expect(fake.acsConfig).toMatchObject({ uploadVerificationPic: false, saveVerificationPic: false });
       fake.addEvents({ ...FACE_DENIED, picture: jpeg(1) });
@@ -220,7 +252,7 @@ describe('Кадры проходов (e2e)', () => {
 
   describe('кадры из потока', () => {
     it('denied: кадр отказа сохраняется, кадр прохода — нет; строки журнала — как всегда, из выборки', async () => {
-      const item = await device();
+      const item = await device({ mode: 'denied' });
       fake.addEvents({ ...FACE_DENIED, picture: jpeg(1) }, { ...FACE_PASS, picture: jpeg(2) });
 
       const [denied, passed] = await rowsWithPhotos(item.id, 2);
@@ -231,7 +263,7 @@ describe('Кадры проходов (e2e)', () => {
     });
 
     it('all: хранится и кадр прохода; режим, сменённый при открытом потоке, действует сразу', async () => {
-      const item = await device();
+      const item = await device({ mode: 'denied' });
       await manager.put(`/devices/${item.id}/passage-photos`, { mode: 'all' });
       await tick();
 
@@ -241,9 +273,7 @@ describe('Кадры проходов (e2e)', () => {
     });
 
     it('проход картой — кадра нет, и искать его нечего', async () => {
-      const item = await device();
-      await manager.put(`/devices/${item.id}/passage-photos`, { mode: 'all' });
-      await tick();
+      const item = await device({ mode: 'all' });
 
       fake.addEvents({ major: 5, minor: 0x1, doorNo: 1, cardNo: '0012345678' });
       const [card] = await rowsWithPhotos(item.id, 1);
@@ -251,7 +281,7 @@ describe('Кадры проходов (e2e)', () => {
     });
 
     it('свободного места меньше порога — кадр не сохраняется, проход в журнале есть', async () => {
-      const item = await device();
+      const item = await device({ mode: 'denied' });
       freeBytes = 0;
       fake.addEvents({ ...FACE_DENIED, picture: jpeg(4) });
 
@@ -263,7 +293,7 @@ describe('Кадры проходов (e2e)', () => {
 
   describe('отдача кадра', () => {
     it('с правом accessEvents.view — JPEG; без права — 403; кадра нет — 404; кривой адрес — 400', async () => {
-      const item = await device();
+      const item = await device({ mode: 'denied' });
       fake.addEvents({ ...FACE_DENIED, picture: jpeg(5) }, { ...FACE_PASS, picture: jpeg(6) });
       const [denied, passed] = await rowsWithPhotos(item.id, 2);
       await until(async () => (await storage().find(passagePhotoKeyOfRow(denied!.row))) !== null);

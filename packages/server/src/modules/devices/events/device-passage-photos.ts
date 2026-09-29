@@ -71,8 +71,8 @@ export type PassagePhotoOutcome = PassagePhotoSaveOutcome | 'notKept' | 'noEvent
 type StatusError = { code: ErrorCode; params: Record<string, string> };
 
 type Entry = {
-  /** Mode of the device as of the last tick: the stream asks it per picture. */
-  mode: PassagePhotoMode;
+  /** Mode of the device as of the last tick: the stream asks it per picture. `null` — not managed. */
+  mode: PassagePhotoMode | null;
   /** `onlineSince:mode` the terminal's setting was last brought to (or tried). */
   target: string | null;
   nextAt: number;
@@ -84,7 +84,7 @@ type Entry = {
 
 /** What the passage photos know about a device, in memory — for health (step 125). */
 export type DevicePassagePhotosStatus = {
-  mode: PassagePhotoMode;
+  mode: PassagePhotoMode | null;
   error: { code: ErrorCode; message: string } | null;
 };
 
@@ -94,7 +94,9 @@ export type DevicePassagePhotosStatus = {
  * - The terminal's picture upload follows the device's mode: on each
  *   connection, when the mode changes, and hourly — read `AcsCfg`, write the
  *   whole object only when it differs. Only adopted devices, as for events:
- *   the photos are of passages we read.
+ *   the photos are of passages we read. No mode (`null`, the default) — the
+ *   terminal is not touched and no photo is kept: its settings change only
+ *   by the operator's choice in our UI (the customer's decision, step 102).
  * - The pictures come in the event stream, each right after its event
  *   (DeviceEventStreams → `accept`); what the mode keeps goes to
  *   PassagePhotoStorage, filed by the event's number and device time.
@@ -138,30 +140,31 @@ export class DevicePassagePhotos {
 
     for (const device of devices) {
       const entry = this.entryOf(device);
-      // CHECK devices_passage_photos_mode keeps the column to the three modes.
-      entry.mode = device.passagePhotosMode as PassagePhotoMode;
+      // CHECK devices_passage_photos_mode keeps the column to the three modes or NULL.
+      const mode = device.passagePhotosMode as PassagePhotoMode | null;
+      entry.mode = mode;
       const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;
-      if (onlineSince === null) {
-        // Brought to the mode again on the next connection.
+      if (onlineSince === null || mode === null) {
+        // Brought to the mode again on the next connection or choice of a mode.
         entry.target = null;
         continue;
       }
-      const target = `${onlineSince}:${entry.mode}`;
+      const target = `${onlineSince}:${mode}`;
       if (entry.target !== target) {
         entry.target = target;
         entry.nextAt = 0;
       }
       if (entry.running || now < entry.nextAt) continue;
-      this.start(entry, () => this.bringTerminal(device, entry, entry.mode));
+      this.start(entry, () => this.bringTerminal(device, entry, mode));
     }
 
     if (!this.sweeping && now >= this.nextSweepAt) this.sweep(now);
   }
 
-  /** Is a picture of this device buffered from its stream at all (the mode is not `none`)? */
+  /** Is a picture of this device buffered from its stream at all (a mode is chosen and it is not `none`)? */
   keepsPictures(deviceId: string): boolean {
     const mode = this.entries.get(deviceId)?.mode;
-    return mode !== undefined && mode !== 'none';
+    return mode === 'denied' || mode === 'all';
   }
 
   /**
@@ -171,6 +174,7 @@ export class DevicePassagePhotos {
    * errors are logged, not thrown: the stream must go on.
    */
   async accept(deviceId: string, event: StreamEvent, jpeg: Uint8Array): Promise<PassagePhotoOutcome> {
+    // Not managed keeps nothing, even if someone turned the upload on at the terminal.
     const mode = this.entries.get(deviceId)?.mode ?? 'none';
     if (event.serialNo === null || event.major === null || event.minor === null) return 'noEvent';
     if (!keepsPassagePhoto(mode, event.major, event.minor)) return 'notKept';
@@ -300,7 +304,7 @@ export class DevicePassagePhotos {
     let entry = this.entries.get(device.id);
     if (!entry) {
       entry = {
-        mode: device.passagePhotosMode as PassagePhotoMode,
+        mode: device.passagePhotosMode as PassagePhotoMode | null,
         target: null,
         nextAt: 0,
         running: null,
