@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
-import { startFakeIsapiDevice, type FakeAcsEventInput, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import {
+  notSupportResponse,
+  startFakeIsapiDevice,
+  type FakeAcsEventInput,
+  type FakeIsapiDevice,
+} from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { DeviceLanes } from '../runtime/device-lanes';
@@ -33,10 +38,15 @@ describe('Приём событий по курсору (e2e)', () => {
     livenessIntervalMs: 60 * MINUTE,
   };
   // Poll far away: a tick fetches only on a new connection; the tests call fetchOnce.
-  const eventSettings: DeviceEventSettings = { ...DEFAULT_DEVICE_EVENT_SETTINGS, pollIntervalMs: 60 * MINUTE };
+  // Holes are judged by the next search at once: here the searches are the
+  // tests' own, not the stream's bursts (step 101 keeps them 10 s apart).
+  const eventSettings: DeviceEventSettings = { ...DEFAULT_DEVICE_EVENT_SETTINGS, pollIntervalMs: 60 * MINUTE, holeConfirmMs: 0 };
 
   beforeAll(async () => {
     fake = startFakeIsapiDevice({ identity: { serialNumber: SERIAL } });
+    // The search itself is tested here: no stream, whose signals would add
+    // searches of their own ("poll only" — step 101, device-event-streams.e2e.spec.ts).
+    fake.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
     e2e = await createE2eApp('device-events', {
       override: (builder) =>
         builder
@@ -58,7 +68,7 @@ describe('Приём событий по курсору (e2e)', () => {
     fake.clearFaults();
     fake.clearEventLog();
     fake.setIdentity({ serialNumber: SERIAL });
-    Object.assign(eventSettings, DEFAULT_DEVICE_EVENT_SETTINGS, { pollIntervalMs: 60 * MINUTE });
+    Object.assign(eventSettings, DEFAULT_DEVICE_EVENT_SETTINGS, { pollIntervalMs: 60 * MINUTE, holeConfirmMs: 0 });
     await e2e.prisma.device.updateMany({ data: { enabled: false, serialNumber: null } });
   });
 

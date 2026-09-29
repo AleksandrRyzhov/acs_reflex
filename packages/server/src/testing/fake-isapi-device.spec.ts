@@ -6,6 +6,7 @@ import {
   type IsapiTransportSettings,
 } from '../modules/devices/isapi/isapi-client';
 import { IsapiError } from '../modules/devices/isapi/isapi-errors';
+import { readMultipart } from '../modules/devices/isapi/multipart';
 import { expectRejects } from './expect-rejects';
 import {
   FAKE_SAMPLE_ROUTES,
@@ -422,5 +423,122 @@ describe('event log (step 100)', () => {
     expect(newest.InfoList!.map((e) => e.serialNo)).toEqual([3, 2, 1]);
     const since = await acsSearch(device, { major: 0, minor: 0, startTime: '2026-09-29T09:01:00Z', endTime: '2037-12-31T23:59:59Z' });
     expect(since.InfoList!.map((e) => e.serialNo)).toEqual([2, 3]);
+  });
+});
+
+describe('event stream (step 101)', () => {
+  const SUBSCRIBE = '/ISAPI/Event/notification/subscribeEvent';
+  const body = (heartbeat: number) =>
+    `<SubscribeEvent version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema"><heartbeat>${heartbeat}</heartbeat><channelMode>all</channelMode><eventMode>all</eventMode></SubscribeEvent>`;
+
+  /** The parts of a stream as they arrive, decoded; `next()` waits for the next one. */
+  async function openStream(device: FakeIsapiDevice, abort: AbortController) {
+    const stream = await client(device).openStream({
+      method: 'POST',
+      path: SUBSCRIBE,
+      body: body(10),
+      contentType: 'application/xml',
+      signal: abort.signal,
+    });
+    const parts = readMultipart(stream.chunks(), { boundary: stream.boundary });
+    return {
+      boundary: stream.boundary,
+      next: async () => {
+        const { value, done } = await parts.next();
+        if (done) return null;
+        return { name: value.name, text: new TextDecoder().decode(value.body!) };
+      },
+    };
+  }
+
+  test('subscribeEvent: a multipart stream — the subscription answer, then an event per addEvents, then heartbeats', async () => {
+    const device = start({ streamHeartbeatMs: 50 });
+    const abort = new AbortController();
+    const stream = await openStream(device, abort);
+    expect(stream.boundary).toBe('MIME_boundary');
+    expect(device.subscriptions).toBe(1);
+
+    expect((await stream.next())!.text).toContain('<SubscribeEventResponse>');
+    device.addEvents({ major: 5, minor: 0x4b });
+    const event = await stream.next();
+    expect(event!.name).toBe('AccessControllerEvent');
+    expect(JSON.parse(event!.text)).toMatchObject({
+      eventType: 'AccessControllerEvent',
+      AccessControllerEvent: { majorEventType: 5, subEventType: 0x4b, serialNo: 1, currentEvent: true },
+    });
+    expect(JSON.parse((await stream.next())!.text)).toMatchObject({ eventType: 'heartBeat' });
+
+    abort.abort();
+    await Bun.sleep(20);
+    expect(device.subscriptions).toBe(0);
+  });
+
+  test('the terminal closes the stream: the client sees its end', async () => {
+    const device = start({ streamHeartbeatMs: 60_000 });
+    const stream = await openStream(device, new AbortController());
+    await stream.next();
+    device.closeStreams();
+    expect(await stream.next()).toBeNull();
+    expect(device.subscriptions).toBe(0);
+  });
+
+  test('a subscription without channelMode — 400 MessageParametersLack, as on the terminal', async () => {
+    const device = start();
+    const error = await expectIsapiError(() =>
+      client(device).openStream({
+        method: 'POST',
+        path: SUBSCRIBE,
+        body: '<SubscribeEvent><heartbeat>10</heartbeat><eventMode>all</eventMode></SubscribeEvent>',
+        contentType: 'application/xml',
+      }),
+    );
+    expect(error).toMatchObject({ kind: 'status', httpStatus: 400, subStatusCode: 'MessageParametersLack' });
+    expect(device.subscriptions).toBe(0);
+  });
+});
+
+describe('IsapiClient.openStream', () => {
+  test('the timeout bounds only the opening: the stream outlives it', async () => {
+    const device = start({ streamHeartbeatMs: 40 });
+    const abort = new AbortController();
+    const short = client(device, device.credentials, { timeoutsMs: { ...DEFAULT_ISAPI_TRANSPORT_SETTINGS.timeoutsMs, request: 100 } });
+    const stream = await short.openStream({
+      method: 'POST',
+      path: '/ISAPI/Event/notification/subscribeEvent',
+      body: '<SubscribeEvent><heartbeat>10</heartbeat><channelMode>all</channelMode><eventMode>all</eventMode></SubscribeEvent>',
+      contentType: 'application/xml',
+      signal: abort.signal,
+    });
+    const started = performance.now();
+    let parts = 0;
+    for await (const _ of readMultipart(stream.chunks(), { boundary: stream.boundary })) {
+      parts += 1;
+      if (performance.now() - started > 300) break;
+    }
+    expect(parts).toBeGreaterThan(3);
+    abort.abort();
+  });
+
+  test('cut by the signal: aborted, not a network failure', async () => {
+    const device = start({ streamHeartbeatMs: 60_000 });
+    const abort = new AbortController();
+    const stream = await client(device).openStream({
+      method: 'POST',
+      path: '/ISAPI/Event/notification/subscribeEvent',
+      body: '<SubscribeEvent><heartbeat>10</heartbeat><channelMode>all</channelMode><eventMode>all</eventMode></SubscribeEvent>',
+      contentType: 'application/xml',
+      signal: abort.signal,
+    });
+    const chunks = stream.chunks();
+    await chunks.next();
+    setTimeout(() => abort.abort(), 20);
+    const error = await expectIsapiError(() => chunks.next());
+    expect(error.kind).toBe('aborted');
+  });
+
+  test('an answer that is not a stream — badResponse', async () => {
+    const device = start();
+    const error = await expectIsapiError(() => client(device).openStream({ method: 'GET', path: DEVICE_INFO }));
+    expect(error.kind).toBe('badResponse');
   });
 });

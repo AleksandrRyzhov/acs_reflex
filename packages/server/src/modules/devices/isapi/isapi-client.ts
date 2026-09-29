@@ -16,6 +16,7 @@ import {
   type IsapiErrorClass,
   type IsapiErrorKind,
 } from './isapi-errors';
+import { multipartBoundary } from './multipart';
 import { isSuccessStatus, jsonResponseStatus, xmlResponseStatus, type ResponseStatus } from './response-status';
 import { XmlError, parseXml, type XmlElement } from './xml';
 
@@ -246,6 +247,55 @@ export class IsapiClient {
   }
 
   async request(request: IsapiRequest): Promise<IsapiResponse> {
+    const timeoutSignal = AbortSignal.timeout(this.settings.timeoutsMs[request.timeout ?? 'request']);
+    return this.exchange(request, timeoutSignal, (res) => this.finish(request, stripQuery(request.path), res, timeoutSignal));
+  }
+
+  /**
+   * Opens a long-lived multipart answer — the event stream (`subscribeEvent`,
+   * step 101). The digest handshake is the one of `request`; the timeout
+   * class bounds only the opening (handshake and headers): the stream then
+   * lives until the device or `request.signal` cuts it, and its silence is
+   * the caller's watchdog, not a timeout here.
+   *
+   * An answer that is not a multipart stream is read like a normal one: a
+   * ResponseStatus error (a refusal) is thrown as such, anything else is
+   * `badResponse`.
+   */
+  async openStream(request: IsapiRequest): Promise<IsapiStream> {
+    const opening = new AbortController();
+    const timer = setTimeout(() => opening.abort(), this.settings.timeoutsMs[request.timeout ?? 'request']);
+    const safePath = stripQuery(request.path);
+    try {
+      return await this.exchange(request, opening.signal, async (res) => {
+        const contentType = res.headers.get('content-type') ?? '';
+        const boundary = multipartBoundary(contentType);
+        // By the header, not by the first byte: a stream has no first byte
+        // until the device has something to say. The terminal labels its
+        // stream right (recon В5).
+        if (res.status === 200 && boundary !== undefined && /^\s*multipart\//i.test(contentType)) {
+          return new IsapiStream(request.method, safePath, boundary, res.body, request.signal);
+        }
+        await this.finish(request, safePath, res, opening.signal);
+        throw new IsapiError({ kind: 'badResponse', errorClass: 'device', method: request.method, path: safePath, httpStatus: res.status });
+      });
+    } finally {
+      // Opened (or failed): from here on only `request.signal` cuts the stream.
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * One exchange with the digest handshake and the 401 rules (ADR-0012);
+   * `accept` takes the first answer that is not a 401. `timeoutSignal` is
+   * what "timeout" means for this exchange: a transport failure after it
+   * fired is `timeout`, not `network`.
+   */
+  private async exchange<T>(
+    request: IsapiRequest,
+    timeoutSignal: AbortSignal,
+    accept: (res: Response) => Promise<T>,
+  ): Promise<T> {
     const safePath = stripQuery(request.path);
     const fail = (kind: IsapiErrorKind, errorClass: IsapiErrorClass, extra: { httpStatus?: number } = {}) =>
       new IsapiError({ kind, errorClass, method: request.method, path: safePath, ...extra });
@@ -255,7 +305,6 @@ export class IsapiClient {
     // Encoded once: the same bytes are re-sent after a 401.
     const body = typeof request.body === 'string' ? new TextEncoder().encode(request.body) : request.body;
     const bigBody = body !== undefined && body.byteLength > this.settings.prefetchNonceAboveBytes;
-    const timeoutSignal = AbortSignal.timeout(this.settings.timeoutsMs[request.timeout ?? 'request']);
     const signal = request.signal ? AbortSignal.any([timeoutSignal, request.signal]) : timeoutSignal;
     const started = performance.now();
 
@@ -278,9 +327,11 @@ export class IsapiClient {
 
       const res = await this.send(request, request.path, headers, body, signal, timeoutSignal);
       if (res.status !== 401) {
-        const response = await this.finish(request, safePath, res, timeoutSignal);
-        this.debugLine(request.method, safePath, response.httpStatus, started);
-        return response;
+        try {
+          return await accept(res);
+        } finally {
+          this.debugLine(request.method, safePath, res.status, started);
+        }
       }
 
       await discard(res);
@@ -470,6 +521,47 @@ export class IsapiClient {
   private debugLine(method: string, path: string, status: number, started: number): void {
     if (!this.settings.debug) return;
     IsapiClient.logger.log(`${this.label} ${method} ${path} → ${status} (${Math.round(performance.now() - started)} ms)`);
+  }
+}
+
+/**
+ * An open multipart answer (the event stream). Bytes only: parts are the
+ * caller's (`readMultipart`), so that nothing here holds a device body.
+ */
+export class IsapiStream {
+  constructor(
+    readonly method: IsapiMethod,
+    /** Path without query — safe for logs. */
+    readonly path: string,
+    readonly boundary: string,
+    private readonly body: ReadableStream<Uint8Array> | null,
+    private readonly signal: AbortSignal | undefined,
+  ) {}
+
+  /**
+   * The bytes as they arrive; ends when the device closes the stream. A cut
+   * connection is an `IsapiError` — `aborted` when it was `signal`, `network`
+   * otherwise; the original error is not attached (it may quote the URL).
+   * Leaving the loop early releases the connection.
+   */
+  async *chunks(): AsyncGenerator<Uint8Array, void, undefined> {
+    if (!this.body) return;
+    const reader = this.body.getReader();
+    try {
+      for (;;) {
+        let result: Awaited<ReturnType<typeof reader.read>>;
+        try {
+          result = await reader.read();
+        } catch {
+          const kind = this.signal?.aborted ? 'aborted' : 'network';
+          throw new IsapiError({ kind, errorClass: 'transient', method: this.method, path: this.path });
+        }
+        if (result.done) return;
+        yield result.value;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
   }
 }
 

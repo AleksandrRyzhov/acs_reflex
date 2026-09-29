@@ -41,6 +41,11 @@ import {
 import { DeviceSupervisor } from './runtime/device-supervisor';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from './events/device-events';
 import { DeviceEventsRepository } from './events/device-events.repository';
+import {
+  DEFAULT_DEVICE_EVENT_STREAM_SETTINGS,
+  DEVICE_EVENT_STREAM_SETTINGS,
+  DeviceEventStreams,
+} from './events/device-event-streams';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
@@ -68,6 +73,9 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // (её зовёт тик), DeviceEventsRepository — курсор и access_events (курсор
 // сдвигает и карантин DeviceConnections); DEVICE_EVENT_SETTINGS — период
 // опроса и лимит ожидания в дыре. EventsModule — партиции access_events.
+// Поток событий (шаг 101): DeviceEventStreams — подписка subscribeEvent как
+// сигнал для DeviceEvents и признак «на связи» для DeviceConnections;
+// DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
 // PersonasRepository — провайдером здесь, а не импортом PersonasModule:
 // тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
 // бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
@@ -91,6 +99,8 @@ import { DeviceSemaphores } from './runtime/semaphore';
     DeviceEventsRepository,
     PersonasRepository,
     { provide: DEVICE_EVENT_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_SETTINGS },
+    DeviceEventStreams,
+    { provide: DEVICE_EVENT_STREAM_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_STREAM_SETTINGS },
     DeviceLanes,
     DeviceSupervisor,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },

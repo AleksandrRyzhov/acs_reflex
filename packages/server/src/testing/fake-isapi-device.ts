@@ -293,6 +293,20 @@ export type FakeIsapiDeviceOptions = {
    * the terminal's default channel (ADR-0011, п. 4). HTTP when absent.
    */
   tls?: { cert: string; key: string };
+  /**
+   * Heartbeat period of the event stream. By default — what the subscription
+   * asked (`heartbeat` seconds); tests make it short instead of waiting 10 s.
+   */
+  streamHeartbeatMs?: number;
+};
+
+/** The boundary F-KD-3323PMC uses for its streams (recon В5). */
+const STREAM_BOUNDARY = 'MIME_boundary';
+
+/** One open `subscribeEvent` stream. */
+type Subscriber = {
+  controller: ReadableStreamDefaultController<Uint8Array>;
+  heartbeat: ReturnType<typeof setInterval> | null;
 };
 
 const DEFAULT_CREDENTIALS: DigestCredentials = { login: 'admin', password: 'Fake-Passw0rd-89' };
@@ -340,6 +354,9 @@ export class FakeIsapiDevice {
   private readonly hidden = new Set<number>();
   /** `Authorization` of dropped requests — to recognise Bun's replay of them. */
   private readonly droppedAuthorizations = new Set<string>();
+  private readonly subscribers = new Set<Subscriber>();
+  private readonly streamHeartbeatMs: number | undefined;
+  private streamsSilent = false;
 
   constructor(options: FakeIsapiDeviceOptions = {}) {
     this.credentials = options.credentials ?? DEFAULT_CREDENTIALS;
@@ -354,6 +371,7 @@ export class FakeIsapiDevice {
       ...options.clock,
     };
     this.tls = options.tls;
+    this.streamHeartbeatMs = options.streamHeartbeatMs;
 
     for (const [path, name] of Object.entries(FAKE_SAMPLE_ROUTES)) {
       this.route('GET', path, ({ url }) => {
@@ -372,6 +390,7 @@ export class FakeIsapiDevice {
     });
     this.route('PUT', '/ISAPI/System/time', (request) => this.setTime(request.text()));
     this.route('POST', '/ISAPI/AccessControl/AcsEvent', (request) => this.searchEvents(request));
+    this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
 
     this.server = Bun.serve({
       port: 0,
@@ -397,6 +416,11 @@ export class FakeIsapiDevice {
   /** Adds or replaces a handler; later steps add their resources this way. */
   route(method: string, path: string, handler: FakeIsapiHandler): void {
     this.routes.set(`${method.toUpperCase()} ${path}`, handler);
+  }
+
+  /** The handler of a route — to put it back after a test replaced it. */
+  routeOf(method: string, path: string): FakeIsapiHandler | undefined {
+    return this.routes.get(`${method.toUpperCase()} ${path}`);
   }
 
   /** Faults are checked in the order added; the first matching one applies. */
@@ -426,13 +450,41 @@ export class FakeIsapiDevice {
     return this.eventLog;
   }
 
-  /** Appends to the log with the next serial numbers; returns the numbers given. */
+  /**
+   * Appends to the log with the next serial numbers; returns the numbers
+   * given. Each event also goes to the open event streams — even one hidden
+   * by `hideEvents`: the terminal sends first and writes its log after.
+   */
   addEvents(...events: FakeAcsEventInput[]): number[] {
     return events.map((event) => {
       const serialNo = this.nextSerialNo++;
-      this.eventLog.push({ ...event, serialNo, time: event.time ?? new Date(Date.now() + this.clockState.skewMs) });
+      const logged: FakeAcsEvent = { ...event, serialNo, time: event.time ?? new Date(Date.now() + this.clockState.skewMs) };
+      this.eventLog.push(logged);
+      this.broadcast(this.streamPart('AccessControllerEvent', this.eventAlert(logged)));
       return serialNo;
     });
+  }
+
+  /** Open `subscribeEvent` streams. */
+  get subscriptions(): number {
+    return this.subscribers.size;
+  }
+
+  /** The terminal ends every open stream (it closed `alertStream` after ~11 s of silence — recon В5). */
+  closeStreams(): void {
+    for (const subscriber of [...this.subscribers]) {
+      this.dropSubscriber(subscriber);
+      try {
+        subscriber.controller.close();
+      } catch {
+        // Already closed by the client.
+      }
+    }
+  }
+
+  /** Streams stay open but send nothing, heartbeats included — a hung terminal or a dead line. */
+  silenceStreams(silent = true): void {
+    this.streamsSilent = silent;
   }
 
   /**
@@ -488,7 +540,115 @@ export class FakeIsapiDevice {
 
   /** Stops the server and cuts every open connection, streams included. */
   async stop(): Promise<void> {
+    for (const subscriber of [...this.subscribers]) this.dropSubscriber(subscriber);
     await this.server.stop(true);
+  }
+
+  /**
+   * `POST /ISAPI/Event/notification/subscribeEvent` as F-KD-3323PMC answers
+   * it (recon В5, `stream-subscribe.log.md`): without `heartbeat`,
+   * `channelMode` or `eventMode` — 400 MessageParametersLack; otherwise a
+   * `multipart/mixed; boundary=MIME_boundary` stream that opens with
+   * `SubscribeEventResponse` and then carries a JSON part per event and a
+   * heartbeat every `heartbeat` seconds. Parts carry `Content-Length`; the
+   * closing delimiter never comes. Undelivered events are not re-sent on
+   * reconnect: for the server that is only a signal like any other.
+   */
+  private subscribe(body: string): Response {
+    let heartbeatSeconds: number;
+    try {
+      const root = parseXml(body);
+      heartbeatSeconds = Number(root.childText('heartbeat'));
+      if (!root.childText('channelMode') || !root.childText('eventMode') || !(heartbeatSeconds >= 1 && heartbeatSeconds <= 30)) {
+        throw new Error('incomplete subscription');
+      }
+    } catch {
+      return xmlResponse(sample('stream/subscribe-response.xml'), 400);
+    }
+    const periodMs = this.streamHeartbeatMs ?? heartbeatSeconds * 1000;
+    let subscriber: Subscriber | undefined;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        const own: Subscriber = { controller, heartbeat: null };
+        subscriber = own;
+        this.subscribers.add(own);
+        this.send(own, this.streamPartRaw('application/xml', undefined, sample('stream/subscribe-part-001.xml')));
+        own.heartbeat = setInterval(() => {
+          if (!this.streamsSilent) this.send(own, this.streamPart(undefined, this.alert('heartBeat')));
+        }, periodMs);
+      },
+      cancel: () => {
+        if (subscriber) this.dropSubscriber(subscriber);
+      },
+    });
+    return new Response(stream, { headers: { 'Content-Type': `multipart/mixed; boundary=${STREAM_BOUNDARY}` } });
+  }
+
+  private broadcast(part: Uint8Array): void {
+    if (this.streamsSilent) return;
+    for (const subscriber of this.subscribers) this.send(subscriber, part);
+  }
+
+  private send(subscriber: Subscriber, part: Uint8Array): void {
+    try {
+      subscriber.controller.enqueue(part);
+    } catch {
+      // The client went away between the check and the write.
+      this.dropSubscriber(subscriber);
+    }
+  }
+
+  private dropSubscriber(subscriber: Subscriber): void {
+    if (subscriber.heartbeat) clearInterval(subscriber.heartbeat);
+    subscriber.heartbeat = null;
+    this.subscribers.delete(subscriber);
+  }
+
+  /** `EventNotificationAlert` fields common to events and heartbeats (recon `stream/subscribe-part-*.json`). */
+  private alert(eventType: string): Record<string, unknown> {
+    const offset = parseDeviceTimeZone(this.clockState.timeZone)?.offsetMinutes ?? 0;
+    return {
+      ipAddress: '127.0.0.1',
+      portNo: this.port,
+      protocol: this.tls ? 'HTTPS' : 'HTTP',
+      macAddress: this.identity.macAddress ?? '88:de:39:00:00:00',
+      channelID: 1,
+      dateTime: formatIsapiDateTime(new Date(Date.now() + this.clockState.skewMs), offset),
+      activePostCount: 1,
+      eventType,
+      eventState: 'active',
+      eventDescription: eventType === 'heartBeat' ? 'heartBeat' : 'Access Controller Event',
+    };
+  }
+
+  private eventAlert(event: FakeAcsEvent): Record<string, unknown> {
+    return {
+      ...this.alert('AccessControllerEvent'),
+      AccessControllerEvent: {
+        deviceName: 'Access Controller',
+        majorEventType: event.major,
+        subEventType: event.minor,
+        ...(event.employeeNoString !== undefined && { employeeNoString: event.employeeNoString }),
+        serialNo: event.serialNo,
+        currentEvent: true,
+        frontSerialNo: event.serialNo - 1,
+      },
+    };
+  }
+
+  /** A JSON part; events carry `Content-Disposition` with the event type, heartbeats do not (recon). */
+  private streamPart(name: string | undefined, body: Record<string, unknown>): Uint8Array {
+    return this.streamPartRaw('application/json', name, JSON.stringify(body, null, 2));
+  }
+
+  private streamPartRaw(type: string, name: string | undefined, body: string): Uint8Array {
+    const bytes = new TextEncoder().encode(body);
+    const headers = [
+      ...(name === undefined ? [] : [`Content-Disposition: form-data; name="${name}"`]),
+      `Content-Type: ${type}; charset="UTF-8"`,
+      `Content-Length: ${bytes.length}`,
+    ];
+    return new TextEncoder().encode(`--${STREAM_BOUNDARY}\r\n${headers.join('\r\n')}\r\n\r\n${body}\r\n`);
   }
 
   private deviceInfo(): string {

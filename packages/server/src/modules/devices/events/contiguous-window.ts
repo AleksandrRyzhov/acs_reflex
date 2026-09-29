@@ -49,6 +49,11 @@ export class ContiguousWindow<T> {
     if (this.max === null || serialNo > this.max) this.max = serialNo;
   }
 
+  /** The number was received: committed (at or below the cursor) or waiting above a hole. */
+  holds(serialNo: bigint): boolean {
+    return serialNo <= this.position || this.pending.has(serialNo);
+  }
+
   /** Removes the run that continues the cursor and moves the cursor past it; in serial order. */
   drain(): T[] {
     const out: T[] = [];

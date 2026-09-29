@@ -74,8 +74,8 @@ type Blocked = { state: DeviceConnectionState; error: StatusError | null };
  *
  * On every connect: `deviceInfo` (identity), the full capabilities when the
  * firmware changed or the row is missing, the record counters. An online
- * device is checked every `livenessIntervalMs` with one `deviceInfo` — until
- * the event stream (step 101) brings heartbeats; the later steps hang their
+ * device is checked every `livenessIntervalMs` with one `deviceInfo`, unless
+ * its event stream (step 101) brought data meanwhile (`noteAlive`); the later steps hang their
  * own "on connect" work (events, sync) on the same transition. The clock
  * (step 97, DeviceClocks) is checked on connect and hourly within the attempts.
  *
@@ -141,6 +141,19 @@ export class DeviceConnections {
   onlineSince(deviceId: string): number | null {
     const entry = this.entries.get(deviceId);
     return entry?.state === 'online' ? entry.since : null;
+  }
+
+  /**
+   * The device's event stream brought data (step 101): the device is on the
+   * line, and the `deviceInfo` liveness check is put off by a whole interval.
+   * While heartbeats flow (every 10 s), that check never comes due; when the
+   * stream dies, it is back within `livenessIntervalMs`.
+   */
+  noteAlive(deviceId: string, at: number = Date.now()): void {
+    const entry = this.entries.get(deviceId);
+    if (entry?.state !== 'online') return;
+    entry.lastSeenAt = at;
+    entry.nextAt = Math.max(entry.nextAt, at + this.settings.livenessIntervalMs);
   }
 
   /** The next tick attempts the device at once — after the operator changed or checked it. */

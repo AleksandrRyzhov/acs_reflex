@@ -18,8 +18,9 @@ export type DeviceConnectionSettings = {
    */
   lostAuditDelayMs: number;
   /**
-   * How often an online device is checked (one `deviceInfo`). Until the event
-   * stream (step 101) gives heartbeats, this is how "offline" is noticed.
+   * How often an online device is checked (one `deviceInfo`) when its event
+   * stream brought nothing meanwhile — no stream (not adopted, poll only) or a
+   * dead one; heartbeats of a live stream put the check off (step 101).
    * The terminal does not log our requests (ADR-0011, п. 10), so a check does
    * not push passages out of its journal.
    */

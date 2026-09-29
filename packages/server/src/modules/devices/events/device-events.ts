@@ -43,13 +43,38 @@ export const DEVICE_EVENT_SETTINGS = Symbol('DEVICE_EVENT_SETTINGS');
 
 export type DeviceEventSettings = {
   /**
-   * An online device's log is searched this often. Until the event stream
-   * (step 101) signals new events, polling is the only way to see them;
-   * 10 s is the plan's "только опрос" rate, and our requests do not add
-   * events to the terminal's log (recon В3). Step 101 turns this into the
-   * safety poll.
+   * The log of an online device WITHOUT a live event stream is searched this
+   * often — the plan's "только опрос" (no subscription slot, subscription
+   * refused, stream reconnecting). Our requests do not add events to the
+   * terminal's log (recon В3).
    */
   pollIntervalMs: number;
+  /**
+   * The safety poll while the stream is live (plan: "страховочный опрос раз в
+   * 5 мин"): a signal lost with a dropped connection is found here at the latest.
+   */
+  safetyPollIntervalMs: number;
+  /**
+   * A stream signal starts a search this much later. Counted from the FIRST
+   * signal, not the last: on connect the terminal re-sends up to ~170
+   * undelivered events at ~4 a second (ADR-0011, п. 9) — a debounce reset by
+   * each of them would hold the search for the whole burst.
+   */
+  signalDebounceMs: number;
+  /**
+   * The stream announced a number the search did not find: the terminal
+   * writes its log a moment after it sends the event. Searched again after
+   * each of these pauses; after the last the safety poll takes over.
+   */
+  lateLogRetryMs: readonly number[];
+  /**
+   * A hole is judged a loss by a second search at least this long after the
+   * first one saw it (ADR-0016, п. 4). Searches driven by the stream come
+   * 0.3–0.5 s apart; "the same hole in the next search" would then declare
+   * lost an event the terminal writes a second late. 10 s is the spacing the
+   * rule was made with (the poll of step 100).
+   */
+  holeConfirmMs: number;
   /**
    * Events waiting above a hole in one search, at most. A hole followed by
    * this many events is not an out-of-order second: the search stops and the
@@ -61,6 +86,10 @@ export type DeviceEventSettings = {
 
 export const DEFAULT_DEVICE_EVENT_SETTINGS: DeviceEventSettings = {
   pollIntervalMs: 10_000,
+  safetyPollIntervalMs: 5 * 60_000,
+  signalDebounceMs: 300,
+  lateLogRetryMs: [500, 1_000, 2_000],
+  holeConfirmMs: 10_000,
   holeBufferLimit: 3_000,
 };
 
@@ -86,14 +115,26 @@ type StatusError = { code: ErrorCode; params: Record<string, string> };
  * up to `maxSeen` were above it. Seen again at the same place by the next
  * search, the missing numbers below `maxSeen` are declared lost.
  */
-type HoleObservation = { epoch: number; cursor: bigint; maxSeen: bigint };
+type HoleObservation = { epoch: number; cursor: bigint; maxSeen: bigint; at: number };
 
 /** An event taken by the window; `event: null` — a number without a usable code: passed, not stored. */
 type Received = { event: NormalizedAcsEvent | null };
 
 type Entry = {
+  /** The device as of the last tick, while it is readable and online; `null` — signals are dropped. */
+  device: RuntimeDevice | null;
   running: Promise<void> | null;
   nextAt: number;
+  /** The event stream is open: polling is the safety poll (step 101). */
+  streamLive: boolean;
+  /** The greatest number the stream announced that no search has found yet. */
+  signaled: bigint | null;
+  /** A signal came during a search: one more search after it. */
+  again: boolean;
+  /** Late-log retries spent on `signaled`. */
+  lateRetries: number;
+  /** A search due later (debounce, retry, hole check); one at a time. */
+  timer: { handle: ReturnType<typeof setTimeout>; dueAt: number; fired: Promise<void>; fire: () => void } | null;
   /** `onlineSince` of the connection the reset probe was made for (`undefined` — none yet). */
   probedFor: number | null | undefined;
   hole: HoleObservation | null;
@@ -146,6 +187,10 @@ class CursorMovedError extends Error {
  * Only adopted devices are read: a terminal not adopted may carry people of
  * another numbering, and their passages would be put on our employees.
  *
+ * When to search (step 101): on each connection, on a signal of the event
+ * stream (DeviceEventStreams → `signal`), and by the poll — every 10 s without
+ * a stream, every 5 min (the safety poll) while it is live.
+ *
  * Every exchange goes through the device's lane at the `events` priority and
  * outside a transaction (CLAUDE.md, «Устройства», п. 2, 4); database work is
  * under the devices' semaphore.
@@ -181,13 +226,26 @@ export class DeviceEvents {
    */
   maintain(devices: readonly RuntimeDevice[], now: number = Date.now()): void {
     const ids = new Set(devices.map((device) => device.id));
-    for (const id of this.entries.keys()) if (!ids.has(id)) this.entries.delete(id);
+    for (const [id, entry] of this.entries) {
+      if (ids.has(id)) continue;
+      this.cancelTimer(entry);
+      this.entries.delete(id);
+    }
 
     for (const device of devices) {
-      if (!fetchable(device)) continue;
-      const onlineSince = this.connections.onlineSince(device.id);
-      if (onlineSince === null) continue;
+      const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;
+      if (onlineSince === null) {
+        // Signals still in flight for it are dropped (trigger); the entry
+        // itself stays — its hole sighting and alarms survive a short drop.
+        const known = this.entries.get(device.id);
+        if (known) {
+          known.device = null;
+          this.cancelTimer(known);
+        }
+        continue;
+      }
       const entry = this.entryOf(device.id);
+      entry.device = device;
       if (entry.running) continue;
       if (entry.probedFor === onlineSince && now < entry.nextAt) continue;
       this.start(entry, () => this.fetch(device, entry));
@@ -209,17 +267,61 @@ export class DeviceEvents {
     await this.track(entry, started);
   }
 
+  /** No search running and none due by a signal, retry or hole check (tests). */
   async whenIdle(): Promise<void> {
     for (;;) {
-      const running = [...this.entries.values()].flatMap((entry) => (entry.running ? [entry.running] : []));
-      if (running.length === 0) return;
-      await Promise.allSettled(running);
+      const waits = [...this.entries.values()].flatMap((entry) => [
+        ...(entry.running ? [entry.running] : []),
+        ...(entry.timer ? [entry.timer.fired] : []),
+      ]);
+      if (waits.length === 0) return;
+      await Promise.allSettled(waits);
     }
   }
 
-  /** Waits for the fetches in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
+  /** Drops the searches due later and waits for those in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
   shutdown(deadlineMs: number): Promise<boolean> {
-    return this.work.stop({ deadlineMs });
+    const stopped = this.work.stop({ deadlineMs });
+    for (const entry of this.entries.values()) this.cancelTimer(entry);
+    return stopped;
+  }
+
+  /**
+   * The event stream announced an event (step 101; plan, «События
+   * устройств»): a search after `signalDebounceMs`, one in flight per device —
+   * a signal during a search asks for one more after it. The stream is only
+   * the signal: what is written is what the search finds (ADR-0016, п. 1).
+   * `serialNo` — the number the event got in the log, when the stream gave it:
+   * a search that does not find it is repeated (the log is written late).
+   */
+  signal(deviceId: string, serialNo: bigint | null): void {
+    const entry = this.entries.get(deviceId);
+    // Not readable or not online as of the last tick: nothing to search.
+    if (!entry?.device || this.work.isStopped) return;
+    if (serialNo !== null && (entry.signaled === null || serialNo > entry.signaled)) entry.signaled = serialNo;
+    entry.lateRetries = 0;
+    if (entry.running) {
+      entry.again = true;
+      return;
+    }
+    this.schedule(entry, this.settings.signalDebounceMs);
+  }
+
+  /**
+   * The event stream of the device opened or closed (DeviceEventStreams).
+   * Open — the poll becomes the safety poll, counted from now: what happened
+   * before the stream opened, the terminal re-sends in it (ADR-0011, п. 9),
+   * and the opening itself is an event in its log. Closed — back to the
+   * poll, no later than a poll interval from now: events of the moment the
+   * stream broke reached no one.
+   */
+  streamChanged(deviceId: string, live: boolean): void {
+    const entry = this.entryOf(deviceId);
+    entry.streamLive = live;
+    const now = Date.now();
+    entry.nextAt = live
+      ? Math.max(entry.nextAt, now + this.settings.safetyPollIntervalMs)
+      : Math.min(entry.nextAt, now + this.settings.pollIntervalMs);
   }
 
   statusOf(deviceId: string): DeviceEventIngestStatus | null {
@@ -253,13 +355,88 @@ export class DeviceEvents {
   private async track(entry: Entry, started: Promise<void>): Promise<void> {
     const tracked = started.finally(() => {
       if (entry.running === tracked) entry.running = null;
+      // After `running` is cleared: a search it schedules must be free to start.
+      this.afterSearch(entry);
     });
     entry.running = tracked;
     await tracked;
   }
 
+  /**
+   * What the search just finished leaves due: another one for a signal that
+   * came during it; a retry while the announced number is not in the log yet
+   * (0.5 / 1 / 2 s — then the safety poll takes over); a check of a hole
+   * once it is old enough to be judged. Only while the stream is live: the
+   * poll alone searches every 10 s anyway.
+   */
+  private afterSearch(entry: Entry): void {
+    if (this.work.isStopped || entry.device === null) return;
+    if (entry.again) {
+      entry.again = false;
+      this.schedule(entry, this.settings.signalDebounceMs);
+      return;
+    }
+    if (entry.signaled !== null) {
+      const delay = this.settings.lateLogRetryMs[entry.lateRetries];
+      if (delay !== undefined) {
+        entry.lateRetries += 1;
+        this.schedule(entry, delay);
+        return;
+      }
+      // Not written within the retries: a hole of the log now, judged by the rule of holes.
+      entry.signaled = null;
+      entry.lateRetries = 0;
+    }
+    if (entry.hole !== null && entry.streamLive) {
+      this.schedule(entry, Math.max(0, entry.hole.at + this.settings.holeConfirmMs - Date.now()));
+    }
+  }
+
+  /**
+   * A search `delayMs` from now. One timer per device: the earlier of the two
+   * serves both — a signal must not wait behind a hole check due in 10 s.
+   */
+  private schedule(entry: Entry, delayMs: number): void {
+    const dueAt = Date.now() + delayMs;
+    if (entry.timer) {
+      if (entry.timer.dueAt <= dueAt) return;
+      this.cancelTimer(entry);
+    }
+    let fire!: () => void;
+    const fired = new Promise<void>((resolve) => {
+      fire = resolve;
+    });
+    const handle = setTimeout(() => {
+      entry.timer = null;
+      this.trigger(entry);
+      fire();
+    }, delayMs);
+    entry.timer = { handle, dueAt, fired, fire };
+  }
+
+  private cancelTimer(entry: Entry): void {
+    if (!entry.timer) return;
+    clearTimeout(entry.timer.handle);
+    entry.timer.fire();
+    entry.timer = null;
+  }
+
+  private trigger(entry: Entry): void {
+    const device = entry.device;
+    if (device === null || this.work.isStopped) {
+      entry.signaled = null;
+      entry.again = false;
+      return;
+    }
+    if (entry.running) {
+      entry.again = true;
+      return;
+    }
+    this.start(entry, () => this.fetch(device, entry));
+  }
+
   private async fetch(device: RuntimeDevice, entry: Entry): Promise<void> {
-    entry.nextAt = Date.now() + this.settings.pollIntervalMs;
+    entry.nextAt = Date.now() + (entry.streamLive ? this.settings.safetyPollIntervalMs : this.settings.pollIntervalMs);
     let client: IsapiClient;
     try {
       client = this.clients.clientOf(device);
@@ -305,6 +482,8 @@ export class DeviceEvents {
       const head = await this.newestSerialNo(search);
       await this.db(() => this.repository.createCursor(this.prisma, device.id, head));
       entry.probedFor = onlineSince;
+      // Announced before adoption: history, not ours to read.
+      if (entry.signaled !== null && entry.signaled <= head) entry.signaled = null;
       return;
     }
 
@@ -341,6 +520,7 @@ export class DeviceEvents {
 
   /** The search from the cursor to the end of the log, page by page. */
   private async readLog(search: Search, entry: Entry, position: Position): Promise<void> {
+    const startedAt = Date.now();
     const window = new ContiguousWindow<Received>(position.lastSerialNo);
     const cond = serialRangeCond(position.lastSerialNo + 1n, search.pageSize);
     const searchId = randomUUID();
@@ -370,7 +550,12 @@ export class DeviceEvents {
       offset += page.items.length;
     }
 
-    await this.settleHoles(search.device, entry, position, window);
+    // Before the holes are settled: a number declared lost is not "found".
+    if (entry.signaled !== null && window.holds(entry.signaled)) {
+      entry.signaled = null;
+      entry.lateRetries = 0;
+    }
+    await this.settleHoles(search.device, entry, position, window, startedAt);
   }
 
   /**
@@ -379,15 +564,23 @@ export class DeviceEvents {
    * written a moment late — and the cursor goes through it (ADR-0011, п. 7).
    * Only numbers up to what the FIRST sighting saw are declared: holes that
    * appeared since get their own second look.
+   *
+   * "Two searches in a row" also means two searches at least `holeConfirmMs`
+   * apart (step 101): the stream makes searches follow each other within a
+   * second, faster than the terminal may write its log. A younger sighting
+   * is kept as it was — its time and extent — for the search that can judge it.
    */
   private async settleHoles(
     device: RuntimeDevice,
     entry: Entry,
     position: Position,
     window: ContiguousWindow<Received>,
+    searchedAt: number,
   ): Promise<void> {
     const seen = entry.hole;
-    if (seen !== null && seen.epoch === position.epoch && seen.cursor === window.cursor) {
+    const samePlace = seen !== null && seen.epoch === position.epoch && seen.cursor === window.cursor;
+    if (samePlace && searchedAt - seen.at < this.settings.holeConfirmMs) return;
+    if (samePlace) {
       while (window.minPending !== null && window.minPending <= seen.maxSeen) {
         const gap = window.skipHole()!;
         // Drain before reading the cursor: it is the drain that moves it.
@@ -396,7 +589,9 @@ export class DeviceEvents {
       }
     }
     entry.hole =
-      window.maxPending === null ? null : { epoch: position.epoch, cursor: window.cursor, maxSeen: window.maxPending };
+      window.maxPending === null
+        ? null
+        : { epoch: position.epoch, cursor: window.cursor, maxSeen: window.maxPending, at: searchedAt };
   }
 
   /**
@@ -577,8 +772,14 @@ export class DeviceEvents {
     let entry = this.entries.get(deviceId);
     if (!entry) {
       entry = {
+        device: null,
         running: null,
         nextAt: 0,
+        streamLive: false,
+        signaled: null,
+        again: false,
+        lateRetries: 0,
+        timer: null,
         probedFor: undefined,
         hole: null,
         failing: false,
@@ -596,7 +797,7 @@ export class DeviceEvents {
  * Read only from an adopted terminal the runtime talks to: enabled,
  * configured, password not refused, not in quarantine.
  */
-function fetchable(device: RuntimeDevice): boolean {
+export function fetchable(device: RuntimeDevice): boolean {
   return (
     device.adoptionState === 'adopted' && device.enabled && connectionGap(device) === null && device.authFailedAt === null
   );

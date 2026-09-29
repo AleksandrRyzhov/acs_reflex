@@ -56,6 +56,7 @@ export function connectionGap(device: DeviceConnectionFields): ConnectionGap | n
 export class DeviceClients {
   private readonly guards = new Map<string, IsapiAuthGuard>();
   private readonly clients = new Map<string, { key: string; client: IsapiClient }>();
+  private readonly streamClients = new Map<string, { key: string; client: IsapiClient }>();
 
   constructor(
     @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
@@ -80,26 +81,44 @@ export class DeviceClients {
     const key = connectionKey(device);
     const cached = this.clients.get(device.id);
     if (cached?.key === key) return cached.client;
-
-    const password = this.cipher.decrypt(device.id, {
-      nonce: device.passwordNonce!,
-      ciphertext: device.passwordCipher!,
-      tag: device.passwordTag!,
-      keyId: device.passwordKeyId!,
-    });
-    const client = new IsapiClient(
-      endpointOf(device),
-      { login: device.login!, password },
-      { label: device.id, settings: this.transport, authGuard: this.guardOf(device.id) },
-    );
+    const client = this.build(device);
     this.clients.set(device.id, { key, client });
+    return client;
+  }
+
+  /**
+   * The event stream's client (step 101): its own nonce context — the stream
+   * is opened while the lane's requests go on (ADR-0012, п. 3) — and the
+   * device's guard, so a refusal on either channel stops both.
+   */
+  streamClientOf(device: DeviceConnectionFields): IsapiClient {
+    const key = connectionKey(device);
+    const cached = this.streamClients.get(device.id);
+    if (cached?.key === key) return cached.client;
+    const client = this.build(device);
+    this.streamClients.set(device.id, { key, client });
     return client;
   }
 
   /** Forgets devices outside `deviceIds` (removed); their guard goes with them. */
   retainOnly(deviceIds: ReadonlySet<string>): void {
     for (const id of this.clients.keys()) if (!deviceIds.has(id)) this.clients.delete(id);
+    for (const id of this.streamClients.keys()) if (!deviceIds.has(id)) this.streamClients.delete(id);
     for (const id of this.guards.keys()) if (!deviceIds.has(id)) this.guards.delete(id);
+  }
+
+  private build(device: DeviceConnectionFields): IsapiClient {
+    const password = this.cipher.decrypt(device.id, {
+      nonce: device.passwordNonce!,
+      ciphertext: device.passwordCipher!,
+      tag: device.passwordTag!,
+      keyId: device.passwordKeyId!,
+    });
+    return new IsapiClient(
+      endpointOf(device),
+      { login: device.login!, password },
+      { label: device.id, settings: this.transport, authGuard: this.guardOf(device.id) },
+    );
   }
 }
 
