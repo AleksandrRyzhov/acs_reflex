@@ -121,17 +121,20 @@ export class PersonasRepository {
    * удалённого, которого ещё не стёрли с терминала, должен приписаться ему,
    * а не «неизвестному». Номера нет в карте — такого сотрудника нет вовсе
    * (человек заведён на терминале другой программой).
+   *
+   * С id — текущее подразделение (шаг 100): приём проходов пишет его в
+   * access_events как подразделение на момент прохода.
    */
   async findIdsByTerminalNosIncludingDeleted(
     db: PrismaLike,
     terminalNos: readonly number[],
-  ): Promise<Map<number, string>> {
+  ): Promise<Map<number, { id: string; departmentId: string }>> {
     if (terminalNos.length === 0) return new Map();
     const rows = await db.persona.findMany({
       where: { terminalNo: { in: [...new Set(terminalNos)] } },
-      select: { id: true, terminalNo: true },
+      select: { id: true, terminalNo: true, departmentId: true },
     });
-    return new Map(rows.map((row) => [row.terminalNo, row.id]));
+    return new Map(rows.map((row) => [row.terminalNo, { id: row.id, departmentId: row.departmentId }]));
   }
 
   async create(

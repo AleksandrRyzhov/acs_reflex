@@ -353,3 +353,74 @@ describe('routes and faults', () => {
     expect((await put()).httpStatus).toBe(200);
   });
 });
+
+describe('event log (step 100)', () => {
+  const ACS_EVENT = '/ISAPI/AccessControl/AcsEvent?format=json';
+
+  async function acsSearch(device: FakeIsapiDevice, cond: Record<string, unknown>) {
+    const res = await client(device).request({
+      method: 'POST',
+      path: ACS_EVENT,
+      body: JSON.stringify({ AcsEventCond: { searchID: 't', searchResultPosition: 0, maxResults: 30, ...cond } }),
+      contentType: 'application/json',
+    });
+    type Result = { totalMatches: number; responseStatusStrg: string; InfoList?: Array<{ serialNo: number; time: string }> };
+    return res.json<{ AcsEvent: Result }>().AcsEvent;
+  }
+
+  test('pages of at most 30, sorted by time: a number may come a page after a greater one', async () => {
+    const device = start({ clock: { timeZone: 'CST-3:00:00' } });
+    const base = Date.UTC(2026, 8, 29, 9, 0, 0);
+    // Serial 9 was written with a later time than 10…40 (as after a clock step).
+    for (let n = 1; n <= 40; n++) device.addEvents({ major: 5, minor: 75, time: new Date(base + (n === 9 ? 100_000 : n * 1_000)) });
+
+    const first = await acsSearch(device, { major: 0, minor: 0, beginSerialNo: 1, endSerialNo: 3_000_000_000, maxResults: 100 });
+    expect(first.responseStatusStrg).toBe('MORE');
+    expect(first.totalMatches).toBe(40);
+    expect(first.InfoList!.map((e) => e.serialNo)).toEqual([...Array.from({ length: 8 }, (_, i) => i + 1), ...Array.from({ length: 22 }, (_, i) => i + 10)]);
+    // The terminal's own form: local time with its offset.
+    expect(first.InfoList![0]!.time).toBe('2026-09-29T12:00:01+03:00');
+
+    const second = await acsSearch(device, { major: 0, minor: 0, beginSerialNo: 1, endSerialNo: 3_000_000_000, searchResultPosition: 30 });
+    expect(second.responseStatusStrg).toBe('OK');
+    expect(second.InfoList!.map((e) => e.serialNo)).toEqual([32, 33, 34, 35, 36, 37, 38, 39, 40, 9]);
+  });
+
+  test('beginSerialNo alone and a missing major are refused as on the terminal', async () => {
+    const device = start();
+    device.addEvents({ major: 5, minor: 75 });
+    const lone = await expectIsapiError(() => acsSearch(device, { major: 0, minor: 0, beginSerialNo: 1 }));
+    expect(lone.subStatusCode).toBe('badJsonContent');
+    const noMajor = await expectIsapiError(() => acsSearch(device, {}));
+    expect(noMajor.subStatusCode).toBe('MessageParametersLack');
+  });
+
+  test('NO MATCH past the end; removed numbers stay used; a reset numbers from 1 again', async () => {
+    const device = start();
+    expect(device.addEvents({ major: 5, minor: 75 }, { major: 5, minor: 75 }, { major: 5, minor: 75 })).toEqual([1, 2, 3]);
+    const past = await acsSearch(device, { major: 0, minor: 0, beginSerialNo: 4, endSerialNo: 3_000_000_000 });
+    expect(past).toMatchObject({ totalMatches: 0, responseStatusStrg: 'NO MATCH' });
+    expect(past.InfoList).toBeUndefined();
+
+    device.removeEvents([1]);
+    expect(device.addEvents({ major: 5, minor: 75 })).toEqual([4]);
+    expect(device.events.map((e) => e.serialNo)).toEqual([2, 3, 4]);
+
+    device.clearEventLog();
+    expect(device.addEvents({ major: 5, minor: 75 })).toEqual([1]);
+  });
+
+  test('timeReverseOrder — newest first; startTime filters by time', async () => {
+    const device = start();
+    const base = Date.UTC(2026, 8, 29, 9, 0, 0);
+    device.addEvents(
+      { major: 5, minor: 75, time: new Date(base) },
+      { major: 5, minor: 75, time: new Date(base + 60_000) },
+      { major: 5, minor: 75, time: new Date(base + 120_000) },
+    );
+    const newest = await acsSearch(device, { major: 0, minor: 0, timeReverseOrder: true });
+    expect(newest.InfoList!.map((e) => e.serialNo)).toEqual([3, 2, 1]);
+    const since = await acsSearch(device, { major: 0, minor: 0, startTime: '2026-09-29T09:01:00Z', endTime: '2037-12-31T23:59:59Z' });
+    expect(since.InfoList!.map((e) => e.serialNo)).toEqual([2, 3]);
+  });
+});

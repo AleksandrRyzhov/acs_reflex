@@ -5,6 +5,7 @@ import type { ActivationService } from '../../license/activation.service';
 import type { LicenseService } from '../../license/license.service';
 import type { DeviceConnections } from '../connection/device-connections';
 import type { DevicesRepository, RuntimeDevice } from '../devices.repository';
+import type { DeviceEvents } from '../events/device-events';
 import { DeviceLanes } from './device-lanes';
 import { DeviceSupervisor } from './device-supervisor';
 
@@ -64,6 +65,8 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
       },
       shutdown: async () => true,
     } as unknown as DeviceConnections,
+    // Ingestion has its own tests (device-events.e2e.spec.ts).
+    { maintain: () => undefined, shutdown: async () => true } as unknown as DeviceEvents,
     options.tickMs ?? 1_000,
     options.deadlineMs ?? 8_000,
   );

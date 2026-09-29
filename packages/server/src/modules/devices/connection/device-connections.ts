@@ -19,6 +19,7 @@ import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
+import { DeviceEventsRepository } from '../events/device-events.repository';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { ISAPI_TRANSPORT_SETTINGS, type IsapiTransportSettings } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
@@ -105,6 +106,7 @@ export class DeviceConnections {
     @Inject(DEVICE_CONNECTION_SETTINGS) private readonly settings: DeviceConnectionSettings,
     private readonly transientEvents: TransientEventsPublisher,
     private readonly clocks: DeviceClocks,
+    private readonly eventCursors: DeviceEventsRepository,
   ) {}
 
   /**
@@ -129,6 +131,16 @@ export class DeviceConnections {
   /** Waits for the attempts in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
   shutdown(deadlineMs: number): Promise<boolean> {
     return this.work.stop({ deadlineMs });
+  }
+
+  /**
+   * When the device came online; `null` — it is not. A new value is a new
+   * connection: event ingestion (step 100) probes the terminal's log for a
+   * reset on each one.
+   */
+  onlineSince(deviceId: string): number | null {
+    const entry = this.entries.get(deviceId);
+    return entry?.state === 'online' ? entry.since : null;
   }
 
   /** The next tick attempts the device at once — after the operator changed or checked it. */
@@ -469,9 +481,20 @@ export class DeviceConnections {
     return true;
   }
 
-  /** Stored, so the runtime stays away after a restart too, until the operator confirms the replacement (step 96). */
+  /**
+   * Stored, so the runtime stays away after a restart too, until the operator
+   * confirms the replacement (step 96). The event cursor starts a new epoch in
+   * the same transaction, resuming by time from now (step 100): the other
+   * terminal's numbers mean nothing to the old cursor, and its passages from
+   * this moment on are read once it is adopted.
+   */
   private async quarantine(device: RuntimeDevice, entry: Entry, audit: AuditWriteInput): Promise<void> {
-    await this.writeIf((tx) => this.repository.markReplaced(tx, device.id), audit);
+    const detectedAt = new Date();
+    await this.writeIf(async (tx) => {
+      if (!(await this.repository.markReplaced(tx, device.id))) return false;
+      await this.eventCursors.beginReplacementEpoch(tx, device.id, detectedAt);
+      return true;
+    }, audit);
     this.setState(entry, 'identityMismatch', { code: 'device.identityMismatch', params: paramsOf(device) });
   }
 

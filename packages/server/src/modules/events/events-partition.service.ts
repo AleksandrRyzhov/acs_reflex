@@ -158,6 +158,19 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Начало самой старой партиции таблицы (UTC); `null` — партиций нет.
+   * Приём событий устройства (шаг 100) считает время раньше этого
+   * неправдоподобным: тогда системы на объекте ещё не было. Партиции
+   * помесячные, поэтому начало — верхняя граница минус месяц.
+   */
+  async oldestPartitionStart(table: PartitionedTable): Promise<Date | null> {
+    const partitions = await this.listPartitions(table);
+    if (partitions.length === 0) return null;
+    const oldestUpper = partitions.reduce((min, p) => (p.upperBound < min ? p.upperBound : min), partitions[0]!.upperBound);
+    return addMonths(monthStartOf(oldestUpper), -1);
+  }
+
   private serialized<T>(task: () => Promise<T>): Promise<T> {
     const run = this.ddlQueue.then(task, task);
     this.ddlQueue = run.catch(() => undefined);

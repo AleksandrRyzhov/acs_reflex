@@ -125,6 +125,14 @@ export class DeviceClocks {
     return entry.outcome === 'untrusted' && this.trust.state().trusted;
   }
 
+  /**
+   * The terminal's UTC offset from its last clock check; `null` — not read.
+   * Event ingestion (step 100) reads a time written without an offset in it.
+   */
+  utcOffsetOf(deviceId: string): number | null {
+    return this.entries.get(deviceId)?.utcOffsetMinutes ?? null;
+  }
+
   retainOnly(deviceIds: ReadonlySet<string>): void {
     for (const id of this.entries.keys()) if (!deviceIds.has(id)) this.entries.delete(id);
   }

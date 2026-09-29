@@ -384,6 +384,10 @@ model DeviceEventCursor {
   lastSerialNo BigInt    @default(0) @map("last_serial_no")
   /// Время последнего принятого события — для отставания приёма в health.
   lastEventAt  DateTime? @map("last_event_at")
+  /// Новая эпоха после замены терминала (шаг 100): номер, с которого читать,
+  /// ещё не известен — его найдёт поиск по времени с этого момента (когда
+  /// замена обнаружена). NULL — курсор в last_serial_no действует.
+  resumeFrom   DateTime? @map("resume_from")
 
   @@map("device_event_cursors")
 }

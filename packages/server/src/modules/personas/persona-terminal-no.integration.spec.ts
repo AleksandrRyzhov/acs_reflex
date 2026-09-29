@@ -84,7 +84,7 @@ describe('personas.terminal_no', () => {
   });
 
   describe('findIdsByTerminalNosIncludingDeleted', () => {
-    it('находит пачкой, включая мягко удалённых', async () => {
+    it('находит пачкой, включая мягко удалённых, — с текущим подразделением', async () => {
       const active = await createPersona('Активный');
       const deleted = await createPersona('Ушедший');
       await repository.softDelete(prisma, deleted.id);
@@ -95,8 +95,8 @@ describe('personas.terminal_no', () => {
       ]);
       expect(found).toEqual(
         new Map([
-          [active.terminalNo, active.id],
-          [deleted.terminalNo, deleted.id],
+          [active.terminalNo, { id: active.id, departmentId: base.departmentId }],
+          [deleted.terminalNo, { id: deleted.id, departmentId: base.departmentId }],
         ]),
       );
     });
@@ -108,7 +108,7 @@ describe('personas.terminal_no', () => {
         persona.terminalNo,
         2_000_000_000,
       ]);
-      expect(found).toEqual(new Map([[persona.terminalNo, persona.id]]));
+      expect(found).toEqual(new Map([[persona.terminalNo, { id: persona.id, departmentId: base.departmentId }]]));
     });
 
     it('пустой список — без запроса к БД', async () => {

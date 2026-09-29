@@ -6,6 +6,7 @@ import { ActivationService } from '../../license/activation.service';
 import { LicenseService } from '../../license/license.service';
 import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
+import { DeviceEvents } from '../events/device-events';
 import { DeviceLanes } from './device-lanes';
 import { DEVICE_SHUTDOWN_DEADLINE_MS, DEVICE_SUPERVISOR_TICK_MS } from './device-runtime.constants';
 
@@ -19,8 +20,9 @@ export type SupervisorTick =
  * every second it walks the devices and decides what is due. Step 93 laid the
  * frame — tick, readiness, lanes, shutdown; step 94 added the first work per
  * device, the connection state machine (DeviceConnections: connect, backoff,
- * liveness), with the clock checks of step 97 inside it (DeviceClocks). Safety
- * polls and reconciles come with the steps that own them.
+ * liveness), with the clock checks of step 97 inside it (DeviceClocks); step
+ * 100 — event ingestion of the online adopted devices (DeviceEvents). The
+ * stream and reconciles come with the steps that own them.
  *
  * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
  * «Устройства», п. 9); tests call `runOnce()`, like `poke()`/`maintain()` of
@@ -51,6 +53,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly repository: DevicesRepository,
     private readonly lanes: DeviceLanes,
     private readonly connections: DeviceConnections,
+    private readonly events: DeviceEvents,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
     @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
   ) {}
@@ -69,7 +72,10 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // Connection attempts end with the lanes' abort; their database writes
     // (state flips) are short and awaited within the same deadline.
     const connectionsDrained = this.connections.shutdown(this.shutdownDeadlineMs);
-    const drained = await Promise.all([lanesDrained, ticksDrained, connectionsDrained]);
+    // Event pages end with the lanes' abort too; a page already read commits
+    // its short transaction within the deadline.
+    const eventsDrained = this.events.shutdown(this.shutdownDeadlineMs);
+    const drained = await Promise.all([lanesDrained, ticksDrained, connectionsDrained, eventsDrained]);
     if (drained.includes(false)) {
       this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);
     }
@@ -91,6 +97,9 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     this.lanes.retainOnly(new Set(deviceIds));
     // Starts what is due and returns: the tick does not wait for terminals.
     this.connections.maintain(devices);
+    // After the connections: a device that came online in an earlier tick
+    // gets its reset probe and catch-up (step 100).
+    this.events.maintain(devices);
     return { kind: 'ran', deviceIds };
   }
 

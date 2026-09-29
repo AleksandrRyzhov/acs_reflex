@@ -13,9 +13,9 @@
  * - read-only answers come from the step 85 samples, with the same lying
  *   `Content-Type`; unknown resources are 404 `notSupport`.
  *
- * State: the clock (`System/time` read and write, step 97). No people, cards,
- * faces, templates or event ring yet: the steps that need them register their
- * own routes with `route()`.
+ * State: the clock (`System/time` read and write, step 97) and the event log
+ * (`AcsEvent` search, step 100). No people, cards, faces or templates yet: the
+ * steps that need them register their own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
  * in `afterAll` — `stop()` also cuts open streams, an unclosed streaming
@@ -146,6 +146,20 @@ const BAD_XML_CONTENT_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </ResponseStatus>
 `;
 
+// `AcsEvent` without `major`/`minor` (recon behavior.log.md, В4).
+const MESSAGE_PARAMETERS_LACK_JSON = JSON.stringify({
+  statusCode: 6,
+  statusString: 'Invalid Content',
+  subStatusCode: 'MessageParametersLack',
+  errorCode: 1610612761,
+  errorMsg: 'The message parameter is missing',
+});
+
+/** JSON resources come as `application/xml` from the terminal (ADR-0011, п. 2). */
+function jsonResponse(body: string, status = 200): Response {
+  return new Response(body, { status, headers: { 'Content-Type': 'application/xml' } });
+}
+
 function xmlResponse(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'Content-Type': 'application/xml' } });
 }
@@ -195,6 +209,8 @@ export type FakeIsapiFaultMatch = {
   path?: string | RegExp;
   /** How many requests it hits; unlimited by default (until `clearFaults`). */
   times?: number;
+  /** Matching requests let through before it starts hitting — "the second page fails". */
+  skip?: number;
 };
 
 /**
@@ -226,6 +242,34 @@ export type FakeIsapiClock = { skewMs: number; timeZone: string; timeMode: strin
 
 /** `deviceInfo` fields a test may change — a replaced terminal has another serial. */
 export type FakeIsapiIdentity = Partial<Record<'serialNumber' | 'macAddress' | 'model' | 'firmwareVersion', string>>;
+
+/**
+ * One entry of the terminal's event log. `time` is the instant; the search
+ * writes it with the offset of the fake's zone, as the terminal does
+ * (`2026-08-19T15:54:04+03:00`). The optional fields are the `InfoList` ones.
+ */
+export type FakeAcsEvent = {
+  serialNo: number;
+  major: number;
+  minor: number;
+  time: Date;
+  employeeNoString?: string;
+  name?: string;
+  cardNo?: string;
+  currentVerifyMode?: string;
+  attendanceStatus?: string;
+  doorNo?: number;
+  cardReaderNo?: number;
+};
+
+/** What a test adds: the serial number is the log's next one; the time — the terminal's clock by default. */
+export type FakeAcsEventInput = Omit<FakeAcsEvent, 'serialNo' | 'time'> & { time?: Date };
+
+/** `AcsEvent` pages are at most this long, whatever `maxResults` asks (recon В4). */
+export const FAKE_ACS_EVENT_PAGE_LIMIT = 30;
+
+/** The terminal's upper bound of `endSerialNo` (AcsEvent capabilities). */
+const ACS_EVENT_MAX_SERIAL = 3_000_000_000;
 
 export type FakeIsapiDeviceOptions = {
   credentials?: DigestCredentials;
@@ -271,7 +315,7 @@ function dropConnection(): Response {
   );
 }
 
-type ActiveFault = { fault: FakeIsapiFault; match: FakeIsapiFaultMatch; left: number };
+type ActiveFault = { fault: FakeIsapiFault; match: FakeIsapiFaultMatch; left: number; skip: number };
 
 export class FakeIsapiDevice {
   readonly credentials: DigestCredentials;
@@ -291,6 +335,9 @@ export class FakeIsapiDevice {
   private readonly tls: { cert: string; key: string } | undefined;
   private consecutiveFailures = 0;
   private lockedUntil = 0;
+  private eventLog: FakeAcsEvent[] = [];
+  private nextSerialNo = 1;
+  private readonly hidden = new Set<number>();
   /** `Authorization` of dropped requests — to recognise Bun's replay of them. */
   private readonly droppedAuthorizations = new Set<string>();
 
@@ -324,6 +371,7 @@ export class FakeIsapiDevice {
       return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
     });
     this.route('PUT', '/ISAPI/System/time', (request) => this.setTime(request.text()));
+    this.route('POST', '/ISAPI/AccessControl/AcsEvent', (request) => this.searchEvents(request));
 
     this.server = Bun.serve({
       port: 0,
@@ -353,7 +401,7 @@ export class FakeIsapiDevice {
 
   /** Faults are checked in the order added; the first matching one applies. */
   inject(fault: FakeIsapiFault, match: FakeIsapiFaultMatch = {}): void {
-    this.faults.push({ fault, match, left: match.times ?? Number.POSITIVE_INFINITY });
+    this.faults.push({ fault, match, left: match.times ?? Number.POSITIVE_INFINITY, skip: match.skip ?? 0 });
   }
 
   clearFaults(): void {
@@ -371,6 +419,48 @@ export class FakeIsapiDevice {
   /** Moves the terminal's clock, zone or mode — as someone at the terminal would. */
   setClock(clock: Partial<FakeIsapiClock>): void {
     this.clockState = { ...this.clockState, ...clock };
+  }
+
+  /** The event log, in serial order. */
+  get events(): readonly FakeAcsEvent[] {
+    return this.eventLog;
+  }
+
+  /** Appends to the log with the next serial numbers; returns the numbers given. */
+  addEvents(...events: FakeAcsEventInput[]): number[] {
+    return events.map((event) => {
+      const serialNo = this.nextSerialNo++;
+      this.eventLog.push({ ...event, serialNo, time: event.time ?? new Date(Date.now() + this.clockState.skewMs) });
+      return serialNo;
+    });
+  }
+
+  /**
+   * Takes events out of the log; their numbers stay used: the ring overwrote
+   * the oldest ones, or a number was never written.
+   */
+  removeEvents(serialNos: readonly number[]): void {
+    const gone = new Set(serialNos);
+    this.eventLog = this.eventLog.filter((event) => !gone.has(event.serialNo));
+  }
+
+  /**
+   * The log is written late (stage2 plan, «журнал с задержкой»): these
+   * numbers are not found by a search until `showEvents()`.
+   */
+  hideEvents(serialNos: readonly number[]): void {
+    for (const serialNo of serialNos) this.hidden.add(serialNo);
+  }
+
+  showEvents(): void {
+    this.hidden.clear();
+  }
+
+  /** The log is cleared and numbering starts again from 1 — a reset of the terminal. */
+  clearEventLog(): void {
+    this.eventLog = [];
+    this.nextSerialNo = 1;
+    this.hidden.clear();
   }
 
   /** "3 seconds have passed" without sleeping: every issued nonce becomes unknown. */
@@ -448,6 +538,79 @@ export class FakeIsapiDevice {
     return xmlResponse(OK_XML);
   }
 
+  /**
+   * `POST /ISAPI/AccessControl/AcsEvent` as F-KD-3323PMC answers it (recon В4):
+   * `major`/`minor` are required (`0` — any); `beginSerialNo` only together
+   * with `endSerialNo`; `startTime`/`endTime` with an offset, `Z` or none
+   * (= the terminal's zone); pages of at most 30; sorted by TIME, not by
+   * number (`timeReverseOrder` — newest first), so a number may come a page
+   * after a greater one. Events of one second keep log order here; a test that
+   * needs another order gives the times.
+   */
+  private searchEvents(request: FakeIsapiRequest): Response {
+    let cond: Record<string, unknown>;
+    try {
+      const body = request.json<{ AcsEventCond?: unknown }>();
+      if (typeof body.AcsEventCond !== 'object' || body.AcsEventCond === null) throw new Error('no AcsEventCond');
+      cond = body.AcsEventCond as Record<string, unknown>;
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    if (typeof cond.major !== 'number' || typeof cond.minor !== 'number') {
+      return jsonResponse(MESSAGE_PARAMETERS_LACK_JSON, 400);
+    }
+    // A lone beginSerialNo gets this very answer (recon behavior/acsEvent-beginSerialNo.json).
+    const hasBegin = cond.beginSerialNo !== undefined;
+    const hasEnd = cond.endSerialNo !== undefined;
+    if (hasBegin !== hasEnd || (hasEnd && Number(cond.endSerialNo) > ACS_EVENT_MAX_SERIAL)) {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+
+    const offset = parseDeviceTimeZone(this.clockState.timeZone)?.offsetMinutes ?? 0;
+    const instantOf = (value: unknown): number | null => {
+      if (typeof value !== 'string') return null;
+      const parsed = parseIsapiDateTime(value);
+      if (parsed === null) return null;
+      return (parsed.kind === 'absolute' ? parsed.instant : wallClockToInstant(parsed.wall, offset)).getTime();
+    };
+    const start = instantOf(cond.startTime);
+    const end = instantOf(cond.endTime);
+
+    const matches = this.eventLog
+      .filter(
+        (event) =>
+          !this.hidden.has(event.serialNo) &&
+          (cond.major === 0 || event.major === cond.major) &&
+          (cond.minor === 0 || event.minor === cond.minor) &&
+          (!hasBegin || (event.serialNo >= Number(cond.beginSerialNo) && event.serialNo <= Number(cond.endSerialNo))) &&
+          (start === null || event.time.getTime() >= start) &&
+          (end === null || event.time.getTime() <= end),
+      )
+      // Stable sort: events of one second keep log order.
+      .sort((a, b) => a.time.getTime() - b.time.getTime());
+    if (cond.timeReverseOrder === true) matches.reverse();
+
+    const position = Math.max(0, Number(cond.searchResultPosition ?? 0) || 0);
+    const size = Math.min(FAKE_ACS_EVENT_PAGE_LIMIT, Math.max(1, Number(cond.maxResults ?? FAKE_ACS_EVENT_PAGE_LIMIT) || 1));
+    const page = matches.slice(position, position + size);
+    const status = matches.length === 0 ? 'NO MATCH' : position + page.length < matches.length ? 'MORE' : 'OK';
+
+    const acsEvent: Record<string, unknown> = {
+      searchID: typeof cond.searchID === 'string' ? cond.searchID : '',
+      totalMatches: matches.length,
+      responseStatusStrg: status,
+      numOfMatches: page.length,
+    };
+    if (page.length > 0) {
+      acsEvent.InfoList = page.map(({ time, serialNo, ...fields }) => ({
+        ...fields,
+        time: formatIsapiDateTime(time, offset),
+        serialNo,
+      }));
+    }
+    return jsonResponse(JSON.stringify({ AcsEvent: acsEvent }));
+  }
+
   private async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const target = url.pathname + url.search;
@@ -508,6 +671,10 @@ export class FakeIsapiDevice {
         (match.path === undefined || (typeof match.path === 'string' ? match.path === path : match.path.test(path))),
     );
     if (!active) return undefined;
+    if (active.skip > 0) {
+      active.skip -= 1;
+      return undefined;
+    }
     active.left -= 1;
     return active.fault;
   }

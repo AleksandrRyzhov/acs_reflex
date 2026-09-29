@@ -39,6 +39,10 @@ import {
   SYSTEM_SERVER_CLOCK,
 } from './runtime/device-clocks';
 import { DeviceSupervisor } from './runtime/device-supervisor';
+import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from './events/device-events';
+import { DeviceEventsRepository } from './events/device-events.repository';
+import { EventsModule } from '../events/events.module';
+import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
 
 // AuthModule — SessionGuard, CsrfGuard.
@@ -60,8 +64,16 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // терминалов (их зовёт DeviceConnections); CLOCK_TRUST_PROBE и SERVER_CLOCK —
 // признаки хоста и часы сервера, тесты их подменяют. DeviceClocks экспортируется
 // для health.
+// Приём событий (шаг 100): DeviceEvents — выборка журнала терминала по курсору
+// (её зовёт тик), DeviceEventsRepository — курсор и access_events (курсор
+// сдвигает и карантин DeviceConnections); DEVICE_EVENT_SETTINGS — период
+// опроса и лимит ожидания в дыре. EventsModule — партиции access_events.
+// PersonasRepository — провайдером здесь, а не импортом PersonasModule:
+// тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
+// бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
+// не делит.
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
+  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
   controllers: [DevicesController],
   providers: [
     DevicesRepository,
@@ -75,6 +87,10 @@ import { DeviceSemaphores } from './runtime/semaphore';
     { provide: CLOCK_TRUST_PROBE, useValue: SYSTEM_CLOCK_TRUST_PROBE },
     { provide: DEVICE_CLOCK_SETTINGS, useValue: DEFAULT_DEVICE_CLOCK_SETTINGS },
     { provide: SERVER_CLOCK, useValue: SYSTEM_SERVER_CLOCK },
+    DeviceEvents,
+    DeviceEventsRepository,
+    PersonasRepository,
+    { provide: DEVICE_EVENT_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_SETTINGS },
     DeviceLanes,
     DeviceSupervisor,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
