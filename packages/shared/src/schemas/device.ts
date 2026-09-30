@@ -39,6 +39,39 @@ export type SetPassagePhotosDto = z.infer<typeof setPassagePhotosSchema>;
 export const DEVICE_ADOPTION_STATES = ['new', 'adopted', 'replaced'] as const;
 export type DeviceAdoptionState = (typeof DEVICE_ADOPTION_STATES)[number];
 
+/**
+ * Что на терминале перед принятием (шаг 116). На непринятом терминале чужие
+ * все: его нумерация людей не наша (ADR-0016), при принятии они удаляются.
+ */
+export interface DeviceAdoptionInspection {
+  /** Людей на терминале сейчас. */
+  persons: number;
+  /** Серийный номер ответившего терминала — принятие проверит, что отвечает он же. */
+  serialNumber: string | null;
+}
+
+/**
+ * Принять устройство (шаг 116). То, что оператор видел при проверке: если на
+ * терминале уже другое число людей или отвечает другой терминал — отказ,
+ * удалять то, чего оператор не видел, нельзя.
+ */
+export const adoptDeviceSchema = z.object({
+  expectedPersons: z.number().int().min(0),
+  serialNumber: z.string().nullable(),
+});
+
+export type AdoptDeviceDto = z.infer<typeof adoptDeviceSchema>;
+
+/**
+ * Удаление устройства (шаг 116): `notCleared=true` — оператор подтвердил, что
+ * удаляет устройство, на терминале которого остаются записанные системой люди.
+ */
+export const removeDeviceQuerySchema = z.object({
+  notCleared: z.literal('true').optional(),
+});
+
+export type RemoveDeviceQuery = z.infer<typeof removeDeviceQuerySchema>;
+
 /** Включить / выключить устройство (шаг 96). */
 export const setDeviceEnabledSchema = z.object({
   enabled: z.boolean(),

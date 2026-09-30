@@ -28,7 +28,8 @@ const USER_SET_UP_PATH = '/ISAPI/AccessControl/UserInfo/SetUp?format=json';
 const USER_SEARCH_PATH = '/ISAPI/AccessControl/UserInfo/Search?format=json';
 const USER_DELETE_PATH = '/ISAPI/AccessControl/UserInfoDetail/Delete?format=json';
 const USER_DELETE_PROCESS_PATH = '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess?format=json';
-const CARD_SET_UP_PATH = '/ISAPI/AccessControl/CardInfo/SetUp?format=json';
+const CLEAR_PLANS_PATH = '/ISAPI/AccessControl/ClearPlansCfg?format=json';
+const CARD_SET_UP_PATH ='/ISAPI/AccessControl/CardInfo/SetUp?format=json';
 const CARD_DELETE_PATH = '/ISAPI/AccessControl/CardInfo/Delete?format=json';
 const CARD_SEARCH_PATH = '/ISAPI/AccessControl/CardInfo/Search?format=json';
 // FDLib is JSON only with `?format=json` — without it 404 `notSupport` (recon В1).
@@ -124,6 +125,23 @@ export class IsapiDriver implements AccessDeviceDriver {
       done += batch.length;
       options.onProgress?.({ done, total });
     }
+  }
+
+  /**
+   * The bodies of the recon script's `wipe` (recon-write.ts): `mode: all` of
+   * `UserInfoDetail/Delete` (recon В11 lists the mode, the delete it ran was
+   * `byEmployeeNo`) and `ClearPlansCfg` with the two user-right flags. The
+   * wipe itself was not run on the live terminal — open question of step 129
+   * (ADR-0011).
+   *
+   * People first: from that request on nobody gets through; the plans are
+   * cleared after, when nothing on the terminal refers to them.
+   */
+  async clearAll(options: DriverCallOptions = {}): Promise<void> {
+    await this.send('PUT', USER_DELETE_PATH, JSON.stringify({ UserInfoDetail: { mode: 'all' } }), options);
+    await this.awaitDeletion(options, () => undefined);
+    const clear = { ClearPlansCfg: { ClearFlags: { userRightWeekPlan: true, userRightTemplate: true } } };
+    await this.send('PUT', CLEAR_PLANS_PATH, JSON.stringify(clear), options);
   }
 
   /** The body recon deleted by (`card-delete-by-employee`, accepted; the person's cards were gone). */

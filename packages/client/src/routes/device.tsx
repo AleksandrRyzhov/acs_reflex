@@ -17,6 +17,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
 import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
 import { NoAccess } from '../components/common/NoAccess';
+import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
@@ -31,6 +32,7 @@ import { rootRoute } from './root';
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
  * сообщил о себе, подключение; включить / выключить, подтвердить замену;
+ * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
@@ -158,6 +160,11 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
             </GatedButton>
           </Stack>
         </Alert>
+      )}
+
+      {/* Выключенное или ненастроенное устройство принять нельзя — сначала связь. */}
+      {device.adoptionState === 'new' && device.configured && device.enabled && (
+        <DeviceAdoptionPanel device={device} status={status} />
       )}
 
       {!device.enabled && <Alert color="gray">{UI_MESSAGES.devices.disabledHint}</Alert>}

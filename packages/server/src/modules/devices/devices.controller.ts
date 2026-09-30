@@ -1,15 +1,20 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
+  adoptDeviceSchema,
   entityIdSchema,
   probeDeviceSchema,
+  removeDeviceQuerySchema,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
   setDeviceEnabledSchema,
   setPassagePhotosSchema,
+  type AdoptDeviceDto,
+  type DeviceAdoptionInspection,
   type DeviceItem,
   type DeviceProbeResult,
   type DeviceStatus,
   type ProbeDeviceDto,
+  type RemoveDeviceQuery,
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
   type ServerClockStatus,
@@ -22,6 +27,7 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
+import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
@@ -34,6 +40,7 @@ export class DevicesController {
     private readonly connection: DeviceConnectionService,
     private readonly connections: DeviceConnections,
     private readonly clocks: DeviceClocks,
+    private readonly adoption: DeviceAdoptionService,
   ) {}
 
   @Get()
@@ -187,14 +194,42 @@ export class DevicesController {
     return this.connection.confirmReplacement(id, request.user);
   }
 
+  /**
+   * What is on the terminal before adoption (step 116). `devices.manage`, a
+   * POST: it talks to the terminal, and its answer is what the operator then
+   * confirms deleting.
+   */
+  @Post(':id/adoption/inspect')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  inspectForAdoption(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceAdoptionInspection> {
+    return this.adoption.inspect(id);
+  }
+
+  /** Adopt: wipe the terminal as inspected and hand it to the sync (step 116). */
+  @Post(':id/adoption')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  adopt(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(adoptDeviceSchema)) dto: AdoptDeviceDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceItem> {
+    return this.adoption.adopt(id, dto, request.user);
+  }
+
+  /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */
   @Delete(':id')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Query(new ZodValidationPipe(removeDeviceQuerySchema)) query: RemoveDeviceQuery,
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
-    return this.devices.remove(id, request.user);
+    return this.devices.remove(id, request.user, { notCleared: query.notCleared === 'true' });
   }
 }

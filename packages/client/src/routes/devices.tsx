@@ -15,6 +15,7 @@ import { formatAddress } from '../components/devices/format-address';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
+import { isConfirmableError, useConfirmation } from '../lib/confirmable';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
@@ -56,12 +57,27 @@ function DevicesPage() {
     probe.mutate({ deviceId: device.id });
   };
 
+  // device.notCleared (шаг 116) — сервер отвечает «можно, но уточните»: на
+  // терминале остаются записанные системой люди (см. lib/confirmable.ts).
+  const notCleared = useConfirmation<RemoveRequest>();
+
   const remove = useMutation({
-    mutationFn: (id: string) => devicesApi.remove(id),
+    mutationFn: ({ id, notCleared }: RemoveRequest) => devicesApi.remove(id, { notCleared }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
       notify.success(UI_MESSAGES.devices.deleted);
       setDeleting(null);
+      notCleared.clear();
+    },
+    onError: (error, request) => {
+      setDeleting(null);
+      if (isConfirmableError(error, 'device.notCleared')) {
+        notCleared.ask(error, request);
+        return;
+      }
+      notCleared.clear();
+      // Свой onError отключает общий показ ошибок в mutationCache — показываем сами.
+      notify.error(error);
     },
   });
 
@@ -222,12 +238,27 @@ function DevicesPage() {
         confirmLabel={UI_MESSAGES.common.delete}
         cancelLabel={UI_MESSAGES.common.cancel}
         loading={remove.isPending}
-        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onConfirm={() => deleting && remove.mutate({ id: deleting.id })}
         onClose={() => setDeleting(null)}
       />
+
+      <ConfirmModal
+        opened={notCleared.pending !== null}
+        title={UI_MESSAGES.devices.notClearedTitle}
+        message={notCleared.pending?.error.message ?? ''}
+        confirmLabel={UI_MESSAGES.devices.deleteNotCleared}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={remove.isPending}
+        onConfirm={() => notCleared.pending && remove.mutate({ ...notCleared.pending.values, notCleared: true })}
+        onClose={() => notCleared.clear()}
+      >
+        <Text size="sm">{UI_MESSAGES.devices.notClearedQuestion}</Text>
+      </ConfirmModal>
     </Stack>
   );
 }
+
+type RemoveRequest = { id: string; notCleared?: boolean };
 
 export const devicesRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -309,6 +309,49 @@ describe('удаление людей', () => {
   });
 });
 
+describe('полная очистка (принятие, шаг 116)', () => {
+  test('сначала все люди (mode: all, до success), потом планы и шаблоны прав', async () => {
+    const { fake, driver, sent } = setup();
+    fake.accessRights.addUser('1');
+    fake.accessRights.addUser('A77');
+    fake.accessRights.addCard('A77', '5550001');
+    fake.accessRights.setDeleteBehaviour({ polls: 1 });
+
+    await driver.clearAll();
+
+    expect(fake.accessRights.users).toEqual([]);
+    expect(fake.accessRights.cardHolder('5550001')).toBeUndefined();
+    expect(fake.accessRights.plansCleared).toBe(1);
+    expect(sent()).toEqual([
+      'PUT /ISAPI/AccessControl/UserInfoDetail/Delete',
+      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
+      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
+      'PUT /ISAPI/AccessControl/ClearPlansCfg',
+    ]);
+    const bodies = fake.journal.filter((r) => r.auth === 'ok' && r.method === 'PUT').map((r) => JSON.parse(new TextDecoder().decode(r.body)));
+    // The bodies of the recon script's wipe (recon-write.ts).
+    expect(bodies).toEqual([
+      { UserInfoDetail: { mode: 'all' } },
+      { ClearPlansCfg: { ClearFlags: { userRightWeekPlan: true, userRightTemplate: true } } },
+    ]);
+  });
+
+  test('удаление не прошло (failed) — планы не трогаются, люди на месте, повтор безопасен', async () => {
+    const { fake, driver } = setup();
+    fake.accessRights.addUser('1');
+    fake.accessRights.setDeleteBehaviour({ fail: 1 });
+
+    const error = await expectIsapiError(() => driver.clearAll());
+
+    expect(error).toMatchObject({ kind: 'taskFailed', errorClass: 'transient' });
+    expect(fake.accessRights.users).toHaveLength(1);
+    expect(fake.accessRights.plansCleared).toBe(0);
+
+    await driver.clearAll();
+    expect(fake.accessRights.users).toEqual([]);
+  });
+});
+
 describe('список людей на терминале', () => {
   test('постранично по размеру страницы устройства; наружу — только номера', async () => {
     const { fake, driver } = setup();

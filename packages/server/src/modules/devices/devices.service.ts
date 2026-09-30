@@ -18,12 +18,14 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
 import { DevicesRepository, type DeviceWithAccessGroupCount } from './devices.repository';
 import { certificateFingerprint } from './isapi/peer-certificate';
+import { DeviceSyncRepository } from './sync/device-sync.repository';
 
 @Injectable()
 export class DevicesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: DevicesRepository,
+    private readonly sync: DeviceSyncRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -114,11 +116,24 @@ export class DevicesService {
     return this.get(id);
   }
 
-  async remove(id: string, actor: User): Promise<void> {
+  /**
+   * Deleting a device revokes nothing on the terminal (stage2 plan, «Удаление
+   * устройства»): whoever the system wrote there keeps getting through. So the
+   * device goes only when the system believes the terminal empty — out of
+   * every group, the sync took everybody off — or when the operator confirmed
+   * deleting it anyway (`notCleared`: the terminal is offline, broken, gone).
+   * «Believes»: `device_personas`, not a request — the terminal may not answer.
+   */
+  async remove(id: string, actor: User, options: { notCleared?: boolean } = {}): Promise<void> {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
 
     await this.assertNotInUse(existing);
+
+    if (!options.notCleared) {
+      const count = await this.sync.countAppliedPersonas(this.prisma, id);
+      if (count > 0) throw new AppException('device.notCleared', { name: existing.name, deviceId: existing.id, count });
+    }
 
     try {
       await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {

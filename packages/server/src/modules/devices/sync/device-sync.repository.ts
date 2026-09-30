@@ -493,4 +493,24 @@ export class DeviceSyncRepository {
     });
     return count === 1;
   }
+
+  /**
+   * People the system wrote to the terminal and did not take off yet — what
+   * it keeps admitting when the device is deleted (step 116). A row whose
+   * first write failed (`applied_user_hash` NULL) is not on the terminal.
+   */
+  async countAppliedPersonas(db: PrismaLike, deviceId: string): Promise<number> {
+    return db.devicePersona.count({ where: { deviceId, appliedUserHash: { not: null } } });
+  }
+
+  /**
+   * The terminal was wiped (adoption, step 116): nothing of what was written
+   * is there any more, every number is free. Without this a replaced
+   * terminal would be taken for the old one — «already written», nothing sent.
+   * People first: their rows point at the template numbers.
+   */
+  async forgetTerminal(db: PrismaLike, deviceId: string): Promise<void> {
+    await db.devicePersona.deleteMany({ where: { deviceId } });
+    await db.deviceTemplate.deleteMany({ where: { deviceId } });
+  }
 }

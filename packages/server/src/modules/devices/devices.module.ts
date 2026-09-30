@@ -7,6 +7,7 @@ import { PermissionsModule } from '../permissions/permissions.module';
 import { DEVICE_ADDRESS_POLICY, DeviceAddressPolicy } from './connection/device-address-policy';
 import { DEVICE_SECRET_CIPHER, DeviceSecretCipher } from './credentials/device-secret-cipher';
 import { DeviceSecretKeyCheckService } from './credentials/device-secret-key-check.service';
+import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
@@ -131,6 +132,8 @@ import { TerminalPins } from './sync/terminal-pins';
 // UserInfo. PIN_CIPHER и PersonaPinsRepository — провайдерами здесь, по той же
 // причине, что PersonasRepository (цикл импорта); шифр строится из того же
 // PIN_MASTER_KEY, состояния у него нет.
+// Принятие (шаг 116): DeviceAdoptionService — проверка терминала и принятие с
+// очисткой; драйвер берёт из SYNC_DRIVER_FACTORY, как раунд синхронизации.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -138,6 +141,7 @@ import { TerminalPins } from './sync/terminal-pins';
     DevicesRepository,
     DevicesService,
     DeviceConnectionService,
+    DeviceAdoptionService,
     DeviceClients,
     DeviceConnections,
     { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },

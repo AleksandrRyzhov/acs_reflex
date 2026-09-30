@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { AppException } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import type { OutboxPoker } from '../../common/events/outbox-poker';
@@ -6,8 +7,10 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-dat
 import { expectAppException } from '../../testing/expect-app-exception';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
+import { PersonasRepository } from '../personas/personas.repository';
 import { DevicesRepository } from './devices.repository';
 import { DevicesService } from './devices.service';
+import { DeviceSyncRepository } from './sync/device-sync.repository';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -26,7 +29,14 @@ describe('DevicesService', () => {
     const domainEvents = new DomainEventsService();
     const repository = new DevicesRepository();
     const outbox: OutboxPoker = { poke: () => undefined };
-    devicesService = new DevicesService(prisma as never, repository, new AuditWriter(), domainEvents, outbox);
+    devicesService = new DevicesService(
+      prisma as never,
+      repository,
+      new DeviceSyncRepository(new PersonasRepository()),
+      new AuditWriter(),
+      domainEvents,
+      outbox,
+    );
 
     actor = await prisma.user.create({
       data: {
@@ -44,6 +54,9 @@ describe('DevicesService', () => {
   });
 
   afterEach(async () => {
+    await prisma.devicePersona.deleteMany();
+    await prisma.persona.deleteMany();
+    await prisma.department.deleteMany();
     await prisma.eventOutbox.deleteMany();
     await prisma.event.deleteMany();
     await prisma.accessGroupItem.deleteMany();
@@ -112,5 +125,65 @@ describe('DevicesService', () => {
     await expectAppException(devicesService.remove(device.id, actor), 'device.inUse');
 
     expect(await prisma.device.findUnique({ where: { id: device.id } })).not.toBeNull();
+  });
+
+  // Шаг 116: удаление устройства ничего не отзывает на терминале.
+  async function deviceWithPeopleOnTerminal(applied: number, failedFirstWrite = 0) {
+    const device = await devicesService.create({ name: `С людьми-${Date.now()}` }, actor);
+    const department = await prisma.department.create({ data: { name: `Цех-${Date.now()}`, parentId: null, depth: 0 } });
+    // Группа — без этого устройства: люди остались на терминале после того,
+    // как устройство убрали из группы, а сверка их ещё не сняла.
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
+    for (let i = 0; i < applied + failedFirstWrite; i++) {
+      const persona = await prisma.persona.create({
+        data: {
+          lastName: 'Иванов',
+          firstName: 'Иван',
+          searchName: 'иванов иван',
+          departmentId: department.id,
+          accessGroupId: accessGroup.id,
+        },
+      });
+      await prisma.devicePersona.create({
+        data: {
+          deviceId: device.id,
+          personaId: persona.id,
+          // Первая запись не удалась — человека на терминале нет, только ошибка.
+          ...(i < applied ? { appliedUserHash: 'hash' } : { errorClass: 'data', errorCode: 'device.rejected' }),
+        },
+      });
+    }
+    return device;
+  }
+
+  it('устройство, на терминале которого остаются записанные системой люди, без подтверждения не удаляется', async () => {
+    const device = await deviceWithPeopleOnTerminal(2);
+
+    const error = await devicesService.remove(device.id, actor).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(AppException);
+    expect(error).toMatchObject({ code: 'device.notCleared', confirmable: true, params: { deviceId: device.id, count: 2 } });
+    expect(await prisma.device.findUnique({ where: { id: device.id } })).not.toBeNull();
+    expect(await prisma.event.count({ where: { type: 'device.deleted' } })).toBe(0);
+  });
+
+  it('с подтверждением «удалить, не очищая» устройство удаляется вместе с его состоянием синхронизации', async () => {
+    const device = await deviceWithPeopleOnTerminal(1);
+
+    await devicesService.remove(device.id, actor, { notCleared: true });
+
+    expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
+    expect(await prisma.devicePersona.count({ where: { deviceId: device.id } })).toBe(0);
+  });
+
+  it('человек, чья первая запись на терминал не удалась, удалению устройства не мешает', async () => {
+    const device = await deviceWithPeopleOnTerminal(0, 1);
+
+    await devicesService.remove(device.id, actor);
+
+    expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
   });
 });

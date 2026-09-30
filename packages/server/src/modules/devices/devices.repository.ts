@@ -204,6 +204,19 @@ export class DevicesRepository {
     return count === 1;
   }
 
+  /**
+   * Adoption (step 116): the identity read right before the wipe becomes the
+   * one the device must keep answering with (quarantine otherwise, step 94).
+   * `false` — not `new` any more (adopted meanwhile, or quarantined).
+   */
+  async markAdopted(db: PrismaLike, id: string, identity: DeviceIdentity): Promise<boolean> {
+    const { count } = await db.device.updateMany({
+      where: { id, adoptionState: 'new' },
+      data: { ...identity, adoptionState: 'adopted' },
+    });
+    return count === 1;
+  }
+
   async deleteById(db: PrismaLike, id: string): Promise<void> {
     await db.device.delete({ where: { id } });
   }

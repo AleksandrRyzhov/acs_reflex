@@ -7,8 +7,8 @@ import type { TerminalPlanTemplate, TerminalWeekPlan } from '../payload/week-pla
  * «Раунды»). Narrow and in ISAPI terms: its worth is that the round planner
  * (step 111) can be tested on an in-memory implementation, not "many vendors".
  *
- * Step 110 — templates and people, step 113 — cards, step 114 — faces. The
- * full wipe (116) adds its methods in its step.
+ * Step 110 — templates and people, step 113 — cards, step 114 — faces,
+ * step 116 — the full wipe of adoption.
  *
  * A driver says WHAT to send, never WHEN: every call is made from inside a
  * task of the device's lane (DeviceLane), and passes that task's `signal`
@@ -94,6 +94,14 @@ export interface AccessDeviceDriver {
    * @param position how many were already read.
    */
   listUsers(searchId: string, position: number, options?: DriverCallOptions): Promise<TerminalUserPage>;
+
+  /**
+   * Adoption (step 116): everybody off the terminal — with their cards and
+   * faces — and the user-right week plans and templates cleared: ours and
+   * whatever another program left. The sync then writes the terminal from
+   * scratch. Idempotent: an empty terminal stays empty.
+   */
+  clearAll(options?: DriverCallOptions): Promise<void>;
 }
 
 export type DriverCallOptions = {

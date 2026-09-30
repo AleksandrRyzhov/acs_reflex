@@ -15,7 +15,9 @@
  * - `UserInfoDetail/Delete` starts a deletion; one bad number refuses the whole
  *   list. `DeleteProcess` answers `processing` for `deletePolls` polls, then
  *   `success` — the people are gone only then. Before any deletion, and after
- *   a refused one, it is `taskNotExist`;
+ *   a refused one, it is `taskNotExist`. `mode: all` deletes everybody;
+ *   `ClearPlansCfg` puts the plans and templates back to the factory ones
+ *   (step 116 — the fake's guess, recon did not run the wipe);
  * - `UserInfo/Search` pages of at most 30, pins in plain text (as the terminal);
  * - cards (step 113, recon В9): `CardInfo/SetUp` keeps the number as sent,
  *   up to 20 characters, and is idempotent; a card another person holds is
@@ -137,8 +139,15 @@ export class FakeAccessRights {
   private deleteTask: DeleteTask | null = null;
   private deletePolls = 1;
   private failDeletes = 0;
+  /** `ClearPlansCfg` calls accepted — tests of adoption (step 116). */
+  plansCleared = 0;
 
   constructor() {
+    this.factoryPlans();
+  }
+
+  /** Plans and templates 1 and 2 as the factory made them (the samples). */
+  private factoryPlans(): void {
     for (const no of [1, 2]) {
       const plan = JSON.parse(sample(`plans/weekPlan-${no}.json`)) as { UserRightWeekPlanCfg: { WeekPlanCfg: unknown[] } };
       this.weekPlans.set(no, enabledSegments(plan.UserRightWeekPlanCfg.WeekPlanCfg));
@@ -155,6 +164,7 @@ export class FakeAccessRights {
     routes.route('POST', '/ISAPI/AccessControl/UserInfo/Search', (request) => this.refusing(() => this.searchUsers(request)));
     routes.route('PUT', '/ISAPI/AccessControl/UserInfoDetail/Delete', (request) => this.refusing(() => this.deleteUsers(request)));
     routes.route('GET', '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess', () => this.deleteProcess());
+    routes.route('PUT', '/ISAPI/AccessControl/ClearPlansCfg', (request) => this.refusing(() => this.clearPlans(request)));
     routes.route('PUT', '/ISAPI/AccessControl/CardInfo/SetUp', (request) => this.refusing(() => this.setUpCard(request)));
     routes.route('PUT', '/ISAPI/AccessControl/CardInfo/Delete', (request) => this.refusing(() => this.deleteCards(request)));
     routes.route('POST', '/ISAPI/AccessControl/CardInfo/Search', (request) => this.refusing(() => this.searchCards(request)));
@@ -438,6 +448,23 @@ export class FakeAccessRights {
     const outcome = this.failDeletes > 0 ? 'failed' : 'success';
     if (this.failDeletes > 0) this.failDeletes -= 1;
     this.deleteTask = { pollsLeft: this.deletePolls, outcome, employeeNos, applied: false };
+    return ok();
+  }
+
+  /**
+   * `ClearPlansCfg` with the user-right flags (step 116): every week plan and
+   * template back to the factory state — 1 and 2 as in the samples, the rest
+   * gone. What the terminal does to 1 and 2 was not seen in recon (the wipe
+   * was not run, ADR-0011); the system never writes them either way.
+   */
+  private clearPlans(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { ClearPlansCfg?: { ClearFlags?: Record<string, unknown> } };
+    const flags = body.ClearPlansCfg?.ClearFlags;
+    if (flags === undefined || typeof flags !== 'object' || flags === null) throw new Refused(badJsonContent);
+    if (flags.userRightWeekPlan === true) this.weekPlans.clear();
+    if (flags.userRightTemplate === true) this.templates.clear();
+    this.factoryPlans();
+    this.plansCleared += 1;
     return ok();
   }
 

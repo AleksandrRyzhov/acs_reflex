@@ -159,6 +159,15 @@ export class InMemoryDriver implements AccessDeviceDriver {
     return { employeeNos: page, totalMatches: all.length, more: position + page.length < all.length };
   }
 
+  async clearAll(_options?: DriverCallOptions): Promise<void> {
+    this.users.clear();
+    this.cards.clear();
+    this.faces.clear();
+    this.weekPlans.clear();
+    this.templates.clear();
+    this.done('clearAll');
+  }
+
   /** Enabled template N whose week plan was written — what `RightPlan` N lets through by. */
   hasUsableTemplate(templateNo: number): boolean {
     return this.templates.get(templateNo)?.enable === true && this.weekPlans.has(templateNo);
