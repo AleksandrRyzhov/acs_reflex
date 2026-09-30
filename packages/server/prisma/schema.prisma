@@ -300,6 +300,8 @@ model Device {
 
   capabilities     DeviceCapabilities?
   eventCursor      DeviceEventCursor?
+  templates        DeviceTemplate[]
+  personas         DevicePersona[]
   accessGroupItems AccessGroupItem[]
   events           Event[]
 
@@ -397,6 +399,82 @@ model DeviceEventCursor {
   @@map("device_event_cursors")
 }
 
+/// Номер шаблона прав группы доступа на конкретном терминале (шаг 106,
+/// stage2-devices.md, «Состояние синхронизации»). Номер выдаётся на каждом
+/// устройстве, а не берётся из AccessGroup.slot: диапазон и заводские номера у
+/// терминалов разные, а повторно выданный номер на отстающем терминале дал бы
+/// людям чужое расписание. Один номер — и недельный план, и шаблон (ADR-0011, п. 14).
+///
+/// Строка живёт, пока номер занят на терминале: `retiring` — группа ушла с
+/// устройства, но шаблон ещё не выключен там или на него ссылается применённый
+/// человек (device_personas.applied_template_no — внешний ключ сюда). Номер
+/// свободен только когда строки нет.
+model DeviceTemplate {
+  deviceId   String @map("device_id") @db.Uuid
+  device     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  templateNo Int    @map("template_no")
+
+  /// Группа, чьё расписание в шаблоне. У выводимого номера группа остаётся, пока
+  /// она существует: вернулась на устройство до конца вывода — строка
+  /// реактивируется с тем же номером. SetNull — группу удалили: номер выводится
+  /// и не реактивируется никогда. Одна строка на пару «устройство + группа».
+  accessGroupId String?      @map("access_group_id") @db.Uuid
+  accessGroup   AccessGroup? @relation(fields: [accessGroupId], references: [id], onDelete: SetNull)
+
+  /// `active` / `retiring` (CHECK в миграции).
+  state       String  @default("active")
+  /// Хэш содержимого, записанного на терминал (шаг 108). NULL — ещё не записан.
+  appliedHash String? @map("applied_hash")
+
+  appliedPersonas DevicePersona[]
+
+  @@id([deviceId, templateNo])
+  @@unique([deviceId, accessGroupId])
+  @@index([accessGroupId])
+  @@map("device_templates")
+}
+
+/// Что записано на терминал по сотруднику (шаг 106): хэши применённого против
+/// желаемого — это сверка (шаг 108). Строки нет — на терминале сотрудника нет.
+///
+/// Ничего производного от пина здесь нет (stage2-devices.md, «Сверка в SQL»):
+/// пин входит в applied_user_hash только через persona_pins.set_at. В error_text —
+/// только текст для оператора: ни тел запросов, ни пина (CLAUDE.md, «Устройства», п. 1).
+model DevicePersona {
+  deviceId  String  @map("device_id") @db.Uuid
+  device    Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  personaId String  @map("persona_id") @db.Uuid
+  /// Cascade — как у карт: сотрудники физически удаляются только тестами и
+  /// ручным обслуживанием; мягкое удаление стирает с терминала сверка.
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  appliedUserHash  String? @map("applied_user_hash")
+  appliedCardsHash String? @map("applied_cards_hash")
+  appliedFaceKey   String? @map("applied_face_key")
+
+  /// Номер шаблона в записанном на терминал RightPlan. Внешний ключ на
+  /// device_templates: номер нельзя освободить и выдать другой группе, пока на
+  /// него ссылается хоть один применённый человек, — это факт БД, а не проверка
+  /// в коде. NoAction, а не Restrict: удаление устройства каскадом стирает обе
+  /// таблицы в одном операторе, и проверка в его конце уже ничего не находит.
+  appliedTemplateNo Int?            @map("applied_template_no")
+  appliedTemplate   DeviceTemplate? @relation(fields: [deviceId, appliedTemplateNo], references: [deviceId, templateNo], onDelete: NoAction)
+
+  /// Последняя ошибка записи этого сотрудника на этот терминал (классы — шаг 112).
+  errorClass     String?   @map("error_class")
+  errorCode      String?   @map("error_code")
+  errorText      String?   @map("error_text")
+  /// Хэш входа, на котором случилась ошибка: вход тот же — «липкая» ошибка не повторяется.
+  errorInputHash String?   @map("error_input_hash")
+  retryAt        DateTime? @map("retry_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@id([deviceId, personaId])
+  @@index([personaId])
+  @@map("device_personas")
+}
+
 /// Группы доступа: набор пар «устройство + расписание».
 /// Максимум 128 — ограничение устройств Hikvision.
 model AccessGroup {
@@ -411,9 +489,11 @@ model AccessGroup {
   /// CHECK + уникальный индекс, а не проверка COUNT в коде.
   slot Int @unique
 
-  items    AccessGroupItem[]
-  events   Event[]
-  personas Persona[]
+  items           AccessGroupItem[]
+  events          Event[]
+  personas        Persona[]
+  /// Номера шаблонов этой группы на терминалах (шаг 106).
+  deviceTemplates DeviceTemplate[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -508,6 +588,8 @@ model Persona {
   photo   PersonaPhoto?
   /// История изменений (шаг 71).
   changes PersonaChange[]
+  /// Что записано на терминалы (шаг 106).
+  devices DevicePersona[]
 
   @@index([departmentId])
   @@index([accessGroupId])

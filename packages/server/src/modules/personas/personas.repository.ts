@@ -367,6 +367,20 @@ export class PersonasRepository {
     });
   }
 
+  /**
+   * Какие из групп доступа есть хотя бы у одного неудалённого сотрудника (шаг 106):
+   * номер шаблона на терминале выдаётся только таким — пустой группе он не нужен,
+   * а номеров на терминале меньше, чем групп (126 против 128, ADR-0011).
+   */
+  async findAccessGroupIdsInUse(db: PrismaLike, accessGroupIds: readonly string[]): Promise<Set<string>> {
+    if (accessGroupIds.length === 0) return new Set();
+    const rows = await db.persona.groupBy({
+      by: ['accessGroupId'],
+      where: { deletedAt: null, accessGroupId: { in: [...accessGroupIds] } },
+    });
+    return new Set(rows.map((row) => row.accessGroupId));
+  }
+
   /** Число активных сотрудников по подразделению — только прямые, без учёта поддерева. */
   async countActiveByDepartment(db: PrismaLike): Promise<Map<string, number>> {
     const rows = await db.persona.groupBy({

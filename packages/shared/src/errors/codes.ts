@@ -257,6 +257,14 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Сертификат устройства «{name}» сменился после проверки — проверьте связь ещё раз',
   },
+  // Шаг 106: ошибка уровня устройства, а не операции оператора — показывается в
+  // статусе синхронизации. Сотрудники этих групп на терминал не попадут, пока
+  // номер не освободится. В params — accessGroupId первой группы (для ссылки).
+  'device.templateNumbersExhausted': {
+    status: ErrorStatus.conflict,
+    template:
+      'На устройстве «{name}» кончились номера шаблонов прав — сотрудники групп {accessGroups} не получат доступ через этот терминал',
+  },
   // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
   'device.clockTrustForced': {
     status: ErrorStatus.conflict,

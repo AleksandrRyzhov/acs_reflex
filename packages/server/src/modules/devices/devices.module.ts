@@ -61,6 +61,8 @@ import { DepartmentsModule } from '../departments/departments.module';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
+import { DeviceSyncRepository } from './sync/device-sync.repository';
+import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
@@ -99,6 +101,9 @@ import { DeviceSemaphores } from './runtime/semaphore';
 // тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
 // бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
 // не делит.
+// Синхронизация (шаг 106): DeviceSyncRepository — что записано на терминалы
+// (device_templates, device_personas), DeviceTemplateAllocator — номера шаблонов
+// групп на устройстве; их зовёт раунд синхронизации (шаг 111).
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -128,6 +133,8 @@ import { DeviceSemaphores } from './runtime/semaphore';
     { provide: FREE_DISK_SPACE, useValue: SYSTEM_FREE_DISK_SPACE },
     DeviceLanes,
     DeviceSupervisor,
+    DeviceSyncRepository,
+    DeviceTemplateAllocator,
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },
