@@ -48,7 +48,10 @@ describe('PersonaBulkController — предпросмотр (e2e)', () => {
       });
       expect(res.status).toBe(201);
     }
-  });
+    // 25 people one by one through the API — each a transaction with audit and
+    // history. Alone ~2 s, but under `bun run test` (4 threads) it went past the
+    // default 5 s of a hook.
+  }, 30_000);
 
   afterAll(async () => {
     await e2e?.close();
