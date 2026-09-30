@@ -3,12 +3,16 @@ import type { PrismaClient } from '../../../../generated/prisma/client';
 import type { PrismaService } from '../../../database/prisma.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { PersonasRepository } from '../../personas/personas.repository';
+import { PersonaPinsRepository } from '../../personas/pin/persona-pins.repository';
+import { PinCipher } from '../../personas/pin/pin-cipher';
+import { TEST_PIN_MASTER_KEY } from '../../../testing/test-app-config';
 import { DevicesRepository } from '../devices.repository';
 import { DeviceSyncRepository } from './device-sync.repository';
 import { DeviceTemplateAllocator } from './device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET } from './round-planner';
 import { SyncRoundPreparer } from './sync-round-preparer';
 import type { SyncRequest } from './sync-runner';
+import { TerminalPins } from './terminal-pins';
 
 /**
  * Step 111: the database part of a round — template numbers and both
@@ -31,7 +35,8 @@ describe('Подготовка раунда синхронизации', () => {
     const devices = new DevicesRepository();
     const sync = new DeviceSyncRepository(new PersonasRepository());
     const allocator = new DeviceTemplateAllocator(devices, new PersonasRepository(), sync);
-    preparer = new SyncRoundPreparer(prisma as unknown as PrismaService, devices, allocator, sync, DEFAULT_SYNC_ROUND_BUDGET);
+    const pins = new TerminalPins(new PersonaPinsRepository(), new PinCipher(TEST_PIN_MASTER_KEY));
+    preparer = new SyncRoundPreparer(prisma as unknown as PrismaService, devices, allocator, sync, DEFAULT_SYNC_ROUND_BUDGET, pins);
     departmentId = (await prisma.department.create({ data: { name: 'Производство', parentId: null, depth: 0 } })).id;
     scheduleId = (
       await prisma.schedule.create({

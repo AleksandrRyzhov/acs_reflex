@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { Logger } from '@nestjs/common';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -256,6 +257,50 @@ describe('Синхронизация на терминал (e2e)', () => {
     expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
     expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: null });
   });
+
+  it('пин: назначили — на терминале; терминал был занят — пин ни в логах, ни в консоли; сбросили — снят', async () => {
+    const group = await createGroup();
+    const persona = await createPersona(group, 'Пинов');
+    await settled();
+    const employeeNo = String(persona.terminalNo);
+    // A test value, not a real pin. Eight digits: four could turn up by chance in a uuid or a hash.
+    const pin = '73920416';
+
+    // Every log line of the server and anything printed while the pin travels.
+    const lines: string[] = [];
+    const record = (...args: unknown[]) => void lines.push(args.map((arg) => (arg instanceof Error ? `${arg.message}\n${arg.stack}` : String(arg))).join(' '));
+    Logger.overrideLogger({ log: record, error: record, warn: record, debug: record, verbose: record, fatal: record });
+    const consoleSpies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) => spyOn(console, method).mockImplementation(record));
+    // Busy once, then the connection dropped after the write — the transient
+    // and the unknown-outcome paths both go through the logs, if anything does.
+    fake.inject({ kind: 'busy' }, { method: 'PUT', path: USER_SET_UP, times: 1 });
+    fake.inject({ kind: 'drop' }, { method: 'PUT', path: USER_SET_UP, times: 1 });
+    try {
+      expect((await operator.put(`/personas/${persona.id}/pin`, { pin })).status).toBe(204);
+      await settled();
+      // The executor's backoff after the refusals: the next round is the trigger's.
+      const until = Date.now() + 10_000;
+      while (onTerminal(persona.terminalNo)?.password !== pin && Date.now() < until) {
+        await Bun.sleep(50);
+        await settled();
+      }
+    } finally {
+      fake.clearFaults();
+      for (const spy of consoleSpies) spy.mockRestore();
+      Logger.overrideLogger(false);
+    }
+
+    expect(onTerminal(persona.terminalNo)?.password === pin).toBe(true);
+    expect(fake.journal.some((entry) => entry.fault === 'busy')).toBe(true);
+    expect(lines.some((line) => line.includes(pin))).toBe(false);
+    expect(
+      await e2e.prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId: persona.id } } }),
+    ).toMatchObject({ errorClass: null });
+
+    expect((await operator.delete(`/personas/${persona.id}/pin`)).status).toBe(204);
+    await settled();
+    expect(fake.accessRights.user(employeeNo)?.password).toBe('');
+  }, 30_000);
 
   it('отзыв доступа доходит до терминала за ≤ 5 с даже во время заливки', async () => {
     const group = await createGroup();

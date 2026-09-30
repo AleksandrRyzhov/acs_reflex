@@ -26,6 +26,18 @@ import { buildPlanTemplate, buildWeekPlan } from './week-plan';
 /** Every PAYLOAD_VERSION with the digest of `payloadSamples()` it produced. */
 const PAYLOAD_GOLDEN: Readonly<Record<number, string>> = {
   1: '229d009fdf46e512c81cae1247bd89f4a7f7af625eb75d127fb70aa035f6990c',
+  2: '229d009fdf46e512c81cae1247bd89f4a7f7af625eb75d127fb70aa035f6990c',
+};
+
+/**
+ * Versions raised without a change of the builders' output — for what goes
+ * into them, not how it is laid out. The only lines whose digest may repeat
+ * the previous version's; each with its reason.
+ */
+const RAISED_WITHOUT_OUTPUT_CHANGE: Readonly<Record<string, Readonly<Record<number, string>>>> = {
+  PAYLOAD_VERSION: {
+    2: 'step 115: the executor gives the builder the decrypted pin instead of none (payload-versions.ts)',
+  },
 };
 
 /** Every FACE_PROFILE_VERSION with the digest of `faceSamples()`. */
@@ -125,13 +137,19 @@ describe('golden: вывод сборщиков привязан к версия
   });
 
   it('текущая версия — последняя в таблице, дайджесты версий не повторяются', () => {
-    for (const [table, version] of [
-      [PAYLOAD_GOLDEN, PAYLOAD_VERSION],
-      [FACE_GOLDEN, FACE_PROFILE_VERSION],
+    for (const [name, table, version] of [
+      ['PAYLOAD_VERSION', PAYLOAD_GOLDEN, PAYLOAD_VERSION],
+      ['FACE_PROFILE_VERSION', FACE_GOLDEN, FACE_PROFILE_VERSION],
     ] as const) {
       const versions = Object.keys(table).map(Number);
       expect(Math.max(...versions)).toBe(version);
-      expect(new Set(Object.values(table)).size).toBe(versions.length);
+      const exempt = RAISED_WITHOUT_OUTPUT_CHANGE[name] ?? {};
+      for (const exemptVersion of Object.keys(exempt).map(Number)) {
+        // Exempt means «the same output as the version before», nothing else.
+        expect(table[exemptVersion]).toBe(table[exemptVersion - 1]!);
+      }
+      const changed = versions.filter((v) => exempt[v] === undefined);
+      expect(new Set(changed.map((v) => table[v])).size).toBe(changed.length);
     }
   });
 });

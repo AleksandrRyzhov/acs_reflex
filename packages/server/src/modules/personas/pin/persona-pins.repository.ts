@@ -60,6 +60,25 @@ export class PersonaPinsRepository {
     await db.personaPin.deleteMany({ where: { personaId: { in: [...personaIds] } } });
   }
 
+  /**
+   * Шифртексты пинов этих сотрудников — для выгрузки на терминал (шаг 115,
+   * `TerminalPins`). Только шифртекст: расшифровывает вызывающий, в момент
+   * отправки. Сотрудник без пина в ответе отсутствует.
+   */
+  async findEncryptedByPersonaIds(db: PrismaLike, personaIds: readonly string[]): Promise<Map<string, EncryptedPin>> {
+    if (personaIds.length === 0) return new Map();
+    const rows = await db.personaPin.findMany({
+      where: { personaId: { in: [...new Set(personaIds)] } },
+      select: { personaId: true, cipherNonce: true, cipherText: true, cipherTag: true, keyId: true },
+    });
+    return new Map(
+      rows.map((row) => [
+        row.personaId,
+        { nonce: row.cipherNonce, ciphertext: row.cipherText, tag: row.cipherTag, keyId: row.keyId },
+      ]),
+    );
+  }
+
   /** Сколько пинов зашифровано не текущим ключом — проверка при старте (PinKeyCheckService). */
   async countWithOtherKey(db: PrismaLike, keyId: string): Promise<number> {
     return db.personaPin.count({ where: { keyId: { not: keyId } } });

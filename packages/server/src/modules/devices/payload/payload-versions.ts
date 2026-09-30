@@ -19,8 +19,14 @@
  * `UserInfo`, `CardInfo`, the week plan and the template. One number for all
  * of them: a change is rare, and a split would only save re-sending the parts
  * that did not change — at the price of four versions to keep apart.
+ *
+ * 2 — step 115: the executor sends the pin. The builders' output did not
+ * change (`userInfoSetUpBody` has taken a pin since step 107), what changed is
+ * the pin given to it: under 1 every person went with `""`. The hash already
+ * held the pin's `set_at`, so without the raise the people written under 1
+ * would never get their pins (ADR-0019, п. 23).
  */
-export const PAYLOAD_VERSION = 1;
+export const PAYLOAD_VERSION = 2;
 
 /**
  * The face: `FaceDataRecord` and the parameters of the derived JPEG

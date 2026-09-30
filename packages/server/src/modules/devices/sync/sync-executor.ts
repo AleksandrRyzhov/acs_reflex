@@ -19,18 +19,31 @@ import { buildPlanTemplate, buildWeekPlan } from '../payload/week-plan';
 import type { LanePriority } from '../runtime/device-lane';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
-import { DeviceSyncRepository, type AppliedChange } from './device-sync.repository';
+import { DeviceSyncRepository, type AppliedChange, type DesiredPersona } from './device-sync.repository';
 import type { RoundPlan, WritableParts } from './round-planner';
 import {
   DEVICE_SYNC_EXECUTOR_SETTINGS,
   failureAction,
   personFailureException,
+  pinNotSentException,
   syncBackoffMs,
   syncInputHash,
   type SyncExecutorSettings,
 } from './sync-failures';
 import { SyncRoundPreparer, type PreparedRound } from './sync-round-preparer';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
+import { TerminalPins } from './terminal-pins';
+
+/**
+ * The applied user hash of a person written without the pin the key did not
+ * open (step 115). Not the desired hash: the person stays divergent — the
+ * error is not cleared as settled, and the pin goes once the key opens it.
+ * Not NULL either: the person IS on the terminal, a `change` and not an `add`
+ * (its cards are taken off before they are written again).
+ */
+export function userHashWithoutPin(userHash: string): string {
+  return `${userHash}:without-pin`;
+}
 
 /**
  * The parts of a person this executor writes: cards since step 113, faces
@@ -128,8 +141,9 @@ class RoundRun {
  *   the same again, every write being idempotent.
  * - A person whose template did not get through this round is not written:
  *   `RightPlan` to a template the terminal does not hold (ADR-0019, п. 17).
- * - The pin is not sent yet: step 115 decrypts it. Until then `password` goes
- *   as `""` — a person is written without a pin.
+ * - The pin is opened (`TerminalPins`) inside the lane task of `UserInfo/SetUp`
+ *   and lives only in that call (step 115). One the key does not open: the
+ *   person is written with `""` and a class-a error at the pair.
  */
 @Injectable()
 export class DeviceSyncExecutor implements DeviceSyncRunner {
@@ -145,6 +159,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     private readonly connections: DeviceConnections,
     private readonly transient: TransientEventsPublisher,
     private readonly faces: TerminalFaces,
+    private readonly pins: TerminalPins,
     @Inject(SYNC_DRIVER_FACTORY) private readonly driverOf: SyncDriverFactory,
     @Inject(DEVICE_SYNC_EXECUTOR_SETTINGS) private readonly settings: SyncExecutorSettings,
   ) {}
@@ -270,7 +285,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
       } catch (error) {
         trimFailed.add(trim.personaId);
         const desired = desiredOf.get(trim.personaId);
-        this.failed(round, state, 'changes', error, trim.personaId, desired === undefined ? null : syncInputHash(desired));
+        this.failed(round, state, 'changes', error, trim.personaId, desired === undefined ? null : this.inputHash(desired));
       }
       this.progress(round, state);
     }
@@ -300,8 +315,9 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     // 4. UserInfo — changes, then additions (the planner's order).
     const usersWritten = new Set<string>();
     if (plan.users.length > 0 && round.interruption === null) {
-      const fields = await this.semaphores.database.use(() =>
-        this.personas.findTerminalUsersByIds(this.prisma, plan.users.map((user) => user.personaId)),
+      const personaIds = plan.users.map((user) => user.personaId);
+      const [fields, sealedPins] = await this.semaphores.database.use(() =>
+        Promise.all([this.personas.findTerminalUsersByIds(this.prisma, personaIds), this.pins.findSealed(this.prisma, personaIds)]),
       );
       for (const user of plan.users) {
         if (round.interruption !== null) break;
@@ -311,16 +327,32 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
         // Deleted since the plan — the next reconcile erases them; the template
         // did not get through — RightPlan would point at nothing (ADR-0019, п. 17).
         if (person === undefined || notWritten.has(user.desired.templateNo) || !this.allowed(state, kind)) continue;
+        // By `hasPin` of the same person read: a pin set between the two reads
+        // is not sent under the plan's hash of «no pin» — its new `set_at`
+        // makes the person divergent again, the next round sends it. A pin
+        // removed in between — nothing sealed, `""` goes.
+        const sealed = person.hasPin ? sealedPins.get(user.personaId) : undefined;
         try {
           const terminalUser = buildTerminalUser({ ...person, templateNo: user.desired.templateNo }, round.profile);
           // A change may take access away (a shorter term, a narrower group) — the revocation class.
-          await this.send(round, user.kind === 'change' ? 'revoke' : 'apply', (signal) =>
-            round.driver.setUpUser(terminalUser, null, { signal }),
-          );
-          round.changes.push({ kind: 'user', personaId: user.personaId, userHash: user.desired.userHash, templateNo: user.desired.templateNo });
+          const pinOpened = await this.send(round, user.kind === 'change' ? 'revoke' : 'apply', async (signal) => {
+            // Opened inside the lane task, right before the body is made: the
+            // plain pin lives in this call only (ADR-0018, п. 5). One the key
+            // does not open goes as `""` — the person is written all the same:
+            // a stale pin must not stay on the terminal, and a change that
+            // takes access away must not wait for the key.
+            const pin = sealed === undefined ? null : this.pins.open(user.personaId, sealed);
+            await round.driver.setUpUser(terminalUser, pin, { signal });
+            return sealed === undefined || pin !== null;
+          });
+          // Without its pin the person is on the terminal but not as desired:
+          // the applied hash says so (`userHashWithoutPin`), the error says why.
+          const userHash = pinOpened ? user.desired.userHash : userHashWithoutPin(user.desired.userHash);
+          round.changes.push({ kind: 'user', personaId: user.personaId, userHash, templateNo: user.desired.templateNo });
           usersWritten.add(user.personaId);
+          if (!pinOpened) this.pinNotSent(round, user.personaId, this.inputHash(user.desired));
         } catch (error) {
-          this.failed(round, state, kind, error, user.personaId, syncInputHash(user.desired));
+          this.failed(round, state, kind, error, user.personaId, this.inputHash(user.desired));
         }
         this.progress(round, state);
         await this.flushFull(round);
@@ -361,7 +393,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
           } catch (error) {
             // The cards got through in part: the hash stays unwritten, the next
             // attempt takes them all off first (phase 2) and writes them again.
-            this.failed(round, state, kind, error, part.personaId, syncInputHash(part.desired));
+            this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired));
             written = false;
             break;
           }
@@ -414,7 +446,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
           const faceKey = terminalFaceKey(photo.sha256, FACE_PROFILE_VERSION);
           round.changes.push({ kind: 'face', personaId: part.personaId, faceKey, clearsError: !round.failedPersons.has(part.personaId) });
         } catch (error) {
-          this.failed(round, state, kind, error, part.personaId, syncInputHash(part.desired));
+          this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired));
         }
         this.progress(round, state);
         await this.flushFull(round);
@@ -514,6 +546,31 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
         });
       }
     }
+  }
+
+  /** What a person's write was made of, the key pins are opened with included (`syncInputHash`). */
+  private inputHash(desired: DesiredPersona): string {
+    return syncInputHash(desired, this.pins.keyId);
+  }
+
+  /**
+   * The person went on the terminal without the pin (step 115): class a —
+   * the same key would not open it the next round either. Recorded after its
+   * `user` change, which clears errors; the cards and the face that follow do
+   * not clear it (`failedPersons`).
+   */
+  private pinNotSent(round: RoundRun, personaId: string, inputHash: string): void {
+    const exception = pinNotSentException(round.label);
+    round.failedPersons.add(personaId);
+    round.changes.push({
+      kind: 'failed',
+      personaId,
+      errorClass: 'data',
+      errorCode: exception.code,
+      errorText: exception.message,
+      errorInputHash: inputHash,
+      retryAt: null,
+    });
   }
 
   /** Writes a batch as soon as one is full: a long round does not keep hundreds of rows in memory. */

@@ -3,6 +3,9 @@ import type { PrismaClient } from '../../../../generated/prisma/client';
 import type { PrismaService } from '../../../database/prisma.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { PersonasRepository } from '../../personas/personas.repository';
+import { PersonaPinsRepository } from '../../personas/pin/persona-pins.repository';
+import { PinCipher } from '../../personas/pin/pin-cipher';
+import { TEST_PIN_MASTER_KEY } from '../../../testing/test-app-config';
 import type { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import type { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
@@ -24,6 +27,7 @@ import { DeviceSyncExecutor } from './sync-executor';
 import { DEFAULT_SYNC_EXECUTOR_SETTINGS, type SyncExecutorSettings } from './sync-failures';
 import { SyncRoundPreparer } from './sync-round-preparer';
 import type { SyncOutcome, SyncRequest } from './sync-runner';
+import { TerminalPins } from './terminal-pins';
 
 /**
  * Step 112: the sync executor on a real database and a terminal in memory —
@@ -47,9 +51,15 @@ class FaultyDriver extends InMemoryDriver {
   refuseWeekPlan = new Map<number, IsapiError>();
   refuseDelete: IsapiError | null = null;
   setUpCalls = 0;
+  /**
+   * employeeNo → the pin of its last SetUp (step 115). Test values only: the
+   * in-memory terminal itself keeps whether there is a pin, not the pin.
+   */
+  readonly sentPins = new Map<string, string | null>();
 
   override async setUpUser(user: TerminalUser, pin: string | null, options?: DriverCallOptions): Promise<void> {
     this.setUpCalls += 1;
+    this.sentPins.set(user.userInfo.employeeNo, pin);
     const refusal = this.refuseUser.get(user.userInfo.employeeNo);
     if (refusal) throw refusal;
     if (this.refuseAdditions && !this.users.has(user.userInfo.employeeNo)) throw this.refuseAdditions;
@@ -110,6 +120,10 @@ describe('Исполнитель синхронизации', () => {
   let driver: FaultyDriver;
   let faces: StubFaces;
   let executor: DeviceSyncExecutor;
+  /** (Re)builds the executor as a server started with this pin key would have it. */
+  let startExecutor: (cipher: PinCipher) => void;
+  /** The key of the server under test — `PIN_MASTER_KEY` of the test config. */
+  const serverCipher = new PinCipher(TEST_PIN_MASTER_KEY);
   let lanes: DeviceLanes;
   let batches: number[];
   const settings: SyncExecutorSettings = { ...DEFAULT_SYNC_EXECUTOR_SETTINGS };
@@ -162,20 +176,25 @@ describe('Исполнитель синхронизации', () => {
     };
     const allocator = new DeviceTemplateAllocator(devices, personas, sync);
     const db = prisma as unknown as PrismaService;
-    const preparer = new SyncRoundPreparer(db, devices, allocator, sync, budget);
-    executor = new DeviceSyncExecutor(
-      db,
-      preparer,
-      sync,
-      personas,
-      lanes,
-      new DeviceSemaphores(),
-      { onlineSince: () => 1 } as unknown as DeviceConnections,
-      { publish: () => undefined } as unknown as TransientEventsPublisher,
-      faces as unknown as TerminalFaces,
-      () => driver,
-      settings,
-    );
+    startExecutor = (cipher) => {
+      const pins = new TerminalPins(new PersonaPinsRepository(), cipher);
+      const preparer = new SyncRoundPreparer(db, devices, allocator, sync, budget, pins);
+      executor = new DeviceSyncExecutor(
+        db,
+        preparer,
+        sync,
+        personas,
+        lanes,
+        new DeviceSemaphores(),
+        { onlineSince: () => 1 } as unknown as DeviceConnections,
+        { publish: () => undefined } as unknown as TransientEventsPublisher,
+        faces as unknown as TerminalFaces,
+        pins,
+        () => driver,
+        settings,
+      );
+    };
+    startExecutor(serverCipher);
   });
 
   /** @param faceLibrary `false` — the terminal reported no face library (`max_faces` NULL). */
@@ -761,6 +780,143 @@ describe('Исполнитель синхронизации', () => {
       expect(faces.calls).toBe(0);
       expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: null, errorClass: null });
       expect(executor.statusOf(device.id)).toMatchObject({ deferred: 0, errors: [] });
+    });
+  });
+
+  describe('пин-коды (шаг 115)', () => {
+    // Test values, not real pins.
+    const PIN = '4821';
+    const OTHER_PIN = '90817263';
+    /** A key the server under test does not have — a database restored without its `.env`. */
+    const foreignCipher = new PinCipher(Buffer.alloc(32, 9).toString('base64'));
+    let setAt = Date.parse('2026-09-01T00:00:00Z');
+
+    /** A `persona_pins` row as PersonaPinsService writes it; every call a new `set_at`. */
+    async function setPin(personaId: string, pin: string, cipher: PinCipher = serverCipher) {
+      const encrypted = cipher.encrypt(personaId, pin);
+      const data = {
+        cipherNonce: new Uint8Array(encrypted.nonce),
+        cipherText: new Uint8Array(encrypted.ciphertext),
+        cipherTag: new Uint8Array(encrypted.tag),
+        keyId: encrypted.keyId,
+        lookupHmac: cipher.lookup(pin),
+        setAt: new Date((setAt += 60_000)),
+      };
+      await prisma.personaPin.upsert({
+        where: { personaId_slot: { personaId, slot: 1 } },
+        create: { personaId, slot: 1, ...data },
+        update: data,
+      });
+      return encrypted;
+    }
+
+    const rowOf = (deviceId: string, personaId: string) =>
+      prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId } } });
+
+    beforeEach(async () => {
+      await prisma.personaPin.deleteMany();
+    });
+
+    it('пин уходит на терминал; смена пина переписывает его, снятие — отправляет пустой', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const employeeNo = String(persona.terminalNo);
+      await setPin(persona.id, PIN);
+
+      await converge(device);
+      expect(driver.sentPins.get(employeeNo)).toBe(PIN);
+      expect(driver.users.get(employeeNo)?.hasPin).toBe(true);
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ errorClass: null, errorCode: null });
+
+      await setPin(persona.id, OTHER_PIN);
+      driver.calls.length = 0;
+      await converge(device);
+      // Only UserInfo: the cards and the face did not change.
+      expect(driver.calls).toEqual([`setUpUser ${employeeNo}`]);
+      expect(driver.sentPins.get(employeeNo)).toBe(OTHER_PIN);
+
+      await prisma.personaPin.deleteMany({ where: { personaId: persona.id } });
+      await converge(device);
+      expect(driver.sentPins.get(employeeNo)).toBeNull();
+      expect(driver.users.get(employeeNo)?.hasPin).toBe(false);
+    });
+
+    it('ключ не открывает пин: сотрудник и карты записаны без пина, ошибка у сотрудника; тот же ключ не повторяет, верный ключ после перезапуска — пин уходит', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const persona = await createPersona(group.id);
+      const other = await createPersona(group.id, 'Петров');
+      const employeeNo = String(persona.terminalNo);
+      await prisma.personaCard.create({ data: { personaId: persona.id, number: '0000000777', slot: 1 } });
+      await setPin(persona.id, PIN, foreignCipher);
+      await setPin(other.id, OTHER_PIN);
+
+      const outcomes = await converge(device);
+
+      expect(outcomes.at(-1)).toEqual({ kind: 'done' });
+      // Written, without a pin: no stale pin stays on the terminal.
+      expect(driver.users.get(employeeNo)?.hasPin).toBe(false);
+      expect(driver.sentPins.get(employeeNo)).toBeNull();
+      expect(driver.cardsOf(employeeNo)).toEqual(['0000000777']);
+      // Somebody else's pin is not held up by it.
+      expect(driver.sentPins.get(String(other.terminalNo))).toBe(OTHER_PIN);
+      const row = await rowOf(device.id, persona.id);
+      expect(row).toMatchObject({ errorClass: 'data', errorCode: 'device.pinNotSent', retryAt: null, appliedCardsHash: expect.any(String) });
+      expect(row.appliedUserHash).toEndWith(':without-pin');
+      expect(row.errorText).toContain('Проходная');
+      expect(executor.statusOf(device.id)).toMatchObject({ deferred: 1 });
+
+      // The same key would not open it the next round either: nobody is written.
+      driver.calls.length = 0;
+      expect(await executor.run(device, ALL)).toEqual({ kind: 'done' });
+      expect(driver.calls).toEqual([]);
+
+      // Restarted with the key the pin was sealed with.
+      startExecutor(foreignCipher);
+      driver.calls.length = 0;
+      await converge(device);
+      expect(driver.calls).toContain(`setUpUser ${employeeNo}`);
+      expect(driver.sentPins.get(employeeNo)).toBe(PIN);
+      expect(driver.users.get(employeeNo)?.hasPin).toBe(true);
+      const after = await rowOf(device.id, persona.id);
+      expect(after).toMatchObject({ errorClass: null, errorCode: null, errorInputHash: null });
+      expect(after.appliedUserHash).not.toEndWith(':without-pin');
+    });
+
+    it('пина нет ни в таблицах синхронизации, ни в ошибках — ни открытым, ни шифртекстом', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const refused = await createPersona(group.id, 'Отказной');
+      const foreign = await createPersona(group.id, 'Чужойключ');
+      const written = await createPersona(group.id, 'Записанный');
+      // Eight digits: four could turn up by chance in the hex of a uuid or a hash.
+      const pins = ['48210937', OTHER_PIN, '55667788'];
+      const sealed = [
+        await setPin(refused.id, pins[0]!),
+        await setPin(foreign.id, pins[1]!, foreignCipher),
+        await setPin(written.id, pins[2]!),
+      ];
+      driver.refuseUser.set(String(refused.terminalNo), isapiError('data'));
+
+      await converge(device);
+
+      const tables = JSON.stringify(
+        {
+          personas: await prisma.devicePersona.findMany({ where: { deviceId: device.id } }),
+          templates: await prisma.deviceTemplate.findMany({ where: { deviceId: device.id } }),
+          status: executor.statusOf(device.id),
+        },
+        (_key, value: unknown) => (value instanceof Uint8Array ? Buffer.from(value).toString('hex') : value),
+      );
+      expect(tables).toContain('device.pinNotSent');
+      expect(tables).toContain('device.rejected');
+      for (const pin of pins) expect(tables).not.toContain(pin);
+      for (const encrypted of sealed) {
+        for (const bytes of [encrypted.ciphertext, encrypted.nonce, encrypted.tag]) {
+          expect(tables).not.toContain(Buffer.from(bytes).toString('hex'));
+          expect(tables).not.toContain(Buffer.from(bytes).toString('base64'));
+        }
+      }
     });
   });
 });

@@ -60,6 +60,8 @@ import {
 import { DepartmentsModule } from '../departments/departments.module';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
+import { PersonaPinsRepository } from '../personas/pin/persona-pins.repository';
+import { PIN_CIPHER, PinCipher } from '../personas/pin/pin-cipher';
 import { TERMINAL_FACE_DERIVER, VipsTerminalFaceDeriver } from './faces/terminal-face-deriver';
 import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
@@ -71,6 +73,7 @@ import { DeviceSyncExecutor, isapiSyncDriverFactory, SYNC_DRIVER_FACTORY } from 
 import { DEFAULT_SYNC_EXECUTOR_SETTINGS, DEVICE_SYNC_EXECUTOR_SETTINGS } from './sync/sync-failures';
 import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
+import { TerminalPins } from './sync/terminal-pins';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
@@ -124,6 +127,10 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
 // Лица (шаг 114): TerminalFaces — производный JPEG для терминалов (кэш рядом с фото,
 // семафор vips); TERMINAL_FACE_DERIVER — сам vipsthumbnail, фабрикой, как генератор
 // превью: тесты подменяют его, чтобы не зависеть от vips на машине.
+// Пины (шаг 115): TerminalPins — единственное место расшифровки пина, при отправке
+// UserInfo. PIN_CIPHER и PersonaPinsRepository — провайдерами здесь, по той же
+// причине, что PersonasRepository (цикл импорта); шифр строится из того же
+// PIN_MASTER_KEY, состояния у него нет.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -164,6 +171,13 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
     { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
     { provide: SYNC_DRIVER_FACTORY, useFactory: isapiSyncDriverFactory, inject: [DeviceClients] },
     TerminalFaces,
+    TerminalPins,
+    PersonaPinsRepository,
+    {
+      provide: PIN_CIPHER,
+      useFactory: (config: AppConfigService) => new PinCipher(config.pinMasterKey),
+      inject: [AppConfigService],
+    },
     { provide: TERMINAL_FACE_DERIVER, useFactory: () => new VipsTerminalFaceDeriver() },
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },

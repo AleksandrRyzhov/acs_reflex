@@ -95,11 +95,26 @@ export function syncBackoffMs(failures: number, settings: SyncExecutorSettings):
  * class-a error sticks while it is the same: the same data would be refused
  * the same way. Any change of the person on this terminal — a part, the
  * template number (the payload versions are inside the hashes) — makes it new.
+ *
+ * @param pinKeyId the fingerprint of the key pins are opened with
+ *   (`TerminalPins.keyId`, step 115): the pin sent depends on it. A pin the key
+ *   does not open is a class-a error that must not outlive the key — after a
+ *   restart with the right one every sticky error is tried once more; a key
+ *   changes rarely enough for that.
  */
-export function syncInputHash(desired: DesiredPersona): string {
+export function syncInputHash(desired: DesiredPersona, pinKeyId: string): string {
   return createHash('sha256')
-    .update([desired.userHash, desired.cardsHash, desired.faceKey ?? '', desired.templateNo].join('|'))
+    .update([desired.userHash, desired.cardsHash, desired.faceKey ?? '', desired.templateNo, pinKeyId].join('|'))
     .digest('hex');
+}
+
+/**
+ * The person is on the terminal, written without the pin: the key did not
+ * open it (step 115). Not an error of the write — the error the executor
+ * records for it is class a, sticky while the input and the key are the same.
+ */
+export function pinNotSentException(device: DeviceLabel): AppException {
+  return new AppException('device.pinNotSent', { name: device.name, deviceId: device.id });
 }
 
 /**

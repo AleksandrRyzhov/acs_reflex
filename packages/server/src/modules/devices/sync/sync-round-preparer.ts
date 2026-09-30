@@ -9,6 +9,7 @@ import { DeviceTemplateAllocator } from './device-template-allocator';
 import { planRound, SYNC_ROUND_BUDGET, type RoundBudget, type RoundPlan, type WritableParts } from './round-planner';
 import { syncInputHash } from './sync-failures';
 import type { SyncRequest } from './sync-runner';
+import { TerminalPins } from './terminal-pins';
 
 export type PreparedRound = {
   /** `null` — nothing can be planned: the device is gone, or its limits are unknown (`errors`). */
@@ -52,6 +53,7 @@ export class SyncRoundPreparer {
     private readonly allocator: DeviceTemplateAllocator,
     private readonly sync: DeviceSyncRepository,
     @Inject(SYNC_ROUND_BUDGET) private readonly budget: RoundBudget,
+    private readonly pins: TerminalPins,
   ) {}
 
   async prepare(deviceId: string, request: SyncRequest, options: PrepareOptions = {}): Promise<PreparedRound> {
@@ -87,7 +89,7 @@ export class SyncRoundPreparer {
       const failures = await this.sync.findPersonaFailures(tx, deviceId);
       const settled = settledFailures(personas, failures, personaIds);
       if (settled.length > 0) await this.sync.clearPersonaErrors(tx, deviceId, settled);
-      const backoff = waitingPersonas(personas, failures, now);
+      const backoff = waitingPersonas(personas, failures, now, this.pins.keyId);
 
       const plan = planRound({ personas, templates, hot: request.hot, backoff, writable: options.writable }, this.budget);
       return { plan, profile: profile.profile, errors: allocation.error ? [allocation.error] : [] };
@@ -127,6 +129,7 @@ function waitingPersonas(
   personas: readonly PersonaDivergence[],
   failures: readonly PersonaFailure[],
   now: Date,
+  pinKeyId: string,
 ): Set<string> {
   const desired = new Map(personas.flatMap((item) => (item.kind === 'delete' ? [] : [[item.personaId, item.desired] as const])));
   const waiting = new Set<string>();
@@ -134,7 +137,7 @@ function waitingPersonas(
     const target = desired.get(failure.personaId);
     if (target === undefined) continue;
     const pausing = failure.retryAt !== null && failure.retryAt > now;
-    const sticky = failure.errorClass === 'data' && failure.errorInputHash === syncInputHash(target);
+    const sticky = failure.errorClass === 'data' && failure.errorInputHash === syncInputHash(target, pinKeyId);
     if (pausing || sticky) waiting.add(failure.personaId);
   }
   return waiting;
