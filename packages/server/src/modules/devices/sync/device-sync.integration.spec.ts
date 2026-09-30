@@ -16,7 +16,7 @@ describe('Состояние синхронизации и шаблоны', () =
   let database: IsolatedPrisma;
   let prisma: PrismaClient;
   let db: PrismaService;
-  const sync = new DeviceSyncRepository();
+  const sync = new DeviceSyncRepository(new PersonasRepository());
   const allocator = new DeviceTemplateAllocator(new DevicesRepository(), new PersonasRepository(), sync);
 
   let departmentId: string;

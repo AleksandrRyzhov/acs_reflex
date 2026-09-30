@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Persona, PersonaPhoto, Prisma } from '../../../generated/prisma/client';
+import { Prisma, type Persona, type PersonaPhoto } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 
@@ -45,6 +45,17 @@ export interface CreatePersonaInput {
 
 export type UpdatePersonaInput = CreatePersonaInput;
 
+/** Parameters of `desiredTerminalStateSql` (step 108). */
+export interface DesiredTerminalStateParams {
+  readonly deviceId: string;
+  /** `payloadProfileKey` of the device: the same person is another body on another limit. */
+  readonly profileKey: string;
+  readonly payloadVersion: number;
+  readonly faceProfileVersion: number;
+  /** Only these people — the targeted run on a signal (step 109). */
+  readonly personaIds?: readonly string[];
+}
+
 /** Массовое изменение (шаг 76): отсутствующее поле не трогается, null у должности и дат — «снять». */
 export interface BulkPersonaUpdate {
   accessGroupId?: string;
@@ -62,7 +73,8 @@ export interface BulkPersonaUpdate {
  * не сказано иное. Исключения — намеренные, и каждое названо в имени:
  * `existsIncludingDeleted` (история удалённого, шаг 71),
  * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91),
- * `findNamesByIdsIncludingDeleted` (ФИО в журнале проходов, шаг 103) и методы корзины
+ * `findNamesByIdsIncludingDeleted` (ФИО в журнале проходов, шаг 103),
+ * `findTerminalNosByIdsIncludingDeleted` (стирание с терминала, шаг 108) и методы корзины
  * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
  * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
  *
@@ -162,6 +174,65 @@ export class PersonasRepository {
         { lastName: row.lastName, firstName: row.firstName, middleName: row.middleName, deleted: row.deletedAt !== null },
       ]),
     );
+  }
+
+  /**
+   * Terminal numbers of people to erase from a terminal (step 108): the
+   * reconciliation finds them in `device_personas` only, and the deleted are
+   * exactly the people the desired state no longer has — so deleted included.
+   */
+  async findTerminalNosByIdsIncludingDeleted(db: PrismaLike, ids: readonly string[]): Promise<Map<string, number>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, terminalNo: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.terminalNo]));
+  }
+
+  /**
+   * Who must be on one device and in what form (step 108; stage2 plan,
+   * «Сверка в SQL»; ADR-0019) — a SQL fragment the sync repository wraps into
+   * the reconciliation. It lives here because `personas` is read in this file
+   * only: the fragment filters deleted people like every other method.
+   *
+   * A person is desired when not deleted and their group has this device and
+   * an ACTIVE template number on it. No number (numbers ran out, not allocated
+   * yet) — not desired: `RightPlan` without a template gives no access anyway.
+   *
+   * Columns: `persona_id`, `terminal_no`, `template_no`, `user_hash`,
+   * `cards_hash`, `face_key`. The hashes are over the DATA, not the body:
+   * - `jsonb_build_array(...)::text`, not `concat_ws` — that one drops NULLs,
+   *   and «no middle name, valid from D» would hash as «no middle name, valid
+   *   until D»;
+   * - the pin by `persona_pins.set_at` (renewed on every change of the pin),
+   *   nothing derived from the pin itself (CLAUDE.md, ban №6);
+   * - the payload version is in the user AND the cards hash, the face profile
+   *   version in the face key only (ADR-0018, item 11);
+   * - every parameter has an explicit cast, or Postgres cannot infer its type.
+   *
+   * Versions and the device profile come as parameters: what goes on a
+   * terminal is the devices module's business, this file only knows the rows.
+   */
+  desiredTerminalStateSql(params: DesiredTerminalStateParams): Prisma.Sql {
+    const scope =
+      params.personaIds === undefined ? Prisma.empty : Prisma.sql`AND p.id = ANY(${[...params.personaIds]}::uuid[])`;
+    return Prisma.sql`
+      SELECT p.id AS persona_id, p.terminal_no, t.template_no,
+        md5(jsonb_build_array(${params.payloadVersion}::int, ${params.profileKey}::text, p.last_name, p.first_name,
+          p.middle_name, p.valid_from, p.valid_until, t.template_no, pin.set_at)::text) AS user_hash,
+        md5(jsonb_build_array(${params.payloadVersion}::int, coalesce(c.nums, '[]'::jsonb))::text) AS cards_hash,
+        CASE WHEN ph.sha256 IS NULL THEN NULL ELSE ph.sha256 || ':' || ${params.faceProfileVersion}::int::text END AS face_key
+      FROM personas p
+      JOIN access_group_items i ON i.access_group_id = p.access_group_id AND i.device_id = ${params.deviceId}::uuid
+      JOIN device_templates t
+        ON t.device_id = ${params.deviceId}::uuid AND t.access_group_id = p.access_group_id AND t.state = 'active'
+      LEFT JOIN persona_pins pin ON pin.persona_id = p.id
+      LEFT JOIN persona_photos ph ON ph.persona_id = p.id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(pc.number ORDER BY pc.number) AS nums FROM persona_cards pc WHERE pc.persona_id = p.id
+      ) c ON true
+      WHERE p.deleted_at IS NULL ${scope}`;
   }
 
   async create(
