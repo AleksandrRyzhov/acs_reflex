@@ -32,6 +32,15 @@ export const queryKeys = {
     /** Фоновая проверка «есть ли новые» — единственное, что будит сигнал accessEvents.appended. */
     newerAll: ['accessEvents', 'newer'] as const,
     newer: (params: AccessEventsListParams) => ['accessEvents', 'newer', params] as const,
+    /**
+     * Последние проходы в карточках сотрудника и устройства (шаг 105). В
+     * отличие от журнала, обновляются по accessEvents.appended сами: кнопки
+     * «показать новые» в карточке нет.
+     */
+    recentAll: ['accessEvents', 'recent'] as const,
+    recent: (params: AccessEventsListParams) => ['accessEvents', 'recent', params] as const,
+    /** Свежие тревоги двери для нотификации (шаг 105) — будит accessEvents.doorAlarm. */
+    doorAlarms: ['accessEvents', 'doorAlarms'] as const,
   },
   devices: {
     all: ['devices'] as const,

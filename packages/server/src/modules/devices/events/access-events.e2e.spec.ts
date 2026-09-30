@@ -298,4 +298,34 @@ describe('Журнал проходов — GET /access-events (e2e)', () => {
       expect((await list({ direction: 'both' })).status).toBe(400);
     });
   });
+
+  describe('тревоги двери — GET /access-events/door-alarms (шаг 105)', () => {
+    it('без accessEvents.view — 403, без сессии — 401', async () => {
+      const devices = await e2e.operator(['devices.view', 'journal.view']);
+      expect((await devices.get('/access-events/door-alarms')).status).toBe(403);
+      expect((await e2e.anonymous().get('/access-events/door-alarms')).status).toBe(401);
+    });
+
+    it('взлом и «не закрыта» — принятые за последние 10 минут, новые сверху; догнанная после обрыва — тоже; прочее — нет', async () => {
+      const now = Date.now();
+      const rows = {
+        forced: row({ at: now - 2 * MINUTE, deviceId: ids.deviceB, minor: 0x1b }),
+        // Happened an hour ago, fetched only now — after the device was offline.
+        caughtUp: { ...row({ at: now - HOUR, deviceId: ids.deviceB, minor: 0x1c }), receivedAt: new Date(now - MINUTE) },
+        passage: row({ at: now - MINUTE, deviceId: ids.deviceB, minor: 0x4b }),
+        doorOpen: row({ at: now - MINUTE, deviceId: ids.deviceB, minor: 0x19 }),
+        stale: row({ at: now - 20 * MINUTE, deviceId: ids.deviceB, minor: 0x1b }),
+        // Older than a day on catching up — history for the journal, not a notification.
+        dayOld: { ...row({ at: now - 30 * HOUR, deviceId: ids.deviceB, minor: 0x1b }), receivedAt: new Date(now - MINUTE) },
+      };
+      await insert(...Object.values(rows));
+
+      const res = await viewer.get<AccessEventEntry[]>('/access-events/door-alarms');
+      expect(res.status).toBe(200);
+      const bySerial = new Map(Object.entries(rows).map(([name, r]) => [r.serialNo!.toString(), name]));
+      expect(res.body.map((item) => bySerial.get(item.serialNo))).toEqual(['forced', 'caughtUp']);
+      expect(res.body[0]).toMatchObject({ deviceName: 'Склад', title: 'Взлом двери', severity: 'alarm', code: '0x5/0x1b' });
+      expect(res.body[1]).toMatchObject({ title: 'Дверь не закрыта вовремя' });
+    });
+  });
 });

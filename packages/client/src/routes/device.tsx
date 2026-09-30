@@ -15,6 +15,7 @@ import { ApiError } from '../api/client';
 import { devicesApi } from '../api/devices';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
+import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
@@ -30,7 +31,7 @@ import { rootRoute } from './root';
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
  * сообщил о себе, подключение; включить / выключить, подтвердить замену;
- * часы терминала (шаг 97).
+ * часы терминала (шаг 97); последние проходы (шаг 105).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -239,6 +240,11 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           />
         </Section>
       </SimpleGrid>
+
+      {/* Шаг 105: страница открыта под devices.view, проходы — под своим правом. */}
+      <PermissionGate permission="accessEvents.view">
+        <RecentAccessEvents subject={{ deviceId: device.id }} />
+      </PermissionGate>
 
       <Modal opened={connecting} onClose={() => setConnecting(false)} title={UI_MESSAGES.devices.connectionTitle(device.name)}>
         {connecting && (

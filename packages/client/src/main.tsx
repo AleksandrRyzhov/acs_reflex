@@ -23,7 +23,9 @@ const queryClient = createQueryClient();
 // Ссылки в нотификациях (шаг 70): Notifications вне RouterProvider, поэтому
 // переход — через зарегистрированный навигатор, а не Link.
 setNotifyNavigator((link) =>
-  void router.navigate({ to: '/personas/$personaId', params: { personaId: link.id } }),
+  link.kind === 'persona'
+    ? void router.navigate({ to: '/personas/$personaId', params: { personaId: link.id } })
+    : void router.navigate({ to: '/devices/$deviceId', params: { deviceId: link.id } }),
 );
 
 const container = document.getElementById('root');

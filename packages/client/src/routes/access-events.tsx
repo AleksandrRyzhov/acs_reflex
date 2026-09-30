@@ -18,6 +18,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import {
   ACCESS_EVENT_CATEGORIES,
   UI_MESSAGES,
+  entityIdSchema,
   buildDepartmentTree,
   flattenDepartmentTree,
   type AccessEventCategory,
@@ -29,6 +30,7 @@ import {
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
+import { z } from 'zod';
 import { accessEventsApi, type AccessEventsListParams } from '../api/access-events';
 import { departmentsApi } from '../api/departments';
 import { devicesApi } from '../api/devices';
@@ -67,25 +69,53 @@ function rowKey(entry: AccessEventEntry): string {
 }
 
 /**
+ * Параметры URL журнала (шаг 105) — только начальный фильтр, с которым журнал
+ * открывают из карточки сотрудника или устройства («Все проходы»). Дальше
+ * фильтры живут в состоянии страницы, как у журнала действий: URL за ними не
+ * следит. Испорченный параметр откатывается к «нет фильтра», а не ломает экран.
+ */
+const accessEventsSearchSchema = z.object({
+  persona: entityIdSchema.optional().catch(undefined),
+  device: entityIdSchema.optional().catch(undefined),
+});
+
+type AccessEventsSearch = z.infer<typeof accessEventsSearchSchema>;
+
+/**
  * Журнал проходов (шаг 104) — по образцу журнала действий (`journal.tsx`):
  * фильтры, подгрузка страниц по keyset-курсору и кнопка «Новых событий: N».
- *
- * Фильтры — в состоянии страницы, как у журнала, а не в URL: ссылок «на
- * проходы сотрудника» пока нет (карточки — шаг 105).
  */
-function AccessEventsPage() {
+function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
   const queryClient = useQueryClient();
+  const canViewPersonas = usePermission('personas.view');
+  const canViewDevices = usePermission('devices.view');
+
+  // Начальный фильтр из ссылки — только тот, который оператор видит и может
+  // снять: без права фильтр скрыт (DeviceFilter, PersonaFilter) и молча
+  // сужал бы выдачу.
+  const presetPersona = canViewPersonas ? preset.persona : undefined;
+  const presetDevice = canViewDevices ? preset.device : undefined;
+  // Подпись выбранного сотрудника — ФИО из карточки (ссылка ведёт оттуда,
+  // ответ обычно уже в кэше); пока не пришёл — идентификатор.
+  const presetPersonaDetail = useQuery({
+    queryKey: queryKeys.personas.detail(presetPersona ?? ''),
+    queryFn: () => personasApi.get(presetPersona!),
+    enabled: presetPersona !== undefined,
+  });
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [devices, setDevices] = useState<string[]>([]);
-  const [personas, setPersonas] = useState<Option[]>([]);
+  const [devices, setDevices] = useState<string[]>(presetDevice ? [presetDevice] : []);
+  const [selectedPersonas, setPersonas] = useState<Option[]>(presetPersona ? [{ value: presetPersona, label: '' }] : []);
+  const presetPersonaName = presetPersonaDetail.data?.fio;
+  const personas = useMemo(
+    () => selectedPersonas.map((option) => (option.label ? option : { ...option, label: presetPersonaName ?? option.value })),
+    [selectedPersonas, presetPersonaName],
+  );
   const [departments, setDepartments] = useState<string[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [direction, setDirection] = useState<DirectionFilter>('all');
   const [photo, setPhoto] = useState<AccessEventEntry | null>(null);
-  const canViewPersonas = usePermission('personas.view');
-  const canViewDevices = usePermission('devices.view');
   const links = useMemo(() => ({ personas: canViewPersonas, devices: canViewDevices }), [canViewPersonas, canViewDevices]);
 
   const params: AccessEventsListParams = useMemo(
@@ -492,12 +522,23 @@ function PersonaFilter({ value, onChange }: { value: Option[]; onChange: (value:
   );
 }
 
+/**
+ * `key` по начальному фильтру: переход из одной карточки в журнал, затем из
+ * другой (или пункт меню без параметров) меняет только search, а роутер
+ * страницу не перемонтирует — состояние фильтров осталось бы от прошлой ссылки.
+ */
+function AccessEventsRouteComponent() {
+  const search = accessEventsRoute.useSearch();
+  return (
+    <PermissionGate permission="accessEvents.view" fallback={<NoAccess />}>
+      <AccessEventsPage key={`${search.persona ?? ''}|${search.device ?? ''}`} preset={search} />
+    </PermissionGate>
+  );
+}
+
 export const accessEventsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/access-events',
-  component: () => (
-    <PermissionGate permission="accessEvents.view" fallback={<NoAccess />}>
-      <AccessEventsPage />
-    </PermissionGate>
-  ),
+  validateSearch: (search): AccessEventsSearch => accessEventsSearchSchema.parse(search),
+  component: AccessEventsRouteComponent,
 });

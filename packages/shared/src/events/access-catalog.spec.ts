@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import {
   ACCESS_EVENT_CATALOG,
   ACCESS_EVENT_CATEGORIES,
+  DOOR_ALARM_CODES,
   describeAccessEvent,
   formatAccessEventCode,
+  isDoorAlarm,
   isKnownAccessEvent,
   type AccessEventDefinition,
 } from './access-catalog';
@@ -146,5 +148,22 @@ describe('каталог событий доступа', () => {
       // Файлы не пусты — иначе тест ничего не проверил бы.
       expect(checked).toBeGreaterThan(50);
     });
+  });
+});
+
+describe('тревоги двери (шаг 105)', () => {
+  it('взлом и «не закрыта вовремя» — в каталоге, хранятся, важность «тревога»', () => {
+    expect(DOOR_ALARM_CODES.map(({ major, minor }) => code(major, minor))).toEqual(['0x5/0x1b', '0x5/0x1c']);
+    for (const { major, minor } of DOOR_ALARM_CODES) {
+      expect(describeAccessEvent(major, minor)).toMatchObject({ category: 'door', severity: 'alarm', storedByDefault: true });
+    }
+  });
+
+  it('isDoorAlarm — только эти два кода: ни «дверь открыта», ни вскрытие корпуса', () => {
+    expect(isDoorAlarm(0x5, 0x1b)).toBe(true);
+    expect(isDoorAlarm(0x5, 0x1c)).toBe(true);
+    expect(isDoorAlarm(0x5, 0x19)).toBe(false);
+    expect(isDoorAlarm(0x1, 0x404)).toBe(false);
+    expect(isDoorAlarm(0x1, 0x1b)).toBe(false);
   });
 });

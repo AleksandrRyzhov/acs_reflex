@@ -20,6 +20,11 @@ import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from 
 const DIRECTIONS = { in: 1, out: 2 } as const;
 const DIRECTION_NAMES = { 1: 'in', 2: 'out' } as const;
 
+/** Door alarms received within this are "fresh" (step 105, `getDoorAlarms`). */
+export const DOOR_ALARMS_FRESH_MS = 10 * 60_000;
+/** A door flapping for ten minutes is not twenty notifications worth reading one by one. */
+const DOOR_ALARMS_LIMIT = 20;
+
 /**
  * The journal of passages (step 103; stage2 plan, «Журнал проходов»).
  * Read only — `access_events` is written by ingestion alone.
@@ -67,6 +72,27 @@ export class AccessEventsService {
           ? { occurredAt: last.occurredAt.toISOString(), deviceId: last.deviceId, serialNo: last.serialNo.toString() }
           : null,
     };
+  }
+
+  /**
+   * Fresh door alarms for the notification (step 105), newest first.
+   *
+   * "Fresh" is by the time the server received the alarm, not by when it
+   * happened: an alarm fetched on catching up after the device was offline
+   * is news to the operator too — the notification shows when it happened.
+   * The window is long enough to cover an SSE reconnect (the client rereads
+   * this after one, TRANSIENT_INVALIDATION_KEYS) and short enough that
+   * opening the app does not replay the day. Older alarms are in the journal.
+   */
+  async getDoorAlarms(): Promise<AccessEventEntry[]> {
+    const now = Date.now();
+    const rows = await this.repository.findRecentDoorAlarms(this.prisma, {
+      receivedSince: new Date(now - DOOR_ALARMS_FRESH_MS),
+      // A catch-up older than a day is history, not an alarm to act on.
+      occurredSince: new Date(now - ACCESS_EVENTS_DEFAULT_RANGE_HOURS * 3_600_000),
+      limit: DOOR_ALARMS_LIMIT,
+    });
+    return this.toEntries(rows);
   }
 
   private async toEntries(rows: readonly AccessEvent[]): Promise<AccessEventEntry[]> {

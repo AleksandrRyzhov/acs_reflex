@@ -332,6 +332,22 @@ export const ACCESS_EVENT_CATALOG: Catalog = {
   },
 };
 
+/**
+ * Тревоги двери, о которых оператору сообщается нотификацией (шаг 105;
+ * stage2-devices.md, «Журнал проходов»): взлом и «не закрыта вовремя».
+ * Не все события важности `alarm`: вскрытие корпуса приходит при каждом
+ * включении терминала, лежащего без прижатого датчика, а потеря событий —
+ * забота health (шаг 125), а не оператора у монитора.
+ */
+export const DOOR_ALARM_CODES: readonly { readonly major: number; readonly minor: number }[] = [
+  { major: 0x5, minor: 0x1b },
+  { major: 0x5, minor: 0x1c },
+];
+
+export function isDoorAlarm(major: number, minor: number): boolean {
+  return DOOR_ALARM_CODES.some((code) => code.major === major && code.minor === minor);
+}
+
 /** Номер кода как в event-codes.md: `0x5/0x4b`. */
 export function formatAccessEventCode(major: number, minor: number): string {
   return `0x${major.toString(16)}/0x${minor.toString(16)}`;

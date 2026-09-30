@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { describeAccessEvent, formatErrorMessage, type DeviceDirection, type ErrorCode } from '@reflex/shared';
+import { describeAccessEvent, formatErrorMessage, isDoorAlarm, type DeviceDirection, type ErrorCode } from '@reflex/shared';
 import type { Prisma } from '../../../../generated/prisma/client';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -642,6 +642,11 @@ export class DeviceEvents {
     // journal of passages rereads; noise and moves of the cursor alone say
     // nothing new to it. Throttled to one frame a second for all devices.
     if (stored.length > 0) this.transientEvents.publish({ type: 'accessEvents.appended' });
+    // Step 105: operators with the right get a notification — the signal
+    // wakes their reread of fresh door alarms (AccessEventsService).
+    if (stored.some((event) => isDoorAlarm(event.major, event.minor))) {
+      this.transientEvents.publish({ type: 'accessEvents.doorAlarm', deviceId: device.id });
+    }
   }
 
   private async resetEpoch(device: RuntimeDevice, position: Position): Promise<void> {

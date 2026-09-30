@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute, useParams } from '@tanstack/react-router';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
+import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { BackToList } from '../components/personas/BackToList';
 import { PersonaDetails } from '../components/personas/card/PersonaDetails';
@@ -71,6 +72,10 @@ function PersonaPage() {
           <PersonaHeader persona={persona.data} />
           <PersonaDetails persona={persona.data} />
           <IdentifiersSection persona={persona.data} />
+          {/* Шаг 105: проходы — отдельное право, раздел без него скрыт, как история. */}
+          <PermissionGate permission="accessEvents.view">
+            <RecentAccessEvents subject={{ personaId: persona.data.id }} />
+          </PermissionGate>
           <PermissionGate permission="personas.history">
             <Paper withBorder p="md">
               <Stack gap="sm">

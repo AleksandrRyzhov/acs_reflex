@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ACCESS_EVENT_CATALOG, ACCESS_EVENTS_PAGE_SIZE, type AccessEventCategory, type AccessEventsCursor } from '@reflex/shared';
+import { ACCESS_EVENT_CATALOG, ACCESS_EVENTS_PAGE_SIZE, DOOR_ALARM_CODES, type AccessEventCategory, type AccessEventsCursor } from '@reflex/shared';
 import type { AccessEvent, Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 
@@ -47,6 +47,26 @@ export class AccessEventsRepository {
       // are neither repeated nor skipped between pages.
       orderBy: [{ occurredAt: 'desc' }, { deviceId: 'desc' }, { serialNo: 'desc' }],
       take: ACCESS_EVENTS_PAGE_SIZE + 1,
+    });
+  }
+
+  /**
+   * Door alarms the server received since `receivedSince` (step 105), newest
+   * first. `occurredSince` bounds the scan by the partition key and its index —
+   * `received_at` has no index, and the table is the biggest in the system.
+   */
+  async findRecentDoorAlarms(
+    db: PrismaLike,
+    window: { readonly occurredSince: Date; readonly receivedSince: Date; readonly limit: number },
+  ): Promise<AccessEvent[]> {
+    return db.accessEvent.findMany({
+      where: {
+        occurredAt: { gte: window.occurredSince },
+        receivedAt: { gte: window.receivedSince },
+        OR: DOOR_ALARM_CODES.map(({ major, minor }) => ({ major, minor })),
+      },
+      orderBy: [{ occurredAt: 'desc' }, { deviceId: 'desc' }, { serialNo: 'desc' }],
+      take: window.limit,
     });
   }
 }

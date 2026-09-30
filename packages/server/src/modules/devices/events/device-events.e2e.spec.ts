@@ -188,6 +188,30 @@ describe('Приём событий по курсору (e2e)', () => {
     }
   });
 
+  it('записана тревога двери — сигнал accessEvents.doorAlarm с устройством; проход его не даёт (шаг 105)', async () => {
+    const item = await started();
+    const publisher = e2e.get(TransientEventsPublisher);
+    const sent: Array<{ type: string; deviceId?: string }> = [];
+    const original = publisher.publish.bind(publisher);
+    publisher.publish = (signal) => {
+      sent.push({ type: signal.type, deviceId: 'deviceId' in signal ? signal.deviceId : undefined });
+      original(signal);
+    };
+    try {
+      fake.addEvents(PASS);
+      await fetchOnce(item.id);
+      expect(sent.map((signal) => signal.type)).not.toContain('accessEvents.doorAlarm');
+
+      fake.addEvents({ major: 5, minor: 0x1b, doorNo: 1 }, PASS);
+      await fetchOnce(item.id);
+      expect(sent.filter((signal) => signal.type === 'accessEvents.doorAlarm')).toEqual([
+        { type: 'accessEvents.doorAlarm', deviceId: item.id },
+      ]);
+    } finally {
+      publisher.publish = original;
+    }
+  });
+
   it('сотрудник по номеру в терминале — и удалённый, с подразделением на момент прохода; чужой — имя с устройства', async () => {
     const department = await e2e.prisma.department.create({ data: { name: `Отдел ${Date.now()}`, parentId: null, depth: 0 } });
     const group = await e2e.prisma.accessGroup.create({ data: { name: `Группа ${Date.now()}`, slot: 100 } });

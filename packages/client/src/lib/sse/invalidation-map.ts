@@ -41,7 +41,10 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // (шаг 104, routes/access-events.tsx). После переподключения тот же ключ
   // перечитывается через TRANSIENT_INVALIDATION_KEYS — пропущенный сигнал не
   // теряет кнопку.
-  'accessEvents.appended': [queryKeys.accessEvents.newerAll],
+  // Шаг 105: и последние проходы в карточках — у них кнопки нет, они живые.
+  'accessEvents.appended': [queryKeys.accessEvents.newerAll, queryKeys.accessEvents.recentAll],
+  // Шаг 105: перечитать свежие тревоги — нотификацию показывает DoorAlarmNotifier.
+  'accessEvents.doorAlarm': [queryKeys.accessEvents.doorAlarms],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],

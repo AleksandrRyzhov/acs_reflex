@@ -1,4 +1,4 @@
-import type { AccessEventCategory, AccessEventsPage, DeviceDirection } from '@reflex/shared';
+import type { AccessEventCategory, AccessEventEntry, AccessEventsPage, DeviceDirection } from '@reflex/shared';
 import { api } from './client';
 
 /** Параметры `GET /access-events` (шаг 103); списки уходят через запятую. */
@@ -29,4 +29,6 @@ export const accessEventsApi = {
         cursor: params.cursor,
       },
     }),
+  // Свежие тревоги двери для нотификации (шаг 105).
+  doorAlarms: () => api.get<AccessEventEntry[]>('/access-events/door-alarms'),
 };

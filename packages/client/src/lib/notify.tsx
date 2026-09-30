@@ -4,8 +4,13 @@ import { UI_MESSAGES, formatErrorMessage } from '@reflex/shared';
 import type { ReactNode } from 'react';
 import { ApiError } from '../api/client';
 
-/** Сущность, на страницу которой ведёт ссылка в нотификации. Страница пока есть только у сотрудника. */
-export type EntityLink = { kind: 'persona'; id: string };
+/** Сущность, на страницу которой ведёт ссылка в нотификации. */
+export type EntityLink = { kind: 'persona'; id: string } | { kind: 'device'; id: string };
+
+const LINK_LABELS: Record<EntityLink['kind'], string> = {
+  persona: UI_MESSAGES.notify.openPersona,
+  device: UI_MESSAGES.doorAlarm.openDevice,
+};
 
 let entityNavigator: ((link: EntityLink) => void) | null = null;
 let errorSeq = 0;
@@ -54,6 +59,23 @@ export const notify = {
   info(message: string): void {
     notifications.show({ message, autoClose: 4000 });
   },
+
+  /**
+   * Тревога (шаг 105 — взлом двери, дверь не закрыта). Не закрывается сама:
+   * оператор мог отойти от монитора, и тревога не должна исчезнуть до того,
+   * как он её увидит. `id` — ключ события: повторный показ той же тревоги
+   * заменит нотификацию, а не добавит вторую.
+   */
+  alarm({ id, title, message, link }: { id: string; title: string; message: string; link: EntityLink | null }): void {
+    const notificationId = `alarm-${id}`;
+    notifications.show({
+      id: notificationId,
+      title,
+      message: link ? withLink(message, link, notificationId) : message,
+      color: 'red',
+      autoClose: false,
+    });
+  },
 };
 
 /** Ссылка на конфликтующего сотрудника — сервер кладёт его id в params.personaId (persona.cardTaken и др.). */
@@ -79,7 +101,7 @@ function withLink(message: string, link: EntityLink, notificationId: string): Re
             entityNavigator?.(link);
           }}
         >
-          {UI_MESSAGES.notify.openPersona}
+          {LINK_LABELS[link.kind]}
         </Anchor>
       )}
     </Stack>

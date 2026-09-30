@@ -4,6 +4,7 @@ import {
   AppException,
   accessEventPhotoParamsSchema,
   accessEventsQuerySchema,
+  type AccessEventEntry,
   type AccessEventPhotoParamsDto,
   type AccessEventsPage,
   type AccessEventsQueryDto,
@@ -34,6 +35,17 @@ export class AccessEventsController {
   @RequirePermissions('accessEvents.view')
   list(@Query(new ZodValidationPipe(accessEventsQuerySchema)) query: AccessEventsQueryDto): Promise<AccessEventsPage> {
     return this.accessEvents.getPage(query);
+  }
+
+  /**
+   * Door alarms received in the last minutes (step 105) — what the client
+   * notifies operators about. Rows of the journal, same right.
+   */
+  @Get('door-alarms')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('accessEvents.view')
+  doorAlarms(): Promise<AccessEventEntry[]> {
+    return this.accessEvents.getDoorAlarms();
   }
 
   /**

@@ -402,6 +402,18 @@ export const EVENT_CATALOG = {
     template: 'Появились новые проходы',
     transient: true,
   },
+  // Сигнал «записана тревога двери» (шаг 105): клиенты с правом перечитывают
+  // свежие тревоги (GET /access-events/door-alarms) и показывают нотификацию.
+  // Отдельно от appended — иначе каждый проход будил бы запрос тревог во всех
+  // вкладках. Троттлинг — на устройство: тревоги двух дверей не схлопываются
+  // в одну секунду ожидания друг друга, а перечитывание всё равно их соберёт.
+  'accessEvents.doorAlarm': {
+    group: 'accessEvents',
+    title: 'Тревога двери',
+    requiredPermission: 'accessEvents.view',
+    template: 'Тревога двери',
+    transient: true,
+  },
 
   // --- Сотрудники ---
   'persona.created': {

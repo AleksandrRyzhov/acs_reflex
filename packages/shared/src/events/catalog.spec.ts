@@ -106,6 +106,7 @@ describe('транзитные события', () => {
     expect(new Set<string>(TRANSIENT_EVENT_TYPES)).toEqual(
       new Set([
         'accessEvents.appended',
+        'accessEvents.doorAlarm',
         'device.statusChanged',
         'device.syncProgress',
         'sse.heartbeat',
@@ -129,6 +130,7 @@ describe('транзитные события', () => {
 
   it('права транзитного сигнала — как у данных, о которых он сообщает', () => {
     expect(EVENT_CATALOG['accessEvents.appended'].requiredPermission).toBe('accessEvents.view');
+    expect(EVENT_CATALOG['accessEvents.doorAlarm'].requiredPermission).toBe('accessEvents.view');
     expect(EVENT_CATALOG['device.statusChanged'].requiredPermission).toBe('devices.view');
     expect(EVENT_CATALOG['device.syncProgress'].requiredPermission).toBe('devices.view');
   });
