@@ -12,10 +12,18 @@
  * Добавлять сюда только события, у которых уже есть подписчик
  * (см. запрет «событий на будущее» в шаге 37).
  */
+import type { AuditCommittedEntry } from './audit-committed';
+
 export interface DomainEventMap {
   'user.permissionsChanged': { userId: string };
   'user.deactivated': { userId: string; sessionTokenHashes: readonly string[] };
   'user.deleted': { userId: string; sessionTokenHashes: readonly string[] };
+  /**
+   * Everything AuditWriter wrote in one committed transaction (step 109,
+   * ADR-0020). Emitted only by withDomainEvents, never by a service.
+   * Subscriber: the device sync trigger (SyncTrigger).
+   */
+  'audit.committed': { entries: readonly AuditCommittedEntry[] };
 }
 
 export type DomainEventName = keyof DomainEventMap;

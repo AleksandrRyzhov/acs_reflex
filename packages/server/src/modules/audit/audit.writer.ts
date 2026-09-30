@@ -8,6 +8,7 @@ import type {
   Schedule,
   User,
 } from '../../../generated/prisma/client';
+import { collectAuditEntry } from '../../common/events/audit-committed';
 import type { TransactionClient } from '../../database/transaction.types';
 
 /**
@@ -123,6 +124,17 @@ export class AuditWriter {
         occurredAt: event.occurredAt,
         type: event.type,
       },
+    });
+
+    // Step 109 (ADR-0020): withDomainEvents emits these as `audit.committed`
+    // after the commit. Here, in the only writer of the journal, so no
+    // service can change the database and forget to tell the devices.
+    collectAuditEntry(tx, {
+      type,
+      personaId: target?.persona?.id ?? null,
+      accessGroupId: target?.accessGroup?.id ?? null,
+      deviceId: target?.device?.id ?? null,
+      scheduleId: target?.schedule?.id ?? null,
     });
   }
 }

@@ -8,6 +8,7 @@ import type { DevicesRepository, RuntimeDevice } from '../devices.repository';
 import type { DeviceEventStreams } from '../events/device-event-streams';
 import type { DeviceEvents } from '../events/device-events';
 import type { DevicePassagePhotos } from '../events/device-passage-photos';
+import type { SyncTrigger } from '../sync/sync-trigger';
 import { DeviceLanes } from './device-lanes';
 import { DeviceSupervisor } from './device-supervisor';
 
@@ -73,6 +74,8 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
     { maintain: () => undefined, shutdown: async () => true } as unknown as DeviceEventStreams,
     // Passage photos too (device-passage-photos.e2e.spec.ts).
     { maintain: () => undefined, shutdown: async () => true } as unknown as DevicePassagePhotos,
+    // The sync trigger too (sync-trigger.spec.ts).
+    { maintain: () => undefined, shutdown: async () => true } as unknown as SyncTrigger,
     options.tickMs ?? 1_000,
     options.deadlineMs ?? 8_000,
   );

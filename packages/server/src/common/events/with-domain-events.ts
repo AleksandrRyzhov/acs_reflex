@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../database/prisma.service';
 import type { TransactionClient } from '../../database/transaction.types';
 import { DomainEventsService, type PendingDomainEvent } from './domain-events.service';
+import { takeAuditEntries } from './audit-committed';
 import type { OutboxPoker } from './outbox-poker';
 
 /**
@@ -10,7 +11,12 @@ import type { OutboxPoker } from './outbox-poker';
  *
  *   - доменные события (шаг 37) — реакции внутри приложения в памяти;
  *   - `outbox.poke()` (шаг 39) — будит диспетчер SSE, если `AuditWriter.write`
- *     что-то записал в `event_outbox`.
+ *     что-то записал в `event_outbox`;
+ *   - `audit.committed` (шаг 109, ADR-0020) — одно доменное событие со всем,
+ *     что `AuditWriter` записал в этой транзакции; по нему синхронизируются
+ *     устройства. Это не тот флаг «была ли запись», от которого ниже
+ *     отказывается ADR-0006: там экономился запрос, здесь — сигнал
+ *     корректности, у которого нет страховки быстрее пяти минут.
  *
  * `fn` не вызывает emit сама, а возвращает список событий вместе
  * с результатом — эмиссия происходит здесь, снаружи `$transaction`, уже
@@ -42,10 +48,24 @@ export async function withDomainEvents<T>(
   fn: (tx: TransactionClient) => Promise<{ result: T; events?: readonly PendingDomainEvent[] }>,
   options?: { timeout?: number },
 ): Promise<T> {
-  const { result, events: pending } = await prisma.$transaction((tx) => fn(tx), options);
+  let transaction: TransactionClient | undefined;
+  const { result, events: pending } = await prisma.$transaction((tx) => {
+    transaction = tx;
+    return fn(tx);
+  }, options);
 
   if (pending && pending.length > 0) {
     events.emitAll(pending);
+  }
+
+  // Step 109 (ADR-0020): what AuditWriter wrote in this transaction, as one
+  // event. Here and not in the outbox dispatcher: its cursor is the greatest
+  // id seen, ids are given at insert and seen at commit — an entry committed
+  // later with a smaller id would never be delivered, and for the device
+  // sync that is a revocation that never reaches the terminal.
+  const committed = transaction ? takeAuditEntries(transaction) : [];
+  if (committed.length > 0) {
+    events.emit('audit.committed', { entries: committed });
   }
 
   outbox.poke();

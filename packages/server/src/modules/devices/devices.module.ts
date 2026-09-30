@@ -63,6 +63,8 @@ import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
+import { DEVICE_SYNC_RUNNER, IDLE_SYNC_RUNNER } from './sync/sync-runner';
+import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
@@ -104,6 +106,10 @@ import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 // Синхронизация (шаг 106): DeviceSyncRepository — что записано на терминалы
 // (device_templates, device_personas), DeviceTemplateAllocator — номера шаблонов
 // групп на устройстве; их зовёт раунд синхронизации (шаг 111).
+// Когда синхронизировать (шаг 109): SyncTrigger — сигнал audit.committed,
+// подключение и страховка (его зовёт тик); DEVICE_SYNC_TRIGGER_SETTINGS —
+// дебаунс и интервалы; DEVICE_SYNC_RUNNER — раунд устройства, до исполнителя
+// (шаг 112) — IDLE_SYNC_RUNNER, который ничего не пишет.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -135,6 +141,9 @@ import { DeviceTemplateAllocator } from './sync/device-template-allocator';
     DeviceSupervisor,
     DeviceSyncRepository,
     DeviceTemplateAllocator,
+    SyncTrigger,
+    { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
+    { provide: DEVICE_SYNC_RUNNER, useValue: IDLE_SYNC_RUNNER },
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },
