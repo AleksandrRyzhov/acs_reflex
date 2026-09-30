@@ -1,8 +1,8 @@
 import type { RuntimeDevice } from '../devices.repository';
 
 /** Why a round was asked for — for the runner's progress and for tests. */
-/** `deep` — the full round after a deep reconcile of the night or of the operator (step 117). */
-export type SyncReason = 'signal' | 'connected' | 'safety' | 'deep';
+/** `deep` — the full round after a deep reconcile of the night or of the operator (step 117); `operator` — «Синхронизировать» (step 118). */
+export type SyncReason = 'signal' | 'connected' | 'safety' | 'deep' | 'operator';
 
 /** What SyncTrigger asks one device's round to cover. */
 export type SyncRequest = {

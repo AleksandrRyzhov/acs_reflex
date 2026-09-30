@@ -13,6 +13,7 @@ import {
   type DeviceItem,
   type DeviceProbeResult,
   type DeviceStatus,
+  type DeviceSyncOverview,
   type ProbeDeviceDto,
   type RemoveDeviceQuery,
   type SaveDeviceConnectionDto,
@@ -33,6 +34,7 @@ import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
+import { DeviceSyncService } from './sync/device-sync.service';
 
 @Controller('devices')
 export class DevicesController {
@@ -43,6 +45,7 @@ export class DevicesController {
     private readonly clocks: DeviceClocks,
     private readonly adoption: DeviceAdoptionService,
     private readonly deepReconciliation: DeepReconcileService,
+    private readonly sync: DeviceSyncService,
   ) {}
 
   @Get()
@@ -237,6 +240,48 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.deepReconciliation.request(id, request.user);
+  }
+
+  /**
+   * The sync of the device (step 118): the round in flight, the queue by
+   * phases, the refusals with their employees. What the system recorded —
+   * nothing is sent to the terminal, `devices.view` is enough. Employees'
+   * names in the refusals are the device's operators' to see: they are the
+   * people the device admits.
+   */
+  @Get(':id/sync')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  syncOverview(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSyncOverview> {
+    return this.sync.overview(id);
+  }
+
+  /**
+   * «Синхронизировать» (step 118): a full round now, paused kinds of work
+   * included. 202 — queued in the device's sync slot.
+   */
+  @Post(':id/sync')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  syncNow(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<void> {
+    return this.deepReconciliation.requestSync(id);
+  }
+
+  /**
+   * «Перезалить всё» (step 118): everything written is marked for rewriting,
+   * the rounds work through it. 202 — the upload takes as long as the first
+   * one (plan: 30–40 min for 5000 people without photos).
+   */
+  @Post(':id/full-resync')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  fullResync(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.sync.fullResync(id, request.user);
   }
 
   /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */

@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import { fromDbDate } from '../../../common/time/date-only';
 import { PrismaService } from '../../../database/prisma.service';
-import { DevicesRepository } from '../devices.repository';
-import { terminalPayloadProfile, type TerminalPayloadProfile } from '../payload/payload-profile';
+import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
+import { terminalPayloadProfile, type PayloadProfileResult, type TerminalPayloadProfile } from '../payload/payload-profile';
 import { DeviceSyncRepository, type PersonaDivergence, type PersonaFailure } from './device-sync.repository';
 import { DeviceTemplateAllocator } from './device-template-allocator';
 import { planRound, SYNC_ROUND_BUDGET, type RoundBudget, type RoundPlan, type WritableParts } from './round-planner';
@@ -62,15 +62,7 @@ export class SyncRoundPreparer {
       const device = await this.devices.findRuntimeDevice(tx, deviceId);
       if (device === null) return { plan: null, profile: null, errors: [] };
 
-      const capabilities = device.capabilities;
-      const profile = capabilities
-        ? terminalPayloadProfile({
-            employeeNoMaxLength: capabilities.employeeNoMaxLength,
-            nameMaxBytes: capabilities.nameMaxBytes,
-            validMinDate: fromDbDate(capabilities.validMinDate),
-            validMaxDate: fromDbDate(capabilities.validMaxDate),
-          })
-        : { profile: null, missing: ['UserInfo'] };
+      const profile = deviceProfileOf(device);
       if (profile.profile === null) {
         // Guessing a limit would either cut names needlessly or get a bare
         // `badJsonContent` for everybody (ADR-0018, п. 14): nobody is planned.
@@ -95,6 +87,22 @@ export class SyncRoundPreparer {
       return { plan, profile: profile.profile, errors: allocation.error ? [allocation.error] : [] };
     });
   }
+}
+
+/**
+ * What `UserInfo` is built with on the device, or which limits it did not
+ * report. Also the sync status (step 118): it reconciles the same way.
+ */
+export function deviceProfileOf(device: RuntimeDevice): PayloadProfileResult {
+  const capabilities = device.capabilities;
+  return capabilities
+    ? terminalPayloadProfile({
+        employeeNoMaxLength: capabilities.employeeNoMaxLength,
+        nameMaxBytes: capabilities.nameMaxBytes,
+        validMinDate: fromDbDate(capabilities.validMinDate),
+        validMaxDate: fromDbDate(capabilities.validMaxDate),
+      })
+    : { profile: null, missing: ['UserInfo'] };
 }
 
 /**
@@ -125,7 +133,7 @@ function settledFailures(
  * (class a) while the data are the same — the same write would be refused
  * the same way. Deletions are never held (the planner does not look).
  */
-function waitingPersonas(
+export function waitingPersonas(
   personas: readonly PersonaDivergence[],
   failures: readonly PersonaFailure[],
   now: Date,

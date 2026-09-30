@@ -52,6 +52,12 @@ export const queryKeys = {
     // Под 'devices' (шаг 97): device.statusChanged после проверки часов терминала
     // обновляет и баннер «время сервера не подтверждено».
     clock: ['devices', 'clock'] as const,
+    // Под 'devices' (шаг 118): ход синхронизации живёт в памяти сервера и
+    // обновляется по транзитному device.syncProgress — только этот ключ, а не
+    // devices.all: во время заливки кадр приходит раз в секунду, и список
+    // устройств перечитывался бы вместе с ним.
+    syncAll: ['devices', 'sync'] as const,
+    sync: (id: string) => ['devices', 'sync', id] as const,
   },
   positions: {
     all: ['positions'] as const,
@@ -78,5 +84,9 @@ export const queryKeys = {
     history: (id: string) => ['personas', 'history', id] as const,
     // Под 'personas': SSE persona.* (в том числе restored/deleted) обновит корзину сама (шаг 78).
     deleted: (params: Partial<DeletedPersonaListQueryDto>) => ['personas', 'deleted', params] as const,
+    // Под 'personas' (шаг 118): изменение сотрудника меняет и его статус на устройствах;
+    // ход синхронизации (device.syncProgress) обновляет только этот ключ.
+    devicesAll: ['personas', 'devices'] as const,
+    devices: (id: string) => ['personas', 'devices', id] as const,
   },
 } as const;

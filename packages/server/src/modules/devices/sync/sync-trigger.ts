@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { AuditCommittedEntry } from '../../../common/events/audit-committed';
 import { DomainEventsService, type Unsubscribe } from '../../../common/events/domain-events.service';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
-import { DeviceDeepReconciler, type DeepReconcileAsk } from './deep-reconcile';
+import { DeviceDeepReconciler, type DeepReconcileAsk, type DeepReconcileOutcome } from './deep-reconcile';
 import {
   DEVICE_SYNC_RUNNER,
   type DeviceSyncRunner,
@@ -82,6 +83,8 @@ type Entry = {
   lastFullAt: number;
   /** A failure streak is logged once. */
   failing: boolean;
+  /** A deep reconcile of the device is running (step 118: the status shows it). */
+  deepRunning: boolean;
   /**
    * No round before this: the terminal failed transiently and the runner asked
    * for a pause (`retry`). A signal does not cut it short — the terminal is busy
@@ -143,6 +146,7 @@ export class SyncTrigger implements OnModuleInit {
     @Inject(DEVICE_SYNC_RUNNER) private readonly runner: DeviceSyncRunner,
     private readonly deep: DeviceDeepReconciler,
     @Inject(DEVICE_SYNC_TRIGGER_SETTINGS) private readonly settings: SyncTriggerSettings,
+    private readonly transient: TransientEventsPublisher,
   ) {}
 
   onModuleInit(): void {
@@ -203,6 +207,34 @@ export class SyncTrigger implements OnModuleInit {
     return true;
   }
 
+  /**
+   * The operator asks to sync now (step 118): a full round at once, not
+   * waiting for the safety interval. `false` — the device cannot be synced
+   * now; nothing is queued. The device's transient backoff (`retry`) still
+   * holds: the terminal was busy or not answering a moment ago, the round
+   * would fail the same way (ADR-0019, п. 22) — it starts when the pause ends.
+   */
+  requestFull(deviceId: string): boolean {
+    const entry = this.entries.get(deviceId);
+    if (!entry || entry.device === null || this.work.isStopped) return false;
+    this.ask(entry, { full: true, personaIds: new Set(), reason: 'operator', urgent: true }, Date.now());
+    return true;
+  }
+
+  /**
+   * The deep reconcile of the device, for the status (step 118): `running`,
+   * or `queued` — asked unconditionally (night, operator) and waiting for the
+   * device's round slot or its pause. «If the counters differ» is not shown
+   * as queued: most of the time it finds them equal and lists nothing.
+   */
+  deepStateOf(deviceId: string): 'queued' | 'running' | null {
+    const entry = this.entries.get(deviceId);
+    if (!entry) return null;
+    if (entry.deepRunning) return 'running';
+    const deep = entry.pending?.deep;
+    return deep && deep.reason !== 'counts' ? 'queued' : null;
+  }
+
   /** No round running and none due (tests). */
   async whenIdle(): Promise<void> {
     for (;;) {
@@ -248,7 +280,10 @@ export class SyncTrigger implements OnModuleInit {
       since: now,
       deep: null,
     });
-    if (ask.deep) pending.deep = mergeDeep(pending.deep, ask.deep);
+    if (ask.deep) {
+      pending.deep = mergeDeep(pending.deep, ask.deep);
+      this.changed(entry);
+    }
     if (ask.full && !pending.full) {
       pending.full = true;
       pending.reason = ask.reason;
@@ -306,7 +341,15 @@ export class SyncTrigger implements OnModuleInit {
     const started = this.work.run(async () => {
       try {
         if (pending.deep) {
-          const deep = await this.deep.run(device, pending.deep);
+          entry.deepRunning = true;
+          this.changed(entry);
+          let deep: DeepReconcileOutcome;
+          try {
+            deep = await this.deep.run(device, pending.deep);
+          } finally {
+            entry.deepRunning = false;
+            this.changed(entry);
+          }
           if (deep.kind === 'retry') {
             // The same again after the pause — the deep reconcile first.
             this.follow(entry, pending, deep);
@@ -413,6 +456,15 @@ export class SyncTrigger implements OnModuleInit {
     this.cancelTimer(entry);
   }
 
+  /**
+   * The device's sync status changed outside a round — a deep reconcile asked,
+   * started or over (step 118): the page re-reads it. The executor signals
+   * its rounds by itself; the publisher throttles (1 s per device).
+   */
+  private changed(entry: Entry): void {
+    if (entry.device !== null) this.transient.publish({ type: 'device.syncProgress', deviceId: entry.device.id });
+  }
+
   private entryOf(deviceId: string, now: number): Entry {
     let entry = this.entries.get(deviceId);
     if (!entry) {
@@ -424,6 +476,7 @@ export class SyncTrigger implements OnModuleInit {
         connectedFor: undefined,
         lastFullAt: 0,
         failing: false,
+        deepRunning: false,
         retryAt: 0,
         deepDueAt: nextDeepAt(deviceId, now, this.settings),
       };

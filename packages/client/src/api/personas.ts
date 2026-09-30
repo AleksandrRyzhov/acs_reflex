@@ -17,6 +17,7 @@ import {
   type SetPinDto,
   type PersonaDepartmentCounts,
   type PersonaDetail,
+  type PersonaDeviceSync,
   type PersonaHistoryPage,
   type PersonaListPage,
   type PersonaListQueryDto,
@@ -33,6 +34,8 @@ export const personasApi = {
   departmentCounts: () => api.get<PersonaDepartmentCounts>('/personas/department-counts'),
   reference: () => api.get<PersonaReference>('/personas/reference'),
   get: (id: string) => api.get<PersonaDetail>(`/personas/${id}`),
+  // Сотрудник на устройствах (шаг 118): записан, ожидает, отказ терминала.
+  devices: (id: string) => api.get<PersonaDeviceSync[]>(`/personas/${id}/devices`),
   create: (dto: SavePersonaDto) => api.post<PersonaDetail>('/personas', dto),
   update: (id: string, dto: SavePersonaDto) => api.put<PersonaDetail>(`/personas/${id}`, dto),
   remove: (id: string) => api.delete<void>(`/personas/${id}`),

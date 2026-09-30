@@ -121,6 +121,19 @@ export class DevicesRepository {
     return db.device.findUnique({ where: { id }, include: { capabilities: true } });
   }
 
+  /**
+   * These devices with their capabilities, whatever their state — an
+   * employee's devices on the card (step 118), a disabled one included. By name.
+   */
+  async findRuntimeDevicesByIds(db: PrismaLike, ids: readonly string[]): Promise<RuntimeDevice[]> {
+    if (ids.length === 0) return [];
+    return db.device.findMany({
+      where: { id: { in: [...ids] } },
+      include: { capabilities: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   /** Identity read on a connect (step 94), for a device not yet adopted. */
   async saveIdentity(db: PrismaLike, id: string, identity: DeviceIdentity): Promise<void> {
     await db.device.update({ where: { id }, data: identity });

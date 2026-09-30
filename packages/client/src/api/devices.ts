@@ -7,6 +7,7 @@ import type {
   SaveDeviceConnectionDto,
   SaveDeviceDto,
   DeviceStatus,
+  DeviceSyncOverview,
   ServerClockStatus,
   SetDeviceEnabledDto,
 } from '@reflex/shared';
@@ -30,6 +31,11 @@ export const devicesApi = {
   // Принятие (шаг 116): что на терминале сейчас, затем принятие с очисткой.
   inspectForAdoption: (id: string) => api.post<DeviceAdoptionInspection>(`/devices/${id}/adoption/inspect`, {}),
   adopt: (id: string, dto: AdoptDeviceDto) => api.post<DeviceItem>(`/devices/${id}/adoption`, dto),
+  // Синхронизация (шаг 118): статус, «синхронизировать», глубокая сверка (шаг 117), «перезалить всё».
+  sync: (id: string) => api.get<DeviceSyncOverview>(`/devices/${id}/sync`),
+  syncNow: (id: string) => api.post<void>(`/devices/${id}/sync`, {}),
+  deepReconcile: (id: string) => api.post<void>(`/devices/${id}/deep-reconcile`, {}),
+  fullResync: (id: string) => api.post<void>(`/devices/${id}/full-resync`, {}),
   // Часы сервера (шаг 97): доверие и подтверждение оператором «время верное».
   clock: () => api.get<ServerClockStatus>('/devices/clock'),
   confirmClock: () => api.post<ServerClockStatus>('/devices/clock/confirm', {}),

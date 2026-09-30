@@ -8,6 +8,7 @@ import { RecentAccessEvents } from '../components/access-events/RecentAccessEven
 import { NoAccess } from '../components/common/NoAccess';
 import { BackToList } from '../components/personas/BackToList';
 import { PersonaDetails } from '../components/personas/card/PersonaDetails';
+import { PersonaDevicesSection } from '../components/personas/card/PersonaDevicesSection';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
 import { PersonaHistoryFeed } from '../components/personas/history/PersonaHistoryFeed';
 import { IdentifiersSection } from '../components/personas/identifiers/IdentifiersSection';
@@ -72,6 +73,10 @@ function PersonaPage() {
           <PersonaHeader persona={persona.data} />
           <PersonaDetails persona={persona.data} />
           <IdentifiersSection persona={persona.data} />
+          {/* Шаг 118: состояние на устройствах — их право, без него раздел скрыт, как история. */}
+          <PermissionGate permission="devices.view">
+            <PersonaDevicesSection personaId={persona.data.id} />
+          </PermissionGate>
           {/* Шаг 105: проходы — отдельное право, раздел без него скрыт, как история. */}
           <PermissionGate permission="accessEvents.view">
             <RecentAccessEvents subject={{ personaId: persona.data.id }} />

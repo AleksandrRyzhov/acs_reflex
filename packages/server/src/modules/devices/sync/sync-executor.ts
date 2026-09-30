@@ -169,6 +169,19 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     return this.states.get(deviceId)?.status ?? null;
   }
 
+  /**
+   * The operator asks to sync now (step 118): the kinds of work a device-level
+   * refusal paused (class c — the terminal was full, a week plan refused) are
+   * tried again by the next round instead of after 5 min or a reconnect. The
+   * pause exists because retrying every round is pointless; the operator's
+   * button says something changed («освободил место»). The error stays in the
+   * status until that round ends. The transient backoff (class d/e) is not
+   * the executor's to cut short — see SyncTrigger.
+   */
+  resume(deviceId: string): void {
+    this.states.get(deviceId)?.paused.clear();
+  }
+
   async run(device: RuntimeDevice, request: SyncRequest): Promise<SyncOutcome> {
     const state = this.stateOf(device.id);
     const label: DeviceLabel = { id: device.id, name: device.name, address: addressOf(device) };

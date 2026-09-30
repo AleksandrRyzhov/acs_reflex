@@ -412,6 +412,55 @@ export const UI_MESSAGES = {
     clockCheckedAt: 'Проверено',
     clockCorrectedAt: 'Последняя поправка',
     clockNotChecked: 'Часы терминала ещё не проверялись: проверка идёт при подключении и раз в час.',
+
+    // Блок «Синхронизация» на странице устройства (шаг 118).
+    syncTitle: 'Синхронизация',
+    syncNow: 'Синхронизировать',
+    syncNowHint: 'Сверить сейчас, не дожидаясь очередной проверки раз в 5 минут. Повторяет и работу, приостановленную после отказа терминала.',
+    syncRequested: 'Синхронизация запущена',
+    deepReconcile: 'Глубокая сверка',
+    deepReconcileHint:
+      'Прочитать список людей с терминала: удалить тех, кого записала не система, и записать заново пропавших. Около минуты на 5000 человек.',
+    deepReconcileRequested: 'Глубокая сверка поставлена в очередь',
+    fullResync: 'Перезалить всё',
+    fullResyncRequested: 'Полная пересинхронизация запущена',
+    confirmFullResyncTitle: 'Полная пересинхронизация',
+    confirmFullResyncMessage: (name: string) =>
+      `Система заново запишет на терминал устройства «${name}» всех сотрудников — данные, карты, лица — и расписания доступа. На 5000 человек это от получаса до полутора часов; отзыв доступа всё это время проходит первым. Отказы терминала будут сброшены и проверены заново.`,
+    syncNeedsOnline: 'Синхронизировать и сверять можно, когда устройство на связи.',
+    syncRound: 'Раунд',
+    syncRoundRunning: (done: number, total: number) => `идёт: ${done} из ${total}`,
+    syncRoundPreparing: 'идёт: подготовка',
+    syncRoundIdle: 'не идёт',
+    syncLastRound: 'Последний раунд',
+    syncDeep: 'Глубокая сверка',
+    syncDeepStates: {
+      queued: 'ждёт очереди',
+      running: 'идёт',
+    },
+    syncDeepIdle: 'не запрошена',
+    syncConverged: 'Всё записано: на терминале то, что должно быть.',
+    syncQueueTitle: 'Ожидает записи',
+    syncQueueUnavailable: 'Очередь не считается: терминал не сообщил лимиты, без которых сотрудника не записать.',
+    syncPhases: {
+      deletes: 'Удалить людей',
+      templates: 'Записать расписания доступа',
+      changes: 'Изменить людей',
+      additions: 'Добавить людей',
+      cards: 'Записать карты',
+      faces: 'Записать лица',
+      retire: 'Выключить расписания',
+      waiting: 'Ждут после отказа терминала',
+    },
+    syncFacesUnsupported: 'Лица не записываются: терминал их не держит.',
+    syncFailuresTitle: 'Отказы терминала',
+    syncFailuresShown: (shown: number, total: number) => `Показаны последние ${shown} из ${total}`,
+    syncFailureEmployee: 'Сотрудник',
+    syncFailureReason: 'Причина',
+    syncFailureRetry: 'Повтор',
+    syncRetryOnChange: 'после изменения данных',
+    syncRetryAt: (time: string) => `после ${time}`,
+    syncPersonaDeleted: (fio: string) => `${fio} (удалён)`,
   },
 
   /**
@@ -723,6 +772,26 @@ export const UI_MESSAGES = {
     note: 'Примечание',
     createdAt: 'Создан',
     updatedAt: 'Изменён',
+  },
+
+  /** Раздел «На устройствах» в карточке сотрудника (шаг 118). */
+  personaDevices: {
+    title: 'На устройствах',
+    empty: 'В группе доступа сотрудника нет устройств.',
+    device: 'Устройство',
+    state: 'Состояние',
+    states: {
+      synced: 'Записан',
+      pending: 'Ожидает',
+      failed: 'Отказ терминала',
+      inactive: 'Не синхронизируется',
+    },
+    pending: {
+      add: 'будет записан',
+      change: 'будет изменён',
+      delete: 'будет удалён',
+    },
+    inactiveHint: 'Устройство не принято или не сообщило лимиты',
   },
 
   /** Лента «История изменений» в карточке сотрудника (шаг 74). */

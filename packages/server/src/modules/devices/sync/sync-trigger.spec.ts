@@ -4,6 +4,7 @@ import type { AuditCommittedEntry } from '../../../common/events/audit-committed
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import type { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
+import type { TransientEventsPublisher, TransientSignal } from '../../sse/transient-events.publisher';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
 import type { DeepReconcileAsk, DeepReconcileOutcome, DeviceDeepReconciler } from './deep-reconcile';
 import { nextDeepAt, SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
@@ -77,12 +78,16 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
   const deep = {
     /** What the next deep reconciles answer; `done` when empty. */
     outcomes: [] as DeepReconcileOutcome[],
+    /** While set, a deep reconcile waits for it. */
+    gate: null as Promise<void> | null,
     run: async (target: RuntimeDevice, ask: DeepReconcileAsk): Promise<DeepReconcileOutcome> => {
       // A deep reconcile and the device's round never overlap (the slot is one).
       deepCalls.push({ deviceId: target.id, ask, roundsRunning: control.running, at: Date.now() });
+      if (deep.gate) await deep.gate;
       return deep.outcomes.shift() ?? { kind: 'done', removed: 0, forgotten: 0 };
     },
   };
+  const signals: TransientSignal[] = [];
   const trigger = new SyncTrigger(
     events,
     { onlineSince: (id: string) => online.get(id) ?? null } as unknown as DeviceConnections,
@@ -99,11 +104,12 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
       deepSpreadMs: 0,
       ...settings,
     },
+    { publish: (signal: TransientSignal) => signals.push(signal) } as unknown as TransientEventsPublisher,
   );
   trigger.onModuleInit();
   triggers.push(trigger);
   const commit = (...entries: AuditCommittedEntry[]) => events.emit('audit.committed', { entries });
-  return { trigger, online, calls, control, commit, deep, deepCalls };
+  return { trigger, online, calls, control, commit, deep, deepCalls, signals };
 }
 
 /** Connects the devices and lets their connection rounds pass. */
@@ -567,5 +573,77 @@ describe('SyncTrigger: глубокая сверка (шаг 117)', () => {
     await harness.trigger.whenIdle();
     expect(harness.deepCalls).toHaveLength(3);
     expect(harness.calls).toHaveLength(3);
+  });
+
+  it('кнопка «Синхронизировать» — полный раунд сразу, от оператора; не на связи — отказ', async () => {
+    const harness = makeTrigger({ debounceMs: 5_000, maxDelayMs: 5_000 });
+    await connected(harness, [device('a')]);
+
+    const asked = Date.now();
+    expect(harness.trigger.requestFull('a')).toBe(true);
+    expect(harness.trigger.requestFull('b')).toBe(false);
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls.map((call) => call.request)).toEqual([{ reason: 'operator', scope: { kind: 'all' }, hot: [] }]);
+    // Не ждёт дебаунса сигналов.
+    expect(harness.calls[0]!.at - asked).toBeLessThan(1_000);
+
+    harness.online.delete('a');
+    harness.trigger.maintain([device('a')]);
+    expect(harness.trigger.requestFull('a')).toBe(false);
+  });
+
+  it('состояние глубокой сверки: в очереди за идущим раундом, затем идёт, затем нет — и экран узнаёт о каждом', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a')]);
+    harness.deepCalls.splice(0);
+    expect(harness.trigger.deepStateOf('a')).toBeNull();
+
+    let releaseRound!: () => void;
+    harness.control.gate = new Promise<void>((resolve) => {
+      releaseRound = resolve;
+    });
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await sleep(60);
+    harness.signals.splice(0);
+    harness.trigger.requestDeep('a', null);
+    expect(harness.trigger.deepStateOf('a')).toBe('queued');
+
+    let releaseDeep!: () => void;
+    harness.deep.gate = new Promise<void>((resolve) => {
+      releaseDeep = resolve;
+    });
+    harness.control.gate = null;
+    releaseRound();
+    const deadline = Date.now() + 2_000;
+    while (harness.deepCalls.length === 0 && Date.now() < deadline) await sleep(10);
+    expect(harness.trigger.deepStateOf('a')).toBe('running');
+
+    harness.deep.gate = null;
+    releaseDeep();
+    await harness.trigger.whenIdle();
+    expect(harness.trigger.deepStateOf('a')).toBeNull();
+    // Запрошена, началась, закончилась — сигнал на каждое (троттлинг — у публикатора).
+    expect(harness.signals).toHaveLength(3);
+    expect(harness.signals.every((signal) => signal.type === 'device.syncProgress')).toBe(true);
+  });
+
+  it('проверка «по счётчикам» при подключении в очереди не показывается', async () => {
+    const harness = makeTrigger();
+    let release!: () => void;
+    harness.control.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    harness.online.set('a', 1);
+    harness.trigger.maintain([device('a')]);
+    // Проверка счётчиков уже прошла, раунд подключения держит слот; новая связь — новая проверка в очереди.
+    const deadline = Date.now() + 2_000;
+    while (harness.control.running === 0 && Date.now() < deadline) await sleep(10);
+    harness.online.set('a', 2);
+    harness.trigger.maintain([device('a')]);
+    expect(harness.trigger.deepStateOf('a')).toBeNull();
+    harness.control.gate = null;
+    release();
+    await harness.trigger.whenIdle();
   });
 });

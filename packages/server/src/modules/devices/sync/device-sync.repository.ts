@@ -106,6 +106,23 @@ export interface PersonaFailure {
   readonly retryAt: Date | null;
 }
 
+/** A person's refusal on a device, for the operator (step 118). */
+export interface PersonaErrorRow {
+  readonly personaId: string;
+  readonly errorClass: 'data' | 'conflict';
+  readonly errorCode: string;
+  /** The message as rendered when the refusal was recorded (`personFailureException`). */
+  readonly errorText: string;
+  readonly retryAt: Date | null;
+  readonly updatedAt: Date;
+}
+
+/**
+ * An applied part «written, but not as the system wants it now» — «Перезалить
+ * всё» (step 118). No md5 is this string, and no face key (`sha256:version`).
+ */
+export const REWRITE_MARK = 'rewrite';
+
 /** What the executor records of a round (step 112), in the order it happened. */
 export type AppliedChange =
   /** The person is off the terminal: the row goes. */
@@ -555,6 +572,106 @@ export class DeviceSyncRepository {
    */
   async forgetWrittenTemplates(db: PrismaLike, deviceId: string): Promise<void> {
     await db.deviceTemplate.updateMany({ where: { deviceId, state: 'active' }, data: { appliedHash: null } });
+  }
+
+  /**
+   * People of the device the terminal refused (step 118), for the operator:
+   * the latest first, at most `limit`, and how many there are in all — a
+   * terminal refusing 5000 faces is a page, not an export.
+   */
+  async findPersonaErrorsPage(
+    db: PrismaLike,
+    deviceId: string,
+    limit: number,
+  ): Promise<{ total: number; rows: PersonaErrorRow[] }> {
+    const where = { deviceId, errorClass: { not: null } };
+    const [total, rows] = await Promise.all([
+      db.devicePersona.count({ where }),
+      db.devicePersona.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { personaId: 'asc' }],
+        take: limit,
+        select: { personaId: true, errorClass: true, errorCode: true, errorText: true, retryAt: true, updatedAt: true },
+      }),
+    ]);
+    return {
+      total,
+      rows: rows.map((row) => ({
+        personaId: row.personaId,
+        errorClass: row.errorClass as PersonaErrorRow['errorClass'],
+        errorCode: row.errorCode ?? '',
+        errorText: row.errorText ?? '',
+        retryAt: row.retryAt,
+        updatedAt: row.updatedAt,
+      })),
+    };
+  }
+
+  /** Devices of an access group — where its people are to be (step 118). */
+  async findGroupDeviceIds(db: PrismaLike, accessGroupId: string): Promise<string[]> {
+    const rows = await db.accessGroupItem.findMany({ where: { accessGroupId }, select: { deviceId: true } });
+    return rows.map((row) => row.deviceId);
+  }
+
+  /** One person's rows on every device (step 118, the card's «на устройствах»). */
+  async findPersonaRows(
+    db: PrismaLike,
+    personaId: string,
+  ): Promise<Array<{ deviceId: string; written: boolean; error: PersonaErrorRow | null }>> {
+    const rows = await db.devicePersona.findMany({
+      where: { personaId },
+      select: {
+        deviceId: true,
+        appliedUserHash: true,
+        errorClass: true,
+        errorCode: true,
+        errorText: true,
+        retryAt: true,
+        updatedAt: true,
+      },
+    });
+    return rows.map((row) => ({
+      deviceId: row.deviceId,
+      written: row.appliedUserHash !== null,
+      error:
+        row.errorClass === null
+          ? null
+          : {
+              personaId,
+              errorClass: row.errorClass as PersonaErrorRow['errorClass'],
+              errorCode: row.errorCode ?? '',
+              errorText: row.errorText ?? '',
+              retryAt: row.retryAt,
+              updatedAt: row.updatedAt,
+            },
+    }));
+  }
+
+  /**
+   * «Перезалить всё» (step 118): every part the system wrote to the terminal
+   * is marked as written by something else — `REWRITE_MARK`, a value no hash
+   * of the reconcile has. The next rounds then see every person on the
+   * terminal as a `change` of all their written parts: cards and the face come
+   * off and go on again (phase 2, then 5–6), `UserInfo` is set up again.
+   *
+   * Not «forget the rows» (`forgetTerminal`): a person who must leave the
+   * terminal would lose the row that says so, and stay there until the deep
+   * reconcile. Not `NULL` either: a `NULL` user part is «never written» — an
+   * `add`, whose cards are not taken off first; a `NULL` face is «no face»,
+   * not trimmed. Parts that are `NULL` stay `NULL`: nothing of them is there.
+   *
+   * Errors are dropped: a refusal «until the data change» (class a) is tried
+   * again — that is what the operator asks for. Returns the rows marked.
+   */
+  async markWrittenForRewrite(db: PrismaLike, deviceId: string): Promise<number> {
+    return db.$executeRaw`
+      UPDATE device_personas SET
+        applied_user_hash = CASE WHEN applied_user_hash IS NULL THEN NULL ELSE ${REWRITE_MARK} END,
+        applied_cards_hash = CASE WHEN applied_cards_hash IS NULL THEN NULL ELSE ${REWRITE_MARK} END,
+        applied_face_key = CASE WHEN applied_face_key IS NULL THEN NULL ELSE ${REWRITE_MARK} END,
+        error_class = NULL, error_code = NULL, error_text = NULL, error_input_hash = NULL, retry_at = NULL,
+        updated_at = now()
+      WHERE device_id = ${deviceId}::uuid`;
   }
 
   /**

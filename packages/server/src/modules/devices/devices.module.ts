@@ -69,6 +69,8 @@ import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceDeepReconciler } from './sync/deep-reconcile';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
+import { DeviceSyncService } from './sync/device-sync.service';
+import { PersonaDevicesController } from './sync/persona-devices.controller';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
 import { DEVICE_SYNC_RUNNER } from './sync/sync-runner';
@@ -139,9 +141,13 @@ import { TerminalPins } from './sync/terminal-pins';
 // Глубокая сверка (шаг 117): DeviceDeepReconciler — список людей с терминала против
 // device_personas (его зовёт SyncTrigger в слоте раунда устройства: ночью, при
 // расхождении счётчиков после подключения, по кнопке); DeepReconcileService — кнопка.
+// Статус синхронизации (шаг 118): DeviceSyncService — ход раунда, очередь по фазам и
+// отказы устройства, сотрудник на устройствах, «перезалить всё»; кнопку «синхронизировать»
+// ставит в слот раунда DeepReconcileService. PersonaDevicesController — GET /personas/:id/devices
+// здесь, а не в PersonasModule: тот не может импортировать DevicesModule (цикл, см. выше).
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
-  controllers: [DevicesController, AccessEventsController],
+  controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
   providers: [
     DevicesRepository,
     DevicesService,
@@ -176,6 +182,7 @@ import { TerminalPins } from './sync/terminal-pins';
     SyncTrigger,
     DeviceDeepReconciler,
     DeepReconcileService,
+    DeviceSyncService,
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },

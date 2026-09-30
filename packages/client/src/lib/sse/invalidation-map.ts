@@ -34,7 +34,6 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.connectionChanged': [queryKeys.devices.all],
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
   // devices.all накрывает и список, и ключи статуса и страницы под ['devices', …] (шаг 96).
-  // device.syncProgress пока некому инвалидировать — его экран появится на шаге 118.
   'device.statusChanged': [queryKeys.devices.all],
   // Транзитный (шаги 95, 103): будит только фоновую проверку «есть ли новые»
   // на экране проходов, а не показанный список — тот меняется лишь по кнопке
@@ -49,6 +48,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],
   'device.replacementConfirmed': [queryKeys.devices.all],
+  // Шаг 118: ход раунда и глубокой сверки — блок «Синхронизация» и раздел
+  // «На устройствах» в карточке сотрудника. Транзитный: после переподключения
+  // перечитывается через TRANSIENT_INVALIDATION_KEYS.
+  'device.syncProgress': [queryKeys.devices.syncAll, queryKeys.personas.devicesAll],
+  // Шаг 118: «перезалить всё» другим оператором — очередь и отказы сброшены.
+  'device.fullResyncRequested': [queryKeys.devices.syncAll, queryKeys.personas.devicesAll],
+  // Шаг 117: глубокая сверка удалила чужих — сменились счётчики и очередь.
+  'device.foreignPersonsRemoved': [queryKeys.devices.all, queryKeys.personas.devicesAll],
   // Шаг 97: большая поправка часов терминала и подтверждение времени сервера —
   // блок «Время» на странице устройства и баннер под ключами ['devices', …].
   'device.clockCorrected': [queryKeys.devices.all],
