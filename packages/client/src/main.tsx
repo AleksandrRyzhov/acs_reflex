@@ -8,11 +8,13 @@ import { createRoot } from 'react-dom/client';
 import { setNotifyNavigator } from './lib/notify';
 import { createQueryClient } from './lib/query-client';
 import { SseProvider } from './lib/sse/SseProvider';
-import { theme } from './lib/theme';
+import { cssVariablesResolver, theme } from './lib/theme';
 import { router } from './router';
 
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
+// После стилей Mantine: дополнение темы ссылается на их переменные (см. lib/theme.ts).
+import './styles/theme.css';
 
 // Русские сообщения валидации: формы проверяются теми же Zod-схемами,
 // что и сервер, поэтому локаль нужна и здесь.
@@ -38,7 +40,7 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
+    <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
         <SseProvider>

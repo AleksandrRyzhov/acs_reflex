@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Drawer, Group, Loader, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Drawer, Group, Loader, Pagination, Select, Stack, Table, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   PERSONA_PAGE_SIZES,
@@ -22,6 +22,8 @@ import { isConfirmableError, useConfirmation } from '../lib/confirmable';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconUsers } from '../components/icons';
 import { rootRoute } from './root';
 
 const T = UI_MESSAGES.personaTrash;
@@ -120,9 +122,7 @@ function PersonasDeletedPage() {
       )}
 
       {deleted.isSuccess && deleted.data.items.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{q ? T.emptySearch : T.empty}</Text>
-        </Stack>
+        <EmptyBlock icon={<IconUsers size={22} />} title={q ? T.emptySearch : T.empty} />
       )}
 
       {deleted.isSuccess && deleted.data.items.length > 0 && (

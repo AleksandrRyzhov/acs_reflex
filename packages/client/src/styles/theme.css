@@ -1,0 +1,292 @@
+/*
+ * Дополнение к теме Mantine (lib/theme.ts) — «Рефлекс 2026».
+ *
+ * Правило файла: только классы rx-*, которые тема сама вешает на компоненты
+ * через Styles API (`classNames` в createTheme), и CSS-переменные Mantine.
+ * Внутренние классы Mantine (.m_xxxx) здесь не трогаем — они меняются между
+ * версиями. Если стиль можно выразить пропсом или темой — выражай там.
+ *
+ * Подробно — docs/ui/DESIGN.md.
+ */
+
+/* ── База ─────────────────────────────────────────────────────────────── */
+
+body {
+  background: var(--rx-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--mantine-color-brand-light);
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.018em;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rx-border-strong) transparent;
+}
+
+/* ── Каркас ───────────────────────────────────────────────────────────── */
+
+.rx-main {
+  background: var(--rx-canvas);
+  min-height: 100dvh;
+}
+
+.rx-page {
+  max-width: 1600px;
+  margin-inline: auto;
+}
+
+.rx-header {
+  background: color-mix(in srgb, var(--rx-surface) 82%, transparent);
+  backdrop-filter: saturate(1.6) blur(12px);
+  border-bottom: 1px solid var(--rx-border);
+}
+
+.rx-navbar {
+  background: var(--rx-sidebar);
+  border-right: 1px solid var(--rx-border);
+}
+
+.rx-nav-section {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rx-text-subtle);
+  padding: 0 12px;
+  margin: 20px 0 6px;
+}
+
+.rx-navlink {
+  border-radius: var(--mantine-radius-md);
+  padding: 7px 12px;
+  margin-bottom: 2px;
+  font-weight: 500;
+  color: var(--mantine-color-text);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+
+  & .rx-navlink-section {
+    color: var(--rx-text-subtle);
+    transition: color 120ms ease;
+  }
+
+  &:where([data-active]) {
+    background: var(--mantine-color-brand-light);
+    color: var(--mantine-color-brand-light-color);
+    font-weight: 600;
+
+    & .rx-navlink-section {
+      color: var(--mantine-color-brand-light-color);
+    }
+  }
+}
+
+.rx-user-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 4px;
+  border-radius: var(--mantine-radius-xl);
+  transition: background-color 120ms ease;
+
+  &:hover {
+    background: var(--mantine-color-default-hover);
+  }
+}
+
+/* ── Поверхности ──────────────────────────────────────────────────────── */
+
+.rx-surface,
+.rx-paper:where([data-with-border]) {
+  background: var(--rx-surface);
+  border: 1px solid var(--rx-border);
+  box-shadow: var(--mantine-shadow-xs);
+}
+
+.rx-popover {
+  border: 1px solid var(--rx-border);
+  background: var(--rx-surface);
+}
+
+.rx-overlay-title {
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.rx-notification {
+  border-color: var(--rx-border);
+  box-shadow: var(--mantine-shadow-lg);
+}
+
+.rx-alert {
+  border: 1px solid color-mix(in srgb, var(--alert-color) 22%, transparent);
+}
+
+/* ── Кнопки и бейджи ──────────────────────────────────────────────────── */
+
+.rx-button {
+  font-weight: 600;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
+
+  &:where([data-variant='filled']):not(:disabled, [data-disabled]) {
+    box-shadow:
+      var(--mantine-shadow-xs),
+      inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+
+  &:where([data-variant='default']) {
+    box-shadow: var(--mantine-shadow-xs);
+  }
+}
+
+/* Mantine по умолчанию пишет бейджи капсом — в 2026 это читается как крик. */
+.rx-badge {
+  text-transform: none;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* ── Таблицы: таблица — это карточка ─────────────────────────────────── */
+
+table.rx-table {
+  --table-border-color: var(--rx-border);
+  --table-striped-color: var(--rx-surface-muted);
+  --table-hover-color: color-mix(in srgb, var(--mantine-color-brand-light) 55%, transparent);
+
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--rx-surface);
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-lg);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+
+  & thead th {
+    background: var(--rx-surface-muted);
+    color: var(--rx-text-subtle);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--rx-border);
+  }
+
+  & tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}
+
+/*
+ * Таблица внутри карточки, модалки или шторки уже на поверхности — вторая рамка
+ * лишняя. Таблица без заголовка — это список «подпись — значение», а не данные.
+ */
+.rx-surface table.rx-table,
+.rx-paper table.rx-table,
+.rx-overlay-body table.rx-table,
+table.rx-table:not(:has(thead)) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Сортируемый заголовок колонки. */
+.rx-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+
+  &:hover,
+  &:where([data-active]) {
+    color: var(--mantine-color-text);
+  }
+}
+
+/* ── Экран входа, активации и первичной настройки ─────────────────────── */
+
+.rx-auth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, color-mix(in srgb, var(--mantine-color-brand-5) 16%, transparent), transparent 60%),
+    radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, var(--mantine-color-brand-7) 12%, transparent), transparent 60%),
+    var(--rx-canvas);
+}
+
+.rx-auth-card {
+  width: 100%;
+  background: var(--rx-surface);
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-xl);
+  box-shadow: var(--mantine-shadow-xl);
+}
+
+/* ── Плитки быстрого перехода на главной ─────────────────────────────── */
+
+.rx-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  text-decoration: none;
+  color: inherit;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--mantine-color-brand-5) 45%, var(--rx-border));
+    box-shadow: var(--mantine-shadow-md);
+    transform: translateY(-1px);
+  }
+
+  & .rx-tile-arrow {
+    margin-left: auto;
+    color: var(--rx-text-subtle);
+    transition: transform 140ms ease;
+  }
+
+  &:hover .rx-tile-arrow {
+    transform: translateX(3px);
+    color: var(--mantine-color-brand-light-color);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/* ── Пустое состояние (EmptyBlock) ───────────────────────────────────── */
+
+.rx-empty {
+  padding: 48px 16px;
+  border: 1px dashed var(--rx-border-strong);
+  border-radius: var(--mantine-radius-lg);
+  background: color-mix(in srgb, var(--rx-surface) 60%, transparent);
+}

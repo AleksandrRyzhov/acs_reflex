@@ -1,10 +1,25 @@
 import { UI_MESSAGES, type Permission } from '@reflex/shared';
 import type { LinkProps } from '@tanstack/react-router';
+import type { ComponentType } from 'react';
+import {
+  IconBriefcase,
+  IconCalendar,
+  IconDoor,
+  IconFaceId,
+  IconHistory,
+  IconShieldCheck,
+  IconSitemap,
+  IconUserCircle,
+  IconUsers,
+  type IconProps,
+} from '../icons';
 
 export interface NavItem {
   to: LinkProps['to'];
   label: string;
   permission: Permission;
+  /** Иконка раздела — из components/icons.tsx; та же — на плитке главной. */
+  icon: ComponentType<IconProps>;
 }
 
 export interface NavSection {
@@ -21,25 +36,25 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
   {
     items: [
-      { to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view' },
-      { to: '/access-events', label: UI_MESSAGES.nav.accessEvents, permission: 'accessEvents.view' },
+      { to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view', icon: IconUsers },
+      { to: '/access-events', label: UI_MESSAGES.nav.accessEvents, permission: 'accessEvents.view', icon: IconDoor },
     ],
   },
   {
     title: UI_MESSAGES.nav.directories,
     items: [
-      { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view' },
-      { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view' },
-      { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view' },
-      { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view' },
-      { to: '/access-groups', label: UI_MESSAGES.nav.accessGroups, permission: 'accessGroups.view' },
+      { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId },
+      { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view', icon: IconBriefcase },
+      { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view', icon: IconSitemap },
+      { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view', icon: IconCalendar },
+      { to: '/access-groups', label: UI_MESSAGES.nav.accessGroups, permission: 'accessGroups.view', icon: IconShieldCheck },
     ],
   },
   {
     title: UI_MESSAGES.nav.administration,
     items: [
-      { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view' },
-      { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view' },
+      { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view', icon: IconHistory },
+      { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view', icon: IconUserCircle },
     ],
   },
 ];

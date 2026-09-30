@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Loader, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Card, Button, Center, Loader, Modal, Stack } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
@@ -16,6 +16,8 @@ import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconSitemap } from '../components/icons';
 import { rootRoute } from './root';
 
 type EditingState = { mode: 'create'; parentId: string | null } | { mode: 'rename'; item: DepartmentItem } | null;
@@ -80,26 +82,31 @@ function DepartmentsPage() {
       )}
 
       {departments.isSuccess && departments.data.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{UI_MESSAGES.departments.empty}</Text>
-          <GatedButton
-            permission="departments.manage"
-            onClick={() => setEditing({ mode: 'create', parentId: null })}
-          >
-            {UI_MESSAGES.departments.create}
-          </GatedButton>
-        </Stack>
+        <EmptyBlock
+          icon={<IconSitemap size={22} />}
+          title={UI_MESSAGES.departments.empty}
+          action={
+            <GatedButton
+              permission="departments.manage"
+              onClick={() => setEditing({ mode: 'create', parentId: null })}
+            >
+              {UI_MESSAGES.departments.create}
+            </GatedButton>
+          }
+        />
       )}
 
       {departments.isSuccess && departments.data.length > 0 && (
-        <DepartmentTree
-          items={departments.data}
-          onAddChild={(parent) => setEditing({ mode: 'create', parentId: parent.id })}
-          onRename={(item) => setEditing({ mode: 'rename', item })}
-          onMove={(item) => setMoving(item)}
-          onDelete={(item) => setDeleting(item)}
-          personaDirectCounts={canViewPersonas ? departmentCounts.data : undefined}
-        />
+        <Card padding="xs">
+          <DepartmentTree
+            items={departments.data}
+            onAddChild={(parent) => setEditing({ mode: 'create', parentId: parent.id })}
+            onRename={(item) => setEditing({ mode: 'rename', item })}
+            onMove={(item) => setMoving(item)}
+            onDelete={(item) => setDeleting(item)}
+            personaDirectCounts={canViewPersonas ? departmentCounts.data : undefined}
+          />
+        </Card>
       )}
 
       <Modal

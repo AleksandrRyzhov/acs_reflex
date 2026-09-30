@@ -1,6 +1,6 @@
-import { Button } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
+import { BackButton } from '../common/BackButton';
 
 /**
  * «← К списку» — назад по истории, а не переход на /personas: фильтры,
@@ -16,13 +16,8 @@ export function BackToList() {
   const navigate = useNavigate();
 
   return (
-    <Button
-      variant="subtle"
-      px={0}
-      w="fit-content"
-      onClick={() => (canGoBack ? router.history.back() : void navigate({ to: '/personas' }))}
-    >
+    <BackButton onClick={() => (canGoBack ? router.history.back() : void navigate({ to: '/personas' }))}>
       {UI_MESSAGES.personaIdentifiers.backToList}
-    </Button>
+    </BackButton>
   );
 }

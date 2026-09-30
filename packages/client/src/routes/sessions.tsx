@@ -1,9 +1,10 @@
-import { Badge, Button, Group, Stack, Table, Text, Title } from '@mantine/core';
+import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type SessionInfo } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { authApi } from '../api/auth';
 import { queryKeys } from '../lib/query-keys';
+import { PageHeader } from '../components/common/PageHeader';
 import { rootRoute } from './root';
 
 const SESSIONS_KEY = queryKeys.sessions.all;
@@ -29,7 +30,7 @@ function SessionsPage() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>{UI_MESSAGES.sessions.title}</Title>
+      <PageHeader title={UI_MESSAGES.sessions.title} />
 
       <Table striped highlightOnHover verticalSpacing="sm">
         <Table.Thead>
@@ -78,7 +79,7 @@ function SessionRow({
       <Table.Td>{formatDateTime(session.lastSeenAt)}</Table.Td>
       <Table.Td>
         {!session.current && (
-          <Button size="xs" color="red" variant="light" loading={revoking} onClick={onRevoke}>
+          <Button size="compact-sm" color="red" variant="subtle" loading={revoking} onClick={onRevoke}>
             {UI_MESSAGES.sessions.revoke}
           </Button>
         )}

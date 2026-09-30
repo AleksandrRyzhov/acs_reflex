@@ -2,13 +2,12 @@ import {
   Anchor,
   Badge,
   Button,
+  Card,
   Group,
   MultiSelect,
   Stack,
   Table,
-  Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import {
   EVENT_CATALOG,
@@ -25,6 +24,9 @@ import { journalApi } from '../api/journal';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermissions } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconHistory } from '../components/icons';
+import { PageHeader } from '../components/common/PageHeader';
 import { rootRoute } from './root';
 
 /**
@@ -88,39 +90,41 @@ function JournalPage() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>{UI_MESSAGES.journal.title}</Title>
+      <PageHeader title={UI_MESSAGES.journal.title} />
 
-      <Group align="flex-end" gap="sm">
-        <TextInput
-          label={UI_MESSAGES.journal.filterFrom}
-          type="datetime-local"
-          value={from}
-          onChange={(event) => setFrom(event.currentTarget.value)}
-        />
-        <TextInput
-          label={UI_MESSAGES.journal.filterTo}
-          type="datetime-local"
-          value={to}
-          onChange={(event) => setTo(event.currentTarget.value)}
-        />
-        <MultiSelect
-          label={UI_MESSAGES.journal.filterTypes}
-          placeholder={UI_MESSAGES.journal.filterTypesPlaceholder}
-          data={groupedTypeOptions(visibleTypes)}
-          value={types}
-          onChange={setTypes}
-          searchable
-          clearable
-          w={280}
-        />
-        <TextInput
-          label={UI_MESSAGES.journal.filterSearch}
-          placeholder={UI_MESSAGES.journal.filterSearchPlaceholder}
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          w={240}
-        />
-      </Group>
+      <Card padding="md">
+        <Group align="flex-end" gap="sm">
+          <TextInput
+            label={UI_MESSAGES.journal.filterFrom}
+            type="datetime-local"
+            value={from}
+            onChange={(event) => setFrom(event.currentTarget.value)}
+          />
+          <TextInput
+            label={UI_MESSAGES.journal.filterTo}
+            type="datetime-local"
+            value={to}
+            onChange={(event) => setTo(event.currentTarget.value)}
+          />
+          <MultiSelect
+            label={UI_MESSAGES.journal.filterTypes}
+            placeholder={UI_MESSAGES.journal.filterTypesPlaceholder}
+            data={groupedTypeOptions(visibleTypes)}
+            value={types}
+            onChange={setTypes}
+            searchable
+            clearable
+            w={280}
+          />
+          <TextInput
+            label={UI_MESSAGES.journal.filterSearch}
+            placeholder={UI_MESSAGES.journal.filterSearchPlaceholder}
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+            w={240}
+          />
+        </Group>
+      </Card>
 
       {newEventsCount > 0 && (
         <Button variant="light" onClick={showNewEvents}>
@@ -128,27 +132,29 @@ function JournalPage() {
         </Button>
       )}
 
-      <Table striped highlightOnHover verticalSpacing="sm">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{UI_MESSAGES.journal.columnTime}</Table.Th>
-            <Table.Th>{UI_MESSAGES.journal.columnType}</Table.Th>
-            <Table.Th>{UI_MESSAGES.journal.columnActor}</Table.Th>
-            <Table.Th>{UI_MESSAGES.journal.columnPersona}</Table.Th>
-            <Table.Th>{UI_MESSAGES.journal.columnSummary}</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((entry) => (
-            <JournalRow key={entry.id} entry={entry} />
-          ))}
-        </Table.Tbody>
-      </Table>
+      {rows.length > 0 && (
+        <Table.ScrollContainer minWidth={860} type="native">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{UI_MESSAGES.journal.columnTime}</Table.Th>
+                <Table.Th>{UI_MESSAGES.journal.columnType}</Table.Th>
+                <Table.Th>{UI_MESSAGES.journal.columnActor}</Table.Th>
+                <Table.Th>{UI_MESSAGES.journal.columnPersona}</Table.Th>
+                <Table.Th>{UI_MESSAGES.journal.columnSummary}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map((entry) => (
+                <JournalRow key={entry.id} entry={entry} />
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
 
       {rows.length === 0 && !query.isPending && (
-        <Text c="dimmed" ta="center">
-          {UI_MESSAGES.journal.empty}
-        </Text>
+        <EmptyBlock icon={<IconHistory size={22} />} title={UI_MESSAGES.journal.empty} />
       )}
 
       {query.hasNextPage && (

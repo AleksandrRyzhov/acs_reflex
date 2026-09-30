@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Modal, Stack, Table, Text, Title } from '@mantine/core';
+import { Badge, Button, Group, Modal, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type UserListItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
@@ -9,6 +9,9 @@ import { UserForm } from '../components/users/UserForm';
 import { PermissionGate } from '../components/PermissionGate';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { notify } from '../lib/notify';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconUserCircle } from '../components/icons';
+import { PageHeader } from '../components/common/PageHeader';
 import { rootRoute } from './root';
 
 export { USERS_KEY };
@@ -49,12 +52,14 @@ function UsersPage() {
 
   return (
     <Stack gap="md">
-      <Group justify="space-between">
-        <Title order={2}>{UI_MESSAGES.users.title}</Title>
-        <PermissionGate permission="users.create">
-          <Button onClick={() => setEditing('new')}>{UI_MESSAGES.users.create}</Button>
-        </PermissionGate>
-      </Group>
+      <PageHeader
+        title={UI_MESSAGES.users.title}
+        actions={
+          <PermissionGate permission="users.create">
+            <Button onClick={() => setEditing('new')}>{UI_MESSAGES.users.create}</Button>
+          </PermissionGate>
+        }
+      />
 
       <Table striped highlightOnHover verticalSpacing="sm">
         <Table.Thead>
@@ -80,9 +85,7 @@ function UsersPage() {
       </Table>
 
       {users.data?.length === 0 && (
-        <Text c="dimmed" ta="center">
-          {UI_MESSAGES.users.empty}
-        </Text>
+        <EmptyBlock icon={<IconUserCircle size={22} />} title={UI_MESSAGES.users.empty} />
       )}
 
       <Modal
@@ -164,22 +167,22 @@ function UserRow({
       </Table.Td>
       <Table.Td>
         {/* w="100%" обязателен, flex-start тоже */}
-        <Group gap="xs" justify="flex-start" wrap="nowrap" w="100%">
+        <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
           {canShowEdit && (
             <PermissionGate permission="users.update">
-              <Button size="xs" variant="light" onClick={onEdit}>
+              <Button size="compact-sm" variant="subtle" onClick={onEdit}>
                 {UI_MESSAGES.users.edit}
               </Button>
             </PermissionGate>
           )}
           <PermissionGate permission="users.update">
-            <Button size="xs" variant="light" onClick={onChangePassword}>
+            <Button size="compact-sm" variant="subtle" onClick={onChangePassword}>
               {UI_MESSAGES.users.changePassword}
             </Button>
           </PermissionGate>
           {!user.isSuperadmin && (
             <PermissionGate permission="users.delete">
-              <Button size="xs" color="red" variant="light" onClick={onDelete}>
+              <Button size="compact-sm" color="red" variant="subtle" onClick={onDelete}>
                 {UI_MESSAGES.users.delete}
               </Button>
             </PermissionGate>

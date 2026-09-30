@@ -1,12 +1,9 @@
 import {
   Alert,
   Button,
-  Card,
   PasswordInput,
   Stack,
-  Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { UI_MESSAGES, type SetupDto, setupSchema } from '@reflex/shared';
@@ -15,6 +12,7 @@ import { createRoute, useNavigate } from '@tanstack/react-router';
 import { ApiError, api } from '../api/client';
 import { ACTIVATION_STATUS_KEY } from '../hooks/useActivationStatus';
 import { notify } from '../lib/notify';
+import { AuthLayout } from '../components/layout/AuthLayout';
 import { rootRoute } from './root';
 
 /**
@@ -58,49 +56,40 @@ function SetupPage() {
   });
 
   return (
-    <Stack gap="lg" maw={520} mx="auto" py="xl">
-      <div>
-        <Title order={2}>{UI_MESSAGES.setup.title}</Title>
-        <Text c="dimmed" size="sm" mt={4}>
-          {UI_MESSAGES.setup.subtitle}
-        </Text>
-      </div>
+    <AuthLayout title={UI_MESSAGES.setup.title} subtitle={UI_MESSAGES.setup.subtitle} width={480}>
+      <form onSubmit={form.onSubmit((values) => setup.mutate(values))}>
+        <Stack gap="md">
+          <Alert color="brand">
+            {UI_MESSAGES.common.superadminNotice}
+          </Alert>
 
-      <Card withBorder padding="md">
-        <form onSubmit={form.onSubmit((values) => setup.mutate(values))}>
-          <Stack gap="md">
-            <Alert color="blue" variant="light">
-              {UI_MESSAGES.common.superadminNotice}
-            </Alert>
+          <TextInput
+            label={UI_MESSAGES.common.login}
+            placeholder="admin"
+            autoComplete="username"
+            data-autofocus
+            {...form.getInputProps('login')}
+          />
 
-            <TextInput
-              label={UI_MESSAGES.common.login}
-              placeholder="admin"
-              autoComplete="username"
-              data-autofocus
-              {...form.getInputProps('login')}
-            />
+          <PasswordInput
+            label={UI_MESSAGES.common.password}
+            description={UI_MESSAGES.common.passwordHint}
+            autoComplete="new-password"
+            {...form.getInputProps('password')}
+          />
 
-            <PasswordInput
-              label={UI_MESSAGES.common.password}
-              description={UI_MESSAGES.common.passwordHint}
-              autoComplete="new-password"
-              {...form.getInputProps('password')}
-            />
+          <PasswordInput
+            label={UI_MESSAGES.common.passwordConfirm}
+            autoComplete="new-password"
+            {...form.getInputProps('passwordConfirm')}
+          />
 
-            <PasswordInput
-              label={UI_MESSAGES.common.passwordConfirm}
-              autoComplete="new-password"
-              {...form.getInputProps('passwordConfirm')}
-            />
-
-            <Button type="submit" loading={setup.isPending} fullWidth mt="xs">
-              {UI_MESSAGES.setup.submit}
-            </Button>
-          </Stack>
-        </form>
-      </Card>
-    </Stack>
+          <Button type="submit" size="md" loading={setup.isPending} fullWidth mt="xs">
+            {UI_MESSAGES.setup.submit}
+          </Button>
+        </Stack>
+      </form>
+    </AuthLayout>
   );
 }
 

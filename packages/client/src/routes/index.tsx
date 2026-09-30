@@ -1,9 +1,13 @@
-import { Alert, Badge, Card, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Card, Group, Loader, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { UI_MESSAGES, serverUptimeMessage, welcomeMessage } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
+import { Link, createRoute } from '@tanstack/react-router';
 import { api } from '../api/client';
+import { PageHeader } from '../components/common/PageHeader';
+import { IconArrowRight } from '../components/icons';
+import { NAV_SECTIONS } from '../components/layout/nav-items';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { usePermissions } from '../hooks/usePermission';
 import { rootRoute } from './root';
 
 interface HealthResponse {
@@ -16,7 +20,8 @@ interface HealthResponse {
  * Временная стартовая страница.
  *
  * Проверяет сквозную связку: браузер → Vite-прокси → NestJS
- * и разбор ошибок API. Будет заменена на дашборд.
+ * и разбор ошибок API. Будет заменена на дашборд; до тех пор —
+ * плитки разделов, доступных оператору (тот же список, что в меню).
  */
 function IndexPage() {
   const health = useQuery({
@@ -24,16 +29,36 @@ function IndexPage() {
     queryFn: () => api.get<HealthResponse>('/health'),
   });
   const currentUser = useCurrentUser();
+  const permissions = usePermissions();
+  const items = NAV_SECTIONS.flatMap((section) => section.items).filter((item) => permissions.has(item.permission));
 
   return (
-    <Stack gap="md">
-      <Title order={2}>
-        {currentUser.data ? welcomeMessage(currentUser.data.displayName) : UI_MESSAGES.home.title}
-      </Title>
+    <Stack gap="xl">
+      <PageHeader
+        title={currentUser.data ? welcomeMessage(currentUser.data.displayName) : UI_MESSAGES.home.title}
+        description={UI_MESSAGES.home.subtitle}
+      />
 
-      <Card withBorder padding="md">
+      {items.length > 0 && (
         <Stack gap="sm">
-          <Text fw={500}>{UI_MESSAGES.home.serverStatus}</Text>
+          <Title order={3}>{UI_MESSAGES.home.sectionsTitle}</Title>
+          <SimpleGrid cols={{ base: 1, xs: 2, md: 3, xl: 4 }} spacing="md">
+            {items.map((item) => (
+              <Card key={item.to} component={Link} to={item.to} className="rx-tile" padding="md">
+                <ThemeIcon variant="light" size={40} radius="md">
+                  <item.icon size={20} />
+                </ThemeIcon>
+                <Text fw={600}>{item.label}</Text>
+                <IconArrowRight size={18} className="rx-tile-arrow" />
+              </Card>
+            ))}
+          </SimpleGrid>
+        </Stack>
+      )}
+
+      <Card padding="lg" maw={560}>
+        <Stack gap="sm">
+          <Text fw={600}>{UI_MESSAGES.home.serverStatus}</Text>
 
           {health.isPending && (
             <Group gap="xs">
@@ -52,7 +77,9 @@ function IndexPage() {
 
           {health.isSuccess && (
             <Group gap="xs">
-              <Badge color="green">{UI_MESSAGES.home.working}</Badge>
+              <Badge color="green" variant="dot" size="lg">
+                {UI_MESSAGES.home.working}
+              </Badge>
               <Text size="sm" c="dimmed">
                 {serverUptimeMessage(health.data.environment, health.data.uptimeSeconds)}
               </Text>

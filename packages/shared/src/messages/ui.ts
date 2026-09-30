@@ -22,6 +22,8 @@ export const UI_MESSAGES = {
   /** Общее для нескольких экранов. */
   common: {
     appName: 'Рефлекс',
+    /** Подпись под названием продукта: в меню и на экранах входа. */
+    productTagline: 'Контроль доступа',
     login: 'Логин',
     password: 'Пароль',
     passwordConfirm: 'Повторите пароль',
@@ -51,6 +53,16 @@ export const UI_MESSAGES = {
     logout: 'Выйти',
     loggedOut: 'Вы вышли из системы',
     hardwareChanged: 'Обнаружена замена оборудования',
+    /** Кнопка-бургер меню на узком экране (aria-label). */
+    toggleNavigation: 'Меню разделов',
+    /** Кнопка меню пользователя (aria-label). */
+    userMenu: 'Меню пользователя',
+    colorScheme: 'Оформление',
+    colorSchemes: {
+      light: 'Светлое',
+      dark: 'Тёмное',
+      auto: 'Как в системе',
+    },
   },
 
   /** Индикатор состояния потока событий (SSE) в шапке — шаг 41. */
@@ -66,12 +78,15 @@ export const UI_MESSAGES = {
     checking: 'Проверка…',
     serverUnavailable: 'Сервер недоступен',
     working: 'Работает',
+    subtitle: 'Быстрый переход к разделам системы',
+    sectionsTitle: 'Разделы',
   },
 
   /** Вход в систему. */
   login: {
     title: 'Вход',
-    submit: 'Вход',
+    subtitle: 'Войдите под своей учётной записью, чтобы продолжить',
+    submit: 'Войти',
   },
 
   /** Список сессий пользователя. */
@@ -332,7 +347,7 @@ export const UI_MESSAGES = {
       unsupported: 'Не подходит',
       disabled: 'Выключено',
     },
-    backToList: '← К устройствам',
+    backToList: 'К устройствам',
     notFound: 'Устройство не найдено — возможно, его удалили',
     statusTitle: 'Связь',
     statusSince: 'В этом состоянии с',
@@ -705,7 +720,7 @@ export const UI_MESSAGES = {
     notFound: 'Сотрудник не найден или удалён',
     /** Ссылка на владельца занятой карты или автономера — под полем (шаг 70). */
     openOwner: 'Открыть карточку владельца',
-    backToList: '← К списку',
+    backToList: 'К списку',
     sectionTitle: 'Идентификаторы',
     counter: (count: number, max: number) => `${count} из ${max}`,
     assign: 'Выдать',

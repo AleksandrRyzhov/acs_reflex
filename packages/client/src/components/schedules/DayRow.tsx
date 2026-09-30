@@ -69,7 +69,7 @@ export function DayRow({
               <Progress.Section
                 key={interval.key}
                 value={((endMinute - startMinute) / MINUTES_PER_DAY) * 100}
-                color={interval.overlaps ? 'red' : 'blue'}
+                color={interval.overlaps ? 'red' : 'brand'}
               />
             );
           })}

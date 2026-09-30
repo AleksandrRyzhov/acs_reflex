@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
 import {
   UI_MESSAGES,
   formatClockMoment,
@@ -9,7 +9,7 @@ import {
   type DeviceStatus,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { createRoute, useNavigate, useParams } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { devicesApi } from '../api/devices';
@@ -28,6 +28,7 @@ import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { BackButton } from '../components/common/BackButton';
 import { rootRoute } from './root';
 
 /**
@@ -42,6 +43,7 @@ import { rootRoute } from './root';
  */
 function DevicePage() {
   const { deviceId } = useParams({ from: '/devices/$deviceId' });
+  const navigate = useNavigate();
 
   const device = useQuery({
     queryKey: queryKeys.devices.detail(deviceId),
@@ -58,9 +60,7 @@ function DevicePage() {
 
   return (
     <Stack gap="md">
-      <Anchor component={Link} to="/devices" w="fit-content">
-        {UI_MESSAGES.devices.backToList}
-      </Anchor>
+      <BackButton onClick={() => void navigate({ to: '/devices' })}>{UI_MESSAGES.devices.backToList}</BackButton>
 
       {device.isPending && (
         <Center py="xl">
@@ -125,12 +125,12 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           {status && <DeviceStatusBadge status={status} />}
         </Group>
         <Group gap="xs">
-          <GatedButton permission="devices.manage" variant="light" onClick={() => setConnecting(true)}>
+          <GatedButton permission="devices.manage" variant="default" onClick={() => setConnecting(true)}>
             {UI_MESSAGES.devices.connect}
           </GatedButton>
           <GatedButton
             permission="devices.manage"
-            variant="light"
+            variant="default"
             disabled={!device.configured || !device.enabled}
             onClick={startProbe}
           >

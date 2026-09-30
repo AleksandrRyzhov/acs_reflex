@@ -3,6 +3,7 @@ import {
   Anchor,
   Badge,
   Button,
+  Card,
   Group,
   Image,
   Loader,
@@ -41,6 +42,8 @@ import { PageHeader } from '../components/common/PageHeader';
 import { usePermission } from '../hooks/usePermission';
 import { formatDateTime } from '../lib/format';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconDoor } from '../components/icons';
 import { rootRoute } from './root';
 
 const MESSAGES = UI_MESSAGES.accessEvents;
@@ -176,47 +179,50 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
     <Stack gap="md">
       <PageHeader title={MESSAGES.title} />
 
-      <Group align="flex-end" gap="sm">
-        <TextInput
-          label={MESSAGES.filterFrom}
-          type="datetime-local"
-          description={MESSAGES.filterFromHint}
-          value={from}
-          onChange={(event) => setFrom(event.currentTarget.value)}
-        />
-        <TextInput
-          label={MESSAGES.filterTo}
-          type="datetime-local"
-          value={to}
-          onChange={(event) => setTo(event.currentTarget.value)}
-        />
-        <DeviceFilter value={devices} onChange={setDevices} />
-        <PersonaFilter value={personas} onChange={setPersonas} />
-        <DepartmentFilter value={departments} onChange={setDepartments} />
-        <MultiSelect
-          label={MESSAGES.filterCategories}
-          placeholder={categories.length ? undefined : MESSAGES.filterAny}
-          data={CATEGORY_OPTIONS}
-          value={categories}
-          onChange={setCategories}
-          clearable
-          w={220}
-        />
-        <Stack gap={4}>
-          <Text size="sm" fw={500}>
-            {MESSAGES.columnDirection}
-          </Text>
-          <SegmentedControl
-            value={direction}
-            onChange={(value) => setDirection(value as DirectionFilter)}
-            data={[
-              { value: 'all', label: MESSAGES.directionAll },
-              { value: 'in', label: MESSAGES.directionIn },
-              { value: 'out', label: MESSAGES.directionOut },
-            ]}
+      <Card padding="md">
+        <Group align="flex-start" gap="sm">
+          <TextInput
+            label={MESSAGES.filterFrom}
+            type="datetime-local"
+            description={MESSAGES.filterFromHint}
+            inputWrapperOrder={['label', 'input', 'description']}
+            value={from}
+            onChange={(event) => setFrom(event.currentTarget.value)}
           />
-        </Stack>
-      </Group>
+          <TextInput
+            label={MESSAGES.filterTo}
+            type="datetime-local"
+            value={to}
+            onChange={(event) => setTo(event.currentTarget.value)}
+          />
+          <DeviceFilter value={devices} onChange={setDevices} />
+          <PersonaFilter value={personas} onChange={setPersonas} />
+          <DepartmentFilter value={departments} onChange={setDepartments} />
+          <MultiSelect
+            label={MESSAGES.filterCategories}
+            placeholder={categories.length ? undefined : MESSAGES.filterAny}
+            data={CATEGORY_OPTIONS}
+            value={categories}
+            onChange={setCategories}
+            clearable
+            w={220}
+          />
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>
+              {MESSAGES.columnDirection}
+            </Text>
+            <SegmentedControl
+              value={direction}
+              onChange={(value) => setDirection(value as DirectionFilter)}
+              data={[
+                { value: 'all', label: MESSAGES.directionAll },
+                { value: 'in', label: MESSAGES.directionIn },
+                { value: 'out', label: MESSAGES.directionOut },
+              ]}
+            />
+          </Stack>
+        </Group>
+      </Card>
 
       {newRows.length > 0 && (
         <Button variant="light" onClick={showNewEvents} loading={query.isRefetching && !query.isFetchingNextPage}>
@@ -232,24 +238,28 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
         </Alert>
       )}
 
-      <Table striped highlightOnHover verticalSpacing="sm">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{MESSAGES.columnTime}</Table.Th>
-            <Table.Th>{MESSAGES.columnEvent}</Table.Th>
-            <Table.Th>{MESSAGES.columnPersona}</Table.Th>
-            <Table.Th>{MESSAGES.columnDepartment}</Table.Th>
-            <Table.Th>{MESSAGES.columnDevice}</Table.Th>
-            <Table.Th>{MESSAGES.columnDirection}</Table.Th>
-            <Table.Th>{MESSAGES.columnPhoto}</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((entry) => (
-            <AccessEventRow key={rowKey(entry)} entry={entry} links={links} onPhoto={setPhoto} />
-          ))}
-        </Table.Tbody>
-      </Table>
+      {rows.length > 0 && (
+        <Table.ScrollContainer minWidth={960} type="native">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{MESSAGES.columnTime}</Table.Th>
+                <Table.Th>{MESSAGES.columnEvent}</Table.Th>
+                <Table.Th>{MESSAGES.columnPersona}</Table.Th>
+                <Table.Th>{MESSAGES.columnDepartment}</Table.Th>
+                <Table.Th>{MESSAGES.columnDevice}</Table.Th>
+                <Table.Th>{MESSAGES.columnDirection}</Table.Th>
+                <Table.Th>{MESSAGES.columnPhoto}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map((entry) => (
+                <AccessEventRow key={rowKey(entry)} entry={entry} links={links} onPhoto={setPhoto} />
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
 
       {query.isPending && (
         <Group justify="center">
@@ -258,9 +268,7 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
       )}
 
       {rows.length === 0 && query.isSuccess && (
-        <Text c="dimmed" ta="center">
-          {MESSAGES.empty}
-        </Text>
+        <EmptyBlock icon={<IconDoor size={22} />} title={MESSAGES.empty} />
       )}
 
       {query.hasNextPage && (

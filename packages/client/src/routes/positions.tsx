@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Center, Group, Loader, Modal, Stack, Table } from '@mantine/core';
 import { UI_MESSAGES, type PositionItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
@@ -13,6 +13,8 @@ import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconBriefcase } from '../components/icons';
 import { rootRoute } from './root';
 
 /** Справочник должностей (шаг 46) — копия структуры экрана устройств (шаг 45). */
@@ -62,12 +64,15 @@ function PositionsPage() {
       )}
 
       {positions.isSuccess && positions.data.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{UI_MESSAGES.positions.empty}</Text>
-          <GatedButton permission="positions.manage" onClick={() => setEditing('new')}>
-            {UI_MESSAGES.positions.create}
-          </GatedButton>
-        </Stack>
+        <EmptyBlock
+          icon={<IconBriefcase size={22} />}
+          title={UI_MESSAGES.positions.empty}
+          action={
+            <GatedButton permission="positions.manage" onClick={() => setEditing('new')}>
+              {UI_MESSAGES.positions.create}
+            </GatedButton>
+          }
+        />
       )}
 
       {positions.isSuccess && positions.data.length > 0 && (
@@ -85,20 +90,20 @@ function PositionsPage() {
                 <Table.Td>{position.name}</Table.Td>
                 <Table.Td>{formatDateTime(position.updatedAt)}</Table.Td>
                 <Table.Td>
-                  <Group gap="xs" justify="flex-start" wrap="nowrap" w="100%">
+                  <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
                     <GatedButton
                       permission="positions.manage"
-                      size="xs"
-                      variant="light"
+                      size="compact-sm"
+                      variant="subtle"
                       onClick={() => setEditing(position)}
                     >
                       {UI_MESSAGES.common.edit}
                     </GatedButton>
                     <GatedButton
                       permission="positions.manage"
-                      size="xs"
+                      size="compact-sm"
                       color="red"
-                      variant="light"
+                      variant="subtle"
                       onClick={() => setDeleting(position)}
                     >
                       {UI_MESSAGES.common.delete}

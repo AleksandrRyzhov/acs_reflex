@@ -1,0 +1,243 @@
+import type { ReactNode, SVGProps } from 'react';
+
+/**
+ * Иконки интерфейса — свой небольшой набор вместо библиотеки
+ * (новые зависимости — только по согласованию, см. CLAUDE.md).
+ *
+ * Стиль единый: сетка 24×24, контур 1.75, скруглённые концы — как у Tabler
+ * Icons (MIT), откуда взята геометрия большинства путей. Новую иконку
+ * добавляй сюда же в том же стиле, а не рисуй SVG в компоненте.
+ *
+ * Иконки декоративные (`aria-hidden`): смысл всегда несёт текст рядом
+ * или `aria-label` на кнопке-обёртке.
+ */
+export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 'stroke'> {
+  size?: number | string;
+  stroke?: number;
+}
+
+function createIcon(paths: ReactNode) {
+  return function Icon({ size = 18, stroke = 1.75, ...props }: IconProps) {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+        focusable={false}
+        {...props}
+      >
+        {paths}
+      </svg>
+    );
+  };
+}
+
+export const IconUsers = createIcon(
+  <>
+    <path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+    <path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    <path d="M21 21v-2a4 4 0 0 0 -3 -3.85" />
+  </>,
+);
+
+export const IconDoor = createIcon(
+  <>
+    <path d="M14 12v.01" />
+    <path d="M3 21h18" />
+    <path d="M6 21v-16a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v16" />
+  </>,
+);
+
+export const IconFaceId = createIcon(
+  <>
+    <path d="M4 8v-2a2 2 0 0 1 2 -2h2" />
+    <path d="M4 16v2a2 2 0 0 0 2 2h2" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+    <path d="M16 20h2a2 2 0 0 0 2 -2v-2" />
+    <path d="M9 10h.01" />
+    <path d="M15 10h.01" />
+    <path d="M9.5 15a3.5 3.5 0 0 0 5 0" />
+  </>,
+);
+
+export const IconBriefcase = createIcon(
+  <>
+    <path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" />
+    <path d="M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2" />
+    <path d="M12 12v.01" />
+    <path d="M3 13a20 20 0 0 0 18 0" />
+  </>,
+);
+
+export const IconSitemap = createIcon(
+  <>
+    <path d="M3 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z" />
+    <path d="M15 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z" />
+    <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z" />
+    <path d="M6 15v-1a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v1" />
+    <path d="M12 9v3" />
+  </>,
+);
+
+export const IconCalendar = createIcon(
+  <>
+    <path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+    <path d="M16 3v4" />
+    <path d="M8 3v4" />
+    <path d="M4 11h16" />
+    <path d="M8 15h2v2h-2z" />
+  </>,
+);
+
+export const IconShieldCheck = createIcon(
+  <>
+    <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" />
+    <path d="M9 12l2 2l4 -4" />
+  </>,
+);
+
+export const IconHistory = createIcon(
+  <>
+    <path d="M12 8v4l2 2" />
+    <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+  </>,
+);
+
+export const IconUserCircle = createIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+    <path d="M6.168 18.849a4 4 0 0 1 3.832 -2.849h4a4 4 0 0 1 3.834 2.855" />
+  </>,
+);
+
+export const IconSun = createIcon(
+  <>
+    <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+    <path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" />
+  </>,
+);
+
+export const IconMoon = createIcon(
+  <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />,
+);
+
+export const IconContrast = createIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M12 17a5 5 0 0 0 0 -10z" fill="currentColor" />
+  </>,
+);
+
+export const IconLogout = createIcon(
+  <>
+    <path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
+    <path d="M9 12h12l-3 -3" />
+    <path d="M18 15l3 -3" />
+  </>,
+);
+
+export const IconDeviceLaptop = createIcon(
+  <>
+    <path d="M3 19h18" />
+    <path d="M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1z" />
+  </>,
+);
+
+export const IconSelector = createIcon(
+  <>
+    <path d="M8 9l4 -4l4 4" />
+    <path d="M16 15l-4 4l-4 -4" />
+  </>,
+);
+
+export const IconArrowRight = createIcon(
+  <>
+    <path d="M5 12h14" />
+    <path d="M13 18l6 -6" />
+    <path d="M13 6l6 6" />
+  </>,
+);
+
+export const IconArrowLeft = createIcon(
+  <>
+    <path d="M5 12h14" />
+    <path d="M5 12l6 6" />
+    <path d="M5 12l6 -6" />
+  </>,
+);
+
+export const IconWifiOff = createIcon(
+  <>
+    <path d="M12 18h.01" />
+    <path d="M9.172 15.172a4 4 0 0 1 5.656 0" />
+    <path d="M6.343 12.343a7.963 7.963 0 0 1 3.864 -2.14m4.163 .155a7.965 7.965 0 0 1 3.287 2" />
+    <path d="M3.515 9.515a12 12 0 0 1 3.544 -2.455m3.101 -.92a12 12 0 0 1 10.325 3.374" />
+    <path d="M3 3l18 18" />
+  </>,
+);
+
+export const IconDots = createIcon(
+  <>
+    <path d="M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </>,
+);
+
+export const IconSearch = createIcon(
+  <>
+    <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+    <path d="M21 21l-6 -6" />
+  </>,
+);
+
+export const IconChevronUp = createIcon(<path d="M6 15l6 -6l6 6" />);
+
+export const IconChevronDown = createIcon(<path d="M6 9l6 6l6 -6" />);
+
+export const IconBuilding = createIcon(
+  <>
+    <path d="M3 21h18" />
+    <path d="M5 21v-14l8 -4v18" />
+    <path d="M19 21v-10l-6 -4" />
+    <path d="M9 9v.01" />
+    <path d="M9 12v.01" />
+    <path d="M9 15v.01" />
+    <path d="M9 18v.01" />
+  </>,
+);
+
+/**
+ * Знак продукта: импульс в скруглённом квадрате — «рефлекс», мгновенная
+ * реакция системы на событие у двери. Тот же рисунок — в public/favicon.svg.
+ */
+export function BrandMark({ size = 32 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable={false}>
+      <defs>
+        <linearGradient id="rx-brand-gradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#6b8dfb" />
+          <stop offset="1" stopColor="#2f49cc" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#rx-brand-gradient)" />
+      <path
+        d="M6.5 16.5h4.25l2.25-6 4.5 11.5 2.5-7h5.5"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

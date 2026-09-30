@@ -13,6 +13,8 @@ import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconShieldCheck } from '../components/icons';
 import { rootRoute } from './root';
 
 /** Справочник групп доступа (шаг 56, по образцу шага 45) — последний экран фазы F. */
@@ -97,10 +99,11 @@ function AccessGroupsPage() {
       )}
 
       {accessGroups.isSuccess && accessGroups.data.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{UI_MESSAGES.accessGroups.empty}</Text>
-          {addButton}
-        </Stack>
+        <EmptyBlock
+          icon={<IconShieldCheck size={22} />}
+          title={UI_MESSAGES.accessGroups.empty}
+          action={addButton}
+        />
       )}
 
       {accessGroups.isSuccess && accessGroups.data.length > 0 && (
@@ -122,20 +125,20 @@ function AccessGroupsPage() {
                 <Table.Td>{group.itemCount}</Table.Td>
                 <Table.Td>{formatDateTime(group.updatedAt)}</Table.Td>
                 <Table.Td>
-                  <Group gap="xs" justify="flex-start" wrap="nowrap" w="100%">
+                  <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
                     <GatedButton
                       permission="accessGroups.manage"
-                      size="xs"
-                      variant="light"
+                      size="compact-sm"
+                      variant="subtle"
                       onClick={() => setEditingId(group.id)}
                     >
                       {UI_MESSAGES.common.edit}
                     </GatedButton>
                     <GatedButton
                       permission="accessGroups.manage"
-                      size="xs"
+                      size="compact-sm"
                       color="red"
-                      variant="light"
+                      variant="subtle"
                       onClick={() => setDeleting(group)}
                     >
                       {UI_MESSAGES.common.delete}

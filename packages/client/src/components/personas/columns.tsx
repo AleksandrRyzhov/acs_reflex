@@ -113,7 +113,7 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
       const until = item.validUntil !== null ? formatDateOnly(item.validUntil) : null;
       return (
         <Group gap="xs" wrap="nowrap">
-          <Text>{UI_MESSAGES.personas.validityRange(from, until)}</Text>
+          <Text size="sm">{UI_MESSAGES.personas.validityRange(from, until)}</Text>
           <ValidityBadge range={item} />
         </Group>
       );
@@ -136,7 +136,7 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
   {
     id: 'cards',
     label: UI_MESSAGES.personas.columnCards,
-    render: (item) => (item.cardNumbers.length > 0 ? <Text ff="monospace">{item.cardNumbers.join(', ')}</Text> : EMPTY_VALUE),
+    render: (item) => (item.cardNumbers.length > 0 ? <Text size="sm" ff="monospace">{item.cardNumbers.join(', ')}</Text> : EMPTY_VALUE),
     defaultVisible: true,
   },
   {

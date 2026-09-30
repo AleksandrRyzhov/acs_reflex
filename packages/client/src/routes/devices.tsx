@@ -19,6 +19,8 @@ import { isConfirmableError, useConfirmation } from '../lib/confirmable';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconFaceId } from '../components/icons';
 import { rootRoute } from './root';
 
 /**
@@ -107,91 +109,96 @@ function DevicesPage() {
       )}
 
       {devices.isSuccess && devices.data.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{UI_MESSAGES.devices.empty}</Text>
-          <GatedButton permission="devices.manage" onClick={() => setEditing('new')}>
-            {UI_MESSAGES.devices.create}
-          </GatedButton>
-        </Stack>
+        <EmptyBlock
+          icon={<IconFaceId size={22} />}
+          title={UI_MESSAGES.devices.empty}
+          action={
+            <GatedButton permission="devices.manage" onClick={() => setEditing('new')}>
+              {UI_MESSAGES.devices.create}
+            </GatedButton>
+          }
+        />
       )}
 
       {devices.isSuccess && devices.data.length > 0 && (
-        <Table striped highlightOnHover verticalSpacing="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
-              <Table.Th>{UI_MESSAGES.devices.columnStatus}</Table.Th>
-              <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
-              <Table.Th>{UI_MESSAGES.devices.columnAccessGroupCount}</Table.Th>
-              <Table.Th>{UI_MESSAGES.devices.columnUpdatedAt}</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {devices.data.map((device) => (
-              <Table.Tr key={device.id}>
-                <Table.Td>
-                  <Anchor
-                    // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
-                    renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: device.id }} />}
-                  >
-                    {device.name}
-                  </Anchor>
-                </Table.Td>
-                <Table.Td>
-                  {/* Пока статусы грузятся или не загрузились — пусто: состояние не угадываем. */}
-                  {statuses.data?.get(device.id) && <DeviceStatusBadge status={statuses.data.get(device.id)!} />}
-                </Table.Td>
-                {/* Значок «настроено» шага 92 заменён столбцом статуса: «не настроено» — одно из его состояний. */}
-                <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                  <Text size="sm" c="dimmed">
-                    {device.host === null ? '—' : formatAddress(device)}
-                  </Text>
-                </Table.Td>
-                <Table.Td>{device.accessGroupCount}</Table.Td>
-                <Table.Td>{formatDateTime(device.updatedAt)}</Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="flex-start" wrap="nowrap" w="100%">
-                    <GatedButton
-                      permission="devices.manage"
-                      size="xs"
-                      variant="light"
-                      onClick={() => setEditing(device)}
-                    >
-                      {UI_MESSAGES.common.edit}
-                    </GatedButton>
-                    <GatedButton
-                      permission="devices.manage"
-                      size="xs"
-                      variant="light"
-                      onClick={() => setConnecting(device)}
-                    >
-                      {UI_MESSAGES.devices.connect}
-                    </GatedButton>
-                    <GatedButton
-                      permission="devices.manage"
-                      size="xs"
-                      variant="light"
-                      disabled={!device.configured}
-                      onClick={() => startProbe(device)}
-                    >
-                      {UI_MESSAGES.devices.probe}
-                    </GatedButton>
-                    <GatedButton
-                      permission="devices.manage"
-                      size="xs"
-                      color="red"
-                      variant="light"
-                      onClick={() => setDeleting(device)}
-                    >
-                      {UI_MESSAGES.common.delete}
-                    </GatedButton>
-                  </Group>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={900} type="native">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.columnStatus}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.columnAccessGroupCount}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.columnUpdatedAt}</Table.Th>
+                <Table.Th />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {devices.data.map((device) => (
+                <Table.Tr key={device.id}>
+                  <Table.Td>
+                    <Anchor
+                      // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+                      renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: device.id }} />}
+                    >
+                      {device.name}
+                    </Anchor>
+                  </Table.Td>
+                  <Table.Td>
+                    {/* Пока статусы грузятся или не загрузились — пусто: состояние не угадываем. */}
+                    {statuses.data?.get(device.id) && <DeviceStatusBadge status={statuses.data.get(device.id)!} />}
+                  </Table.Td>
+                  {/* Значок «настроено» шага 92 заменён столбцом статуса: «не настроено» — одно из его состояний. */}
+                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                    <Text size="sm" c="dimmed">
+                      {device.host === null ? '—' : formatAddress(device)}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>{device.accessGroupCount}</Table.Td>
+                  <Table.Td>{formatDateTime(device.updatedAt)}</Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
+                      <GatedButton
+                        permission="devices.manage"
+                        size="compact-sm"
+                        variant="subtle"
+                        onClick={() => setEditing(device)}
+                      >
+                        {UI_MESSAGES.common.edit}
+                      </GatedButton>
+                      <GatedButton
+                        permission="devices.manage"
+                        size="compact-sm"
+                        variant="subtle"
+                        onClick={() => setConnecting(device)}
+                      >
+                        {UI_MESSAGES.devices.connect}
+                      </GatedButton>
+                      <GatedButton
+                        permission="devices.manage"
+                        size="compact-sm"
+                        variant="subtle"
+                        disabled={!device.configured}
+                        onClick={() => startProbe(device)}
+                      >
+                        {UI_MESSAGES.devices.probe}
+                      </GatedButton>
+                      <GatedButton
+                        permission="devices.manage"
+                        size="compact-sm"
+                        color="red"
+                        variant="subtle"
+                        onClick={() => setDeleting(device)}
+                      >
+                        {UI_MESSAGES.common.delete}
+                      </GatedButton>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
 
       <Modal

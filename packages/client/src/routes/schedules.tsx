@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Group, Loader, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Center, Group, Loader, Stack, Table } from '@mantine/core';
 import { UI_MESSAGES, type ScheduleListItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useNavigate } from '@tanstack/react-router';
@@ -12,6 +12,8 @@ import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
+import { EmptyBlock } from '../components/common/EmptyBlock';
+import { IconCalendar } from '../components/icons';
 import { rootRoute } from './root';
 
 /** Список расписаний (шаг 53, по образцу шага 45). Редактор — на отдельной странице. */
@@ -61,12 +63,15 @@ function SchedulesPage() {
       )}
 
       {schedules.isSuccess && schedules.data.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{UI_MESSAGES.schedules.empty}</Text>
-          <GatedButton permission="schedules.manage" onClick={() => void navigate({ to: '/schedules/new' })}>
-            {UI_MESSAGES.schedules.create}
-          </GatedButton>
-        </Stack>
+        <EmptyBlock
+          icon={<IconCalendar size={22} />}
+          title={UI_MESSAGES.schedules.empty}
+          action={
+            <GatedButton permission="schedules.manage" onClick={() => void navigate({ to: '/schedules/new' })}>
+              {UI_MESSAGES.schedules.create}
+            </GatedButton>
+          }
+        />
       )}
 
       {schedules.isSuccess && schedules.data.length > 0 && (
@@ -90,20 +95,20 @@ function SchedulesPage() {
                 <Table.Td>{schedule.accessGroupCount}</Table.Td>
                 <Table.Td>{formatDateTime(schedule.updatedAt)}</Table.Td>
                 <Table.Td>
-                  <Group gap="xs" justify="flex-start" wrap="nowrap" w="100%">
+                  <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
                     <GatedButton
                       permission="schedules.manage"
-                      size="xs"
-                      variant="light"
+                      size="compact-sm"
+                      variant="subtle"
                       onClick={() => void navigate({ to: '/schedules/$scheduleId', params: { scheduleId: schedule.id } })}
                     >
                       {UI_MESSAGES.common.edit}
                     </GatedButton>
                     <GatedButton
                       permission="schedules.manage"
-                      size="xs"
+                      size="compact-sm"
                       color="red"
-                      variant="light"
+                      variant="subtle"
                       onClick={() => setDeleting(schedule)}
                     >
                       {UI_MESSAGES.common.delete}

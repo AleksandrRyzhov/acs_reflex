@@ -125,6 +125,16 @@ throw new AppException('persona.cardTaken', {
 - Права проверяются через `<PermissionGate>` / `usePermission`. Клиентская проверка — это UX, а не безопасность: сервер проверяет всегда.
 - Компоненты — Mantine. Свои стили только когда Mantine не покрывает.
 
+### Дизайн «Рефлекс 2026» — обязателен для любого UI
+
+Перед шагом **[UI]** читай [docs/ui/DESIGN.md](docs/ui/DESIGN.md). Коротко:
+
+- **Mantine-first**: внешний вид задаётся темой ([`lib/theme.ts`](packages/client/src/lib/theme.ts)) — палитра `brand`/`gray`/`dark`, `defaultProps`, `classNames`. Доводка — классами `rx-*` в [`styles/theme.css`](packages/client/src/styles/theme.css). Никаких селекторов на `.m_*`/`.mantine-*`, хексов в компонентах и `color="blue"` как акцента (акцент — `brand`).
+- **Кирпичи, а не самосбор**: экран начинается с `PageHeader`; пустой список — `EmptyBlock`; «назад» — `BackButton`; экран до входа — `AuthLayout`; иконки — только из `components/icons.tsx`; новый раздел — строка с иконкой в `nav-items.ts`.
+- **Таблица — карточка** (оформляет тема): широкая — в `Table.ScrollContainer type="native"`; действия в строке — `compact-sm` + `subtle`, справа; сортировка — `rx-sort`, не синяя кнопка.
+- **Кнопки**: одна `filled` на экран, остальные `default`/`subtle`; опасные — `red`.
+- **Проверка**: светлая + тёмная тема + ширина ~390px, скриншоты смотреть через `Read`.
+
 ## Тесты
 
 - Запуск: `bun run test` (не голый `bun test` — в скрипте флаг параллельности). Шаг не считается сделанным при красных тестах.

@@ -76,7 +76,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           <Alert color="red">{login.error.message}</Alert>
         )}
 
-        <Button type="submit" loading={login.isPending} fullWidth mt="xs">
+        <Button type="submit" size="md" loading={login.isPending} fullWidth mt="xs">
           {UI_MESSAGES.login.submit}
         </Button>
       </Stack>

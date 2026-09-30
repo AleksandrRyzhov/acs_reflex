@@ -1,4 +1,4 @@
-import { AppShell, Alert, Badge, Burger, Center, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { AppShell, Alert, Avatar, Badge, Burger, Center, Group, Loader, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
@@ -9,7 +9,9 @@ import { csrfStorage } from '../api/csrf';
 import { DoorAlarmNotifier } from '../components/access-events/DoorAlarmNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
+import { IconBuilding, IconDeviceLaptop, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
 import { AppNavbar } from '../components/layout/AppNavbar';
+import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
 import { useSseStatus } from '../lib/sse/SseProvider';
 import { useActivationStatus } from '../hooks/useActivationStatus';
@@ -41,7 +43,7 @@ function RootLayout() {
   const currentUser = useCurrentUser(stage === 'ready');
   const navigate = useNavigate();
   const location = useLocation();
-  const [navbarOpened, { toggle: toggleNavbar }] = useDisclosure();
+  const [navbarOpened, { toggle: toggleNavbar, close: closeNavbar }] = useDisclosure();
 
   // currentUser.isError означает «сессии нет» (401) — это обычное
   // состояние для незалогиненного посетителя, не сбой (см. useCurrentUser).
@@ -110,51 +112,63 @@ function RootLayout() {
     );
   }
 
-  // На /login шапки быть не должно (там ещё нет ни пользователя, ни его
-  // сессий — показывать нечего). /activation и /setup, хоть тоже без
-  // авторизации, держат собственную центрированную разметку внутри
-  // AppShell.Main — им обёртка нужна как и раньше.
-  if (location.pathname === '/login') {
+  // Экраны до входа (вход, активация, первичная настройка) — без каркаса:
+  // ни меню, ни пользователя ещё нет, у них своя разметка AuthLayout.
+  if (location.pathname === '/login' || location.pathname === STAGE_PATH.activation || location.pathname === STAGE_PATH.setup) {
     return <Outlet />;
   }
 
   return (
     <AppShell
-      header={{ height: 56 }}
-      navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !navbarOpened } }}
-      padding="md"
+      layout="alt"
+      header={{ height: 60 }}
+      navbar={{ width: 260, breakpoint: 'sm', collapsed: { mobile: !navbarOpened } }}
+      padding={{ base: 'md', md: 'xl' }}
     >
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Group gap="sm">
+      <AppShell.Header className="rx-header">
+        <Group h="100%" px={{ base: 'md', md: 'xl' }} justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
             {isAuthenticated && (
-              <Burger opened={navbarOpened} onClick={toggleNavbar} hiddenFrom="sm" size="sm" />
+              <Burger
+                opened={navbarOpened}
+                onClick={toggleNavbar}
+                hiddenFrom="sm"
+                size="sm"
+                aria-label={UI_MESSAGES.header.toggleNavigation}
+              />
             )}
-            <Text fw={600}>{UI_MESSAGES.common.appName}</Text>
-          </Group>
-          <Group gap="md">
             {status.data?.organization && (
-              <Text size="sm" c="dimmed">
-                {status.data.organization}
-              </Text>
+              <Group gap={8} wrap="nowrap" visibleFrom="xs">
+                <IconBuilding size={17} style={{ color: 'var(--rx-text-subtle)' }} />
+                <Text size="sm" fw={500} c="dimmed" truncate>
+                  {status.data.organization}
+                </Text>
+              </Group>
             )}
+          </Group>
+          <Group gap="xs" wrap="nowrap">
             {isAuthenticated && <SseStatusIndicator />}
-            {isAuthenticated && <UserMenu displayName={currentUser.data.displayName} />}
+            <ColorSchemeMenu />
+            {isAuthenticated && (
+              <UserMenu displayName={currentUser.data.displayName} login={currentUser.data.login} />
+            )}
           </Group>
         </Group>
       </AppShell.Header>
 
-      {isAuthenticated && <AppNavbar />}
+      {isAuthenticated && <AppNavbar onNavigate={closeNavbar} />}
 
       <AppShell.Main>
-        <DegradedBanner />
-        {isAuthenticated && <ServerClockBanner />}
-        {isAuthenticated && (
-          <PermissionGate permission="accessEvents.view">
-            <DoorAlarmNotifier />
-          </PermissionGate>
-        )}
-        <Outlet />
+        <div className="rx-page">
+          <DegradedBanner />
+          {isAuthenticated && <ServerClockBanner />}
+          {isAuthenticated && (
+            <PermissionGate permission="accessEvents.view">
+              <DoorAlarmNotifier />
+            </PermissionGate>
+          )}
+          <Outlet />
+        </div>
       </AppShell.Main>
     </AppShell>
   );
@@ -174,14 +188,18 @@ function SseStatusIndicator() {
   if (status !== 'reconnecting') return null;
 
   return (
-    <Badge color="orange" variant="light">
-      {UI_MESSAGES.sse.reconnecting}
-    </Badge>
+    <Tooltip label={UI_MESSAGES.sse.reconnecting}>
+      <Badge color="orange" variant="light" size="lg" leftSection={<IconWifiOff size={14} />}>
+        <Text span size="xs" fw={600} visibleFrom="md">
+          {UI_MESSAGES.sse.reconnecting}
+        </Text>
+      </Badge>
+    </Tooltip>
   );
 }
 
 /** Меню текущего пользователя в шапке: переход к сессиям и выход. */
-function UserMenu({ displayName }: { displayName: string }) {
+function UserMenu({ displayName, login }: { displayName: string; login: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -197,20 +215,36 @@ function UserMenu({ displayName }: { displayName: string }) {
   });
 
   return (
-    <Menu position="bottom-end" withArrow>
+    <Menu position="bottom-end" width={240}>
       <Menu.Target>
-        <UnstyledButton>
-          <Text size="sm" fw={500}>
+        <UnstyledButton className="rx-user-button" aria-label={UI_MESSAGES.header.userMenu}>
+          <Avatar name={displayName} color="initials" size={32} radius="xl" />
+          <Text size="sm" fw={600} visibleFrom="sm" maw={180} truncate>
             {displayName}
           </Text>
+          <IconSelector size={14} style={{ color: 'var(--rx-text-subtle)' }} />
         </UnstyledButton>
       </Menu.Target>
 
       <Menu.Dropdown>
-        <Menu.Item onClick={() => void navigate({ to: '/sessions' })}>
+        <Group gap="sm" px="sm" py={8} wrap="nowrap">
+          <Avatar name={displayName} color="initials" size={36} radius="xl" />
+          <div style={{ minWidth: 0 }}>
+            <Text size="sm" fw={600} truncate>
+              {displayName}
+            </Text>
+            <Text size="xs" c="dimmed" truncate>
+              {login}
+            </Text>
+          </div>
+        </Group>
+        <Menu.Divider />
+        <Menu.Item leftSection={<IconDeviceLaptop size={16} />} onClick={() => void navigate({ to: '/sessions' })}>
           {UI_MESSAGES.header.mySessions}
         </Menu.Item>
-        <Menu.Item onClick={() => logout.mutate()}>{UI_MESSAGES.header.logout}</Menu.Item>
+        <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={() => logout.mutate()}>
+          {UI_MESSAGES.header.logout}
+        </Menu.Item>
       </Menu.Dropdown>
     </Menu>
   );
@@ -233,7 +267,7 @@ function DegradedBanner() {
   const { graceDaysLeft } = status.data;
 
   return (
-    <Alert color="orange" title={UI_MESSAGES.header.hardwareChanged} mb="md">
+    <Alert color="orange" title={UI_MESSAGES.header.hardwareChanged} mb="lg">
       {hardwareGraceMessage(graceDaysLeft)}
     </Alert>
   );

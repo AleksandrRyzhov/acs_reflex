@@ -1,4 +1,19 @@
-import { Alert, Button, Center, Group, Loader, Menu, Pagination, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Menu,
+  Pagination,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   PERSONA_PAGE_SIZES,
@@ -14,6 +29,7 @@ import { createRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { EmptyBlock } from '../components/common/EmptyBlock';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
@@ -25,6 +41,7 @@ import {
   countActiveDimensions,
 } from '../components/personas/PersonaFilterPanel';
 import { PersonaFormDrawer } from '../components/personas/PersonaFormDrawer';
+import { IconChevronDown, IconChevronUp, IconDots, IconSearch, IconUsers } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { useColumnVisibility } from '../hooks/useColumnVisibility';
@@ -196,9 +213,10 @@ function PersonasPage() {
           placeholder={UI_MESSAGES.personas.searchPlaceholder}
           value={inputValue}
           onChange={(event) => setInputValue(event.currentTarget.value)}
-          w={320}
+          leftSection={<IconSearch size={16} />}
+          w={{ base: '100%', sm: 320 }}
         />
-        <Group gap="sm" wrap="nowrap">
+        <Group gap="sm" wrap="wrap">
           <Button
             variant={activeDimensions > 0 ? 'light' : 'default'}
             onClick={() => setFiltersExpanded((value) => !value)}
@@ -241,70 +259,78 @@ function PersonasPage() {
       )}
 
       {personas.isSuccess && personas.data.items.length === 0 && (
-        <Stack align="center" gap="md" py="xl">
-          <Text c="dimmed">{hasSearch ? UI_MESSAGES.personas.emptySearch : UI_MESSAGES.personas.empty}</Text>
-        </Stack>
+        <EmptyBlock
+          icon={hasSearch ? <IconSearch size={22} /> : <IconUsers size={22} />}
+          title={hasSearch ? UI_MESSAGES.personas.emptySearch : UI_MESSAGES.personas.empty}
+        />
       )}
 
       {personas.isSuccess && personas.data.items.length > 0 && (
         <>
-          <Table striped highlightOnHover verticalSpacing="sm">
-            <Table.Thead>
-              <Table.Tr>
-                {visibleColumns.map((column) => (
-                  <Table.Th key={column.id}>
-                    {column.sort ? (
-                      <Button variant="subtle" size="compact-sm" px={0} onClick={() => updateSort(column.sort as PersonaSort)}>
-                        {column.label}
-                        {sort === column.sort && (order === 'asc' ? ' ↑' : ' ↓')}
-                      </Button>
-                    ) : (
-                      column.label
-                    )}
-                  </Table.Th>
-                ))}
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {personas.data.items.map((item) => (
-                <Table.Tr
-                  key={item.id}
-                  // Вся строка ведёт в карточку (шаг 69); ФИО — ещё и ссылка
-                  // для открытия в новой вкладке (см. колонку fio).
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => void navigate({ to: '/personas/$personaId', params: { personaId: item.id } })}
-                >
+          <Table.ScrollContainer minWidth={960} type="native">
+            <Table striped highlightOnHover verticalSpacing="sm">
+              <Table.Thead>
+                <Table.Tr>
                   {visibleColumns.map((column) => (
-                    <Table.Td key={column.id}>{column.render(item)}</Table.Td>
+                    <Table.Th key={column.id}>
+                      {column.sort ? (
+                        <UnstyledButton
+                          className="rx-sort"
+                          data-active={sort === column.sort || undefined}
+                          onClick={() => updateSort(column.sort as PersonaSort)}
+                        >
+                          {column.label}
+                          {sort === column.sort &&
+                            (order === 'asc' ? <IconChevronUp size={14} stroke={2.25} /> : <IconChevronDown size={14} stroke={2.25} />)}
+                        </UnstyledButton>
+                      ) : (
+                        column.label
+                      )}
+                    </Table.Th>
                   ))}
-                  <Table.Td
-                    onClick={(event) => {
-                      // Меню действий не открывает карточку. Клики из его портала всплывают
-                      // по дереву React сюда же — и здесь же останавливаются.
-                      event.stopPropagation();
-                    }}
-                  >
-                    <Menu withinPortal position="bottom-end">
-                      <Menu.Target>
-                        <Button variant="subtle" size="compact-sm">
-                          {UI_MESSAGES.common.actions}
-                        </Button>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Item disabled={!canUpdate} onClick={() => setEditingId(item.id)}>
-                          {UI_MESSAGES.personas.editItem}
-                        </Menu.Item>
-                        <Menu.Item disabled={!canDelete} color="red" onClick={() => setDeleting(item)}>
-                          {UI_MESSAGES.personas.deleteItem}
-                        </Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                  </Table.Td>
+                  <Table.Th />
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {personas.data.items.map((item) => (
+                  <Table.Tr
+                    key={item.id}
+                    // Вся строка ведёт в карточку (шаг 69); ФИО — ещё и ссылка
+                    // для открытия в новой вкладке (см. колонку fio).
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => void navigate({ to: '/personas/$personaId', params: { personaId: item.id } })}
+                  >
+                    {visibleColumns.map((column) => (
+                      <Table.Td key={column.id}>{column.render(item)}</Table.Td>
+                    ))}
+                    <Table.Td
+                      onClick={(event) => {
+                        // Меню действий не открывает карточку. Клики из его портала всплывают
+                        // по дереву React сюда же — и здесь же останавливаются.
+                        event.stopPropagation();
+                      }}
+                    >
+                      <Menu withinPortal position="bottom-end">
+                        <Menu.Target>
+                          <ActionIcon aria-label={UI_MESSAGES.common.actions}>
+                            <IconDots size={18} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item disabled={!canUpdate} onClick={() => setEditingId(item.id)}>
+                            {UI_MESSAGES.personas.editItem}
+                          </Menu.Item>
+                          <Menu.Item disabled={!canDelete} color="red" onClick={() => setDeleting(item)}>
+                            {UI_MESSAGES.personas.deleteItem}
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
 
           <Group justify="space-between">
             <Select
