@@ -144,6 +144,15 @@ export class DeviceConnections {
   }
 
   /**
+   * The terminal's record counters as read on the device's last connect;
+   * `null` — not connected since start. The deep reconcile (step 117) compares
+   * them with what the system wrote.
+   */
+  recordCountsOf(deviceId: string): DeviceRecordCounts | null {
+    return this.entries.get(deviceId)?.counts ?? null;
+  }
+
+  /**
    * The device's event stream brought data (step 101): the device is on the
    * line, and the `deviceInfo` liveness check is put off by a whole interval.
    * While heartbeats flow (every 10 s), that check never comes due; when the
@@ -350,7 +359,8 @@ export class DeviceConnections {
         const counts = await lane.run('settings', ({ signal }) => readRecordCounts(client, signal));
         // Compared with the previous connection of this process: a change
         // while the line was down is someone working on the terminal past the
-        // system. Against what we applied — step 117 (deep reconcile).
+        // system. Against what we applied — the deep reconcile (step 117,
+        // recordCountsOf).
         if (entry.counts !== null && !sameCounts(entry.counts, counts)) entry.countsChanged = true;
         entry.counts = counts;
         // Before the device counts as online: its clock decides what its

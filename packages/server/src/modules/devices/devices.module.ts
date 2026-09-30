@@ -66,6 +66,8 @@ import { PIN_CIPHER, PinCipher } from '../personas/pin/pin-cipher';
 import { TERMINAL_FACE_DERIVER, VipsTerminalFaceDeriver } from './faces/terminal-face-deriver';
 import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
+import { DeviceDeepReconciler } from './sync/deep-reconcile';
+import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
@@ -134,6 +136,9 @@ import { TerminalPins } from './sync/terminal-pins';
 // PIN_MASTER_KEY, состояния у него нет.
 // Принятие (шаг 116): DeviceAdoptionService — проверка терминала и принятие с
 // очисткой; драйвер берёт из SYNC_DRIVER_FACTORY, как раунд синхронизации.
+// Глубокая сверка (шаг 117): DeviceDeepReconciler — список людей с терминала против
+// device_personas (его зовёт SyncTrigger в слоте раунда устройства: ночью, при
+// расхождении счётчиков после подключения, по кнопке); DeepReconcileService — кнопка.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -169,6 +174,8 @@ import { TerminalPins } from './sync/terminal-pins';
     SyncRoundPreparer,
     { provide: SYNC_ROUND_BUDGET, useValue: DEFAULT_SYNC_ROUND_BUDGET },
     SyncTrigger,
+    DeviceDeepReconciler,
+    DeepReconcileService,
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },

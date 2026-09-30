@@ -5,7 +5,8 @@ import { DomainEventsService } from '../../../common/events/domain-events.servic
 import type { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
-import { SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
+import type { DeepReconcileAsk, DeepReconcileOutcome, DeviceDeepReconciler } from './deep-reconcile';
+import { nextDeepAt, SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
 
 /**
  * When a device is synced (step 109): on stubs of the connections and the
@@ -13,6 +14,7 @@ import { SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
  * real database in audit-committed.integration.spec.ts.
  */
 type Call = { deviceId: string; request: SyncRequest; at: number };
+type DeepCall = { deviceId: string; ask: DeepReconcileAsk; roundsRunning: number; at: number };
 
 const triggers: SyncTrigger[] = [];
 
@@ -71,16 +73,37 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
       return control.outcomes.shift() ?? { kind: 'done' };
     },
   };
+  const deepCalls: DeepCall[] = [];
+  const deep = {
+    /** What the next deep reconciles answer; `done` when empty. */
+    outcomes: [] as DeepReconcileOutcome[],
+    run: async (target: RuntimeDevice, ask: DeepReconcileAsk): Promise<DeepReconcileOutcome> => {
+      // A deep reconcile and the device's round never overlap (the slot is one).
+      deepCalls.push({ deviceId: target.id, ask, roundsRunning: control.running, at: Date.now() });
+      return deep.outcomes.shift() ?? { kind: 'done', removed: 0, forgotten: 0 };
+    },
+  };
   const trigger = new SyncTrigger(
     events,
     { onlineSince: (id: string) => online.get(id) ?? null } as unknown as DeviceConnections,
     runner,
-    { debounceMs: 30, maxDelayMs: 100, safetyIntervalMs: 60_000, targetedLimit: 3, ...settings },
+    deep as unknown as DeviceDeepReconciler,
+    {
+      debounceMs: 30,
+      maxDelayMs: 100,
+      safetyIntervalMs: 60_000,
+      targetedLimit: 3,
+      // Half a day away from now: the night run does not come into the tests
+      // that are not about it, whatever the hour they run at.
+      deepHour: (new Date().getHours() + 12) % 24,
+      deepSpreadMs: 0,
+      ...settings,
+    },
   );
   trigger.onModuleInit();
   triggers.push(trigger);
   const commit = (...entries: AuditCommittedEntry[]) => events.emit('audit.committed', { entries });
-  return { trigger, online, calls, control, commit };
+  return { trigger, online, calls, control, commit, deep, deepCalls };
 }
 
 /** Connects the devices and lets their connection rounds pass. */
@@ -374,5 +397,175 @@ describe('SyncTrigger', () => {
     await sleep(60);
 
     expect(harness.calls).toEqual([]);
+  });
+});
+
+describe('SyncTrigger: глубокая сверка (шаг 117)', () => {
+  const HOUR = 60 * 60_000;
+
+  it('при подключении — сверка «по счётчикам», затем полный раунд; не одновременно с раундом', async () => {
+    const harness = makeTrigger();
+    harness.online.set('a', 1);
+
+    harness.trigger.maintain([device('a')]);
+    await harness.trigger.whenIdle();
+
+    expect(harness.deepCalls.map((call) => call.ask)).toEqual([{ reason: 'counts', actor: null }]);
+    expect(harness.deepCalls[0]!.roundsRunning).toBe(0);
+    expect(harness.calls.map((call) => call.request.reason)).toEqual(['connected']);
+    expect(harness.calls[0]!.at).toBeGreaterThanOrEqual(harness.deepCalls[0]!.at);
+  });
+
+  it('сигнал об изменении глубокую сверку не запускает', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a')]);
+    harness.deepCalls.splice(0);
+
+    harness.commit(entry('persona.updated', { personaId: 'p1' }), entry('accessGroup.updated'));
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls).toHaveLength(1);
+    expect(harness.deepCalls).toEqual([]);
+  });
+
+  it('ночью в свой час — сверка и полный раунд; в ту же ночь не повторяется, следующая — через сутки', async () => {
+    const start = Date.now();
+    // The safety round is not what this is about: hours pass in `now`.
+    const harness = makeTrigger({ deepHour: new Date(start + 3 * HOUR).getHours(), safetyIntervalMs: 100 * HOUR });
+    const a = device('a');
+    await connected(harness, [a]);
+    harness.deepCalls.splice(0);
+    const slot = nextDeepAt('a', start, { deepHour: new Date(start + 3 * HOUR).getHours(), deepSpreadMs: 0 });
+
+    harness.trigger.maintain([a], slot - 1);
+    await harness.trigger.whenIdle();
+    expect(harness.deepCalls).toEqual([]);
+
+    harness.trigger.maintain([a], slot);
+    await harness.trigger.whenIdle();
+    harness.trigger.maintain([a], slot + HOUR);
+    await harness.trigger.whenIdle();
+
+    expect(harness.deepCalls.map((call) => call.ask)).toEqual([{ reason: 'nightly', actor: null }]);
+    expect(harness.calls.map((call) => call.request)).toEqual([{ reason: 'deep', scope: { kind: 'all' }, hot: [] }]);
+
+    const next = nextDeepAt('a', slot, { deepHour: new Date(start + 3 * HOUR).getHours(), deepSpreadMs: 0 });
+    expect(next - slot).toBeGreaterThanOrEqual(23 * HOUR);
+    expect(next - slot).toBeLessThanOrEqual(25 * HOUR);
+  });
+
+  it('первая ночная — не сразу после старта, даже если её час сегодня прошёл', async () => {
+    const harness = makeTrigger({ deepHour: new Date(Date.now() - HOUR).getHours() });
+    await connected(harness, [device('a')]);
+
+    expect(harness.deepCalls.map((call) => call.ask.reason)).toEqual(['counts']);
+  });
+
+  it('сдвиг между устройствами: у каждого свой, в пределах окна и одинаковый после перезапуска', () => {
+    const settings = { deepHour: 2, deepSpreadMs: 3 * HOUR };
+    const after = new Date(2026, 9, 1, 12, 0).getTime();
+    const base = new Date(2026, 9, 2, 2, 0).getTime();
+    const ids = Array.from({ length: 40 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const slots = ids.map((id) => nextDeepAt(id, after, settings));
+
+    for (const slot of slots) {
+      expect(slot).toBeGreaterThanOrEqual(base);
+      expect(slot).toBeLessThan(base + 3 * HOUR);
+    }
+    expect(new Set(slots).size).toBeGreaterThan(30);
+    expect(ids.map((id) => nextDeepAt(id, after, settings))).toEqual(slots);
+  });
+
+  it('ночная, пропущенная без связи, — при возвращении устройства', async () => {
+    const start = Date.now();
+    const deepHour = new Date(start + 3 * HOUR).getHours();
+    const harness = makeTrigger({ deepHour });
+    const a = device('a');
+    await connected(harness, [a]);
+    harness.deepCalls.splice(0);
+    const slot = nextDeepAt('a', start, { deepHour, deepSpreadMs: 0 });
+
+    // Due, but the round slot is busy — and then the line drops before it starts.
+    let release!: () => void;
+    harness.control.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await sleep(60);
+    harness.trigger.maintain([a], slot);
+    harness.online.delete('a');
+    harness.trigger.maintain([a], slot + 1);
+    harness.control.gate = null;
+    release();
+
+    harness.online.set('a', 2);
+    harness.trigger.maintain([a], slot + HOUR);
+    const deadline = Date.now() + 2_000;
+    while (harness.deepCalls.length === 0 && Date.now() < deadline) await sleep(10);
+
+    expect(harness.deepCalls.map((call) => call.ask.reason)).toEqual(['nightly']);
+  });
+
+  it('по кнопке — сверка от имени оператора; устройство не на связи — отказ', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a')]);
+    harness.deepCalls.splice(0);
+    const actor = { id: 'u1', login: 'operator', displayName: 'Оператор' };
+
+    expect(harness.trigger.requestDeep('a', actor)).toBe(true);
+    expect(harness.trigger.requestDeep('b', actor)).toBe(false);
+    await harness.trigger.whenIdle();
+
+    expect(harness.deepCalls.map((call) => call.ask)).toEqual([{ reason: 'operator', actor }]);
+    expect(harness.calls.map((call) => call.request)).toEqual([{ reason: 'deep', scope: { kind: 'all' }, hot: [] }]);
+
+    harness.online.delete('a');
+    harness.trigger.maintain([device('a')]);
+    expect(harness.trigger.requestDeep('a', actor)).toBe(false);
+  });
+
+  it('кнопка и подключение вместе — одна сверка, от имени оператора, без проверки счётчиков', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a')]);
+    harness.deepCalls.splice(0);
+    const actor = { id: 'u1', login: 'operator', displayName: 'Оператор' };
+
+    let release!: () => void;
+    harness.control.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await sleep(60);
+    harness.trigger.requestDeep('a', actor);
+    harness.online.set('a', 2);
+    harness.trigger.maintain([device('a')]);
+    harness.control.gate = null;
+    release();
+    const deadline = Date.now() + 2_000;
+    while (harness.deepCalls.length === 0 && Date.now() < deadline) await sleep(10);
+
+    expect(harness.deepCalls.map((call) => call.ask)).toEqual([{ reason: 'operator', actor }]);
+  });
+
+  it('временный сбой сверки — она же снова после паузы, раунд до неё не идёт; после успеха — не повторяется', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a')]);
+    harness.deepCalls.splice(0);
+    harness.deep.outcomes.push({ kind: 'retry', afterMs: 100 });
+
+    harness.trigger.requestDeep('a', null);
+    await harness.trigger.whenIdle();
+
+    expect(harness.deepCalls.map((call) => call.ask.reason)).toEqual(['operator', 'operator']);
+    expect(harness.deepCalls[1]!.at - harness.deepCalls[0]!.at).toBeGreaterThanOrEqual(90);
+    expect(harness.calls).toHaveLength(1);
+    expect(harness.calls[0]!.at).toBeGreaterThanOrEqual(harness.deepCalls[1]!.at);
+
+    // A round cut by its budget goes on without the deep reconcile again.
+    harness.control.outcomes.push({ kind: 'more' });
+    harness.trigger.requestDeep('a', null);
+    await harness.trigger.whenIdle();
+    expect(harness.deepCalls).toHaveLength(3);
+    expect(harness.calls).toHaveLength(3);
   });
 });

@@ -231,6 +231,13 @@ export class FakeAccessRights {
     });
   }
 
+  /** Taken off the terminal by hand or by another program, with their cards and face (step 117). */
+  removeUser(employeeNo: string): void {
+    this.people.delete(employeeNo);
+    this.dropCards(employeeNo);
+    this.faces.delete(employeeNo);
+  }
+
   /** Enabled segments of week plan N; `[]` — no access by it. */
   weekPlan(planNo: number): readonly FakeWeekPlanSegment[] {
     return this.weekPlans.get(planNo) ?? [];

@@ -5,6 +5,7 @@ import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
+import { DeviceDeepReconciler, type DeepReconcileAsk } from './deep-reconcile';
 import {
   DEVICE_SYNC_RUNNER,
   type DeviceSyncRunner,
@@ -36,6 +37,14 @@ export type SyncTriggerSettings = {
    * reconcile it avoids (ADR-0019: tens of ms per device for 5000).
    */
   targetedLimit: number;
+  /** The night deep reconcile (step 117) starts at this local hour… */
+  deepHour: number;
+  /**
+   * …plus a shift of up to this much, fixed per device (a hash of its id):
+   * 40 terminals are not listed at once, and a device keeps its time across
+   * restarts.
+   */
+  deepSpreadMs: number;
 };
 
 export const DEFAULT_SYNC_TRIGGER_SETTINGS: SyncTriggerSettings = {
@@ -43,6 +52,8 @@ export const DEFAULT_SYNC_TRIGGER_SETTINGS: SyncTriggerSettings = {
   maxDelayMs: 2_000,
   safetyIntervalMs: 5 * 60_000,
   targetedLimit: 500,
+  deepHour: 2,
+  deepSpreadMs: 3 * 60 * 60_000,
 };
 
 /** What is waiting for the device's next round. */
@@ -55,6 +66,8 @@ type Pending = {
   urgent: boolean;
   /** The first signal of the burst — the cap of the debounce counts from it. */
   since: number;
+  /** A deep reconcile goes before the round (step 117); a full round always follows it. */
+  deep: DeepReconcileAsk | null;
 };
 
 type Entry = {
@@ -75,9 +88,21 @@ type Entry = {
    * or not answering, a revocation would fail the same way; a new connection does.
    */
   retryAt: number;
+  /**
+   * When the night deep reconcile of the device is due. The first one is the
+   * next night after the device is first seen: a restart during the day does
+   * not list every terminal at once.
+   */
+  deepDueAt: number;
 };
 
-type Ask = { full: boolean; personaIds: ReadonlySet<string>; reason: SyncReason; urgent: boolean };
+type Ask = {
+  full: boolean;
+  personaIds: ReadonlySet<string>;
+  reason: SyncReason;
+  urgent: boolean;
+  deep?: DeepReconcileAsk;
+};
 
 /**
  * When a device is synced (step 109; stage2 plan, «Когда запускается сверка»;
@@ -90,6 +115,11 @@ type Ask = { full: boolean; personaIds: ReadonlySet<string>; reason: SyncReason;
  * - every (re)connection — a full round at once: the terminal may have been
  *   changed, reset or replaced while we did not see it;
  * - the safety round — a full one every 5 min.
+ *
+ * - the deep reconcile (step 117, DeviceDeepReconciler) — at night, shifted
+ *   per device; on every connection, if the terminal's people counter is not
+ *   what the system wrote; on the operator's request. It runs in the device's
+ *   round slot, before a full round.
  *
  * Employees from the signals are passed as `hot`: the round serves them first.
  * One round in flight per device; what comes during it is merged and starts
@@ -111,6 +141,7 @@ export class SyncTrigger implements OnModuleInit {
     private readonly domainEvents: DomainEventsService,
     private readonly connections: DeviceConnections,
     @Inject(DEVICE_SYNC_RUNNER) private readonly runner: DeviceSyncRunner,
+    private readonly deep: DeviceDeepReconciler,
     @Inject(DEVICE_SYNC_TRIGGER_SETTINGS) private readonly settings: SyncTriggerSettings,
   ) {}
 
@@ -138,18 +169,38 @@ export class SyncTrigger implements OnModuleInit {
         if (known) this.drop(known);
         continue;
       }
-      const entry = this.entryOf(device.id);
+      const entry = this.entryOf(device.id, now);
       entry.device = device;
+      if (now >= entry.deepDueAt) {
+        entry.deepDueAt = nextDeepAt(device.id, now, this.settings);
+        this.ask(entry, { full: true, personaIds: new Set(), reason: 'deep', urgent: true, deep: NIGHTLY }, Date.now());
+      }
       if (entry.connectedFor !== onlineSince) {
         entry.connectedFor = onlineSince;
         entry.retryAt = 0;
-        this.ask(entry, { full: true, personaIds: new Set(), reason: 'connected', urgent: true }, Date.now());
+        // Someone may have worked on the terminal while the line was down: the
+        // counters read by this connect tell (the reconciler compares them).
+        this.ask(entry, { full: true, personaIds: new Set(), reason: 'connected', urgent: true, deep: ON_COUNTS }, Date.now());
       } else if (now >= entry.lastFullAt + this.settings.safetyIntervalMs && !entry.running) {
         // Also the retry of a round that failed on the database: its request
         // waits in `pending` (restore) and this makes it start.
         this.ask(entry, { full: true, personaIds: new Set(), reason: 'safety', urgent: true }, Date.now());
       }
     }
+  }
+
+  /**
+   * The operator asks for a deep reconcile (step 117). `false` — the device
+   * cannot be synced now (offline, not adopted, disabled): nothing is queued.
+   * Dropped with the device going offline, like a signal: the connection's
+   * counters check comes instead.
+   */
+  requestDeep(deviceId: string, actor: DeepReconcileAsk['actor']): boolean {
+    const entry = this.entries.get(deviceId);
+    if (!entry || entry.device === null || this.work.isStopped) return false;
+    const deep: DeepReconcileAsk = { reason: 'operator', actor };
+    this.ask(entry, { full: true, personaIds: new Set(), reason: 'deep', urgent: true, deep }, Date.now());
+    return true;
   }
 
   /** No round running and none due (tests). */
@@ -195,7 +246,9 @@ export class SyncTrigger implements OnModuleInit {
       reason: ask.reason,
       urgent: false,
       since: now,
+      deep: null,
     });
+    if (ask.deep) pending.deep = mergeDeep(pending.deep, ask.deep);
     if (ask.full && !pending.full) {
       pending.full = true;
       pending.reason = ask.reason;
@@ -252,6 +305,16 @@ export class SyncTrigger implements OnModuleInit {
 
     const started = this.work.run(async () => {
       try {
+        if (pending.deep) {
+          const deep = await this.deep.run(device, pending.deep);
+          if (deep.kind === 'retry') {
+            // The same again after the pause — the deep reconcile first.
+            this.follow(entry, pending, deep);
+            return;
+          }
+          // Done or given up: the full round goes on either way.
+          pending.deep = null;
+        }
         const outcome = await this.runner.run(device, request);
         if (entry.failing) this.logger.log('Device sync recovered');
         entry.failing = false;
@@ -302,6 +365,7 @@ export class SyncTrigger implements OnModuleInit {
       reason: ran.reason,
       urgent: outcome.kind === 'more',
       since: now,
+      deep: ran.deep,
     };
     const later = entry.pending;
     entry.pending = next;
@@ -332,6 +396,7 @@ export class SyncTrigger implements OnModuleInit {
     }
     for (const id of from.hot) if (into.hot.size < this.settings.targetedLimit) into.hot.add(id);
     into.urgent ||= from.urgent;
+    if (from.deep) into.deep = mergeDeep(into.deep, from.deep);
   }
 
   /**
@@ -340,13 +405,15 @@ export class SyncTrigger implements OnModuleInit {
    * it can be synced counts as a connection.
    */
   private drop(entry: Entry): void {
+    // A night run the device missed goes when it is back.
+    if (entry.pending?.deep?.reason === 'nightly') entry.deepDueAt = 0;
     entry.device = null;
     entry.pending = null;
     entry.connectedFor = undefined;
     this.cancelTimer(entry);
   }
 
-  private entryOf(deviceId: string): Entry {
+  private entryOf(deviceId: string, now: number): Entry {
     let entry = this.entries.get(deviceId);
     if (!entry) {
       entry = {
@@ -358,6 +425,7 @@ export class SyncTrigger implements OnModuleInit {
         lastFullAt: 0,
         failing: false,
         retryAt: 0,
+        deepDueAt: nextDeepAt(deviceId, now, this.settings),
       };
       this.entries.set(deviceId, entry);
     }
@@ -370,4 +438,46 @@ export class SyncTrigger implements OnModuleInit {
     entry.timer.fire();
     entry.timer = null;
   }
+}
+
+const NIGHTLY: DeepReconcileAsk = { reason: 'nightly', actor: null };
+const ON_COUNTS: DeepReconcileAsk = { reason: 'counts', actor: null };
+
+/**
+ * Two asks for one run: an unconditional one wins over «if the counters
+ * differ», and the operator's keeps its actor — the journal says who asked.
+ */
+function mergeDeep(current: DeepReconcileAsk | null, next: DeepReconcileAsk): DeepReconcileAsk {
+  if (current === null) return next;
+  const rank = { counts: 0, nightly: 1, operator: 2 } as const;
+  return rank[next.reason] > rank[current.reason] ? next : current;
+}
+
+/**
+ * The first night slot of the device after `after`: `deepHour` local time
+ * plus the device's own shift. Local time — «ночью» is the site's night; the
+ * day is stepped by the calendar, not by 24 h, so a DST change does not move it.
+ */
+export function nextDeepAt(
+  deviceId: string,
+  after: number,
+  settings: Pick<SyncTriggerSettings, 'deepHour' | 'deepSpreadMs'>,
+): number {
+  const shift = settings.deepSpreadMs > 0 ? deviceShift(deviceId) % settings.deepSpreadMs : 0;
+  const day = new Date(after);
+  for (;;) {
+    const slot = new Date(day.getFullYear(), day.getMonth(), day.getDate(), settings.deepHour).getTime() + shift;
+    if (slot > after) return slot;
+    day.setDate(day.getDate() + 1);
+  }
+}
+
+/** A stable number of the device id (FNV-1a): the same shift after every restart. */
+function deviceShift(deviceId: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < deviceId.length; i += 1) {
+    hash ^= deviceId.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
 }

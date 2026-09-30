@@ -504,6 +504,60 @@ export class DeviceSyncRepository {
   }
 
   /**
+   * Every person the system has a row for on the device, with the number it
+   * is on the terminal by — for the deep reconcile (step 117). `written` — the
+   * user part got through (`applied_user_hash`): the system believes the
+   * person is on the terminal. A row whose first write failed is not, but its
+   * number is still ours: the person may be there after all (a write whose
+   * answer was lost), and the regular round owns it.
+   */
+  async findAppliedPersonas(
+    db: PrismaLike,
+    deviceId: string,
+  ): Promise<Array<{ personaId: string; terminalNo: number; written: boolean }>> {
+    const rows = await db.devicePersona.findMany({
+      where: { deviceId },
+      select: { personaId: true, appliedUserHash: true },
+    });
+    const terminalNos = await this.personas.findTerminalNosByIdsIncludingDeleted(
+      db,
+      rows.map((row) => row.personaId),
+    );
+    // A physically deleted person takes the row with it (CASCADE): every row has a number.
+    return rows.map((row) => ({
+      personaId: row.personaId,
+      terminalNo: terminalNos.get(row.personaId)!,
+      written: row.appliedUserHash !== null,
+    }));
+  }
+
+  /**
+   * The deep reconcile found these people missing from the terminal (step
+   * 117): their rows go, and the next reconcile sees them as `add` — or as
+   * nothing, if they are not desired either. Only rows still written: a row
+   * that got an error meanwhile is the round's.
+   */
+  async forgetMissingPersonas(db: PrismaLike, deviceId: string, personaIds: readonly string[]): Promise<number> {
+    if (personaIds.length === 0) return 0;
+    const { count } = await db.devicePersona.deleteMany({
+      where: { deviceId, personaId: { in: [...personaIds] }, appliedUserHash: { not: null } },
+    });
+    return count;
+  }
+
+  /**
+   * The next round writes every active template of the device again (step
+   * 117): people vanished from the terminal, and whatever took them (a reset,
+   * another program) may have taken the templates too — the terminal cannot
+   * be asked cheaply, and without its template a person written back would
+   * have `RightPlan` to nothing. Retiring rows are left alone: resetting them
+   * would read as «never written» and they would never be switched off.
+   */
+  async forgetWrittenTemplates(db: PrismaLike, deviceId: string): Promise<void> {
+    await db.deviceTemplate.updateMany({ where: { deviceId, state: 'active' }, data: { appliedHash: null } });
+  }
+
+  /**
    * The terminal was wiped (adoption, step 116): nothing of what was written
    * is there any more, every number is free. Without this a replaced
    * terminal would be taken for the old one — «already written», nothing sent.

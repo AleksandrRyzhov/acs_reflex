@@ -32,6 +32,7 @@ import { DeviceConnectionService } from './connection/device-connection.service'
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceClocks } from './runtime/device-clocks';
+import { DeepReconcileService } from './sync/deep-reconcile.service';
 
 @Controller('devices')
 export class DevicesController {
@@ -41,6 +42,7 @@ export class DevicesController {
     private readonly connections: DeviceConnections,
     private readonly clocks: DeviceClocks,
     private readonly adoption: DeviceAdoptionService,
+    private readonly deepReconciliation: DeepReconcileService,
   ) {}
 
   @Get()
@@ -218,6 +220,23 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
     return this.adoption.adopt(id, dto, request.user);
+  }
+
+  /**
+   * Deep reconcile now (step 117): the terminal's people listed and compared
+   * with what the system wrote, strangers deleted. `devices.manage`: it
+   * deletes people from the terminal. 202 — queued, it runs in the device's
+   * sync slot.
+   */
+  @Post(':id/deep-reconcile')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  deepReconcile(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.deepReconciliation.request(id, request.user);
   }
 
   /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */
