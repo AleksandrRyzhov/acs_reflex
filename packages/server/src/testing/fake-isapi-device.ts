@@ -16,8 +16,8 @@
  * State: the clock (`System/time` read and write, step 97), the event log
  * (`AcsEvent` search, step 100) with its stream (step 101) and `AcsCfg` with
  * the pictures it sends after events (step 102), people, week plans and templates
- * (`accessRights`, step 110 — fake-isapi-access-rights.ts), and their cards (step 113).
- * No faces yet: the steps that need them register their own routes with `route()`.
+ * (`accessRights`, step 110 — fake-isapi-access-rights.ts), their cards (step 113)
+ * and faces (step 114). Other steps register their own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
  * in `afterAll` — `stop()` also cuts open streams, an unclosed streaming

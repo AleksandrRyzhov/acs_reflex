@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import { buildJpeg } from '../../../testing/test-images';
+import { TERMINAL_FACE_DERIVER, type TerminalFaceDeriver } from '../faces/terminal-face-deriver';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
@@ -26,6 +31,14 @@ describe('Синхронизация на терминал (e2e)', () => {
   let departmentId: string;
   let scheduleId: string;
   let counter = 0;
+  let photoDir: string;
+  const copyingDeriver: TerminalFaceDeriver = {
+    available: true,
+    derive: async (input, output) => {
+      await copyFile(input, output);
+      return 'ok';
+    },
+  };
 
   const connectionSettings: DeviceConnectionSettings = {
     backoffInitialMs: 0,
@@ -38,8 +51,16 @@ describe('Синхронизация на терминал (e2e)', () => {
     fake = startFakeIsapiDevice({ identity: { serialNumber: 'DS-SYNC-0112' } });
     // Poll only: the stream is not what this file is about.
     fake.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
+    photoDir = await mkdtemp(join(tmpdir(), 'reflex-sync-photos-'));
     e2e = await createE2eApp('sync-executor', {
-      override: (builder) => builder.overrideProvider(DEVICE_CONNECTION_SETTINGS).useValue(connectionSettings),
+      config: { photoStorageDir: photoDir },
+      override: (builder) =>
+        builder
+          .overrideProvider(DEVICE_CONNECTION_SETTINGS)
+          .useValue(connectionSettings)
+          // No vips on the machine needed: the «derived» face is the uploaded JPEG itself.
+          .overrideProvider(TERMINAL_FACE_DERIVER)
+          .useValue(copyingDeriver),
     });
     operator = await e2e.operator([
       'devices.manage',
@@ -80,6 +101,7 @@ describe('Синхронизация на терминал (e2e)', () => {
   afterAll(async () => {
     await e2e?.close();
     await fake?.stop();
+    if (photoDir) await rm(photoDir, { recursive: true, force: true });
   });
 
   async function tick(): Promise<void> {
@@ -198,6 +220,41 @@ describe('Синхронизация на терминал (e2e)', () => {
     expect((await operator.delete(`/personas/${b.id}/cards/${card!.id}`)).status).toBe(204);
     await settled();
     expect(fake.accessRights.cardHolder('0012345678')).toBeUndefined();
+  });
+
+  it('фото: загрузили — лицо на терминале; заменили — новое; «не лицо» — ошибка у сотрудника, он на терминале; удалили фото — лицо снято', async () => {
+    const group = await createGroup();
+    const persona = await createPersona(group, 'Лицов');
+    await settled();
+    const employeeNo = String(persona.terminalNo);
+    const upload = (jpeg: Uint8Array) =>
+      operator.raw(`/personas/${persona.id}/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: jpeg });
+    const row = () => e2e.prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId: persona.id } } });
+
+    const first = buildJpeg(480, 640, { seed: 1 });
+    expect((await upload(first)).status).toBe(200);
+    await settled();
+    expect(fake.accessRights.faceOf(employeeNo)).toEqual(first);
+    expect(await row()).toMatchObject({ appliedFaceKey: expect.stringMatching(/^[0-9a-f]{64}:\d+$/), errorClass: null });
+
+    const second = buildJpeg(480, 640, { seed: 2 });
+    expect((await upload(second)).status).toBe(200);
+    await settled();
+    expect(fake.accessRights.faceOf(employeeNo)).toEqual(second);
+
+    // Recon В10: a picture without a face is SubpicAnalysisModelingError — class a at the person.
+    const noFace = buildJpeg(480, 640, { seed: 3 });
+    fake.accessRights.markNotAFace(noFace);
+    expect((await upload(noFace)).status).toBe(200);
+    await settled();
+    expect(onTerminal(persona.terminalNo)).toBeDefined();
+    expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
+    expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: 'data', errorCode: 'device.rejected' });
+
+    expect((await operator.delete(`/personas/${persona.id}/photo`)).status).toBe(204);
+    await settled();
+    expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
+    expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: null });
   });
 
   it('отзыв доступа доходит до терминала за ≤ 5 с даже во время заливки', async () => {

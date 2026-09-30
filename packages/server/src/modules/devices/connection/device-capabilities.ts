@@ -120,8 +120,9 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     // The list of `UserInfoDetail/Delete` — what the driver deletes with — not
     // `UserInfo.UserInfoDelCond` (30): that one belongs to `UserInfo/Delete`.
     userDeleteBatchSize: positiveInt(at(sources.userDelete, 'UserInfoDetail', 'EmployeeNoList', 'maxSize')),
-    // Not reported by F-KD-3323PMC (recon В10: the limit was found by trial);
-    // the face step (114) decides what to do without it.
+    // Not reported by F-KD-3323PMC (recon В10: the limit was found by trial).
+    // Without it the face profile's own budget holds (TERMINAL_FACE_PROFILE,
+    // step 114); a reported limit could only lower it.
     faceMaxBytes: null,
     eventPageSize: positiveInt(at(sources.acsEvent, 'AcsEvent', 'AcsEventCond', 'maxResults', '@max')),
     // beginSerialNo works only with endSerialNo (ADR-0011, п. 7): both must be there.

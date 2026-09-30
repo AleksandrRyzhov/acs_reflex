@@ -24,10 +24,18 @@
  *   them too. `CardInfo/Search` by `EmployeeNoList` or `CardNoList`. A card
  *   for somebody not on the terminal is `badJsonContent` too — the fake's
  *   guess, not checked in recon (the sync never sends one).
- *
- * Faces are not here: deleting a person deletes only the person and the cards
- * until step 114 gives the fake faces.
+ * - faces (step 114, recon В10): the libraries of the sample (`FDID` 1 — visible
+ *   light, 2 — infrared), a library made by `POST FDLib`; `FDSetUp` is the
+ *   multipart of `FaceDataRecord` + `img`, it adds or replaces the face of an
+ *   FPID; the same picture on another FPID is `alreadyExistThisFace` (the
+ *   terminal compares faces, the fake bytes); a picture marked `notAFace` is
+ *   `SubpicAnalysisModelingError`; one over `FAKE_FACE_CUT_OFF_BYTES` is cut
+ *   off without an answer. `FDSearch/Delete` by FPID; deleting a person takes
+ *   the face too. A face for somebody not on the terminal, deleting by FPID and
+ *   making a library are the fake's guesses after the ISAPI reference — recon
+ *   did none of them (the sync never sends the first).
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -58,6 +66,12 @@ const DELETE_LIST_MAX = 1500;
 /** cards/capabilities.json: `cardNo` 1…20, search and delete lists of 30. */
 const CARD_NO = /^[A-Za-z0-9]{1,20}$/;
 const CARD_LIST_MAX = 30;
+/**
+ * Recon В10: 29 KB was taken, 381 KB cut off without an answer; where between
+ * the terminal draws the line was not measured — this is the fake's guess,
+ * above the sync's own budget of 100 KB.
+ */
+export const FAKE_FACE_CUT_OFF_BYTES = 200 * 1024;
 
 /** `UserInfo/Search` pages are at most this long (users/capabilities.json). */
 export const FAKE_USER_SEARCH_PAGE_LIMIT = 30;
@@ -65,6 +79,8 @@ export const FAKE_USER_SEARCH_PAGE_LIMIT = 30;
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export type FakeWeekPlanSegment = { week: string; id: number; beginTime: string; endTime: string };
+
+export type FakeFaceLibrary = { FDID: string; faceLibType: string; name: string };
 
 export type FakePlanTemplate = { enable: boolean; templateName: string; weekPlanNo: number; holidayGroupNo: string };
 
@@ -86,7 +102,7 @@ export type FakeRouteRegistrar = {
   routePattern(method: string, pattern: RegExp, handler: (request: FakeAccessRequest) => Response): void;
 };
 
-export type FakeAccessRequest = { url: URL; text(): string };
+export type FakeAccessRequest = { url: URL; body: Uint8Array; text(): string };
 
 /** JSON resources come as `application/xml` from the terminal (ADR-0011, п. 2). */
 function json(body: string, status = 200): Response {
@@ -112,6 +128,12 @@ export class FakeAccessRights {
   private readonly people = new Map<string, FakeTerminalUser>();
   /** Card number → employeeNo, in the order written. */
   private readonly cardHolders = new Map<string, string>();
+  /** Face libraries, as `GET FDLib` lists them (faces/fdlib.json). */
+  private faceLibraries = (JSON.parse(sample('faces/fdlib.json')) as { FDLib: FakeFaceLibrary[] }).FDLib;
+  /** employeeNo (FPID) → its face's JPEG. */
+  private readonly faces = new Map<string, Uint8Array>();
+  /** sha256 of pictures the terminal finds no face in. */
+  private readonly notFaces = new Set<string>();
   private deleteTask: DeleteTask | null = null;
   private deletePolls = 1;
   private failDeletes = 0;
@@ -136,6 +158,30 @@ export class FakeAccessRights {
     routes.route('PUT', '/ISAPI/AccessControl/CardInfo/SetUp', (request) => this.refusing(() => this.setUpCard(request)));
     routes.route('PUT', '/ISAPI/AccessControl/CardInfo/Delete', (request) => this.refusing(() => this.deleteCards(request)));
     routes.route('POST', '/ISAPI/AccessControl/CardInfo/Search', (request) => this.refusing(() => this.searchCards(request)));
+    routes.route('GET', '/ISAPI/Intelligent/FDLib', (request) => this.listFaceLibraries(request));
+    routes.route('POST', '/ISAPI/Intelligent/FDLib', (request) => this.refusing(() => this.createFaceLibrary(request)));
+    routes.route('PUT', '/ISAPI/Intelligent/FDLib/FDSetUp', (request) => this.refusing(() => this.setUpFace(request)));
+    routes.route('PUT', '/ISAPI/Intelligent/FDLib/FDSearch/Delete', (request) => this.refusing(() => this.deleteFace(request)));
+  }
+
+  /** The JPEG of a person's face, `undefined` — none. */
+  faceOf(employeeNo: string): Uint8Array | undefined {
+    return this.faces.get(employeeNo);
+  }
+
+  /** The terminal will find no face in this picture (recon `face-not-a-face`). */
+  markNotAFace(jpeg: Uint8Array): void {
+    this.notFaces.add(sha256(jpeg));
+  }
+
+  /** A terminal with no face library at all — the system has to make one. */
+  removeFaceLibraries(): void {
+    this.faceLibraries = [];
+    this.faces.clear();
+  }
+
+  get faceLibraryList(): readonly FakeFaceLibrary[] {
+    return this.faceLibraries;
   }
 
   /** Card numbers of one person, sorted. */
@@ -366,7 +412,7 @@ export class FakeAccessRights {
       totalMatches: matches.length,
     };
     if (page.length > 0) {
-      search.UserInfo = page.map((person) => ({ ...person, numOfCard: this.cardsOf(person.employeeNo).length, numOfFace: 0 }));
+      search.UserInfo = page.map((person) => ({ ...person, numOfCard: this.cardsOf(person.employeeNo).length, numOfFace: this.faces.has(person.employeeNo) ? 1 : 0 }));
     }
     return json(JSON.stringify({ UserInfoSearch: search }, null, 2));
   }
@@ -453,6 +499,68 @@ export class FakeAccessRights {
     return json(JSON.stringify({ CardInfoSearch: search }, null, 2));
   }
 
+  private listFaceLibraries(request: FakeAccessRequest): Response {
+    if (request.url.searchParams.get('format') !== 'json') return notSupport();
+    const body: Record<string, unknown> = { statusCode: 1, statusString: 'OK', subStatusCode: 'ok' };
+    if (this.faceLibraries.length > 0) body.FDLib = this.faceLibraries;
+    return json(JSON.stringify(body, null, 2));
+  }
+
+  private createFaceLibrary(request: FakeAccessRequest): Response {
+    if (request.url.searchParams.get('format') !== 'json') return notSupport();
+    const body = JSON.parse(request.text()) as Record<string, unknown>;
+    if ((body.faceLibType !== 'blackFD' && body.faceLibType !== 'infraredFD') || typeof body.name !== 'string' || body.name.length > 48) {
+      throw new Refused(badJsonContent);
+    }
+    const fdid = String(Math.max(0, ...this.faceLibraries.map((library) => Number(library.FDID))) + 1);
+    this.faceLibraries.push({ FDID: fdid, faceLibType: body.faceLibType, name: body.name });
+    return json(JSON.stringify({ statusCode: 1, statusString: 'OK', subStatusCode: 'ok', FDID: fdid }, null, 2));
+  }
+
+  private setUpFace(request: FakeAccessRequest): Response {
+    if (request.url.searchParams.get('format') !== 'json') return notSupport();
+    if (request.body.length > FAKE_FACE_CUT_OFF_BYTES) return cutOff();
+    const parts = parseMultipart(request.body);
+    const recordPart = parts?.find((part) => part.name === 'FaceDataRecord');
+    const image = parts?.find((part) => part.name === 'img')?.body;
+    if (recordPart === undefined || image === undefined) throw new Refused(badJsonContent);
+    const record = JSON.parse(new TextDecoder().decode(recordPart.body)) as Record<string, unknown>;
+    const library = this.faceLibraries.find((item) => item.FDID === record.FDID);
+    const fpid = record.FPID;
+    if (
+      library === undefined ||
+      library.faceLibType !== 'blackFD' ||
+      record.faceLibType !== 'blackFD' ||
+      typeof fpid !== 'string' ||
+      !EMPLOYEE_NO.test(fpid) ||
+      !this.people.has(fpid)
+    ) {
+      throw new Refused(badJsonContent);
+    }
+    const notAFace = () => json(sample('write/with-existing-people-face-not-a-face.json'), 400);
+    if (image[0] !== 0xff || image[1] !== 0xd8 || image[2] !== 0xff || this.notFaces.has(sha256(image))) throw new Refused(notAFace);
+    for (const [holder, face] of this.faces) {
+      if (holder !== fpid && Buffer.from(face).equals(Buffer.from(image))) {
+        throw new Refused(() => json(sample('write/with-existing-people-face-a-small.json'), 400));
+      }
+    }
+    this.faces.set(fpid, image);
+    return ok();
+  }
+
+  private deleteFace(request: FakeAccessRequest): Response {
+    const { searchParams } = request.url;
+    if (searchParams.get('format') !== 'json') return notSupport();
+    const library = this.faceLibraries.find((item) => item.FDID === searchParams.get('FDID'));
+    if (library === undefined || library.faceLibType !== searchParams.get('faceLibType')) throw new Refused(badJsonContent);
+    const body = JSON.parse(request.text()) as { FPID?: unknown };
+    if (!Array.isArray(body.FPID) || body.FPID.length === 0) throw new Refused(badJsonContent);
+    const fpids = (body.FPID as Array<{ value?: unknown }>).map((item) => item?.value);
+    if (!fpids.every((fpid) => typeof fpid === 'string' && EMPLOYEE_NO.test(fpid))) throw new Refused(badJsonContent);
+    for (const fpid of fpids as string[]) this.faces.delete(fpid);
+    return ok();
+  }
+
   private dropCards(employeeNo: string): void {
     for (const [cardNo, holder] of this.cardHolders) if (holder === employeeNo) this.cardHolders.delete(cardNo);
   }
@@ -466,19 +574,72 @@ export class FakeAccessRights {
     }
     if (task.outcome === 'success' && !task.applied) {
       task.applied = true;
-      // Cards go with their person (ISAPI 7.11.2.6).
+      // Cards and faces go with their person (ISAPI 7.11.2.6).
       if (task.employeeNos === 'all') {
         this.people.clear();
         this.cardHolders.clear();
+        this.faces.clear();
       } else {
         for (const employeeNo of task.employeeNos) {
           this.people.delete(employeeNo);
           this.dropCards(employeeNo);
+          this.faces.delete(employeeNo);
         }
       }
     }
     if (task.outcome === 'failed') return json(JSON.stringify({ UserInfoDetailDeleteProcess: { status: 'failed' } }, null, 2));
     return json(sample('write/delete-b-deleteProcess-last.json'));
+  }
+}
+
+/** The terminal's answer to FDLib without `?format=json` — the recon sample itself (faces/fdlib.alt.xml). */
+function notSupport(): Response {
+  return new Response(sample('faces/fdlib.alt.xml'), { status: 404, headers: { 'Content-Type': 'application/xml' } });
+}
+
+/**
+ * The connection reset without an answer, as the terminal does to an
+ * oversized face (recon В10) — the same trick as the device's `drop` fault
+ * (a body stream failing before its first byte).
+ */
+function cutOff(): Response {
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error();
+      },
+    }),
+  );
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+type MultipartPart = { name: string | undefined; body: Uint8Array };
+
+/**
+ * `multipart/form-data` of `FDSetUp`, by bytes: the picture is binary. The
+ * boundary is the first line — what the terminal reads it by is its own
+ * business; the fake needs no header for it. `null` — not multipart.
+ */
+function parseMultipart(body: Uint8Array): MultipartPart[] | null {
+  const text = Buffer.from(body);
+  const firstLineEnd = text.indexOf('\r\n');
+  if (firstLineEnd < 3 || text[0] !== 0x2d || text[1] !== 0x2d) return null;
+  const delimiter = Buffer.concat([Buffer.from('\r\n'), text.subarray(0, firstLineEnd)]);
+  const parts: MultipartPart[] = [];
+  let at = firstLineEnd + 2;
+  for (;;) {
+    const headersEnd = text.indexOf('\r\n\r\n', at);
+    if (headersEnd === -1) return null;
+    const headers = text.subarray(at, headersEnd).toString('latin1');
+    const end = text.indexOf(delimiter, headersEnd + 4);
+    if (end === -1) return null;
+    parts.push({ name: /name="([^"]*)"/i.exec(headers)?.[1], body: new Uint8Array(text.subarray(headersEnd + 4, end)) });
+    at = end + delimiter.length;
+    if (text[at] === 0x2d && text[at + 1] === 0x2d) return parts;
+    at += 2;
   }
 }
 

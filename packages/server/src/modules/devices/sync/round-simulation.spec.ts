@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { InMemoryDriver } from '../driver/in-memory-driver';
+import { faceDigest, InMemoryDriver } from '../driver/in-memory-driver';
 import { IsapiError } from '../isapi/isapi-errors';
 import { buildCardInfo } from '../payload/card-face';
 import type { DriverLimits } from '../driver/driver-limits';
@@ -17,9 +17,8 @@ import { planRound, type RoundBudget, type RoundPlan } from './round-planner';
  * and runs them with a small executor of its own (the real one is step 112) —
  * with random changes and random failed writes in between. After every call
  * to the driver it checks what must hold on the terminal at ALL times, not
- * only at the end. Cards are the driver's (step 113); faces have no driver
- * methods yet (114): the executor keeps them itself, unique per terminal as
- * the terminal keeps them.
+ * only at the end. Cards (step 113) and faces (step 114) are the driver's,
+ * unique per terminal as the terminal keeps them.
  */
 
 const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
@@ -43,7 +42,10 @@ function prng(seed: number): () => number {
   };
 }
 
-class Conflict extends Error {}
+/** The JPEG of a photo of the model: one photo, one face — the in-memory terminal compares the bytes. */
+function faceJpeg(photo: string): Uint8Array {
+  return Uint8Array.from([0xff, 0xd8, 0xff, ...new TextEncoder().encode(photo)]);
+}
 class InjectedFailure extends Error {}
 
 class Simulation {
@@ -52,8 +54,6 @@ class Simulation {
   readonly rows = new Map<number, TemplateRow>();
   readonly applied = new Map<string, AppliedPersona>();
   readonly driver = new InMemoryDriver(LIMITS);
-  /** Faces on the terminal: photo → employeeNo (cards are `driver.cards`). */
-  readonly terminalFaces = new Map<string, string>();
   conflicts = 0;
   /** Rounds run, and who waits until which round after a conflict — the backoff of step 112. */
   round = 0;
@@ -159,9 +159,7 @@ class Simulation {
     const mustGo = plan.deletes.map((item) => String(item.terminalNo));
 
     // 1. Deletions — never failed here: the invariant under test is that they are never deferred.
-    // The terminal takes cards and faces away with the person (ISAPI 7.11.2.6) —
-    // in the same call; the driver drops the cards itself.
-    for (const employeeNo of mustGo) this.dropFaces(employeeNo);
+    // The terminal takes cards and faces away with the person (ISAPI 7.11.2.6) — in the same call.
     await this.driver.deleteUsers(mustGo);
     for (const item of plan.deletes) this.applied.delete(item.personaId);
     for (const employeeNo of mustGo) expect(this.driver.users.has(employeeNo)).toBe(false);
@@ -174,7 +172,7 @@ class Simulation {
         this.applied.set(trim.personaId, { ...this.applied.get(trim.personaId)!, cardsHash: null });
       }
       if (trim.face) {
-        this.dropFaces(String(trim.terminalNo));
+        await this.driver.deleteFace(String(trim.terminalNo));
         this.applied.set(trim.personaId, { ...this.applied.get(trim.personaId)!, faceKey: null });
       }
       expect(applied).toBeDefined();
@@ -225,17 +223,17 @@ class Simulation {
       }
     }
 
-    // 6. Faces.
+    // 6. Faces, as step 114's executor: the old one was taken off in phase 2;
+    // the same face on someone else — a conflict (class b, alreadyExistThisFace).
     for (const part of plan.faces) {
       const employeeNo = String(part.desired.terminalNo);
       if (!this.driver.users.has(employeeNo) || this.fails()) continue;
-      this.dropFaces(employeeNo);
       try {
-        this.put(this.terminalFaces, part.desired.faceKey!, employeeNo);
+        await this.driver.setUpFace(employeeNo, faceJpeg(part.desired.faceKey!));
         this.applied.set(part.personaId, { ...this.applied.get(part.personaId)!, faceKey: part.desired.faceKey });
       } catch (error) {
-        if (!(error instanceof Conflict)) throw error;
-        this.applied.set(part.personaId, { ...this.applied.get(part.personaId)!, faceKey: null });
+        if (!(error instanceof IsapiError) || error.errorClass !== 'conflict') throw error;
+        this.conflicts += 1;
         this.backoffUntil.set(part.personaId, this.round + 3);
       }
     }
@@ -258,19 +256,6 @@ class Simulation {
     return this.random() < this.failRate;
   }
 
-  private put(map: Map<string, string>, key: string, employeeNo: string): void {
-    const holder = map.get(key);
-    if (holder !== undefined && holder !== employeeNo) {
-      this.conflicts += 1;
-      throw new Conflict('held by another person');
-    }
-    map.set(key, employeeNo);
-  }
-
-  private dropFaces(employeeNo: string): void {
-    for (const [key, holder] of this.terminalFaces) if (holder === employeeNo) this.terminalFaces.delete(key);
-  }
-
   // --- invariants ---------------------------------------------------------
 
   /** What holds on the terminal after every single call. */
@@ -282,10 +267,8 @@ class Simulation {
         throw new Error(`person ${employeeNo} is on template ${templateNo}, which the terminal does not hold`);
       }
     }
-    for (const map of [this.driver.cards, this.terminalFaces]) {
-      for (const holder of map.values()) {
-        if (!this.driver.users.has(holder)) throw new Error(`a card or face of ${holder}, who is not on the terminal`);
-      }
+    for (const holder of [...this.driver.cards.values(), ...this.driver.faces.keys()]) {
+      if (!this.driver.users.has(holder)) throw new Error(`a card or face of ${holder}, who is not on the terminal`);
     }
   }
 
@@ -303,8 +286,7 @@ class Simulation {
       expect(Number(onTerminal.userInfo.RightPlan[0]!.planTemplateNo)).toBe(this.groups.get(person.group)!.templateNo);
       const cards = this.driver.cardsOf(employeeNo);
       expect(cards).toEqual([...person.cards].sort());
-      const faces = [...this.terminalFaces].filter(([, holder]) => holder === employeeNo).map(([face]) => face);
-      expect(faces).toEqual(person.face === null ? [] : [person.face]);
+      expect(this.driver.faces.get(employeeNo)).toBe(person.face === null ? undefined : faceDigest(faceJpeg(person.face)));
     }
   }
 
@@ -318,7 +300,7 @@ class Simulation {
         plan.deferred === 0;
       if (idle && this.reconcilePersonas().length === 0) return round;
     }
-    throw new Error(`did not converge: ${JSON.stringify({ p: this.reconcilePersonas(), t: this.reconcileTemplates(), cards: [...this.driver.cards], faces: [...this.terminalFaces] })}`);
+    throw new Error(`did not converge: ${JSON.stringify({ p: this.reconcilePersonas(), t: this.reconcileTemplates(), cards: [...this.driver.cards], faces: [...this.driver.faces] })}`);
   }
 }
 
@@ -399,7 +381,7 @@ describe('Раунды на терминале в памяти', () => {
     // Every write of the next rounds may fail; checkTerminal runs after each call.
     const flaky = new Simulation(prng(55), 0.5);
     Object.assign(flaky, { persons: sim.persons, groups: sim.groups, rows: sim.rows, applied: sim.applied });
-    Object.assign(flaky, { driver: sim.driver, terminalFaces: sim.terminalFaces });
+    Object.assign(flaky, { driver: sim.driver });
     sim.driver.afterCall = () => flaky.checkTerminal();
     for (let round = 0; round < 20; round++) await flaky.runRound([], { maxOperations: 1000, faceUploadCost: 3 });
     await sim.runUntilConverged({ maxOperations: 1000, faceUploadCost: 3 });
@@ -464,7 +446,7 @@ describe('Раунды на терминале в памяти', () => {
       // Writes stop failing — everything must come to the desired state.
       const settled = new Simulation(prng(seed), 0);
       Object.assign(settled, { persons: sim.persons, groups: sim.groups, rows: sim.rows, applied: sim.applied });
-      Object.assign(settled, { driver: sim.driver, terminalFaces: sim.terminalFaces });
+      Object.assign(settled, { driver: sim.driver });
       sim.driver.afterCall = () => settled.checkTerminal();
       await settled.runUntilConverged(budget);
       settled.expectConverged();

@@ -265,6 +265,18 @@ export const ERROR_CATALOG = {
     template:
       'На устройстве «{name}» кончились номера шаблонов прав — сотрудники групп {accessGroups} не получат доступ через этот терминал',
   },
+  // Шаг 114: лицо сотрудника не ушло на терминал — ошибка у сотрудника на этом
+  // устройстве (статус синхронизации, шаг 118); остальные его данные на терминале.
+  // {maxKb} — сколько терминал примет. Без vips отправляется только JPEG-оригинал.
+  'device.faceNeedsVips': {
+    status: ErrorStatus.unprocessable,
+    template:
+      'Фото не отправлено на устройство «{name}»: на сервере не установлен vips, а без него терминал примет только фото в JPEG до {maxKb} КБ',
+  },
+  'device.faceNotPrepared': {
+    status: ErrorStatus.unprocessable,
+    template: 'Фото не удалось подготовить для устройства «{name}» (до {maxKb} КБ) — загрузите другое фото',
+  },
   // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
   'device.clockTrustForced': {
     status: ErrorStatus.conflict,

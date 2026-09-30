@@ -8,13 +8,16 @@ import type { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import type { DriverCallOptions } from '../driver/access-device-driver';
 import type { DriverLimits } from '../driver/driver-limits';
-import { InMemoryDriver } from '../driver/in-memory-driver';
+import { faceDigest, InMemoryDriver } from '../driver/in-memory-driver';
+import { TerminalFaceUnavailable, type TerminalFaces } from '../faces/terminal-faces';
 import { IsapiError, type IsapiErrorClass } from '../isapi/isapi-errors';
 import type { TerminalCardInfo } from '../payload/card-face';
 import type { TerminalUser } from '../payload/user-info';
 import type { TerminalWeekPlan } from '../payload/week-plan';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
+import type { TerminalPhoto } from '../../personas/personas.repository';
+import { FACE_PROFILE_VERSION } from '../payload/payload-versions';
 import { DeviceSyncRepository, type AppliedChange } from './device-sync.repository';
 import { DeviceTemplateAllocator } from './device-template-allocator';
 import { DeviceSyncExecutor } from './sync-executor';
@@ -72,12 +75,40 @@ class FaultyDriver extends InMemoryDriver {
     if (this.refuseDelete) throw this.refuseDelete;
     return super.deleteUsers(employeeNos);
   }
+
+  /** employeeNo → the refusal of its face. */
+  readonly refuseFace = new Map<string, IsapiError>();
+
+  override async setUpFace(employeeNo: string, jpeg: Uint8Array, options?: DriverCallOptions): Promise<void> {
+    const refusal = this.refuseFace.get(employeeNo);
+    if (refusal) throw refusal;
+    return super.setUpFace(employeeNo, jpeg, options);
+  }
+}
+
+/** A «JPEG» per photo: the signature, then the photo's sha — one photo, one face. */
+function jpegOfPhoto(sha256: string): Uint8Array {
+  return Uint8Array.from([0xff, 0xd8, 0xff, ...Buffer.from(sha256, 'hex')]);
+}
+
+/** TerminalFaces without files and vips: the face of a photo is `jpegOfPhoto`, or the refusal set for it. */
+class StubFaces {
+  readonly refuse = new Map<string, TerminalFaceUnavailable>();
+  calls = 0;
+
+  async jpegOf(photo: TerminalPhoto): Promise<Uint8Array> {
+    this.calls += 1;
+    const refusal = this.refuse.get(photo.sha256);
+    if (refusal) throw refusal;
+    return jpegOfPhoto(photo.sha256);
+  }
 }
 
 describe('Исполнитель синхронизации', () => {
   let database: IsolatedPrisma;
   let prisma: PrismaClient;
   let driver: FaultyDriver;
+  let faces: StubFaces;
   let executor: DeviceSyncExecutor;
   let lanes: DeviceLanes;
   let batches: number[];
@@ -118,6 +149,7 @@ describe('Исполнитель синхронизации', () => {
     await lanes?.shutdown(1_000);
     lanes = new DeviceLanes(15_000);
     driver = new FaultyDriver(LIMITS);
+    faces = new StubFaces();
     batches = [];
 
     const devices = new DevicesRepository();
@@ -140,17 +172,20 @@ describe('Исполнитель синхронизации', () => {
       new DeviceSemaphores(),
       { onlineSince: () => 1 } as unknown as DeviceConnections,
       { publish: () => undefined } as unknown as TransientEventsPublisher,
+      faces as unknown as TerminalFaces,
       () => driver,
       settings,
     );
   });
 
-  async function createDevice(): Promise<RuntimeDevice> {
+  /** @param faceLibrary `false` — the terminal reported no face library (`max_faces` NULL). */
+  async function createDevice(faceLibrary = true): Promise<RuntimeDevice> {
     const device = await prisma.device.create({ data: { name: 'Проходная' } });
     await prisma.deviceCapabilities.create({
       data: {
         deviceId: device.id,
         firmwareVersion: 'V4.48.40',
+        maxFaces: faceLibrary ? 1500 : null,
         templateNoFirst: 3,
         templateNoLast: 128,
         employeeNoMaxLength: 32,
@@ -549,6 +584,183 @@ describe('Исполнитель синхронизации', () => {
       expect(driver.calls.some((call) => call.startsWith(`setUpCard ${newcomer.terminalNo}`))).toBe(false);
       expect(driver.cardsOf(String(renamed.terminalNo))).toEqual(['0000000022']);
       expect(await rowOf(device.id, renamed.id)).toMatchObject({ appliedCardsHash: expect.any(String), errorClass: 'data' });
+    });
+  });
+
+  describe('лица (шаг 114)', () => {
+    let photo = 0;
+    /** A new photo for the person: a sha nobody has had yet, unless `sha` is given. */
+    async function setPhoto(personaId: string, sha = (++photo).toString(16).padStart(64, '0')): Promise<string> {
+      const data = { sha256: sha, mimeType: 'image/jpeg', sizeBytes: 20_000, width: 480, height: 640, hasPreview: false };
+      await prisma.personaPhoto.upsert({ where: { personaId }, create: { personaId, ...data }, update: data });
+      return sha;
+    }
+    const removePhoto = (personaId: string) => prisma.personaPhoto.delete({ where: { personaId } });
+    const faceOf = (terminalNo: number) => driver.faces.get(String(terminalNo));
+    const rowOf = (deviceId: string, personaId: string) =>
+      prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId } } });
+
+    it('фото → лицо на терминале после UserInfo; в применённом — ключ фото и профиля; следующий раунд ничего не шлёт', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const sha = await setPhoto(persona.id);
+
+      await converge(device);
+
+      expect(faceOf(persona.terminalNo)).toBe(faceDigest(jpegOfPhoto(sha)));
+      expect(driver.calls.indexOf(`setUpUser ${persona.terminalNo}`)).toBeLessThan(driver.calls.indexOf(`setUpFace ${persona.terminalNo}`));
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: `${sha}:${FACE_PROFILE_VERSION}`, errorClass: null });
+
+      const calls = driver.calls.length;
+      expect(await executor.run(device, ALL)).toEqual({ kind: 'done' });
+      expect(driver.calls.length).toBe(calls);
+    });
+
+    it('сменили фото — старое лицо снято (фаза 2) до записи нового; сняли фото — лицо снято, ключ NULL', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const employeeNo = String(persona.terminalNo);
+      await setPhoto(persona.id);
+      await converge(device);
+
+      const replaced = await setPhoto(persona.id);
+      driver.calls.length = 0;
+      await converge(device);
+      // UserInfo and the cards are not rewritten — only the face changed.
+      expect(driver.calls).toEqual([`deleteFace ${employeeNo}`, `setUpFace ${employeeNo}`]);
+      expect(faceOf(persona.terminalNo)).toBe(faceDigest(jpegOfPhoto(replaced)));
+
+      await removePhoto(persona.id);
+      driver.calls.length = 0;
+      await converge(device);
+      expect(driver.calls).toEqual([`deleteFace ${employeeNo}`]);
+      expect(faceOf(persona.terminalNo)).toBeUndefined();
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: null, errorClass: null });
+    });
+
+    it('одно фото переходит от A к B за один раунд без alreadyExistThisFace, в каком бы порядке ни стояли сотрудники', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const a = await createPersona(group.id, 'Первый');
+      const b = await createPersona(group.id, 'Второй');
+      const sha = await setPhoto(a.id);
+      await converge(device);
+
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        await removePhoto(from.id);
+        await setPhoto(to.id, sha);
+        driver.calls.length = 0;
+
+        const outcome = await executor.run(device, { ...ALL, hot: [to.id, from.id] });
+
+        expect(outcome.kind).not.toBe('retry');
+        expect(faceOf(to.terminalNo)).toBe(faceDigest(jpegOfPhoto(sha)));
+        expect(faceOf(from.terminalNo)).toBeUndefined();
+        expect(driver.calls.indexOf(`deleteFace ${from.terminalNo}`)).toBeLessThan(driver.calls.indexOf(`setUpFace ${to.terminalNo}`));
+        expect((await applied(device.id)).every((row) => row.errorClass === null)).toBe(true);
+        await converge(device);
+      }
+    });
+
+    it('терминал не нашёл лица (класс a): ФИО и карты на терминале, ошибка у сотрудника; тот же вход не повторяется, новое фото — повторяется', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const employeeNo = String(persona.terminalNo);
+      await prisma.personaCard.create({ data: { personaId: persona.id, number: '0000000123', slot: 1 } });
+      await setPhoto(persona.id);
+      driver.refuseFace.set(employeeNo, isapiError('data', 'SubpicAnalysisModelingError'));
+
+      await converge(device);
+
+      expect(driver.users.has(employeeNo)).toBe(true);
+      expect(driver.cardsOf(employeeNo)).toEqual(['0000000123']);
+      expect(faceOf(persona.terminalNo)).toBeUndefined();
+      const row = await rowOf(device.id, persona.id);
+      expect(row).toMatchObject({
+        appliedUserHash: expect.any(String),
+        appliedCardsHash: expect.any(String),
+        appliedFaceKey: null,
+        errorClass: 'data',
+        errorCode: 'device.rejected',
+        retryAt: null,
+      });
+      expect(row.errorText).toContain('SubpicAnalysisModelingError');
+
+      // The same photo would be refused the same way: the person does not take a round.
+      driver.calls.length = 0;
+      expect(await executor.run(device, ALL)).toEqual({ kind: 'done' });
+      expect(driver.calls).toEqual([]);
+
+      driver.refuseFace.clear();
+      const better = await setPhoto(persona.id);
+      await converge(device);
+      expect(faceOf(persona.terminalNo)).toBe(faceDigest(jpegOfPhoto(better)));
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ errorClass: null, errorCode: null });
+    });
+
+    it('терминал не нашёл лица, оператор удалил фото — писать нечего, и ошибка у сотрудника снята', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      await setPhoto(persona.id);
+      driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+      await converge(device);
+      expect((await rowOf(device.id, persona.id)).errorClass).toBe('data');
+
+      await removePhoto(persona.id);
+      driver.calls.length = 0;
+      // A pointed round of the signal clears it as well as a full one.
+      expect(await executor.run(device, { reason: 'signal', scope: { kind: 'personas', personaIds: [persona.id] }, hot: [persona.id] })).toEqual({
+        kind: 'done',
+      });
+
+      expect(driver.calls).toEqual([]);
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: null, errorClass: null, errorCode: null, errorInputHash: null });
+    });
+
+    it('ошибка другого сотрудника точечным раундом не снимается — сверка о нём ничего не знает', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const failing = await createPersona(group.id, 'Отказной');
+      const other = await createPersona(group.id, 'Другой');
+      await setPhoto(failing.id);
+      driver.refuseFace.set(String(failing.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+      await converge(device);
+
+      await executor.run(device, { reason: 'signal', scope: { kind: 'personas', personaIds: [other.id] }, hot: [other.id] });
+
+      expect((await rowOf(device.id, failing.id)).errorClass).toBe('data');
+    });
+
+    it('фото не подготовить без vips — у сотрудника device.faceNeedsVips с лимитом, остальное записано, терминалу ничего не ушло', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const sha = await setPhoto(persona.id);
+      faces.refuse.set(sha, new TerminalFaceUnavailable('needsVips', 100 * 1024));
+
+      await converge(device);
+
+      expect(driver.users.has(String(persona.terminalNo))).toBe(true);
+      expect(driver.calls.some((call) => call.startsWith('setUpFace'))).toBe(false);
+      const row = await rowOf(device.id, persona.id);
+      expect(row).toMatchObject({ appliedUserHash: expect.any(String), appliedFaceKey: null, errorClass: 'data', errorCode: 'device.faceNeedsVips' });
+      expect(row.errorText).toContain('100 КБ');
+    });
+
+    it('устройство без библиотеки лиц — лица не отправляются и не становятся ошибкой, остальное сходится', async () => {
+      const device = await createDevice(false);
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      await setPhoto(persona.id);
+
+      const outcomes = await converge(device);
+
+      expect(outcomes.at(-1)).toEqual({ kind: 'done' });
+      expect(driver.users.has(String(persona.terminalNo))).toBe(true);
+      expect(faces.calls).toBe(0);
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: null, errorClass: null });
+      expect(executor.statusOf(device.id)).toMatchObject({ deferred: 0, errors: [] });
     });
   });
 });

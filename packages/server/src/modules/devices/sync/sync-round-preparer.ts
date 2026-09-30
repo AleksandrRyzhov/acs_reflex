@@ -84,12 +84,37 @@ export class SyncRoundPreparer {
       const templates = await this.sync.reconcileTemplates(tx, deviceId);
       const personaIds = request.scope.kind === 'personas' ? request.scope.personaIds : undefined;
       const personas = await this.sync.reconcilePersonas(tx, deviceId, profile.profile, personaIds);
-      const backoff = waitingPersonas(personas, await this.sync.findPersonaFailures(tx, deviceId), now);
+      const failures = await this.sync.findPersonaFailures(tx, deviceId);
+      const settled = settledFailures(personas, failures, personaIds);
+      if (settled.length > 0) await this.sync.clearPersonaErrors(tx, deviceId, settled);
+      const backoff = waitingPersonas(personas, failures, now);
 
       const plan = planRound({ personas, templates, hot: request.hot, backoff, writable: options.writable }, this.budget);
       return { plan, profile: profile.profile, errors: allocation.error ? [allocation.error] : [] };
     });
   }
+}
+
+/**
+ * People with an error who no longer differ from the terminal at all — the
+ * error is about a write nobody needs any more (step 114; ADR-0019, п. 36).
+ * The common case: the terminal found no face in the photo, and the operator
+ * removed the photo — no face is desired, none is applied, nothing is left
+ * to write, and nothing would ever clear the error the operator sees.
+ *
+ * Only people the reconcile looked at: a pointed round (`personaIds`) knows
+ * nothing about the others.
+ */
+function settledFailures(
+  personas: readonly PersonaDivergence[],
+  failures: readonly PersonaFailure[],
+  personaIds: readonly string[] | undefined,
+): string[] {
+  const divergent = new Set(personas.map((item) => item.personaId));
+  const scope = personaIds === undefined ? null : new Set(personaIds);
+  return failures
+    .filter((failure) => (scope === null || scope.has(failure.personaId)) && !divergent.has(failure.personaId))
+    .map((failure) => failure.personaId);
 }
 
 /**

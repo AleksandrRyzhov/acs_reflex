@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PhotoMimeType } from '@reflex/shared';
 import { Prisma, type Persona, type PersonaPhoto } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -65,6 +66,12 @@ export interface PersonaTerminalFields {
   readonly validFrom: string | null;
   readonly validUntil: string | null;
   readonly hasPin: boolean;
+}
+
+/** The photo a terminal face is derived from (step 114): the file's name and what the original is. */
+export interface TerminalPhoto {
+  readonly sha256: string;
+  readonly mimeType: PhotoMimeType;
 }
 
 /** Массовое изменение (шаг 76): отсутствующее поле не трогается, null у должности и дат — «снять». */
@@ -251,6 +258,22 @@ export class PersonasRepository {
       select: { id: true, cards: { select: { number: true } } },
     });
     return new Map(rows.map((row) => [row.id, row.cards.map((card) => card.number).sort()]));
+  }
+
+  /**
+   * The photo a terminal face is made of (step 114), read when sent — as
+   * `findTerminalCardsByIds`. `null` — the person has no photo (any more); a
+   * deleted person is absent.
+   */
+  async findTerminalPhotosByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, TerminalPhoto | null>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] }, deletedAt: null },
+      select: { id: true, photo: { select: { sha256: true, mimeType: true } } },
+    });
+    return new Map(
+      rows.map((row) => [row.id, row.photo === null ? null : { sha256: row.photo.sha256, mimeType: row.photo.mimeType as PhotoMimeType }]),
+    );
   }
 
   /**

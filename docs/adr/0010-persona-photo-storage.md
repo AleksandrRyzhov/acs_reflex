@@ -21,6 +21,7 @@
 ```
 <PHOTO_STORAGE_DIR>/<sha[0..2]>/<sha>.<jpg|png>    оригинал
 <PHOTO_STORAGE_DIR>/<sha[0..2]>/<sha>.thumb.jpg    превью
+<PHOTO_STORAGE_DIR>/<sha[0..2]>/<sha>.terminal.vN.jpg   лицо для терминалов (шаг 114, ADR-0019, п. 32)
 ```
 
 Имя файла — sha256 его содержимого (content-addressable):
@@ -76,7 +77,7 @@ vipsthumbnail <оригинал> --size 256x256 -o <превью>[Q=85,strip]
 - Нет утилиты (`Bun.which('vipsthumbnail')` при старте) — одна строка в лог, превью отключены. `libvips-tools` ставится в `deploy/factory/build-image.sh`. Шаг 81 выведет наличие утилиты в health-check.
 - Превью всегда JPEG, даже для PNG-оригинала, и отдаётся с `Content-Type: image/jpeg`.
 
-Изображение не поворачивается по EXIF и не обрезается под лицо: это этап 2.
+Превью не поворачивается по EXIF и не обрезается под лицо. Лицо для терминалов (шаг 114) — отдельный производный JPEG: поворот по EXIF, 480×640, ≤ 100 КБ; удаляется вместе с фото ([ADR-0019](0019-desired-state-reconciliation.md), «Лица»).
 
 ## Отдача и контракт `X-Accel-Redirect`
 

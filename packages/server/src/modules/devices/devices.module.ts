@@ -60,6 +60,8 @@ import {
 import { DepartmentsModule } from '../departments/departments.module';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
+import { TERMINAL_FACE_DERIVER, VipsTerminalFaceDeriver } from './faces/terminal-face-deriver';
+import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
@@ -119,6 +121,9 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
 // запись применённого (он и есть DEVICE_SYNC_RUNNER); SYNC_DRIVER_FACTORY — драйвер
 // устройства на раунд (тесты подставляют InMemoryDriver); DEVICE_SYNC_EXECUTOR_SETTINGS —
 // пачки, backoff и паузы.
+// Лица (шаг 114): TerminalFaces — производный JPEG для терминалов (кэш рядом с фото,
+// семафор vips); TERMINAL_FACE_DERIVER — сам vipsthumbnail, фабрикой, как генератор
+// превью: тесты подменяют его, чтобы не зависеть от vips на машине.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -158,6 +163,8 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },
     { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
     { provide: SYNC_DRIVER_FACTORY, useFactory: isapiSyncDriverFactory, inject: [DeviceClients] },
+    TerminalFaces,
+    { provide: TERMINAL_FACE_DERIVER, useFactory: () => new VipsTerminalFaceDeriver() },
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },

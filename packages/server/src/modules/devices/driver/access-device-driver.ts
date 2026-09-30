@@ -7,8 +7,8 @@ import type { TerminalPlanTemplate, TerminalWeekPlan } from '../payload/week-pla
  * «Раунды»). Narrow and in ISAPI terms: its worth is that the round planner
  * (step 111) can be tested on an in-memory implementation, not "many vendors".
  *
- * Step 110 — templates and people, step 113 — cards. Faces (114) and the full
- * wipe (116) add their methods in their steps.
+ * Step 110 — templates and people, step 113 — cards, step 114 — faces. The
+ * full wipe (116) adds its methods in its step.
  *
  * A driver says WHAT to send, never WHEN: every call is made from inside a
  * task of the device's lane (DeviceLane), and passes that task's `signal`
@@ -61,6 +61,28 @@ export interface AccessDeviceDriver {
    * `badJsonContent`, and the driver tells the two apart (ADR-0011, п. 6).
    */
   setUpCard(card: TerminalCardInfo, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * The face of a person already on the terminal (step 114): multipart
+   * `FDSetUp` into the visible-light library, `FPID = employeeNo` (recon В10);
+   * the library is made when the terminal has none. A face is bound to its
+   * FPID, so a new face replaces the old one of the person.
+   *
+   * The same face on another person is a `conflict` (`alreadyExistThisFace`,
+   * class b); a picture the terminal finds no face in is `data` (class a).
+   *
+   * @param jpeg within the device's byte limit — the caller's (TerminalFaces):
+   *   a larger one the terminal cuts off without an answer, which would look
+   *   like "try again" (ADR-0011, п. 16).
+   */
+  setUpFace(employeeNo: string, jpeg: Uint8Array, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * Takes the face off one person (by FPID) — phase 2, so that it can move to
+   * another person in the same round (ADR-0011, п. 16). A person without a
+   * face is not an error.
+   */
+  deleteFace(employeeNo: string, options?: DriverCallOptions): Promise<void>;
 
   /**
    * One page of the people on the terminal — for the deep reconciliation and

@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { IsapiError } from '../isapi/isapi-errors';
-import type { TerminalCardInfo } from '../payload/card-face';
+import { buildFaceDataRecord, faceSetUpBody, type TerminalCardInfo } from '../payload/card-face';
 import { userInfoSetUpBody, type TerminalUser, type TerminalUserInfo } from '../payload/user-info';
 import { buildWeekPlan, type TerminalPlanTemplate, type TerminalWeekPlan } from '../payload/week-plan';
 import type {
@@ -22,10 +23,13 @@ import type { DriverLimits } from './driver-limits';
  *
  * Cards (step 113) are unique per terminal, as the terminal keeps them: a card
  * held by another person is the `conflict` IsapiDriver makes of the terminal's
- * refusal. Faces come with their driver methods (step 114).
+ * refusal. So are faces (step 114): «the same face» is the same JPEG here —
+ * the terminal compares faces, not bytes (`alreadyExistThisFace`, class b).
  */
 export class InMemoryDriver implements AccessDeviceDriver {
   readonly weekPlans = new Map<number, TerminalWeekPlan>();
+  /** employeeNo → sha256 of its face's JPEG. */
+  readonly faces = new Map<string, string>();
   /** As the terminal holds a template — switched off too, which the builder never produces. */
   readonly templates = new Map<number, { readonly enable: boolean; readonly templateName: string; readonly weekPlanNo: number }>();
   readonly users = new Map<string, { readonly userInfo: TerminalUserInfo; readonly hasPin: boolean }>();
@@ -80,6 +84,7 @@ export class InMemoryDriver implements AccessDeviceDriver {
     for (const employeeNo of unique) {
       this.users.delete(employeeNo);
       this.dropCards(employeeNo);
+      this.faces.delete(employeeNo);
     }
     options.onProgress?.({ done: unique.length, total: unique.length });
     this.done(`deleteUsers ${unique.join(',')}`);
@@ -111,6 +116,36 @@ export class InMemoryDriver implements AccessDeviceDriver {
     }
     this.cards.set(cardNo, employeeNo);
     this.done(`setUpCard ${employeeNo} ${cardNo}`);
+  }
+
+  async setUpFace(employeeNo: string, jpeg: Uint8Array, _options?: DriverCallOptions): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    // The same local refusal as IsapiDriver: the body is built, then dropped.
+    faceSetUpBody(buildFaceDataRecord(employeeNo, '1'), jpeg);
+    // As with cards: the sync writes a face to a person on the terminal only.
+    if (!this.users.has(employeeNo)) throw new Error('face for a person who is not on the terminal');
+    const face = faceDigest(jpeg);
+    for (const [holder, held] of this.faces) {
+      if (held === face && holder !== employeeNo) {
+        throw new IsapiError({
+          kind: 'status',
+          errorClass: 'conflict',
+          method: 'PUT',
+          path: '/ISAPI/Intelligent/FDLib/FDSetUp',
+          httpStatus: 400,
+          statusCode: 4,
+          subStatusCode: 'alreadyExistThisFace',
+        });
+      }
+    }
+    this.faces.set(employeeNo, face);
+    this.done(`setUpFace ${employeeNo}`);
+  }
+
+  async deleteFace(employeeNo: string, _options?: DriverCallOptions): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    this.faces.delete(employeeNo);
+    this.done(`deleteFace ${employeeNo}`);
   }
 
   /** Cards of one person, sorted. */
@@ -149,4 +184,9 @@ export class InMemoryDriver implements AccessDeviceDriver {
       throw new RangeError('employeeNo is not a terminal number');
     }
   }
+}
+
+/** What the in-memory terminal calls one face: the JPEG's sha256. Tests compare faces by it. */
+export function faceDigest(jpeg: Uint8Array): string {
+  return createHash('sha256').update(jpeg).digest('hex');
 }

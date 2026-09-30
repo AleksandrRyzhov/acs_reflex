@@ -10,7 +10,9 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits, type DriverLimits } from '../driver/driver-limits';
 import { IsapiDriver } from '../driver/isapi-driver';
-import { buildCardInfo } from '../payload/card-face';
+import { TerminalFaces } from '../faces/terminal-faces';
+import { buildCardInfo, terminalFaceKey } from '../payload/card-face';
+import { FACE_PROFILE_VERSION } from '../payload/payload-versions';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { buildTerminalUser } from '../payload/user-info';
 import { buildPlanTemplate, buildWeekPlan } from '../payload/week-plan';
@@ -31,11 +33,21 @@ import { SyncRoundPreparer, type PreparedRound } from './sync-round-preparer';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
 
 /**
- * The parts of a person this executor writes. Cards since step 113; faces have
- * no driver methods yet — step 114 adds them and switches them on; until then
- * the planner leaves faces out (see `WritableParts`).
+ * The parts of a person this executor writes: cards since step 113, faces
+ * since step 114. Faces only to a terminal that has a face library
+ * (`writablePartsOf`).
  */
-export const SYNC_WRITABLE_PARTS: WritableParts = { cards: true, faces: false };
+export const SYNC_WRITABLE_PARTS: WritableParts = { cards: true, faces: true };
+
+/**
+ * A terminal that reported no face library (`max_faces` NULL — no
+ * `FDLib/capabilities`) gets no faces: the planner leaves them out, instead of
+ * every person with a photo failing on it round after round. The face stays
+ * divergent in the reconcile and goes when a firmware with faces is read.
+ */
+export function writablePartsOf(device: RuntimeDevice): WritableParts {
+  return { cards: SYNC_WRITABLE_PARTS.cards, faces: SYNC_WRITABLE_PARTS.faces && device.capabilities?.maxFaces != null };
+}
 
 /** DI token: the driver of a device for one round. Tests put an `InMemoryDriver` here. */
 export const SYNC_DRIVER_FACTORY = Symbol('SYNC_DRIVER_FACTORY');
@@ -132,6 +144,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     private readonly semaphores: DeviceSemaphores,
     private readonly connections: DeviceConnections,
     private readonly transient: TransientEventsPublisher,
+    private readonly faces: TerminalFaces,
     @Inject(SYNC_DRIVER_FACTORY) private readonly driverOf: SyncDriverFactory,
     @Inject(DEVICE_SYNC_EXECUTOR_SETTINGS) private readonly settings: SyncExecutorSettings,
   ) {}
@@ -162,7 +175,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     let prepared: PreparedRound;
     try {
       prepared = await this.semaphores.reconcile.use(() =>
-        this.semaphores.database.use(() => this.preparer.prepare(device.id, request, { writable: SYNC_WRITABLE_PARTS })),
+        this.semaphores.database.use(() => this.preparer.prepare(device.id, request, { writable: writablePartsOf(device) })),
       );
     } catch (error) {
       // The database: the trigger logs it and keeps the request (ADR-0020, п. 11).
@@ -177,10 +190,11 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     const { plan } = prepared;
     const total =
       plan.deletes.length +
-      plan.trims.filter((trim) => trim.cards).length +
+      plan.trims.reduce((sum, trim) => sum + Number(trim.cards) + Number(trim.face), 0) +
       plan.templates.length +
       plan.users.length +
       plan.cards.length +
+      plan.faces.length +
       plan.retire.filter((item) => item.disable).length;
     const round = new RoundRun(device, label, driver, prepared.profile, plan, total);
     try {
@@ -225,24 +239,34 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     }
 
     // Whose data a person-level failure is pinned to (`error_input_hash`).
-    const desiredOf = new Map([...plan.users, ...plan.cards].map((part) => [part.personaId, part.desired]));
+    const desiredOf = new Map([...plan.users, ...plan.cards, ...plan.faces].map((part) => [part.personaId, part.desired]));
 
-    // 2. Trims: the cards of everybody whose cards changed come off before
-    // anybody's go on (phase 5) — a card moving from A to B gets through in
-    // one round, whichever of the two is first. Taking access away — the
-    // revocation class. Faces — step 114 (SYNC_WRITABLE_PARTS keeps them out).
+    // 2. Trims: the cards and faces of everybody whose cards or face changed
+    // come off before anybody's go on (phases 5–6) — a card or a face moving
+    // from A to B gets through in one round, whichever of the two is first
+    // (one face cannot be on two people, ADR-0011, п. 16). Taking access
+    // away — the revocation class.
     const trimFailed = new Set<string>();
     for (const trim of plan.trims) {
       if (round.interruption !== null) break;
-      if (!trim.cards) continue;
-      round.done += 1;
+      if (!trim.cards && !trim.face) continue;
+      round.done += Number(trim.cards) + Number(trim.face);
       if (!this.allowed(state, 'changes')) {
         trimFailed.add(trim.personaId);
         continue;
       }
+      const employeeNo = String(trim.terminalNo);
       try {
-        await this.send(round, 'revoke', (signal) => round.driver.deleteCards(String(trim.terminalNo), { signal }));
-        round.changes.push({ kind: 'cards', personaId: trim.personaId, cardsHash: null, clearsError: false });
+        if (trim.cards) {
+          await this.send(round, 'revoke', (signal) => round.driver.deleteCards(employeeNo, { signal }));
+          round.changes.push({ kind: 'cards', personaId: trim.personaId, cardsHash: null, clearsError: false });
+        }
+        // Recorded as taken off, as the cards (ADR-0019, п. 27): a photo that
+        // came back to the old one after a failure must still be sent.
+        if (trim.face) {
+          await this.send(round, 'revoke', (signal) => round.driver.deleteFace(employeeNo, { signal }));
+          round.changes.push({ kind: 'face', personaId: trim.personaId, faceKey: null, clearsError: false });
+        }
       } catch (error) {
         trimFailed.add(trim.personaId);
         const desired = desiredOf.get(trim.personaId);
@@ -345,6 +369,52 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
         if (written) {
           const clearsError = !round.failedPersons.has(part.personaId);
           round.changes.push({ kind: 'cards', personaId: part.personaId, cardsHash: part.desired.cardsHash, clearsError });
+        }
+        this.progress(round, state);
+        await this.flushFull(round);
+      }
+    }
+
+    // 6. Faces — as the cards: only to a person on the terminal, and not after
+    // a failed trim (the old face may still be there). The JPEG is made out of
+    // the lane — deriving it holds the vips semaphore, not the device — and
+    // sent within the Pi's photo-upload limit. A face refused (no face found,
+    // a photo that cannot be prepared) is class a at the person: the user
+    // and the cards above are already on the terminal, they stay (plan,
+    // «Фото для терминала»).
+    if (plan.faces.length > 0 && round.interruption === null) {
+      const kinds = new Map(plan.users.map((user) => [user.personaId, user.kind]));
+      const photos = await this.semaphores.database.use(() =>
+        this.personas.findTerminalPhotosByIds(this.prisma, plan.faces.map((part) => part.personaId)),
+      );
+      const deviceMaxBytes = round.device.capabilities?.faceMaxBytes ?? null;
+      for (const part of plan.faces) {
+        if (round.interruption !== null) break;
+        round.done += 1;
+        const userKind = kinds.get(part.personaId);
+        const kind: SyncWorkKind = userKind === 'add' ? 'additions' : 'changes';
+        const photo = photos.get(part.personaId);
+        // Deleted, or the photo removed since the plan — the next reconcile sees it.
+        if (
+          photo === undefined ||
+          photo === null ||
+          (userKind === 'add' && !usersWritten.has(part.personaId)) ||
+          trimFailed.has(part.personaId) ||
+          !this.allowed(state, kind)
+        ) {
+          continue;
+        }
+        try {
+          const jpeg = await this.faces.jpegOf(photo, deviceMaxBytes);
+          await this.semaphores.photoUploads.use(() =>
+            // Giving access — the apply class, as additions.
+            this.send(round, 'apply', (signal) => round.driver.setUpFace(String(part.desired.terminalNo), jpeg, { signal })),
+          );
+          // The key of the photo actually sent — it may be newer than the plan's.
+          const faceKey = terminalFaceKey(photo.sha256, FACE_PROFILE_VERSION);
+          round.changes.push({ kind: 'face', personaId: part.personaId, faceKey, clearsError: !round.failedPersons.has(part.personaId) });
+        } catch (error) {
+          this.failed(round, state, kind, error, part.personaId, syncInputHash(part.desired));
         }
         this.progress(round, state);
         await this.flushFull(round);

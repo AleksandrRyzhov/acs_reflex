@@ -23,9 +23,13 @@
 export const PAYLOAD_VERSION = 1;
 
 /**
- * The face: `FaceDataRecord` now, and from step 114 the parameters of the
- * derived JPEG (size, quality budget). Separate from `PAYLOAD_VERSION` because
- * re-sending faces is the expensive part — ~1.5 h per terminal on 5000 people
- * (plan, «Раунды») — and should not ride on a change of the name rule.
+ * The face: `FaceDataRecord` and the parameters of the derived JPEG
+ * (`TERMINAL_FACE_PROFILE`: box, byte budget, qualities). Separate from
+ * `PAYLOAD_VERSION` because re-sending faces is the expensive part — ~1.5 h
+ * per terminal on 5000 people (plan, «Раунды») — and should not ride on a
+ * change of the name rule.
+ *
+ * 2 — step 114 put the JPEG parameters in. No face had been sent under 1
+ * (the executor wrote none before step 114), so raising it re-sent nothing.
  */
-export const FACE_PROFILE_VERSION = 1;
+export const FACE_PROFILE_VERSION = 2;

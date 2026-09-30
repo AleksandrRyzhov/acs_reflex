@@ -126,6 +126,18 @@ export type AppliedChange =
       /** `false` — another write of the person failed in this round: its error stays. */
       readonly clearsError: boolean;
     }
+  /**
+   * The person's face on the terminal (step 114), as the cards: `faceKey` —
+   * written from this photo and profile, an earlier error is over; `null` —
+   * taken off (phase 2) and not written yet.
+   */
+  | {
+      readonly kind: 'face';
+      readonly personaId: string;
+      readonly faceKey: string | null;
+      /** `false` — another write of the person failed in this round: its error stays. */
+      readonly clearsError: boolean;
+    }
   /** The terminal refused the person — kept at the pair for the next rounds and the operator. */
   | {
       readonly kind: 'failed';
@@ -379,6 +391,15 @@ export class DeviceSyncRepository {
     return rows.map((row) => ({ ...row, errorClass: row.errorClass! }));
   }
 
+  /** Drops the errors of these people on the device: the terminal holds what they need (step 114). */
+  async clearPersonaErrors(db: PrismaLike, deviceId: string, personaIds: readonly string[]): Promise<void> {
+    if (personaIds.length === 0) return;
+    await db.devicePersona.updateMany({
+      where: { deviceId, personaId: { in: [...personaIds] }, errorClass: { not: null } },
+      data: NO_ERROR,
+    });
+  }
+
   /** The intervals of the schedules, by schedule — what a week plan is built from when it is sent. */
   async findScheduleIntervals(db: PrismaLike, scheduleIds: readonly string[]): Promise<Map<string, IntervalLike[]>> {
     const result = new Map<string, IntervalLike[]>(scheduleIds.map((id) => [id, []]));
@@ -397,8 +418,8 @@ export class DeviceSyncRepository {
    *
    * - `user` keeps the parts not written in this round as they were (cards
    *   and faces are written by their own phases);
-   * - `cards` updates an existing row only: a person gets cards after its
-   *   `UserInfo`, whose row is made by the `user` change before it;
+   * - `cards` and `face` update an existing row only: a person gets them
+   *   after its `UserInfo`, whose row is made by the `user` change before it;
    * - `failed` on a person without a row (a first `add` refused) makes the row
    *   with nothing applied: the reconcile still sees an `add`;
    * - `template` updates the row by its number whatever its state: numbers are
@@ -425,6 +446,12 @@ export class DeviceSyncRepository {
           // Cards are written only to a person on the terminal — the row is
           // there (its `user` change is recorded earlier in the same list).
           const applied = { appliedCardsHash: change.cardsHash, ...(change.clearsError && NO_ERROR) };
+          await db.devicePersona.updateMany({ where: { deviceId, personaId: change.personaId }, data: applied });
+          break;
+        }
+        case 'face': {
+          // The same as the cards: a face goes only to a person already on the terminal.
+          const applied = { appliedFaceKey: change.faceKey, ...(change.clearsError && NO_ERROR) };
           await db.devicePersona.updateMany({ where: { deviceId, personaId: change.personaId }, data: applied });
           break;
         }

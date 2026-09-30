@@ -11,7 +11,14 @@ import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { buildPlanTemplate, buildWeekPlan, type TerminalWeekPlan } from '../payload/week-plan';
 import type { DeleteProgress } from './access-device-driver';
 import type { DriverLimits } from './driver-limits';
-import { IsapiDriver, parseCardHolders, parseDeleteProcess, parseUserSearchPage, type IsapiDriverSettings } from './isapi-driver';
+import {
+  IsapiDriver,
+  parseCardHolders,
+  parseDeleteProcess,
+  parseFaceLibraries,
+  parseUserSearchPage,
+  type IsapiDriverSettings,
+} from './isapi-driver';
 
 const RECON_DIR = join(import.meta.dir, '../../../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
 
@@ -456,5 +463,108 @@ describe('карты', () => {
     expect(parseCardHolders({ CardInfoSearch: { responseStatusStrg: 'NO MATCH', totalMatches: 0 } })).toEqual(new Map());
     expect(parseCardHolders({ CardInfoSearch: { responseStatusStrg: 'OK', CardInfo: [{ cardNo: 1 }] } })).toBeNull();
     expect(parseCardHolders({ statusCode: 1 })).toBeNull();
+  });
+});
+
+describe('лица', () => {
+  const FACE_SET_UP = '/ISAPI/Intelligent/FDLib/FDSetUp';
+  const FACE_LIBRARIES = '/ISAPI/Intelligent/FDLib';
+  const FACE_DELETE = '/ISAPI/Intelligent/FDLib/FDSearch/Delete';
+  /** A picture the fake accepts: the JPEG signature and bytes of its own. */
+  const jpeg = (seed: number) => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, seed, seed + 1, 0xff, 0xd9]);
+
+  async function withPeople(...terminalNos: number[]) {
+    const context = setup();
+    for (const terminalNo of terminalNos) await context.driver.setUpUser(buildTerminalUser(person(terminalNo), PROFILE), null);
+    return context;
+  }
+
+  const requestTo = (fake: FakeIsapiDevice, path: string) =>
+    fake.journal.find((record) => record.auth === 'ok' && record.path.startsWith(path))!;
+
+  test('лицо — multipart FDSetUp в библиотеку видимого света (FDID 1, В10); библиотека ищется один раз на драйвер', async () => {
+    const { fake, driver, sent } = await withPeople(17, 18);
+    await driver.setUpFace('17', jpeg(1));
+    await driver.setUpFace('18', jpeg(2));
+
+    expect(fake.accessRights.faceOf('17')).toEqual(jpeg(1));
+    expect(fake.accessRights.faceOf('18')).toEqual(jpeg(2));
+    expect(sent().filter((call) => call.endsWith(FACE_LIBRARIES))).toEqual([`GET ${FACE_LIBRARIES}`]);
+    const upload = requestTo(fake, FACE_SET_UP);
+    expect(upload.path).toBe(`${FACE_SET_UP}?format=json`);
+    expect(Buffer.from(upload.body).toString('latin1')).toContain('{"faceLibType":"blackFD","FDID":"1","FPID":"17"}');
+  });
+
+  test('новое лицо того же человека заменяет прежнее; удаление по FPID снимает его, человек остаётся', async () => {
+    const { fake, driver, sent } = await withPeople(17);
+    await driver.setUpFace('17', jpeg(1));
+    await driver.setUpFace('17', jpeg(3));
+    expect(fake.accessRights.faceOf('17')).toEqual(jpeg(3));
+
+    await driver.deleteFace('17');
+    expect(fake.accessRights.faceOf('17')).toBeUndefined();
+    expect(fake.accessRights.user('17')).toBeDefined();
+    const deletion = requestTo(fake, FACE_DELETE);
+    expect(deletion.path).toBe(`${FACE_DELETE}?format=json&FDID=1&faceLibType=blackFD`);
+    expect(JSON.parse(Buffer.from(deletion.body).toString())).toEqual({ FPID: [{ value: '17' }] });
+    // No face — no error: the delete is by condition.
+    await driver.deleteFace('17');
+    expect(sent().at(-1)).toBe(`PUT ${FACE_DELETE}`);
+  });
+
+  test('лицо уходит вместе с человеком', async () => {
+    const { fake, driver } = await withPeople(17);
+    await driver.setUpFace('17', jpeg(1));
+    await driver.deleteUsers(['17']);
+    expect(fake.accessRights.faceOf('17')).toBeUndefined();
+  });
+
+  test('библиотеки видимого света нет — создаётся и используется (FDID — из списка после создания)', async () => {
+    const { fake, driver, sent } = await withPeople(17);
+    fake.accessRights.removeFaceLibraries();
+
+    await driver.setUpFace('17', jpeg(1));
+
+    expect(sent().filter((call) => call.endsWith(FACE_LIBRARIES))).toEqual([
+      `GET ${FACE_LIBRARIES}`,
+      `POST ${FACE_LIBRARIES}`,
+      `GET ${FACE_LIBRARIES}`,
+    ]);
+    expect(fake.accessRights.faceLibraryList).toEqual([{ FDID: '1', faceLibType: 'blackFD', name: 'reflex' }]);
+    expect(fake.accessRights.faceOf('17')).toEqual(jpeg(1));
+  });
+
+  test('то же лицо у другого — конфликт alreadyExistThisFace (класс b); не лицо — SubpicAnalysisModelingError (класс a)', async () => {
+    const { fake, driver } = await withPeople(17, 18);
+    await driver.setUpFace('17', jpeg(1));
+
+    const duplicate = await expectIsapiError(() => driver.setUpFace('18', jpeg(1)));
+    expect(duplicate).toMatchObject({ errorClass: 'conflict', subStatusCode: 'alreadyExistThisFace', path: FACE_SET_UP });
+
+    fake.accessRights.markNotAFace(jpeg(5));
+    const notAFace = await expectIsapiError(() => driver.setUpFace('18', jpeg(5)));
+    expect(notAFace).toMatchObject({ errorClass: 'data', subStatusCode: 'SubpicAnalysisModelingError' });
+    expect(fake.accessRights.faceOf('18')).toBeUndefined();
+  });
+
+  test('в ошибке нет ни тела, ни картинки: метод, путь без запроса и коды устройства', async () => {
+    const { fake, driver } = await withPeople(17);
+    fake.accessRights.markNotAFace(jpeg(7));
+    const error = await expectIsapiError(() => driver.setUpFace('17', jpeg(7)));
+    expect(error.path).toBe(FACE_SET_UP);
+    expect(error.message).not.toContain('FaceDataRecord');
+    expect(error.message).not.toContain('FPID');
+  });
+
+  test('ответы со списком библиотек: как у разведки, пустой, чужой', () => {
+    const sample = JSON.parse(readFileSync(join(RECON_DIR, 'faces/fdlib.json'), 'utf8'));
+    expect(parseFaceLibraries(sample)).toEqual([
+      { fdid: '1', faceLibType: 'blackFD' },
+      { fdid: '2', faceLibType: 'infraredFD' },
+    ]);
+    expect(parseFaceLibraries({ statusCode: 1, statusString: 'OK' })).toEqual([]);
+    expect(parseFaceLibraries({ FDLib: [{ FDID: 'x', faceLibType: 'blackFD' }] })).toBeNull();
+    expect(parseFaceLibraries({ FDLib: {} })).toBeNull();
+    expect(parseFaceLibraries('<xml/>')).toBeNull();
   });
 });

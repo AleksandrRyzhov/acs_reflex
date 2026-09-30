@@ -1,6 +1,6 @@
 import type { IsapiClient, IsapiMethod } from '../isapi/isapi-client';
 import { IsapiError, stripQuery } from '../isapi/isapi-errors';
-import type { TerminalCardInfo } from '../payload/card-face';
+import { buildFaceDataRecord, faceSetUpBody, type TerminalCardInfo } from '../payload/card-face';
 import { userInfoSetUpBody, type TerminalUser } from '../payload/user-info';
 import { buildWeekPlan, type TerminalPlanTemplate, type TerminalWeekPlan } from '../payload/week-plan';
 import type {
@@ -12,7 +12,7 @@ import type {
 import type { DriverLimits } from './driver-limits';
 
 /**
- * `AccessDeviceDriver` over ISAPI (steps 110, 113; stage2 plan, «Раунды»;
+ * `AccessDeviceDriver` over ISAPI (steps 110, 113, 114; stage2 plan, «Раунды»;
  * ADR-0011, п. 11–17; ADR-0018).
  *
  * Bodies come from the builders in `payload/`; the ones that are not the
@@ -31,6 +31,12 @@ const USER_DELETE_PROCESS_PATH = '/ISAPI/AccessControl/UserInfoDetail/DeleteProc
 const CARD_SET_UP_PATH = '/ISAPI/AccessControl/CardInfo/SetUp?format=json';
 const CARD_DELETE_PATH = '/ISAPI/AccessControl/CardInfo/Delete?format=json';
 const CARD_SEARCH_PATH = '/ISAPI/AccessControl/CardInfo/Search?format=json';
+// FDLib is JSON only with `?format=json` — without it 404 `notSupport` (recon В1).
+const FACE_LIBRARIES_PATH = '/ISAPI/Intelligent/FDLib?format=json';
+const FACE_SET_UP_PATH = '/ISAPI/Intelligent/FDLib/FDSetUp?format=json';
+const FACE_DELETE_PATH = (fdid: string) => `/ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=${fdid}&faceLibType=blackFD`;
+/** The name of a library the system makes: `FDNameMaxLen` is 48 (faces/fdlib-capabilities.json). */
+const FACE_LIBRARY_NAME = 'reflex';
 
 export type IsapiDriverSettings = {
   /** Between `DeleteProcess` polls. Recon В11: two people took ~540 ms, two polls at 500 ms. */
@@ -50,6 +56,8 @@ export const DEFAULT_ISAPI_DRIVER_SETTINGS: IsapiDriverSettings = {
 
 export class IsapiDriver implements AccessDeviceDriver {
   private readonly settings: IsapiDriverSettings;
+  /** The visible-light library, once found or made: a driver lives one round, faces of a round share it. */
+  private faceLibraryId: string | null = null;
 
   constructor(
     private readonly client: IsapiClient,
@@ -172,6 +180,60 @@ export class IsapiDriver implements AccessDeviceDriver {
     const holders = parseCardHolders(answer);
     if (holders === null) throw refusal;
     return holders.get(cardNo) ?? null;
+  }
+
+  /**
+   * FDSetUp puts the face under its FPID, adding or replacing (the ISAPI
+   * reference, `FDSetUp`): recon did not see a replacement — its first
+   * upload was cut off for size and the second refused as a duplicate —
+   * phase 2 takes the old face off before a new one anyway.
+   *
+   * Refusals keep their classes (`isapi-errors.ts`): `alreadyExistThisFace`
+   * — conflict (b); `SubpicAnalysisModelingError` and other face-quality codes
+   * — data (a). The multipart upload has the `upload` timeout (30 s): the
+   * terminal answers after modelling the face (243 ms in recon).
+   */
+  async setUpFace(employeeNo: string, jpeg: Uint8Array, options: DriverCallOptions = {}): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    const fdid = await this.faceLibrary(options);
+    const { body, contentType } = faceSetUpBody(buildFaceDataRecord(employeeNo, fdid), jpeg);
+    await this.client.request({ method: 'PUT', path: FACE_SET_UP_PATH, body, contentType, timeout: 'upload', signal: options.signal });
+  }
+
+  /**
+   * `FDSearch/Delete` by FPID — the ISAPI reference's way; recon did not
+   * delete a single face (open question of step 129, ADR-0011). A FPID with
+   * no face is no error there either: the delete is by condition.
+   */
+  async deleteFace(employeeNo: string, options: DriverCallOptions = {}): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    const fdid = await this.faceLibrary(options);
+    await this.send('PUT', FACE_DELETE_PATH(fdid), JSON.stringify({ FPID: [{ value: employeeNo }] }), options);
+  }
+
+  /**
+   * The id of the visible-light library (`blackFD`) — the one people are
+   * recognized by (recon В10: `FDID=1` on F-KD-3323PMC, made by the factory).
+   * A terminal without one gets it made: `POST FDLib`, then the list read again
+   * — the answer to the creation was not seen in recon, the list was.
+   */
+  private async faceLibrary(options: DriverCallOptions): Promise<string> {
+    if (this.faceLibraryId !== null) return this.faceLibraryId;
+    let fdid = await this.visibleFaceLibrary(options);
+    if (fdid === null) {
+      const body = { faceLibType: 'blackFD', name: FACE_LIBRARY_NAME, customInfo: '' };
+      await this.send('POST', FACE_LIBRARIES_PATH, JSON.stringify(body), options);
+      fdid = await this.visibleFaceLibrary(options);
+      if (fdid === null) throw this.badResponse('POST', FACE_LIBRARIES_PATH);
+    }
+    this.faceLibraryId = fdid;
+    return fdid;
+  }
+
+  private async visibleFaceLibrary(options: DriverCallOptions): Promise<string | null> {
+    const libraries = parseFaceLibraries((await this.send('GET', FACE_LIBRARIES_PATH, undefined, options)).json());
+    if (libraries === null) throw this.badResponse('GET', FACE_LIBRARIES_PATH);
+    return libraries.find((library) => library.faceLibType === 'blackFD')?.fdid ?? null;
   }
 
   async listUsers(searchId: string, position: number, options: DriverCallOptions = {}): Promise<TerminalUserPage> {
@@ -313,6 +375,26 @@ export function parseCardHolders(body: unknown): Map<string, string> | null {
     holders.set(card.cardNo, card.employeeNo);
   }
   return holders;
+}
+
+/**
+ * `GET FDLib` (recon faces/fdlib.json): `{ FDLib: [{ FDID, faceLibType, name }] }`.
+ * A terminal with no library may leave `FDLib` out — an empty list. `null` —
+ * not a library list, or a library without a usable `FDID` (`buildFaceDataRecord`
+ * takes digits only).
+ */
+export function parseFaceLibraries(body: unknown): Array<{ fdid: string; faceLibType: string }> | null {
+  if (!isRecord(body)) return null;
+  const list = body.FDLib === undefined ? [] : body.FDLib;
+  if (!Array.isArray(list)) return null;
+  const libraries: Array<{ fdid: string; faceLibType: string }> = [];
+  for (const library of list) {
+    if (!isRecord(library) || typeof library.faceLibType !== 'string') return null;
+    const fdid = typeof library.FDID === 'number' ? String(library.FDID) : library.FDID;
+    if (typeof fdid !== 'string' || !/^\d+$/.test(fdid)) return null;
+    libraries.push({ fdid, faceLibType: library.faceLibType });
+  }
+  return libraries;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

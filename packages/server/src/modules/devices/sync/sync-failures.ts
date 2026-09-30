@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppException } from '@reflex/shared';
 import { toDeviceException, type DeviceLabel } from '../connection/device-errors';
+import { TerminalFaceUnavailable } from '../faces/terminal-faces';
 import { IsapiError } from '../isapi/isapi-errors';
 import type { DesiredPersona } from './device-sync.repository';
 
@@ -62,8 +63,10 @@ export type FailureAction =
   | { readonly kind: 'retry' };
 
 /**
- * A refusal of the builders (a `RangeError` from `payload/`) is class a: the
- * person's data cannot be put on this terminal, repeating will not help. Any
+ * A refusal of the builders (a `RangeError` from `payload/`, and a photo that
+ * cannot be made into a terminal face — `TerminalFaceUnavailable`, step 114)
+ * is class a: the person's data cannot be put on this terminal, repeating
+ * will not help. Any
  * other non-ISAPI error is a bug and is thrown on.
  */
 export function failureAction(error: unknown): FailureAction {
@@ -106,6 +109,12 @@ export function syncInputHash(desired: DesiredPersona): string {
  */
 export function personFailureException(error: unknown, device: DeviceLabel): AppException {
   if (error instanceof IsapiError) return toDeviceException(error, device);
+  // The photo could not be made into a face for the terminal (step 114): the
+  // operator is told what to do about it, not a code of the builders.
+  if (error instanceof TerminalFaceUnavailable) {
+    const params = { name: device.name, deviceId: device.id, maxKb: Math.floor(error.maxBytes / 1024) };
+    return new AppException(error.reason === 'needsVips' ? 'device.faceNeedsVips' : 'device.faceNotPrepared', params);
+  }
   // The builders refused before anything was sent — the device never saw it.
   return new AppException('device.rejected', { name: device.name, deviceId: device.id, reason: 'invalidPayload' });
 }

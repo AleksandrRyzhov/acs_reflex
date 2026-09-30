@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'bun:test';
-import { buildCardInfo, buildFaceDataRecord } from './card-face';
+import { buildCardInfo, buildFaceDataRecord, TERMINAL_FACE_PROFILE } from './card-face';
 import type { TerminalPayloadProfile } from './payload-profile';
 import { FACE_PROFILE_VERSION, PAYLOAD_VERSION } from './payload-versions';
 import { buildTerminalUser, userInfoSetUpBody, type TerminalUserInput } from './user-info';
@@ -31,6 +31,7 @@ const PAYLOAD_GOLDEN: Readonly<Record<number, string>> = {
 /** Every FACE_PROFILE_VERSION with the digest of `faceSamples()`. */
 const FACE_GOLDEN: Readonly<Record<number, string>> = {
   1: 'da955a655c8327b2813485631c232f0bc9d5ee15d29dfa3ec56820b54c735bd7',
+  2: '864d66ffcf8f15d71986ffe5bb2de9b4bf348c745f0e3020b089079bba41181d',
 };
 
 const F_KD_3323PMC: TerminalPayloadProfile = { employeeNoMaxLength: 32, nameMaxBytes: 128, validMin: '2000-01-01', validMax: '2037-12-31' };
@@ -88,7 +89,12 @@ function payloadSamples(): string[] {
 }
 
 function faceSamples(): string[] {
-  return [JSON.stringify(buildFaceDataRecord('1', '1')), JSON.stringify(buildFaceDataRecord('2147483647', '3'))];
+  return [
+    JSON.stringify(buildFaceDataRecord('1', '1')),
+    JSON.stringify(buildFaceDataRecord('2147483647', '3')),
+    // Since version 2 (step 114): the JPEG the terminal gets is part of the face profile.
+    JSON.stringify(TERMINAL_FACE_PROFILE),
+  ];
 }
 
 function digest(samples: readonly string[]): string {
