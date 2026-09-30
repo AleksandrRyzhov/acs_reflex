@@ -33,7 +33,8 @@ export type IsapiErrorClass = 'data' | 'conflict' | 'device' | 'transient' | 'un
  * - `tls`          — the certificate did not match the pinned one (or TLS failed);
  * - `aborted`      — the caller cancelled the request (shutdown);
  * - `tooLarge`     — the response exceeded the size limit;
- * - `badResponse`  — the body is not what the caller asked for (not JSON, broken JSON).
+ * - `badResponse`  — the body is not what the caller asked for (not JSON, broken JSON);
+ * - `taskFailed`   — the device accepted a background task (a deletion) and then reported it failed.
  */
 export type IsapiErrorKind =
   | 'authFailed'
@@ -46,7 +47,8 @@ export type IsapiErrorKind =
   | 'tls'
   | 'aborted'
   | 'tooLarge'
-  | 'badResponse';
+  | 'badResponse'
+  | 'taskFailed';
 
 export type IsapiErrorDetails = {
   kind: IsapiErrorKind;

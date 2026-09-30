@@ -1,0 +1,405 @@
+/**
+ * People, week plans and templates of the fake ISAPI device (step 110) — the
+ * state the sync writes to, answering as F-KD-3323PMC did in recon
+ * (docs/iflow/recon/…/write.log.md, В7, В8, В11; ADR-0011, п. 11–17):
+ * - week plan N — 1…128, template N — 1…1024; another number is 400 `invalidID`;
+ *   plans and templates 1 and 2 are the factory ones, from the samples;
+ * - a week plan PUT replaces the plan whole: a day not sent is emptied;
+ *   overlapping segments of a day are `badJsonContent` (touching ones are fine);
+ * - a template name over 32 bytes is `beyondARGSRangeLimit` (`templateName`);
+ * - `UserInfo/SetUp` adds or changes; `employeeNo` only `[A-Za-z0-9]{1,32}`,
+ *   name up to 128 bytes, `Valid` without an offset within 2000…2037, pin up
+ *   to 8 digits; anything else is the terminal's bare `badJsonContent`.
+ *   `password` not sent keeps the pin, `""` removes it. The template number
+ *   is not checked (recon В8);
+ * - `UserInfoDetail/Delete` starts a deletion; one bad number refuses the whole
+ *   list. `DeleteProcess` answers `processing` for `deletePolls` polls, then
+ *   `success` — the people are gone only then. Before any deletion, and after
+ *   a refused one, it is `taskNotExist`;
+ * - `UserInfo/Search` pages of at most 30, pins in plain text (as the terminal).
+ *
+ * Cards and faces are not here: deleting a person deletes only the person
+ * until steps 113–114 give the fake cards and faces.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const SAMPLES_DIR = join(import.meta.dir, '../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
+
+const sampleCache = new Map<string, string>();
+
+function sample(name: string): string {
+  let text = sampleCache.get(name);
+  if (text === undefined) {
+    text = readFileSync(join(SAMPLES_DIR, name), 'utf8');
+    sampleCache.set(name, text);
+  }
+  return text;
+}
+
+/** Ranges of F-KD-3323PMC (plans/weekPlan-capabilities.json, plans/template-capabilities.json). */
+const WEEK_PLAN_MAX = 128;
+const TEMPLATE_MAX = 1024;
+const SEGMENTS_PER_DAY = 8;
+const TEMPLATE_NAME_MAX_BYTES = 32;
+const EMPLOYEE_NO = /^[A-Za-z0-9]{1,32}$/;
+const NAME_MAX_BYTES = 128;
+const VALID_MIN = '2000-01-01T00:00:00';
+const VALID_MAX = '2037-12-31T23:59:59';
+const PIN = /^\d{0,8}$/;
+const DELETE_LIST_MAX = 1500;
+
+/** `UserInfo/Search` pages are at most this long (users/capabilities.json). */
+export const FAKE_USER_SEARCH_PAGE_LIMIT = 30;
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+export type FakeWeekPlanSegment = { week: string; id: number; beginTime: string; endTime: string };
+
+export type FakePlanTemplate = { enable: boolean; templateName: string; weekPlanNo: number; holidayGroupNo: string };
+
+/** A person as the terminal keeps it; `password` in plain text, as it reads back (recon В8). */
+export type FakeTerminalUser = {
+  employeeNo: string;
+  name: string;
+  userType: string;
+  Valid: { enable: boolean; beginTime: string; endTime: string; timeType: string };
+  password: string;
+  doorRight: string;
+  RightPlan: Array<{ doorNo: number; planTemplateNo: string }>;
+};
+
+type DeleteTask = { pollsLeft: number; outcome: 'success' | 'failed'; employeeNos: readonly string[] | 'all'; applied: boolean };
+
+export type FakeRouteRegistrar = {
+  route(method: string, path: string, handler: (request: FakeAccessRequest) => Response): void;
+  routePattern(method: string, pattern: RegExp, handler: (request: FakeAccessRequest) => Response): void;
+};
+
+export type FakeAccessRequest = { url: URL; text(): string };
+
+/** JSON resources come as `application/xml` from the terminal (ADR-0011, п. 2). */
+function json(body: string, status = 200): Response {
+  return new Response(body, { status, headers: { 'Content-Type': 'application/xml' } });
+}
+
+const ok = () => json(sample('write/cleanup-template.json'));
+const invalidId = () => json(sample('write/weekPlan-129-out-of-range.json'), 400);
+const badJsonContent = () => json(sample('write/user-name-cyr65.json'), 400);
+// The HTTP code of this answer was not recorded (recon logged the body only);
+// the client reads the status from the body either way.
+const taskNotExist = () => json(sample('write/employeeNo-cleanup-deleteProcess-first.json'), 400);
+
+class Refused extends Error {
+  constructor(readonly response: () => Response) {
+    super('refused');
+  }
+}
+
+export class FakeAccessRights {
+  private readonly weekPlans = new Map<number, FakeWeekPlanSegment[]>();
+  private readonly templates = new Map<number, FakePlanTemplate>();
+  private readonly people = new Map<string, FakeTerminalUser>();
+  private deleteTask: DeleteTask | null = null;
+  private deletePolls = 1;
+  private failDeletes = 0;
+
+  constructor() {
+    for (const no of [1, 2]) {
+      const plan = JSON.parse(sample(`plans/weekPlan-${no}.json`)) as { UserRightWeekPlanCfg: { WeekPlanCfg: unknown[] } };
+      this.weekPlans.set(no, enabledSegments(plan.UserRightWeekPlanCfg.WeekPlanCfg));
+      this.templates.set(no, (JSON.parse(sample(`plans/template-${no}.json`)) as { UserRightPlanTemplate: FakePlanTemplate }).UserRightPlanTemplate);
+    }
+  }
+
+  install(routes: FakeRouteRegistrar): void {
+    routes.routePattern('GET', /^\/ISAPI\/AccessControl\/UserRightWeekPlanCfg\/(\d+)$/, (request) => this.getWeekPlan(request));
+    routes.routePattern('PUT', /^\/ISAPI\/AccessControl\/UserRightWeekPlanCfg\/(\d+)$/, (request) => this.refusing(() => this.putWeekPlan(request)));
+    routes.routePattern('GET', /^\/ISAPI\/AccessControl\/UserRightPlanTemplate\/(\d+)$/, (request) => this.getTemplate(request));
+    routes.routePattern('PUT', /^\/ISAPI\/AccessControl\/UserRightPlanTemplate\/(\d+)$/, (request) => this.refusing(() => this.putTemplate(request)));
+    routes.route('PUT', '/ISAPI/AccessControl/UserInfo/SetUp', (request) => this.refusing(() => this.setUpUser(request)));
+    routes.route('POST', '/ISAPI/AccessControl/UserInfo/Search', (request) => this.refusing(() => this.searchUsers(request)));
+    routes.route('PUT', '/ISAPI/AccessControl/UserInfoDetail/Delete', (request) => this.refusing(() => this.deleteUsers(request)));
+    routes.route('GET', '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess', () => this.deleteProcess());
+  }
+
+  /** People on the terminal, in the order they were added. */
+  get users(): readonly FakeTerminalUser[] {
+    return [...this.people.values()];
+  }
+
+  user(employeeNo: string): FakeTerminalUser | undefined {
+    return this.people.get(employeeNo);
+  }
+
+  /** Someone put there by another program or by hand — a stranger to the system. */
+  addUser(employeeNo: string, fields: Partial<Omit<FakeTerminalUser, 'employeeNo'>> = {}): void {
+    this.people.set(employeeNo, {
+      employeeNo,
+      name: fields.name ?? `Stranger ${employeeNo}`,
+      userType: 'normal',
+      Valid: fields.Valid ?? { enable: true, beginTime: VALID_MIN, endTime: VALID_MAX, timeType: 'local' },
+      password: fields.password ?? '',
+      doorRight: '1',
+      RightPlan: fields.RightPlan ?? [{ doorNo: 1, planTemplateNo: '1' }],
+    });
+  }
+
+  /** Enabled segments of week plan N; `[]` — no access by it. */
+  weekPlan(planNo: number): readonly FakeWeekPlanSegment[] {
+    return this.weekPlans.get(planNo) ?? [];
+  }
+
+  template(templateNo: number): FakePlanTemplate | undefined {
+    return this.templates.get(templateNo);
+  }
+
+  /**
+   * How the next deletions go: `polls` answers of `processing` before the end;
+   * `fail` — so many of them end `failed` (nobody deleted).
+   */
+  setDeleteBehaviour(behaviour: { polls?: number; fail?: number }): void {
+    if (behaviour.polls !== undefined) this.deletePolls = behaviour.polls;
+    if (behaviour.fail !== undefined) this.failDeletes = behaviour.fail;
+  }
+
+  /** The terminal forgot its deletion (a reboot): `DeleteProcess` is `taskNotExist`. */
+  forgetDeleteTask(): void {
+    this.deleteTask = null;
+  }
+
+  private refusing(handler: () => Response): Response {
+    try {
+      return handler();
+    } catch (error) {
+      if (error instanceof Refused) return error.response();
+      if (error instanceof SyntaxError) return badJsonContent();
+      throw error;
+    }
+  }
+
+  private getWeekPlan(request: FakeAccessRequest): Response {
+    const planNo = numberAt(request.url);
+    if (planNo < 1 || planNo > WEEK_PLAN_MAX) return invalidId();
+    const enabled = this.weekPlan(planNo);
+    const slots = WEEKDAYS.flatMap((week) =>
+      Array.from({ length: SEGMENTS_PER_DAY }, (_, index) => {
+        const segment = enabled.find((item) => item.week === week && item.id === index + 1);
+        return {
+          week,
+          id: index + 1,
+          enable: segment !== undefined,
+          TimeSegment: { beginTime: segment?.beginTime ?? '00:00:00', endTime: segment?.endTime ?? '00:00:00' },
+          authenticationTimesEnabled: false,
+          authenticationTimes: 0,
+        };
+      }),
+    );
+    return json(JSON.stringify({ UserRightWeekPlanCfg: { enable: true, WeekPlanCfg: slots } }, null, 2));
+  }
+
+  private putWeekPlan(request: FakeAccessRequest): Response {
+    const planNo = numberAt(request.url);
+    if (planNo < 1 || planNo > WEEK_PLAN_MAX) return invalidId();
+    const body = JSON.parse(request.text()) as { UserRightWeekPlanCfg?: { WeekPlanCfg?: unknown } };
+    const list = body.UserRightWeekPlanCfg?.WeekPlanCfg;
+    if (!Array.isArray(list) || list.length > WEEKDAYS.length * SEGMENTS_PER_DAY) throw new Refused(badJsonContent);
+    for (const item of list) {
+      const slot = item as Record<string, unknown>;
+      const segment = slot.TimeSegment as Record<string, unknown> | undefined;
+      if (
+        !WEEKDAYS.includes(slot.week as string) ||
+        !Number.isInteger(slot.id) ||
+        (slot.id as number) < 1 ||
+        (slot.id as number) > SEGMENTS_PER_DAY ||
+        typeof slot.enable !== 'boolean' ||
+        seconds(segment?.beginTime) === null ||
+        seconds(segment?.endTime) === null
+      ) {
+        throw new Refused(badJsonContent);
+      }
+    }
+    const enabled = enabledSegments(list);
+    for (const week of WEEKDAYS) {
+      const day = enabled.filter((segment) => segment.week === week).map((s) => [seconds(s.beginTime)!, seconds(s.endTime)!] as const);
+      day.sort((a, b) => a[0] - b[0]);
+      // An empty or reversed segment, or one overlapping the previous (touching is fine) — recon В7.
+      if (day.some(([begin, end], i) => begin >= end || (i > 0 && begin < day[i - 1]![1]))) {
+        throw new Refused(() => json(sample('write/weekPlan-128-overlap.json'), 400));
+      }
+    }
+    this.weekPlans.set(planNo, enabled);
+    return ok();
+  }
+
+  private getTemplate(request: FakeAccessRequest): Response {
+    const templateNo = numberAt(request.url);
+    if (templateNo < 1 || templateNo > TEMPLATE_MAX) return invalidId();
+    // A number never written: switched off, as recon read template 1024 back
+    // after the refused Cyrillic name (empty name) — the rest is the fake's guess.
+    const template = this.templates.get(templateNo) ?? { enable: false, templateName: '', weekPlanNo: 1, holidayGroupNo: '' };
+    return json(JSON.stringify({ UserRightPlanTemplate: template }, null, 2));
+  }
+
+  private putTemplate(request: FakeAccessRequest): Response {
+    const templateNo = numberAt(request.url);
+    if (templateNo < 1 || templateNo > TEMPLATE_MAX) return invalidId();
+    const body = JSON.parse(request.text()) as { UserRightPlanTemplate?: Record<string, unknown> };
+    const template = body.UserRightPlanTemplate;
+    if (
+      template === undefined ||
+      typeof template.enable !== 'boolean' ||
+      typeof template.templateName !== 'string' ||
+      !Number.isInteger(template.weekPlanNo) ||
+      (template.weekPlanNo as number) < 1 ||
+      (template.weekPlanNo as number) > WEEK_PLAN_MAX
+    ) {
+      throw new Refused(badJsonContent);
+    }
+    if (Buffer.byteLength(template.templateName) > TEMPLATE_NAME_MAX_BYTES) {
+      throw new Refused(() => json(sample('write/template-1024-cyr32.json'), 400));
+    }
+    this.templates.set(templateNo, {
+      enable: template.enable,
+      templateName: template.templateName,
+      weekPlanNo: template.weekPlanNo as number,
+      holidayGroupNo: typeof template.holidayGroupNo === 'string' ? template.holidayGroupNo : '',
+    });
+    return ok();
+  }
+
+  private setUpUser(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { UserInfo?: Record<string, unknown> };
+    const info = body.UserInfo;
+    if (info === undefined) throw new Refused(badJsonContent);
+    const { employeeNo, name, Valid: valid, RightPlan: rightPlan, password } = info as {
+      employeeNo?: unknown;
+      name?: unknown;
+      Valid?: Record<string, unknown>;
+      RightPlan?: unknown;
+      password?: unknown;
+    };
+    const time = (value: unknown) =>
+      typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value) && value >= VALID_MIN && value <= VALID_MAX;
+    if (
+      typeof employeeNo !== 'string' ||
+      !EMPLOYEE_NO.test(employeeNo) ||
+      typeof name !== 'string' ||
+      Buffer.byteLength(name) > NAME_MAX_BYTES ||
+      valid === undefined ||
+      !time(valid.beginTime) ||
+      !time(valid.endTime) ||
+      (valid.beginTime as string) > (valid.endTime as string) ||
+      !Array.isArray(rightPlan) ||
+      rightPlan.length > 1 ||
+      (password !== undefined && (typeof password !== 'string' || !PIN.test(password)))
+    ) {
+      throw new Refused(badJsonContent);
+    }
+    const previous = this.people.get(employeeNo);
+    this.people.set(employeeNo, {
+      employeeNo,
+      name,
+      userType: typeof info.userType === 'string' ? info.userType : 'normal',
+      Valid: {
+        enable: valid.enable !== false,
+        beginTime: valid.beginTime as string,
+        endTime: valid.endTime as string,
+        timeType: typeof valid.timeType === 'string' ? valid.timeType : 'local',
+      },
+      // Not sent — the pin stays; "" removes it (recon В8).
+      password: password === undefined ? (previous?.password ?? '') : (password as string),
+      doorRight: typeof info.doorRight === 'string' ? info.doorRight : '1',
+      RightPlan: rightPlan as FakeTerminalUser['RightPlan'],
+    });
+    return ok();
+  }
+
+  private searchUsers(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { UserInfoSearchCond?: Record<string, unknown> };
+    const cond = body.UserInfoSearchCond;
+    if (cond === undefined || typeof cond.searchID !== 'string' || !Number.isInteger(cond.maxResults)) {
+      throw new Refused(badJsonContent);
+    }
+    const wanted = Array.isArray(cond.EmployeeNoList)
+      ? new Set((cond.EmployeeNoList as Array<{ employeeNo?: unknown }>).map((item) => item.employeeNo))
+      : null;
+    const matches = [...this.people.values()].filter((person) => wanted === null || wanted.has(person.employeeNo));
+    const position = Math.max(0, Number(cond.searchResultPosition ?? 0) || 0);
+    const size = Math.min(FAKE_USER_SEARCH_PAGE_LIMIT, Math.max(1, cond.maxResults as number));
+    const page = matches.slice(position, position + size);
+    const status = matches.length === 0 ? 'NO MATCH' : position + page.length < matches.length ? 'MORE' : 'OK';
+    const search: Record<string, unknown> = {
+      searchID: cond.searchID,
+      responseStatusStrg: status,
+      numOfMatches: page.length,
+      totalMatches: matches.length,
+    };
+    if (page.length > 0) {
+      search.UserInfo = page.map((person) => ({ ...person, numOfCard: 0, numOfFace: 0 }));
+    }
+    return json(JSON.stringify({ UserInfoSearch: search }, null, 2));
+  }
+
+  private deleteUsers(request: FakeAccessRequest): Response {
+    // A refused deletion leaves no task behind (recon: `taskNotExist` right after).
+    this.deleteTask = null;
+    const body = JSON.parse(request.text()) as { UserInfoDetail?: { mode?: unknown; EmployeeNoList?: unknown } };
+    const detail = body.UserInfoDetail;
+    let employeeNos: readonly string[] | 'all';
+    if (detail?.mode === 'all') {
+      employeeNos = 'all';
+    } else if (detail?.mode === 'byEmployeeNo' && Array.isArray(detail.EmployeeNoList)) {
+      const list = (detail.EmployeeNoList as Array<{ employeeNo?: unknown }>).map((item) => item.employeeNo);
+      // One bad number refuses the whole list (ADR-0011, п. 17).
+      if (list.length === 0 || list.length > DELETE_LIST_MAX || !list.every((no) => typeof no === 'string' && EMPLOYEE_NO.test(no))) {
+        throw new Refused(badJsonContent);
+      }
+      employeeNos = list as string[];
+    } else {
+      throw new Refused(badJsonContent);
+    }
+    const outcome = this.failDeletes > 0 ? 'failed' : 'success';
+    if (this.failDeletes > 0) this.failDeletes -= 1;
+    this.deleteTask = { pollsLeft: this.deletePolls, outcome, employeeNos, applied: false };
+    return ok();
+  }
+
+  private deleteProcess(): Response {
+    const task = this.deleteTask;
+    if (task === null) return taskNotExist();
+    if (task.pollsLeft > 0) {
+      task.pollsLeft -= 1;
+      return json(sample('write/delete-b-deleteProcess-first.json'));
+    }
+    if (task.outcome === 'success' && !task.applied) {
+      task.applied = true;
+      if (task.employeeNos === 'all') this.people.clear();
+      else for (const employeeNo of task.employeeNos) this.people.delete(employeeNo);
+    }
+    if (task.outcome === 'failed') return json(JSON.stringify({ UserInfoDetailDeleteProcess: { status: 'failed' } }, null, 2));
+    return json(sample('write/delete-b-deleteProcess-last.json'));
+  }
+}
+
+function numberAt(url: URL): number {
+  return Number(url.pathname.slice(url.pathname.lastIndexOf('/') + 1));
+}
+
+/** `HH:MM:SS` → seconds, `24:00:00` at most; anything else `null`. */
+function seconds(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{2}):(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [h, m, s] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (m > 59 || s > 59) return null;
+  const total = h * 3600 + m * 60 + s;
+  return total <= 24 * 3600 ? total : null;
+}
+
+function enabledSegments(list: readonly unknown[]): FakeWeekPlanSegment[] {
+  return list
+    .map((item) => item as { week: string; id: number; enable: boolean; TimeSegment: { beginTime: string; endTime: string } })
+    .filter((slot) => slot.enable)
+    .map((slot) => ({ week: slot.week, id: slot.id, beginTime: slot.TimeSegment.beginTime, endTime: slot.TimeSegment.endTime }));
+}

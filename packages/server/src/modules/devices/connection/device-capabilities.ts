@@ -26,6 +26,8 @@ export type DeviceCapabilitiesRow = {
   /** `YYYY-MM-DD` — a date without time, as `Valid` bounds are. */
   validMinDate: string | null;
   validMaxDate: string | null;
+  userSearchPageSize: number | null;
+  userDeleteBatchSize: number | null;
   faceMaxBytes: number | null;
   eventPageSize: number | null;
   supportsSerialNoSearch: boolean | null;
@@ -47,6 +49,8 @@ export type CapabilityResources = {
   accessControl: XmlElement | null;
   /** `/ISAPI/AccessControl/UserInfo/capabilities` (JSON). */
   userInfo: unknown;
+  /** `/ISAPI/AccessControl/UserInfoDetail/Delete/capabilities` (JSON). */
+  userDelete: unknown;
   /** `/ISAPI/AccessControl/CardInfo/capabilities` (JSON). */
   cardInfo: unknown;
   /** `/ISAPI/Intelligent/FDLib/capabilities` (JSON). */
@@ -112,6 +116,10 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     nameMaxBytes: positiveInt(at(sources.userInfo, 'UserInfo', 'name', '@max')),
     validMinDate: datePart(at(sources.userInfo, 'UserInfo', 'Valid', 'timeRangeBegin')),
     validMaxDate: datePart(at(sources.userInfo, 'UserInfo', 'Valid', 'timeRangeEnd')),
+    userSearchPageSize: positiveInt(at(sources.userInfo, 'UserInfo', 'UserInfoSearchCond', 'maxResults', '@max')),
+    // The list of `UserInfoDetail/Delete` — what the driver deletes with — not
+    // `UserInfo.UserInfoDelCond` (30): that one belongs to `UserInfo/Delete`.
+    userDeleteBatchSize: positiveInt(at(sources.userDelete, 'UserInfoDetail', 'EmployeeNoList', 'maxSize')),
     // Not reported by F-KD-3323PMC (recon В10: the limit was found by trial);
     // the face step (114) decides what to do without it.
     faceMaxBytes: null,
@@ -240,7 +248,7 @@ function getter(client: IsapiClient, signal: AbortSignal | undefined): Get {
 }
 
 /**
- * Eleven GETs, one at a time, as one lane task. `?format=json` on the JSON
+ * Twelve GETs, one at a time, as one lane task. `?format=json` on the JSON
  * resources always (ADR-0011, п. 2).
  */
 export async function readDeviceCapabilities(
@@ -254,6 +262,7 @@ export async function readDeviceCapabilities(
 
   const accessControl = await xml('/ISAPI/AccessControl/capabilities');
   const userInfo = await json('/ISAPI/AccessControl/UserInfo/capabilities?format=json');
+  const userDelete = await json('/ISAPI/AccessControl/UserInfoDetail/Delete/capabilities?format=json');
   const cardInfo = await json('/ISAPI/AccessControl/CardInfo/capabilities?format=json');
   const faceLibrary = await json('/ISAPI/Intelligent/FDLib/capabilities?format=json');
   const weekPlan = await json('/ISAPI/AccessControl/UserRightWeekPlanCfg/capabilities?format=json');
@@ -267,6 +276,7 @@ export async function readDeviceCapabilities(
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
     userInfo,
+    userDelete,
     cardInfo,
     faceLibrary,
     weekPlan,

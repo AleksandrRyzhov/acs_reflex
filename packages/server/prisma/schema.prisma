@@ -343,6 +343,11 @@ model DeviceCapabilities {
   validMinDate DateTime? @map("valid_min_date") @db.Date
   validMaxDate DateTime? @map("valid_max_date") @db.Date
 
+  /// Люди пачками (шаг 110): страница `UserInfo/Search` (у F-KD-3323PMC 30) и длина списка
+  /// `UserInfoDetail/Delete` (1500 — это другой ресурс, не `UserInfoDelCond` с его 30).
+  userSearchPageSize  Int? @map("user_search_page_size")
+  userDeleteBatchSize Int? @map("user_delete_batch_size")
+
   /// Размер фото для библиотеки лиц.
   faceMaxBytes Int? @map("face_max_bytes")
 

@@ -18,6 +18,7 @@ function recon(): CapabilityResources {
   return {
     accessControl: xml('acs/capabilities.xml'),
     userInfo: json('users/capabilities.json'),
+    userDelete: json('users/delete-capabilities.json'),
     cardInfo: json('cards/capabilities.json'),
     faceLibrary: json('faces/fdlib-capabilities.json'),
     weekPlan: json('plans/weekPlan-capabilities.json'),
@@ -33,6 +34,7 @@ function recon(): CapabilityResources {
 const NOTHING: CapabilityResources = {
   accessControl: null,
   userInfo: null,
+  userDelete: null,
   cardInfo: null,
   faceLibrary: null,
   weekPlan: null,
@@ -59,6 +61,9 @@ describe('parseDeviceCapabilities', () => {
       nameMaxBytes: 128,
       validMinDate: '2000-01-01',
       validMaxDate: '2037-12-31',
+      // UserInfoDetail/Delete takes 1500, not the 30 of UserInfo.UserInfoDelCond.
+      userSearchPageSize: 30,
+      userDeleteBatchSize: 1500,
       faceMaxBytes: null,
       eventPageSize: 30,
       supportsSerialNoSearch: true,

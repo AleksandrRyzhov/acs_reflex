@@ -1,0 +1,83 @@
+import type { TerminalUser } from '../payload/user-info';
+import type { TerminalPlanTemplate, TerminalWeekPlan } from '../payload/week-plan';
+
+/**
+ * What the sync asks of a terminal (stage2 plan, «Архитектура», driver/;
+ * «Раунды»). Narrow and in ISAPI terms: its worth is that the round planner
+ * (step 111) can be tested on an in-memory implementation, not "many vendors".
+ *
+ * Step 110 — templates and people. Cards (113), faces (114) and the full wipe
+ * (116) add their methods in their steps.
+ *
+ * A driver says WHAT to send, never WHEN: every call is made from inside a
+ * task of the device's lane (DeviceLane), and passes that task's `signal`
+ * (CLAUDE.md, «Устройства», п. 2). A failure is an `IsapiError` whose class
+ * (`data`, `conflict`, `device`, `transient`, `unknownOutcome`) tells the
+ * caller what to do; every write here is idempotent, so `unknownOutcome` is
+ * "send it again".
+ */
+export interface AccessDeviceDriver {
+  /** Replaces week plan N whole — all 56 slots (ADR-0011, п. 14). */
+  writeWeekPlan(planNo: number, plan: TerminalWeekPlan, options?: DriverCallOptions): Promise<void>;
+
+  /** Template N (it points at week plan N — one number for the pair). */
+  writePlanTemplate(templateNo: number, template: TerminalPlanTemplate, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * Retires number N (phase 7): the week plan left with no slot, then the
+   * template switched off. Only for a number nobody on the terminal refers to.
+   */
+  disableTemplate(templateNo: number, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * `UserInfo/SetUp` — adds or changes (idempotent, recon В8).
+   *
+   * @param pin the pin to put on the terminal, or `null` for none — see
+   *   `userInfoSetUpBody`. It exists only for the time of this call: the
+   *   driver keeps it nowhere and puts it in no error.
+   */
+  setUpUser(user: TerminalUser, pin: string | null, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * Deletes people with everything bound to them — cards, faces, rights
+   * (`UserInfoDetail/Delete`) — and waits for the terminal to finish. A number
+   * that is not on the terminal is not an error.
+   */
+  deleteUsers(employeeNos: readonly string[], options?: DeleteUsersOptions): Promise<void>;
+
+  /**
+   * One page of the people on the terminal — for the deep reconciliation and
+   * the adoption (steps 116–117). Only numbers: the search answer carries every
+   * pin in plain text (ADR-0011, п. 13), and nothing of it but `employeeNo`
+   * leaves the driver.
+   *
+   * @param searchId the same for all pages of one listing.
+   * @param position how many were already read.
+   */
+  listUsers(searchId: string, position: number, options?: DriverCallOptions): Promise<TerminalUserPage>;
+}
+
+export type DriverCallOptions = {
+  /** The lane task's signal: aborted on shutdown or when the device is removed. */
+  signal?: AbortSignal;
+};
+
+/**
+ * Progress of a deletion, in people: the batches done plus the part of the
+ * current batch the terminal reports (`percent`, when it does). For the round
+ * progress (`device.syncProgress`, step 112) — the first sync of a replaced
+ * terminal may delete a thousand people.
+ */
+export type DeleteProgress = { readonly done: number; readonly total: number };
+
+export type DeleteUsersOptions = DriverCallOptions & {
+  onProgress?: (progress: DeleteProgress) => void;
+};
+
+export type TerminalUserPage = {
+  readonly employeeNos: readonly string[];
+  /** All people the search found, not only this page. */
+  readonly totalMatches: number;
+  /** `MORE` — another page follows. */
+  readonly more: boolean;
+};

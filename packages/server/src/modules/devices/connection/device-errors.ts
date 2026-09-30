@@ -50,6 +50,9 @@ export function toDeviceException(error: IsapiError, device: DeviceLabel): AppEx
       return raise('device.badResponse');
     case 'status':
       return statusException(error, raise);
+    // The terminal took a deletion and reported it failed — its own refusal, without a code.
+    case 'taskFailed':
+      return raise('device.rejected', { reason: 'taskFailed' });
   }
 }
 

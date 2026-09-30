@@ -15,7 +15,8 @@
  *
  * State: the clock (`System/time` read and write, step 97), the event log
  * (`AcsEvent` search, step 100) with its stream (step 101) and `AcsCfg` with
- * the pictures it sends after events (step 102). No people, cards, faces or templates yet: the
+ * the pictures it sends after events (step 102), people, week plans and templates
+ * (`accessRights`, step 110 — fake-isapi-access-rights.ts). No cards or faces yet: the
  * steps that need them register their own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
@@ -36,6 +37,7 @@ import {
 } from '../modules/devices/isapi/time';
 import { parseXml, serializeXml } from '../modules/devices/isapi/xml';
 import { serverUtcOffsetMinutes } from '../modules/devices/runtime/device-time';
+import { FakeAccessRights } from './fake-isapi-access-rights';
 
 const SAMPLES_DIR = join(import.meta.dir, '../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
 
@@ -340,6 +342,8 @@ type ActiveFault = { fault: FakeIsapiFault; match: FakeIsapiFaultMatch; left: nu
 export class FakeIsapiDevice {
   readonly credentials: DigestCredentials;
   readonly journal: FakeIsapiRequestRecord[] = [];
+  /** People, week plans and templates on the terminal (step 110). */
+  readonly accessRights = new FakeAccessRights();
 
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly realm = 'DS-FAKE0089';
@@ -349,6 +353,7 @@ export class FakeIsapiDevice {
   /** Nonce → issue time. */
   private readonly nonces = new Map<string, number>();
   private readonly routes = new Map<string, FakeIsapiHandler>();
+  private readonly patternRoutes: Array<{ method: string; pattern: RegExp; handler: FakeIsapiHandler }> = [];
   private faults: ActiveFault[] = [];
   private identity: FakeIsapiIdentity;
   private clockState: FakeIsapiClock;
@@ -401,6 +406,7 @@ export class FakeIsapiDevice {
     this.route('GET', '/ISAPI/AccessControl/AcsCfg', () => jsonResponse(JSON.stringify({ AcsCfg: this.acsCfg }, null, 2)));
     this.route('PUT', '/ISAPI/AccessControl/AcsCfg', (request) => this.putAcsConfig(request));
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
+    this.accessRights.install(this);
 
     this.server = Bun.serve({
       port: 0,
@@ -426,6 +432,14 @@ export class FakeIsapiDevice {
   /** Adds or replaces a handler; later steps add their resources this way. */
   route(method: string, path: string, handler: FakeIsapiHandler): void {
     this.routes.set(`${method.toUpperCase()} ${path}`, handler);
+  }
+
+  /**
+   * A handler for paths with a number in them (`UserRightWeekPlanCfg/128`).
+   * Exact routes are looked up first, so `route()` still overrides one path.
+   */
+  routePattern(method: string, pattern: RegExp, handler: FakeIsapiHandler): void {
+    this.patternRoutes.push({ method: method.toUpperCase(), pattern, handler });
   }
 
   /** The handler of a route — to put it back after a test replaced it. */
@@ -857,7 +871,9 @@ export class FakeIsapiDevice {
       return new Response(null, { status: 503 });
     }
 
-    const handler = this.routes.get(`${request.method} ${url.pathname}`);
+    const handler =
+      this.routes.get(`${request.method} ${url.pathname}`) ??
+      this.patternRoutes.find((route) => route.method === request.method && route.pattern.test(url.pathname))?.handler;
     const response = handler
       ? await handler({
           method: request.method,
