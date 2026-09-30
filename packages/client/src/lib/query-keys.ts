@@ -1,4 +1,5 @@
 import type { DeletedPersonaListQueryDto, PersonaListQueryDto } from '@reflex/shared';
+import type { AccessEventsListParams } from '../api/access-events';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
 type PersonaListParams = Partial<PersonaListQueryDto>;
@@ -21,6 +22,16 @@ export const queryKeys = {
   journal: {
     /** Первая страница журнала — единственная, которую SSE вправе инвалидировать (см. invalidation-map.ts). */
     firstPage: ['journal'] as const,
+  },
+  accessEvents: {
+    /**
+     * Показанный список проходов (шаг 104). SSE его не трогает: новые
+     * проходы подставляются только кнопкой «Новых событий: N — показать».
+     */
+    list: (params: AccessEventsListParams) => ['accessEvents', 'list', params] as const,
+    /** Фоновая проверка «есть ли новые» — единственное, что будит сигнал accessEvents.appended. */
+    newerAll: ['accessEvents', 'newer'] as const,
+    newer: (params: AccessEventsListParams) => ['accessEvents', 'newer', params] as const,
   },
   devices: {
     all: ['devices'] as const,

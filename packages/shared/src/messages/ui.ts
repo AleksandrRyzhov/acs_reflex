@@ -178,6 +178,53 @@ export const UI_MESSAGES = {
     newEventsAvailable: (count: number) => `Новых событий: ${count} — показать`,
   },
 
+  /** Журнал проходов (шаг 104) — что было у дверей, отдельно от журнала действий операторов. */
+  accessEvents: {
+    title: 'Проходы',
+    columnTime: 'Время',
+    columnEvent: 'Событие',
+    columnPersona: 'Сотрудник',
+    columnDepartment: 'Подразделение',
+    columnDevice: 'Устройство',
+    columnDirection: 'Направление',
+    columnPhoto: 'Кадр',
+    empty: 'Проходов за выбранный период нет',
+    loadMore: 'Показать ещё',
+    loadError: 'Не удалось загрузить проходы',
+    filterFrom: 'С',
+    filterTo: 'По',
+    /** Подпись под полем, а не placeholder: у datetime-local браузер его не показывает. */
+    filterFromHint: 'Пусто — последние сутки',
+    filterDevices: 'Устройства',
+    filterPersonas: 'Сотрудники',
+    filterPersonasPlaceholder: 'Начните вводить ФИО',
+    filterDepartments: 'Подразделения',
+    filterDepartmentsHint: 'Вместе с вложенными',
+    filterCategories: 'Категории',
+    filterAny: 'Все',
+    directionAll: 'Все',
+    directionIn: 'Вход',
+    directionOut: 'Выход',
+    /** Сотрудник удалён после прохода — ФИО остаётся, ссылка ведёт в карточку «удалён». */
+    personaDeleted: 'удалён',
+    /** Человек есть на терминале, но не в системе. */
+    unknownPerson: 'нет в системе',
+    employeeNo: (employeeNo: string) => `№ ${employeeNo} на терминале`,
+    card: (cardNo: string) => `Карта ${cardNo}`,
+    /** Часы терминала были неправдоподобны — строка записана по времени приёма (шаг 99). */
+    deviceReportedAt: (time: string) => `Часы терминала: ${time}`,
+    showPhoto: 'Открыть',
+    photoTitle: 'Кадр прохода',
+    /**
+     * Кадра нет, и событие старше срока хранения кадров. Был ли кадр вообще,
+     * сервер не знает (у прохода картой его не бывает) — поэтому не «кадр
+     * удалён», а «срок истёк».
+     */
+    photoExpired: 'Срок хранения истёк',
+    /** Сигнал не несёт числа: N — новые строки первой страницы с теми же фильтрами, не больше страницы. */
+    newEventsAvailable: (count: number, more: boolean) => `Новых событий: ${count}${more ? '+' : ''} — показать`,
+  },
+
   /** Меню разделов (шаг 45) — заголовки групп и подписи пунктов. */
   nav: {
     directories: 'Справочники',
@@ -190,6 +237,7 @@ export const UI_MESSAGES = {
     journal: 'Журнал',
     users: 'Пользователи',
     personas: 'Сотрудники',
+    accessEvents: 'Проходы',
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */

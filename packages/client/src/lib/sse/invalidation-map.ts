@@ -34,9 +34,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.connectionChanged': [queryKeys.devices.all],
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
   // devices.all накрывает и список, и ключи статуса и страницы под ['devices', …] (шаг 96).
-  // device.syncProgress и accessEvents.appended пока некому инвалидировать —
-  // их экраны появятся на шагах 118 и 104.
+  // device.syncProgress пока некому инвалидировать — его экран появится на шаге 118.
   'device.statusChanged': [queryKeys.devices.all],
+  // Транзитный (шаги 95, 103): будит только фоновую проверку «есть ли новые»
+  // на экране проходов, а не показанный список — тот меняется лишь по кнопке
+  // (шаг 104, routes/access-events.tsx). После переподключения тот же ключ
+  // перечитывается через TRANSIENT_INVALIDATION_KEYS — пропущенный сигнал не
+  // теряет кнопку.
+  'accessEvents.appended': [queryKeys.accessEvents.newerAll],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],

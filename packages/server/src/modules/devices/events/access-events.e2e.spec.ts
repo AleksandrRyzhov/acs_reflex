@@ -143,6 +143,7 @@ describe('Журнал проходов — GET /access-events (e2e)', () => {
         direction: 'in',
         deviceReportedAt: null,
         photoUrl: null,
+        photoExpired: false,
       });
     });
 
@@ -177,6 +178,17 @@ describe('Журнал проходов — GET /access-events (e2e)', () => {
       const photo = await viewer.raw(item.photoUrl!.replace(/^\/api/, ''));
       expect(photo.status).toBe(200);
       expect(new Uint8Array(await photo.arrayBuffer())).toEqual(jpeg);
+      expect(item.photoExpired).toBe(false);
+    });
+
+    it('кадра нет и событие старше срока хранения кадров (90 дней) — photoExpired; моложе срока — нет', async () => {
+      const old = base - 100 * 24 * HOUR;
+      await insert(row({ at: old, deviceId: ids.deviceB }));
+      const item = (await list({ devices: ids.deviceB, from: new Date(old).toISOString(), to: new Date(old).toISOString() })).body.items[0]!;
+      expect(item).toMatchObject({ photoUrl: null, photoExpired: true });
+
+      const fresh = (await list({ devices: ids.deviceA, personas: ids.worker })).body.items[0]!;
+      expect(fresh).toMatchObject({ photoUrl: null, photoExpired: false });
     });
 
     it('неправдоподобное время устройства — в deviceReportedAt, строка — по времени приёма', async () => {

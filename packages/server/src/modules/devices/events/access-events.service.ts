@@ -111,6 +111,7 @@ export class AccessEventsService {
         // CHECK access_events_direction keeps the column to 1, 2 or NULL.
         direction: row.direction === null ? null : DIRECTION_NAMES[row.direction as 1 | 2],
         photoUrl: photos[index] === null ? null : passagePhotoUrl(key),
+        photoExpired: photos[index] === null && this.photos.isPastRetention(key),
       };
     });
   }

@@ -146,9 +146,18 @@ export class PassagePhotoStorage {
     }
   }
 
+  /**
+   * The key is older than the retention: its photo, if the terminal took
+   * one, is swept or was never kept (step 104 — «удалён по сроку» in the
+   * journal). Whether there was a photo at all is not known here.
+   */
+  isPastRetention(key: PassagePhotoKey, now: number = Date.now()): boolean {
+    return key.deviceTime.getTime() < this.cutoff(now);
+  }
+
   async save(key: PassagePhotoKey, jpeg: Uint8Array, now: number = Date.now()): Promise<PassagePhotoSaveOutcome> {
     if (jpeg.length > this.settings.maxPhotoBytes) return 'tooLarge';
-    if (key.deviceTime.getTime() < this.cutoff(now)) return 'expired';
+    if (this.isPastRetention(key, now)) return 'expired';
     if (!(await this.hasSpace(now))) return 'lowSpace';
     if ((await this.find(key)) !== null) return 'exists';
 
