@@ -516,7 +516,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     validUntil: validity.validUntil,
     cardNumbers: persona.cards.map((card) => card.number),
     plateNumbers: persona.plates.map((plate) => plate.number),
-    hasPin: persona._count.pins > 0,
+    hasPin: persona.pins.length > 0,
     photoThumbUrl: photoThumbUrl(persona.id, persona.photo),
     createdAt: persona.createdAt.toISOString(),
   };
@@ -550,7 +550,7 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
       originalNumber: plate.originalNumber,
       createdAt: plate.createdAt.toISOString(),
     })),
-    hasPin: persona._count.pins > 0,
+    hasPin: persona.pins.length > 0,
     photo: toPersonaPhotoInfo(persona.id, persona.photo),
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),

@@ -9,8 +9,11 @@ export interface PersonaWithReferences extends Persona {
   position: { id: string; name: string } | null;
   cards: Array<{ id: string; number: string; createdAt: Date }>;
   plates: Array<{ id: string; number: string; originalNumber: string; createdAt: Date }>;
-  /** Только число пинов (0 или 1) — сами строки persona_pins наружу не выходят (ADR-0009). */
-  _count: { pins: number };
+  /**
+   * Только слот (0 или 1 строка) — шифротекст пина не читается (ADR-0009).
+   * Не `_count`: он дороже на странице из 50 строк (замер: +2,2 мс против +0,9 мс).
+   */
+  pins: Array<{ slot: number }>;
   photo: Pick<PersonaPhoto, 'sha256' | 'width' | 'height' | 'uploadedAt'> | null;
 }
 
@@ -20,8 +23,8 @@ const referenceInclude = {
   position: { select: { id: true, name: true } },
   cards: { select: { id: true, number: true, createdAt: true }, orderBy: { slot: 'asc' } },
   plates: { select: { id: true, number: true, originalNumber: true, createdAt: true }, orderBy: { slot: 'asc' } },
-  // hasPin — через _count в том же запросе, без отдельного запроса на строку списка.
-  _count: { select: { pins: true } },
+  // hasPin — только slot, без шифротекста; см. тип PersonaWithReferences.pins.
+  pins: { select: { slot: true } },
   // Фото (шаг 68) — одна строка 1:1, только поля для URL и размеров.
   photo: { select: { sha256: true, width: true, height: true, uploadedAt: true } },
 } as const satisfies Prisma.PersonaInclude;

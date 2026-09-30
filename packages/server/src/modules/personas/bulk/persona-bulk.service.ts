@@ -73,7 +73,7 @@ export class PersonaBulkService {
             (sum, { persona }) => ({
               cards: sum.cards + persona.cards.length,
               plates: sum.plates + persona.plates.length,
-              pins: sum.pins + (persona._count.pins > 0 ? 1 : 0),
+              pins: sum.pins + (persona.pins.length > 0 ? 1 : 0),
             }),
             { cards: 0, plates: 0, pins: 0 },
           )

@@ -72,14 +72,20 @@ describe('PersonasController — нагрузка на 5000 персон (e2e)',
     await e2e?.close();
   });
 
-  /** Медиана пяти прогонов после одного прогревочного запроса. */
+  /**
+   * Медиана 15 прогонов после одного прогревочного запроса. Пяти мало:
+   * одна пауза сборщика мусора или планировщика ОС сдвигала медиану на
+   * десятки процентов. Файл идёт вне параллельного прогона (`test:load`
+   * в корневом package.json): под соседними потоками замер показывал
+   * загрузку машины, а не скорость кода.
+   */
   async function medianDurationMs(query: Record<string, string>): Promise<number> {
     const viewer = await e2e.operator(['personas.view']);
 
     await viewer.get<PersonaListPage>('/personas', query); // прогрев
 
     const durations: number[] = [];
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 15; i += 1) {
       const start = performance.now();
       const res = await viewer.get<PersonaListPage>('/personas', query);
       durations.push(performance.now() - start);
