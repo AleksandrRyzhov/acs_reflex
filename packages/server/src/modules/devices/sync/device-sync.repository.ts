@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { IntervalLike } from '@reflex/shared';
 import { Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { PersonasRepository } from '../../personas/personas.repository';
@@ -13,6 +14,9 @@ export interface ReconciliationVersions {
 }
 
 const CURRENT_VERSIONS: ReconciliationVersions = { payload: PAYLOAD_VERSION, faceProfile: FACE_PROFILE_VERSION };
+
+/** A successful write ends the person's error on the device. */
+const NO_ERROR = { errorClass: null, errorCode: null, errorText: null, errorInputHash: null, retryAt: null } as const;
 
 /** What must be on the terminal for one person (`desiredTerminalStateSql`). */
 export interface DesiredPersona {
@@ -92,6 +96,36 @@ export type TemplateDivergence =
       /** Some `device_personas.applied_template_no` still points here. */
       readonly referenced: boolean;
     };
+
+/** A person whose last write to the device failed (`device_personas.error_*`, step 112). */
+export interface PersonaFailure {
+  readonly personaId: string;
+  /** `IsapiErrorClass` of the refusal: `data` (a) or `conflict` (b). */
+  readonly errorClass: string;
+  readonly errorInputHash: string | null;
+  readonly retryAt: Date | null;
+}
+
+/** What the executor records of a round (step 112), in the order it happened. */
+export type AppliedChange =
+  /** The person is off the terminal: the row goes. */
+  | { readonly kind: 'erased'; readonly personaId: string }
+  /** `UserInfo` written: the user part and its template; an earlier error is over. */
+  | { readonly kind: 'user'; readonly personaId: string; readonly userHash: string; readonly templateNo: number }
+  /** The terminal refused the person — kept at the pair for the next rounds and the operator. */
+  | {
+      readonly kind: 'failed';
+      readonly personaId: string;
+      readonly errorClass: 'data' | 'conflict';
+      readonly errorCode: string;
+      readonly errorText: string;
+      readonly errorInputHash: string;
+      readonly retryAt: Date | null;
+    }
+  /** Week plan and template N written with this content. */
+  | { readonly kind: 'template'; readonly templateNo: number; readonly hash: string }
+  /** Template N switched off on the terminal: the number is free unless somebody still points at it. */
+  | { readonly kind: 'retired'; readonly templateNo: number };
 
 interface PersonaDiffRow {
   persona_id: string;
@@ -319,6 +353,80 @@ export class DeviceSyncRepository {
     }
     if (plan.create.length > 0) {
       await db.deviceTemplate.createMany({ data: plan.create.map((row) => ({ deviceId, ...row })) });
+    }
+  }
+
+  /** People of the device with an error recorded — the pauses the round planner must respect (step 112). */
+  async findPersonaFailures(db: PrismaLike, deviceId: string): Promise<PersonaFailure[]> {
+    const rows = await db.devicePersona.findMany({
+      where: { deviceId, errorClass: { not: null } },
+      select: { personaId: true, errorClass: true, errorInputHash: true, retryAt: true },
+    });
+    return rows.map((row) => ({ ...row, errorClass: row.errorClass! }));
+  }
+
+  /** The intervals of the schedules, by schedule — what a week plan is built from when it is sent. */
+  async findScheduleIntervals(db: PrismaLike, scheduleIds: readonly string[]): Promise<Map<string, IntervalLike[]>> {
+    const result = new Map<string, IntervalLike[]>(scheduleIds.map((id) => [id, []]));
+    if (scheduleIds.length === 0) return result;
+    const rows = await db.scheduleInterval.findMany({
+      where: { scheduleId: { in: [...new Set(scheduleIds)] } },
+      select: { scheduleId: true, weekday: true, startMinute: true, endMinute: true },
+    });
+    for (const { scheduleId, ...interval } of rows) result.get(scheduleId)!.push(interval);
+    return result;
+  }
+
+  /**
+   * Records what a round did on the terminal (step 112). The caller cuts the
+   * changes into batches — one transaction each (plan: «≤ 20 строк»).
+   *
+   * - `user` keeps the parts not written in this round as they were (cards
+   *   and faces are written by their own phases);
+   * - `failed` on a person without a row (a first `add` refused) makes the row
+   *   with nothing applied: the reconcile still sees an `add`;
+   * - `template` updates the row by its number whatever its state: numbers are
+   *   given out only by the round's own preparation, so the number is still
+   *   the one the plan wrote — and a row retired in the meantime must know
+   *   that the terminal holds it, or it would never be switched off.
+   */
+  async applyChanges(db: PrismaLike, deviceId: string, changes: readonly AppliedChange[]): Promise<void> {
+    for (const change of changes) {
+      switch (change.kind) {
+        case 'erased':
+          await db.devicePersona.deleteMany({ where: { deviceId, personaId: change.personaId } });
+          break;
+        case 'user': {
+          const applied = { appliedUserHash: change.userHash, appliedTemplateNo: change.templateNo, ...NO_ERROR };
+          await db.devicePersona.upsert({
+            where: { deviceId_personaId: { deviceId, personaId: change.personaId } },
+            create: { deviceId, personaId: change.personaId, ...applied },
+            update: applied,
+          });
+          break;
+        }
+        case 'failed': {
+          const error = {
+            errorClass: change.errorClass,
+            errorCode: change.errorCode,
+            errorText: change.errorText,
+            errorInputHash: change.errorInputHash,
+            retryAt: change.retryAt,
+          };
+          await db.devicePersona.upsert({
+            where: { deviceId_personaId: { deviceId, personaId: change.personaId } },
+            create: { deviceId, personaId: change.personaId, ...error },
+            update: error,
+          });
+          break;
+        }
+        case 'template':
+          await db.deviceTemplate.updateMany({ where: { deviceId, templateNo: change.templateNo }, data: { appliedHash: change.hash } });
+          break;
+        case 'retired':
+          await this.releaseRetiredTemplate(db, deviceId, change.templateNo);
+          break;
+      }
     }
   }
 

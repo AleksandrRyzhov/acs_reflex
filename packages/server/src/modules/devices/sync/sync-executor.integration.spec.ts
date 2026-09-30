@@ -1,0 +1,409 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import type { PrismaClient } from '../../../../generated/prisma/client';
+import type { PrismaService } from '../../../database/prisma.service';
+import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
+import { PersonasRepository } from '../../personas/personas.repository';
+import type { TransientEventsPublisher } from '../../sse/transient-events.publisher';
+import type { DeviceConnections } from '../connection/device-connections';
+import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
+import type { DriverCallOptions } from '../driver/access-device-driver';
+import type { DriverLimits } from '../driver/driver-limits';
+import { InMemoryDriver } from '../driver/in-memory-driver';
+import { IsapiError, type IsapiErrorClass } from '../isapi/isapi-errors';
+import type { TerminalUser } from '../payload/user-info';
+import type { TerminalWeekPlan } from '../payload/week-plan';
+import { DeviceLanes } from '../runtime/device-lanes';
+import { DeviceSemaphores } from '../runtime/semaphore';
+import { DeviceSyncRepository, type AppliedChange } from './device-sync.repository';
+import { DeviceTemplateAllocator } from './device-template-allocator';
+import { DeviceSyncExecutor } from './sync-executor';
+import { DEFAULT_SYNC_EXECUTOR_SETTINGS, type SyncExecutorSettings } from './sync-failures';
+import { SyncRoundPreparer } from './sync-round-preparer';
+import type { SyncOutcome, SyncRequest } from './sync-runner';
+
+/**
+ * Step 112: the sync executor on a real database and a terminal in memory —
+ * phases, the applied state, error classes and their pauses. The same over
+ * HTTP, with the trigger and the fake terminal, is sync-executor.e2e.spec.ts.
+ */
+
+const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
+const ALL: SyncRequest = { reason: 'signal', scope: { kind: 'all' }, hot: [] };
+
+function isapiError(errorClass: IsapiErrorClass, subStatusCode = 'badJsonContent'): IsapiError {
+  return new IsapiError({ kind: 'status', errorClass, method: 'PUT', path: '/ISAPI/AccessControl/UserInfo/SetUp', httpStatus: 400, subStatusCode });
+}
+
+/** The in-memory terminal with refusals on demand. */
+class FaultyDriver extends InMemoryDriver {
+  /** employeeNo → the refusal of its SetUp. */
+  readonly refuseUser = new Map<string, IsapiError>();
+  /** A refusal of every addition — a full terminal. */
+  refuseAdditions: IsapiError | null = null;
+  refuseWeekPlan = new Map<number, IsapiError>();
+  refuseDelete: IsapiError | null = null;
+  setUpCalls = 0;
+
+  override async setUpUser(user: TerminalUser, pin: string | null, options?: DriverCallOptions): Promise<void> {
+    this.setUpCalls += 1;
+    const refusal = this.refuseUser.get(user.userInfo.employeeNo);
+    if (refusal) throw refusal;
+    if (this.refuseAdditions && !this.users.has(user.userInfo.employeeNo)) throw this.refuseAdditions;
+    return super.setUpUser(user, pin, options);
+  }
+
+  override async writeWeekPlan(planNo: number, plan: TerminalWeekPlan, options?: DriverCallOptions): Promise<void> {
+    const refusal = this.refuseWeekPlan.get(planNo);
+    if (refusal) throw refusal;
+    return super.writeWeekPlan(planNo, plan, options);
+  }
+
+  override async deleteUsers(employeeNos: readonly string[]): Promise<void> {
+    if (this.refuseDelete) throw this.refuseDelete;
+    return super.deleteUsers(employeeNos);
+  }
+}
+
+describe('Исполнитель синхронизации', () => {
+  let database: IsolatedPrisma;
+  let prisma: PrismaClient;
+  let driver: FaultyDriver;
+  let executor: DeviceSyncExecutor;
+  let lanes: DeviceLanes;
+  let batches: number[];
+  const settings: SyncExecutorSettings = { ...DEFAULT_SYNC_EXECUTOR_SETTINGS };
+  const budget = { maxOperations: 1000, faceUploadCost: 3 };
+
+  let departmentId: string;
+  let scheduleId: string;
+  let slot = 0;
+
+  beforeAll(async () => {
+    database = await createIsolatedPrisma('sync-executor');
+    prisma = database.prisma;
+    departmentId = (await prisma.department.create({ data: { name: 'Производство', parentId: null, depth: 0 } })).id;
+    scheduleId = (
+      await prisma.schedule.create({
+        data: { name: 'Рабочие часы', intervals: { create: [{ weekday: 1, startMinute: 480, endMinute: 1080, slot: 1 }] } },
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await lanes?.shutdown(1_000);
+    await database.close();
+  });
+
+  beforeEach(async () => {
+    await prisma.devicePersona.deleteMany();
+    await prisma.deviceTemplate.deleteMany();
+    await prisma.persona.deleteMany();
+    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroup.deleteMany();
+    await prisma.deviceCapabilities.deleteMany();
+    await prisma.device.deleteMany();
+
+    Object.assign(settings, DEFAULT_SYNC_EXECUTOR_SETTINGS);
+    budget.maxOperations = 1000;
+    await lanes?.shutdown(1_000);
+    lanes = new DeviceLanes(15_000);
+    driver = new FaultyDriver(LIMITS);
+    batches = [];
+
+    const devices = new DevicesRepository();
+    const personas = new PersonasRepository();
+    const sync = new DeviceSyncRepository(personas);
+    const applyChanges = sync.applyChanges.bind(sync);
+    sync.applyChanges = async (db, deviceId, changes: readonly AppliedChange[]) => {
+      batches.push(changes.length);
+      return applyChanges(db, deviceId, changes);
+    };
+    const allocator = new DeviceTemplateAllocator(devices, personas, sync);
+    const db = prisma as unknown as PrismaService;
+    const preparer = new SyncRoundPreparer(db, devices, allocator, sync, budget);
+    executor = new DeviceSyncExecutor(
+      db,
+      preparer,
+      sync,
+      personas,
+      lanes,
+      new DeviceSemaphores(),
+      { onlineSince: () => 1 } as unknown as DeviceConnections,
+      { publish: () => undefined } as unknown as TransientEventsPublisher,
+      () => driver,
+      settings,
+    );
+  });
+
+  async function createDevice(): Promise<RuntimeDevice> {
+    const device = await prisma.device.create({ data: { name: 'Проходная' } });
+    await prisma.deviceCapabilities.create({
+      data: {
+        deviceId: device.id,
+        firmwareVersion: 'V4.48.40',
+        templateNoFirst: 3,
+        templateNoLast: 128,
+        employeeNoMaxLength: 32,
+        nameMaxBytes: 128,
+        userSearchPageSize: 30,
+        userDeleteBatchSize: 1500,
+        validMinDate: new Date('2000-01-01T00:00:00Z'),
+        validMaxDate: new Date('2037-12-31T00:00:00Z'),
+      },
+    });
+    return (await new DevicesRepository().findRuntimeDevice(prisma, device.id))!;
+  }
+
+  async function createGroup(name: string, deviceId: string) {
+    const group = await prisma.accessGroup.create({ data: { name, slot: ++slot } });
+    await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId } });
+    return group;
+  }
+
+  async function createPersona(accessGroupId: string, lastName = 'Иванов') {
+    return prisma.persona.create({
+      data: { lastName, firstName: 'Иван', searchName: `${lastName.toLowerCase()} иван`, departmentId, accessGroupId },
+    });
+  }
+
+  /** Rounds until the executor says there is nothing more to do now. */
+  async function converge(device: RuntimeDevice, request: SyncRequest = ALL): Promise<SyncOutcome[]> {
+    const outcomes: SyncOutcome[] = [];
+    for (let round = 0; round < 50; round++) {
+      const outcome = await executor.run(device, request);
+      outcomes.push(outcome);
+      if (outcome.kind !== 'more') return outcomes;
+    }
+    throw new Error('did not converge');
+  }
+
+  const onTerminal = () => [...driver.users.keys()].sort();
+  const applied = (deviceId: string) => prisma.devicePersona.findMany({ where: { deviceId }, orderBy: { personaId: 'asc' } });
+
+  it('первичная заливка ограниченными раундами: все на терминале, применённое совпадает с желаемым', async () => {
+    budget.maxOperations = 4;
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const people = await Promise.all(Array.from({ length: 10 }, () => createPersona(group.id)));
+
+    const outcomes = await converge(device);
+
+    // 10 people at 4 a round, each round asks for the next; the last one finds nothing.
+    expect(outcomes.map((outcome) => outcome.kind)).toEqual(['more', 'more', 'more', 'done']);
+    expect(onTerminal()).toEqual(people.map((person) => String(person.terminalNo)).sort());
+    expect(driver.hasUsableTemplate(3)).toBe(true);
+    const rows = await applied(device.id);
+    expect(rows).toHaveLength(10);
+    expect(rows.every((row) => row.appliedTemplateNo === 3 && row.errorClass === null)).toBe(true);
+    expect(await prisma.deviceTemplate.findFirst({ where: { deviceId: device.id } })).toMatchObject({ appliedHash: expect.any(String) });
+    // Nothing left: the next round sends nothing.
+    const calls = driver.calls.length;
+    expect(await executor.run(device, ALL)).toEqual({ kind: 'done' });
+    expect(driver.calls.length).toBe(calls);
+  });
+
+  it('применённое пишется пачками не больше 20 строк на транзакцию', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    for (let i = 0; i < 45; i++) await createPersona(group.id);
+
+    await converge(device);
+
+    expect(batches.reduce((sum, size) => sum + size, 0)).toBe(46); // 45 people and the template
+    expect(Math.max(...batches)).toBeLessThanOrEqual(20);
+  });
+
+  it('данные читаются при отправке: ФИО на терминале — по записи в БД, пин до шага 115 не уходит', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const persona = await createPersona(group.id, 'Петров');
+
+    await converge(device);
+
+    const user = driver.users.get(String(persona.terminalNo))!;
+    expect(user.userInfo.name).toBe('Петров Иван');
+    expect(user.userInfo.RightPlan).toEqual([{ doorNo: 1, planTemplateNo: '3' }]);
+    expect(user.hasPin).toBe(false);
+  });
+
+  it('удалённый — стирается с терминала, строка применённого уходит; восстановленный — заливается снова', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const stays = await createPersona(group.id);
+    const fired = await createPersona(group.id);
+    await converge(device);
+
+    await prisma.persona.update({ where: { id: fired.id }, data: { deletedAt: new Date() } });
+    await converge(device);
+    expect(onTerminal()).toEqual([String(stays.terminalNo)]);
+    expect((await applied(device.id)).map((row) => row.personaId)).toEqual([stays.id]);
+    expect(driver.calls.filter((call) => call.startsWith('deleteUsers'))).toEqual([`deleteUsers ${fired.terminalNo}`]);
+
+    await prisma.persona.update({ where: { id: fired.id }, data: { deletedAt: null } });
+    await converge(device);
+    expect(onTerminal()).toEqual([String(stays.terminalNo), String(fired.terminalNo)].sort());
+  });
+
+  it('группа убрана с устройства: люди стёрты, шаблон выключен и номер освобождён', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    await createPersona(group.id);
+    await converge(device);
+
+    await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: group.id } });
+    await converge(device);
+
+    expect(onTerminal()).toEqual([]);
+    expect(driver.hasUsableTemplate(3)).toBe(false);
+    expect(driver.calls).toContain('disableTemplate 3');
+    expect(await prisma.deviceTemplate.count({ where: { deviceId: device.id } })).toBe(0);
+  });
+
+  it('шаблон не записался — людей на него в этом раунде не пишем, остальных пишем', async () => {
+    const device = await createDevice();
+    const office = await createGroup('А-офис', device.id);
+    const store = await createGroup('Б-склад', device.id);
+    const inOffice = await createPersona(office.id);
+    const inStore = await createPersona(store.id);
+    // Group numbers go by name: the office gets 3, the store 4.
+    driver.refuseWeekPlan.set(4, isapiError('data'));
+
+    const outcomes = await converge(device);
+
+    expect(outcomes.at(-1)).toEqual({ kind: 'done' });
+    expect(onTerminal()).toEqual([String(inOffice.terminalNo)]);
+    expect(driver.users.has(String(inStore.terminalNo))).toBe(false);
+    expect(executor.statusOf(device.id)!.errors.map((error) => error.code)).toEqual(['device.rejected']);
+  });
+
+  it('класс a (ошибка данных): ошибка у сотрудника, тот же вход не повторяется, новый — повторяется', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const bad = await createPersona(group.id, 'Плохой');
+    const good = await createPersona(group.id, 'Хороший');
+    driver.refuseUser.set(String(bad.terminalNo), isapiError('data'));
+
+    await converge(device);
+
+    expect(onTerminal()).toEqual([String(good.terminalNo)]);
+    const row = await prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId: device.id, personaId: bad.id } } });
+    expect(row).toMatchObject({
+      appliedUserHash: null,
+      errorClass: 'data',
+      errorCode: 'device.rejected',
+      retryAt: null,
+      errorInputHash: expect.any(String),
+    });
+    expect(row.errorText).toContain('badJsonContent');
+
+    const calls = driver.setUpCalls;
+    expect(await executor.run(device, ALL)).toEqual({ kind: 'done' });
+    expect(driver.setUpCalls).toBe(calls);
+
+    // The data changed — a new input, a new attempt; it goes through and the error is over.
+    driver.refuseUser.clear();
+    await prisma.persona.update({ where: { id: bad.id }, data: { lastName: 'Исправленный' } });
+    await converge(device);
+    expect(onTerminal()).toEqual([String(bad.terminalNo), String(good.terminalNo)].sort());
+    expect(await prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId: device.id, personaId: bad.id } } })).toMatchObject({
+      errorClass: null,
+      errorCode: null,
+      errorInputHash: null,
+      appliedTemplateNo: 3,
+    });
+  });
+
+  it('класс b (конфликт): повтор после паузы, до неё сотрудник раунд не занимает', async () => {
+    settings.conflictRetryMs = 150;
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const held = await createPersona(group.id);
+    driver.refuseUser.set(String(held.terminalNo), isapiError('conflict', 'cardNoAlreadyExist'));
+
+    await converge(device);
+    const row = await prisma.devicePersona.findFirstOrThrow({ where: { personaId: held.id } });
+    expect(row.errorClass).toBe('conflict');
+    expect(row.retryAt!.getTime()).toBeGreaterThan(Date.now());
+
+    const calls = driver.setUpCalls;
+    await converge(device);
+    expect(driver.setUpCalls).toBe(calls);
+
+    driver.refuseUser.clear();
+    await Bun.sleep(200);
+    await converge(device);
+    expect(onTerminal()).toEqual([String(held.terminalNo)]);
+  });
+
+  it('класс c (терминал переполнен): добавления на паузе, изменения и удаления идут, ошибка — в статусе устройства', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const renamed = await createPersona(group.id, 'Старое');
+    const fired = await createPersona(group.id);
+    await converge(device);
+
+    driver.refuseAdditions = isapiError('device', 'deviceUserAlreadyFull');
+    const newcomer = await createPersona(group.id);
+    await converge(device);
+    expect(driver.users.has(String(newcomer.terminalNo))).toBe(false);
+    expect(executor.statusOf(device.id)!.errors.map((error) => error.code)).toEqual(['device.rejected']);
+
+    // Paused: the next rounds do not knock again — but a change and a deletion go.
+    const calls = driver.setUpCalls;
+    await prisma.persona.update({ where: { id: renamed.id }, data: { lastName: 'Новое' } });
+    await prisma.persona.update({ where: { id: fired.id }, data: { deletedAt: new Date() } });
+    await converge(device);
+    expect(driver.setUpCalls).toBe(calls + 1);
+    expect(driver.users.get(String(renamed.terminalNo))!.userInfo.name).toBe('Новое Иван');
+    expect(driver.users.has(String(fired.terminalNo))).toBe(false);
+  });
+
+  it('временный отказ: раунд прерван, записанное до него сохранено, пауза растёт и сбрасывается успехом', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const first = await createPersona(group.id, 'Аа');
+    const second = await createPersona(group.id, 'Бб');
+    const [before, after] = [first, second].sort((a, b) => a.id.localeCompare(b.id));
+    driver.refuseUser.set(String(after!.terminalNo), isapiError('transient', 'deviceBusy'));
+
+    expect(await executor.run(device, ALL)).toEqual({ kind: 'retry', afterMs: 1_000 });
+    expect(await executor.run(device, ALL)).toEqual({ kind: 'retry', afterMs: 2_000 });
+    // What got through before the refusal is recorded — not written again.
+    expect((await applied(device.id)).filter((row) => row.appliedUserHash !== null).map((row) => row.personaId)).toEqual([before!.id]);
+
+    driver.refuseUser.clear();
+    await converge(device);
+    expect(onTerminal()).toEqual([String(first.terminalNo), String(second.terminalNo)].sort());
+    driver.refuseUser.set(String(after!.terminalNo), isapiError('transient', 'deviceBusy'));
+    await prisma.persona.update({ where: { id: after!.id }, data: { lastName: 'Вв' } });
+    expect(await executor.run(device, ALL)).toEqual({ kind: 'retry', afterMs: 1_000 });
+  });
+
+  it('отказ удаления уровня устройства — остальная работа раунда идёт', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const fired = await createPersona(group.id);
+    await converge(device);
+
+    driver.refuseDelete = isapiError('device', 'notSupport');
+    await prisma.persona.update({ where: { id: fired.id }, data: { deletedAt: new Date() } });
+    const newcomer = await createPersona(group.id);
+    await converge(device);
+
+    expect(driver.users.has(String(newcomer.terminalNo))).toBe(true);
+    expect(driver.users.has(String(fired.terminalNo))).toBe(true);
+    expect(executor.statusOf(device.id)!.errors.map((error) => error.code)).toEqual(['device.notSupported']);
+  });
+
+  it('нет лимитов драйвера в capabilities — ничего не отправляется, ошибка в статусе', async () => {
+    const device = await createDevice();
+    await prisma.deviceCapabilities.update({ where: { deviceId: device.id }, data: { userDeleteBatchSize: null } });
+    await createPersona((await createGroup('Офис', device.id)).id);
+
+    const outcome = await executor.run((await new DevicesRepository().findRuntimeDevice(prisma, device.id))!, ALL);
+
+    expect(outcome).toEqual({ kind: 'done' });
+    expect(driver.calls).toEqual([]);
+    expect(executor.statusOf(device.id)!.errors[0]!.params).toMatchObject({ features: 'UserInfoDetail.EmployeeNoList' });
+  });
+});

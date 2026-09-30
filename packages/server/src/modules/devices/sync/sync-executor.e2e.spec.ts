@@ -1,0 +1,216 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
+import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
+import { DeviceConnections } from '../connection/device-connections';
+import { DevicesRepository } from '../devices.repository';
+import { DeviceEvents } from '../events/device-events';
+import { DeviceSupervisor } from '../runtime/device-supervisor';
+import { SyncTrigger } from './sync-trigger';
+
+const MINUTE = 60_000;
+const USER_SET_UP = '/ISAPI/AccessControl/UserInfo/SetUp';
+
+/**
+ * Step 112: the whole path against the fake terminal — an operator's change →
+ * `audit.committed` → the trigger → the executor → ISAPI → the terminal's
+ * state (stage2 plan, «Синхронизация на терминал»). One device for the file;
+ * each test has its own groups and people on it.
+ */
+describe('Синхронизация на терминал (e2e)', () => {
+  let e2e: E2eApp;
+  let fake: FakeIsapiDevice;
+  let operator: E2eClient;
+  let deviceId: string;
+  let departmentId: string;
+  let scheduleId: string;
+  let counter = 0;
+
+  const connectionSettings: DeviceConnectionSettings = {
+    backoffInitialMs: 0,
+    backoffMaxMs: 0,
+    lostAuditDelayMs: 60 * MINUTE,
+    livenessIntervalMs: 60 * MINUTE,
+  };
+
+  beforeAll(async () => {
+    fake = startFakeIsapiDevice({ identity: { serialNumber: 'DS-SYNC-0112' } });
+    // Poll only: the stream is not what this file is about.
+    fake.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
+    e2e = await createE2eApp('sync-executor', {
+      override: (builder) => builder.overrideProvider(DEVICE_CONNECTION_SETTINGS).useValue(connectionSettings),
+    });
+    operator = await e2e.operator([
+      'devices.manage',
+      'devices.view',
+      'accessGroups.manage',
+      'accessGroups.view',
+      'personas.view',
+      'personas.create',
+      'personas.update',
+      'personas.delete',
+    ]);
+    departmentId = (await e2e.prisma.department.create({ data: { name: 'Цех', parentId: null, depth: 0 } })).id;
+    scheduleId = (
+      await e2e.prisma.schedule.create({
+        data: { name: 'Смена', intervals: { create: [{ weekday: 1, startMinute: 480, endMinute: 1200, slot: 1 }] } },
+      })
+    ).id;
+
+    const created = await operator.post<DeviceItem>('/devices', { name: 'Проходная синхронизации' });
+    expect(created.status).toBe(201);
+    deviceId = created.body.id;
+    const connection: SaveDeviceConnectionDto = {
+      host: '127.0.0.1',
+      port: fake.port,
+      scheme: 'http',
+      login: fake.credentials.login,
+      password: fake.credentials.password,
+      direction: 'in',
+    };
+    expect((await operator.put(`/devices/${deviceId}/connection`, connection)).status).toBe(200);
+    await tick();
+    // Adoption itself is step 116.
+    await e2e.prisma.device.update({ where: { id: deviceId }, data: { adoptionState: 'adopted' } });
+    await tick();
+    await settled();
+  });
+
+  afterAll(async () => {
+    await e2e?.close();
+    await fake?.stop();
+  });
+
+  async function tick(): Promise<void> {
+    await e2e.get(DeviceSupervisor).runOnce();
+    await e2e.get(DeviceConnections).whenIdle();
+    await e2e.get(DeviceEvents).whenIdle();
+  }
+
+  /** Every round asked for has run — the continuations too. */
+  const settled = () => e2e.get(SyncTrigger).whenIdle();
+
+  async function createGroup(): Promise<string> {
+    counter += 1;
+    const res = await operator.post<{ id: string }>('/access-groups', {
+      name: `Группа ${counter}`,
+      items: [{ deviceId, scheduleId }],
+    });
+    expect(res.status).toBe(201);
+    return res.body.id;
+  }
+
+  function personaBody(accessGroupId: string, lastName: string) {
+    return { lastName, firstName: 'Иван', middleName: '', personnelNumber: '', departmentId, accessGroupId, phone: '', note: '', validFrom: null, validUntil: null };
+  }
+
+  async function createPersona(accessGroupId: string, lastName: string): Promise<{ id: string; terminalNo: number }> {
+    const res = await operator.post<{ id: string }>('/personas', personaBody(accessGroupId, lastName));
+    expect(res.status).toBe(201);
+    const row = await e2e.prisma.persona.findUniqueOrThrow({ where: { id: res.body.id } });
+    return { id: row.id, terminalNo: row.terminalNo };
+  }
+
+  const onTerminal = (terminalNo: number) => fake.accessRights.user(String(terminalNo));
+  const templateNoOf = async (accessGroupId: string) =>
+    (await e2e.prisma.deviceTemplate.findFirstOrThrow({ where: { deviceId, accessGroupId } })).templateNo;
+
+  it('создали сотрудника — он на терминале на шаблоне своей группы; сменили группу — переписан на новый', async () => {
+    const office = await createGroup();
+    const store = await createGroup();
+    await settled();
+    const persona = await createPersona(office, 'Создан');
+    await settled();
+
+    const officeNo = await templateNoOf(office);
+    expect(onTerminal(persona.terminalNo)).toMatchObject({ name: 'Создан Иван', RightPlan: [{ doorNo: 1, planTemplateNo: String(officeNo) }] });
+    expect(fake.accessRights.template(officeNo)).toMatchObject({ enable: true, weekPlanNo: officeNo });
+    expect(fake.accessRights.weekPlan(officeNo)).toEqual([{ week: 'Monday', id: 1, beginTime: '08:00:00', endTime: '20:00:00' }]);
+
+    const res = await operator.put(`/personas/${persona.id}`, personaBody(store, 'Создан'));
+    expect(res.status).toBe(200);
+    await settled();
+
+    const storeNo = await templateNoOf(store);
+    expect(storeNo).not.toBe(officeNo);
+    expect(onTerminal(persona.terminalNo)!.RightPlan).toEqual([{ doorNo: 1, planTemplateNo: String(storeNo) }]);
+    expect(await e2e.prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId: persona.id } } })).toMatchObject({
+      appliedTemplateNo: storeNo,
+      errorClass: null,
+    });
+  });
+
+  it('удалили — стёрт с терминала; восстановили — залит заново', async () => {
+    const group = await createGroup();
+    const persona = await createPersona(group, 'Уволен');
+    await settled();
+    expect(onTerminal(persona.terminalNo)).toBeDefined();
+
+    expect((await operator.delete(`/personas/${persona.id}`)).status).toBe(204);
+    await settled();
+    expect(onTerminal(persona.terminalNo)).toBeUndefined();
+    expect(await e2e.prisma.devicePersona.count({ where: { deviceId, personaId: persona.id } })).toBe(0);
+
+    expect((await operator.post(`/personas/${persona.id}/restore`, {})).status).toBe(200);
+    await settled();
+    expect(onTerminal(persona.terminalNo)).toMatchObject({ name: 'Уволен Иван' });
+  });
+
+  it('устройство убрали из группы — её люди стёрты, шаблон выключен, номер освобождён', async () => {
+    const group = await createGroup();
+    const persona = await createPersona(group, 'Групповой');
+    await settled();
+    const templateNo = await templateNoOf(group);
+
+    const res = await operator.put(`/access-groups/${group}`, { name: `Группа без терминала ${counter}`, items: [] });
+    expect(res.status).toBe(200);
+    await settled();
+
+    expect(onTerminal(persona.terminalNo)).toBeUndefined();
+    expect(fake.accessRights.template(templateNo)).toMatchObject({ enable: false });
+    expect(fake.accessRights.weekPlan(templateNo)).toEqual([]);
+    expect(await e2e.prisma.deviceTemplate.count({ where: { deviceId, templateNo } })).toBe(0);
+  });
+
+  it('отзыв доступа доходит до терминала за ≤ 5 с даже во время заливки', async () => {
+    const group = await createGroup();
+    const victim = await createPersona(group, 'Отзываемый');
+    await settled();
+    expect(onTerminal(victim.terminalNo)).toBeDefined();
+
+    // 40 people at once without a signal (as an import would), and a slow terminal:
+    // ~6 s of uploading, one person per request.
+    const before = fake.accessRights.users.length;
+    await e2e.prisma.persona.createMany({
+      data: Array.from({ length: 40 }, (_, i) => ({
+        lastName: `Заливка${i}`,
+        firstName: 'Иван',
+        searchName: `заливка${i} иван`,
+        departmentId,
+        accessGroupId: group,
+      })),
+    });
+    fake.inject({ kind: 'delay', ms: 150 }, { method: 'PUT', path: USER_SET_UP });
+    try {
+      const devices = await e2e.get(DevicesRepository).findRuntimeDevices(e2e.prisma);
+      // The safety round: a full reconcile, as every 5 minutes.
+      e2e.get(SyncTrigger).maintain(devices, Date.now() + 10 * MINUTE);
+      while (fake.accessRights.users.length < before + 3) await Bun.sleep(20);
+
+      expect((await operator.delete(`/personas/${victim.id}`)).status).toBe(204);
+      const revokedAt = Date.now();
+      while (onTerminal(victim.terminalNo) !== undefined && Date.now() - revokedAt < 10_000) await Bun.sleep(20);
+      const elapsed = Date.now() - revokedAt;
+
+      expect(onTerminal(victim.terminalNo)).toBeUndefined();
+      expect(elapsed).toBeLessThanOrEqual(5_000);
+      // The upload was still going: the revocation did not wait for it.
+      expect(fake.accessRights.users.length).toBeLessThan(before - 1 + 40);
+    } finally {
+      await settled();
+      fake.clearFaults();
+    }
+    expect(fake.accessRights.users.length).toBe(before - 1 + 40);
+  }, 30_000);
+});

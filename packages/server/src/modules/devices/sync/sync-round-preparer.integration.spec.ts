@@ -143,6 +143,6 @@ describe('Подготовка раунда синхронизации', () => {
   });
 
   it('устройство удалено — пустой результат, не ошибка', async () => {
-    expect(await preparer.prepare('00000000-0000-4000-8000-000000000000', ALL)).toEqual({ plan: null, errors: [] });
+    expect(await preparer.prepare('00000000-0000-4000-8000-000000000000', ALL)).toEqual({ plan: null, profile: null, errors: [] });
   });
 });

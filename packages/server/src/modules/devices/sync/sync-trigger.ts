@@ -5,7 +5,13 @@ import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
-import { DEVICE_SYNC_RUNNER, type DeviceSyncRunner, type SyncReason, type SyncRequest } from './sync-runner';
+import {
+  DEVICE_SYNC_RUNNER,
+  type DeviceSyncRunner,
+  type SyncOutcome,
+  type SyncReason,
+  type SyncRequest,
+} from './sync-runner';
 import { isEmptySignal, syncSignalOf } from './sync-scope';
 
 /** DI token of the trigger's timing (plan, «Эксплуатация»: constants with DI tokens). */
@@ -63,6 +69,12 @@ type Entry = {
   lastFullAt: number;
   /** A failure streak is logged once. */
   failing: boolean;
+  /**
+   * No round before this: the terminal failed transiently and the runner asked
+   * for a pause (`retry`). A signal does not cut it short — the terminal is busy
+   * or not answering, a revocation would fail the same way; a new connection does.
+   */
+  retryAt: number;
 };
 
 type Ask = { full: boolean; personaIds: ReadonlySet<string>; reason: SyncReason; urgent: boolean };
@@ -81,7 +93,8 @@ type Ask = { full: boolean; personaIds: ReadonlySet<string>; reason: SyncReason;
  *
  * Employees from the signals are passed as `hot`: the round serves them first.
  * One round in flight per device; what comes during it is merged and starts
- * after it.
+ * after it. A round cut by its budget asks for the next at once (`more`), a
+ * transient failure — for the same after the device's pause (`retry`, step 112).
  *
  * Only devices that can be synced as of the last tick: adopted, enabled,
  * online (the conditions of event ingestion — the same terminal we read). A
@@ -129,6 +142,7 @@ export class SyncTrigger implements OnModuleInit {
       entry.device = device;
       if (entry.connectedFor !== onlineSince) {
         entry.connectedFor = onlineSince;
+        entry.retryAt = 0;
         this.ask(entry, { full: true, personaIds: new Set(), reason: 'connected', urgent: true }, Date.now());
       } else if (now >= entry.lastFullAt + this.settings.safetyIntervalMs && !entry.running) {
         // Also the retry of a round that failed on the database: its request
@@ -199,12 +213,12 @@ export class SyncTrigger implements OnModuleInit {
       pending.personaIds.clear();
     }
     // During a round: it starts again after it (afterRound).
-    if (!entry.running) this.schedule(entry, this.dueAt(pending, now));
+    if (!entry.running) this.schedule(entry, this.dueAt(entry, pending, now));
   }
 
-  private dueAt(pending: Pending, now: number): number {
-    if (pending.urgent) return now;
-    return Math.min(now + this.settings.debounceMs, pending.since + this.settings.maxDelayMs);
+  private dueAt(entry: Entry, pending: Pending, now: number): number {
+    const due = pending.urgent ? now : Math.min(now + this.settings.debounceMs, pending.since + this.settings.maxDelayMs);
+    return Math.max(due, entry.retryAt);
   }
 
   /** The round starts at `dueAt`; a later signal moves it, but never past the earlier of the two caps. */
@@ -238,9 +252,10 @@ export class SyncTrigger implements OnModuleInit {
 
     const started = this.work.run(async () => {
       try {
-        await this.runner.run(device, request);
+        const outcome = await this.runner.run(device, request);
         if (entry.failing) this.logger.log('Device sync recovered');
         entry.failing = false;
+        this.follow(entry, pending, outcome);
       } catch (error) {
         // The runner owns device errors and their backoff (step 112); what
         // reaches here is the database. The request is kept for the next
@@ -264,7 +279,36 @@ export class SyncTrigger implements OnModuleInit {
   /** What came during the round starts after it, on the same debounce (its cap may already be due). */
   private afterRound(entry: Entry): void {
     if (this.work.isStopped || entry.device === null || entry.pending === null || entry.failing) return;
-    this.schedule(entry, this.dueAt(entry.pending, Date.now()));
+    this.schedule(entry, this.dueAt(entry, entry.pending, Date.now()));
+  }
+
+  /**
+   * What the round asked for next (step 112). `more` — the same scope again at
+   * once: the round was cut by its budget, and a revocation that came during it
+   * is merged in and served first; `retry` — the same after the device's pause.
+   * The hot ones stay hot: a cut or failed round may not have reached them.
+   */
+  private follow(entry: Entry, ran: Pending, outcome: SyncOutcome): void {
+    if (outcome.kind === 'done') {
+      entry.retryAt = 0;
+      return;
+    }
+    const now = Date.now();
+    entry.retryAt = outcome.kind === 'retry' ? now + outcome.afterMs : 0;
+    const next: Pending = {
+      full: ran.full,
+      personaIds: new Set(ran.personaIds),
+      hot: new Set(ran.hot),
+      reason: ran.reason,
+      urgent: outcome.kind === 'more',
+      since: now,
+    };
+    const later = entry.pending;
+    entry.pending = next;
+    if (later) {
+      this.merge(next, later);
+      next.since = later.since;
+    }
   }
 
   /** A failed round's request goes back under what came during it — without starting anything. */
@@ -305,7 +349,16 @@ export class SyncTrigger implements OnModuleInit {
   private entryOf(deviceId: string): Entry {
     let entry = this.entries.get(deviceId);
     if (!entry) {
-      entry = { device: null, running: null, pending: null, timer: null, connectedFor: undefined, lastFullAt: 0, failing: false };
+      entry = {
+        device: null,
+        running: null,
+        pending: null,
+        timer: null,
+        connectedFor: undefined,
+        lastFullAt: 0,
+        failing: false,
+        retryAt: 0,
+      };
       this.entries.set(deviceId, entry);
     }
     return entry;

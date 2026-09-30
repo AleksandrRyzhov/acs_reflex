@@ -64,7 +64,9 @@ import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
-import { DEVICE_SYNC_RUNNER, IDLE_SYNC_RUNNER } from './sync/sync-runner';
+import { DEVICE_SYNC_RUNNER } from './sync/sync-runner';
+import { DeviceSyncExecutor, isapiSyncDriverFactory, SYNC_DRIVER_FACTORY } from './sync/sync-executor';
+import { DEFAULT_SYNC_EXECUTOR_SETTINGS, DEVICE_SYNC_EXECUTOR_SETTINGS } from './sync/sync-failures';
 import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
 
@@ -110,10 +112,13 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
 // групп на устройстве; их зовёт раунд синхронизации (шаг 111).
 // Когда синхронизировать (шаг 109): SyncTrigger — сигнал audit.committed,
 // подключение и страховка (его зовёт тик); DEVICE_SYNC_TRIGGER_SETTINGS —
-// дебаунс и интервалы; DEVICE_SYNC_RUNNER — раунд устройства, до исполнителя
-// (шаг 112) — IDLE_SYNC_RUNNER, который ничего не пишет.
+// дебаунс и интервалы; DEVICE_SYNC_RUNNER — раунд устройства.
 // Раунд (шаг 111): SyncRoundPreparer — номера шаблонов и сверка одной
 // транзакцией и план по фазам; SYNC_ROUND_BUDGET — сколько операций в раунде.
+// Исполнитель (шаг 112): DeviceSyncExecutor — раунд через очередь устройства и
+// запись применённого (он и есть DEVICE_SYNC_RUNNER); SYNC_DRIVER_FACTORY — драйвер
+// устройства на раунд (тесты подставляют InMemoryDriver); DEVICE_SYNC_EXECUTOR_SETTINGS —
+// пачки, backoff и паузы.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -149,7 +154,10 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
     { provide: SYNC_ROUND_BUDGET, useValue: DEFAULT_SYNC_ROUND_BUDGET },
     SyncTrigger,
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
-    { provide: DEVICE_SYNC_RUNNER, useValue: IDLE_SYNC_RUNNER },
+    DeviceSyncExecutor,
+    { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },
+    { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
+    { provide: SYNC_DRIVER_FACTORY, useFactory: isapiSyncDriverFactory, inject: [DeviceClients] },
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },

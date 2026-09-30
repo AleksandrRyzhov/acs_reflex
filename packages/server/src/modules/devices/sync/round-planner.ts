@@ -80,7 +80,20 @@ export type RoundPlan = {
   readonly retire: readonly RoundRetire[];
   /** Divergent people left for the next rounds, those in backoff included. `0` — the round finishes the device. */
   readonly deferred: number;
+  /** Of `deferred` — the ones in backoff: another round now would not take them either. */
+  readonly waiting: number;
 };
+
+/**
+ * The parts of a person the executor can write to this terminal. A part it
+ * cannot write is neither trimmed nor written nor counted: it stays divergent
+ * in the reconcile and waits for the driver that writes it — cards come with
+ * step 113, faces with step 114. Without this a person with a card would take
+ * the budget of every round and hold the additions behind it forever.
+ */
+export type WritableParts = { readonly cards: boolean; readonly faces: boolean };
+
+export const ALL_PARTS_WRITABLE: WritableParts = { cards: true, faces: true };
 
 type Candidate = {
   readonly divergence: Extract<PersonaDivergence, { kind: 'add' | 'change' }>;
@@ -105,9 +118,11 @@ export function planRound(
     readonly templates: readonly TemplateDivergence[];
     readonly hot: readonly string[];
     readonly backoff?: ReadonlySet<string>;
+    readonly writable?: WritableParts;
   },
   budget: RoundBudget,
 ): RoundPlan {
+  const writable = input.writable ?? ALL_PARTS_WRITABLE;
   // Deletions are never deferred: they are revocations, and the terminal takes
   // up to 1500 in one request — the whole list costs a few requests.
   const deletes: RoundDelete[] = [];
@@ -116,10 +131,12 @@ export function planRound(
   for (const divergence of input.personas) {
     if (divergence.kind === 'delete') {
       deletes.push({ personaId: divergence.personaId, terminalNo: divergence.terminalNo });
-    } else if (input.backoff?.has(divergence.personaId)) {
-      waiting += 1;
     } else {
-      candidates.push(candidateOf(divergence, budget));
+      const candidate = candidateOf(divergence, budget, writable);
+      // Only parts nobody can write yet differ — nothing to do, nothing to wait for.
+      if (candidate === null) continue;
+      if (input.backoff?.has(divergence.personaId)) waiting += 1;
+      else candidates.push(candidate);
     }
   }
 
@@ -179,6 +196,7 @@ export function planRound(
     faces,
     retire,
     deferred: candidates.length - selected.length + waiting,
+    waiting,
   };
 }
 
@@ -194,7 +212,11 @@ export function planRound(
  * An `add` whose earlier attempt got some parts through (the row exists, the
  * user part does not) writes only the parts that differ.
  */
-function candidateOf(divergence: Extract<PersonaDivergence, { kind: 'add' | 'change' }>, budget: RoundBudget): Candidate {
+function candidateOf(
+  divergence: Extract<PersonaDivergence, { kind: 'add' | 'change' }>,
+  budget: RoundBudget,
+  writable: WritableParts,
+): Candidate | null {
   const { desired, applied } = divergence;
   let user: boolean;
   let cards: boolean;
@@ -202,19 +224,20 @@ function candidateOf(divergence: Extract<PersonaDivergence, { kind: 'add' | 'cha
   let trim: RoundTrim | null = null;
   if (divergence.kind === 'change') {
     user = divergence.user;
-    cards = divergence.cards;
-    face = divergence.face && desired.faceKey !== null;
+    cards = writable.cards && divergence.cards;
+    face = writable.faces && divergence.face && desired.faceKey !== null;
     // Cards come off whenever they change: an attempt that failed half-way may
     // have left some on the terminal with nothing recorded. A face upload is
     // one request — either it is there (recorded) or not at all.
-    const faceOff = divergence.face && divergence.applied.faceKey !== null;
-    if (divergence.cards || faceOff) {
-      trim = { personaId: divergence.personaId, terminalNo: desired.terminalNo, cards: divergence.cards, face: faceOff };
+    const faceOff = writable.faces && divergence.face && divergence.applied.faceKey !== null;
+    if (cards || faceOff) {
+      trim = { personaId: divergence.personaId, terminalNo: desired.terminalNo, cards, face: faceOff };
     }
+    if (!user && !cards && trim === null && !face) return null;
   } else {
     user = true;
-    cards = applied?.cardsHash !== desired.cardsHash;
-    face = desired.faceKey !== null && applied?.faceKey !== desired.faceKey;
+    cards = writable.cards && applied?.cardsHash !== desired.cardsHash;
+    face = writable.faces && desired.faceKey !== null && applied?.faceKey !== desired.faceKey;
   }
   const trimCost = trim === null ? 0 : Number(trim.cards) + Number(trim.face);
   const cost = trimCost + Number(user) + Number(cards) + (face ? budget.faceUploadCost : 0);

@@ -192,3 +192,49 @@ describe('planRound — ограниченный раунд', () => {
     expect(plan.deferred).toBe(0);
   });
 });
+
+describe('planRound — части, которые исполнитель ещё не пишет', () => {
+  const NOTHING: { cards: boolean; faces: boolean } = { cards: false, faces: false };
+
+  it('карты и лица без драйвера — ни урезаний, ни записи, ни места в бюджете', () => {
+    const plan = planRound(
+      {
+        personas: [
+          change('card-only', 1, { cards: true }),
+          change('face-only', 2, { face: true }, { faceKey: 'f2' }, { ...APPLIED, faceKey: 'f2-old' }),
+          add('new', 3, { faceKey: 'f3' }),
+        ],
+        templates: [],
+        hot: [],
+        writable: NOTHING,
+      },
+      { maxOperations: 1, faceUploadCost: 3 },
+    );
+
+    // Nothing to do for the first two, and nothing to wait for: not deferred either.
+    expect(plan.trims).toEqual([]);
+    expect(plan.cards).toEqual([]);
+    expect(plan.faces).toEqual([]);
+    expect(plan.users.map((user) => user.personaId)).toEqual(['new']);
+    expect(plan.deferred).toBe(0);
+  });
+
+  it('изменение ФИО у человека с картой — только UserInfo', () => {
+    const plan = planRound(
+      { personas: [change('both', 1, { user: true, cards: true })], templates: [], hot: [], writable: NOTHING },
+      BIG,
+    );
+    expect(plan.users.map((user) => user.personaId)).toEqual(['both']);
+    expect(plan.trims).toEqual([]);
+    expect(plan.cards).toEqual([]);
+  });
+
+  it('ждущие после отказа считаются отдельно: ещё один раунд их не возьмёт', () => {
+    const plan = planRound(
+      { personas: [add('a', 1), add('b', 2), add('c', 3)], templates: [], hot: [], backoff: new Set(['c']) },
+      { maxOperations: 1, faceUploadCost: 3 },
+    );
+    expect(plan.deferred).toBe(2);
+    expect(plan.waiting).toBe(1);
+  });
+});

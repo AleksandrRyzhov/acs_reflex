@@ -4,7 +4,7 @@ import type { AuditCommittedEntry } from '../../../common/events/audit-committed
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import type { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
-import type { DeviceSyncRunner, SyncRequest } from './sync-runner';
+import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
 import { SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
 
 /**
@@ -51,6 +51,8 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
     failures: 0,
     running: 0,
     maxRunning: 0,
+    /** What the next rounds answer; `done` when empty. */
+    outcomes: [] as SyncOutcome[],
   };
   const runner: DeviceSyncRunner = {
     run: async (target, request) => {
@@ -66,6 +68,7 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
       } finally {
         control.running -= 1;
       }
+      return control.outcomes.shift() ?? { kind: 'done' };
     },
   };
   const trigger = new SyncTrigger(
@@ -281,6 +284,83 @@ describe('SyncTrigger', () => {
     expect(harness.calls.map((call) => call.request.scope)).toEqual([
       { kind: 'personas', personaIds: ['p1'] },
       { kind: 'personas', personaIds: ['p1', 'p2'] },
+    ]);
+  });
+
+  it('раунд, урезанный бюджетом («more»), — следующий сразу, без дебаунса и с «горячими»', async () => {
+    const harness = makeTrigger({ debounceMs: 200, maxDelayMs: 400 });
+    await connected(harness, [device('a')]);
+    harness.control.outcomes.push({ kind: 'more' }, { kind: 'more' });
+
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls.map((call) => call.request)).toEqual([
+      { reason: 'signal', scope: { kind: 'personas', personaIds: ['p1'] }, hot: ['p1'] },
+      { reason: 'signal', scope: { kind: 'personas', personaIds: ['p1'] }, hot: ['p1'] },
+      { reason: 'signal', scope: { kind: 'personas', personaIds: ['p1'] }, hot: ['p1'] },
+    ]);
+    // The first waits for the debounce; the continuations go at once.
+    expect(harness.calls[2]!.at - harness.calls[1]!.at).toBeLessThan(100);
+  });
+
+  it('сигнал во время длинной заливки сливается с продолжением: отзыв — в следующем раунде', async () => {
+    const harness = makeTrigger();
+    const a = device('a');
+    let release!: () => void;
+    harness.control.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    harness.control.outcomes.push({ kind: 'more' });
+    harness.online.set('a', 1);
+    harness.trigger.maintain([a]);
+    await sleep(10);
+    expect(harness.calls).toHaveLength(1);
+
+    harness.commit(entry('persona.deleted', { personaId: 'fired' }));
+    harness.control.gate = null;
+    release();
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls.map((call) => call.request)).toEqual([
+      { reason: 'connected', scope: { kind: 'all' }, hot: [] },
+      { reason: 'connected', scope: { kind: 'all' }, hot: ['fired'] },
+    ]);
+  });
+
+  it('временный отказ («retry») — то же самое после паузы устройства; сигнал паузу не сокращает', async () => {
+    const harness = makeTrigger({ debounceMs: 10, maxDelayMs: 20 });
+    await connected(harness, [device('a')]);
+    harness.control.outcomes.push({ kind: 'retry', afterMs: 150 });
+
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await sleep(40);
+    harness.commit(entry('persona.updated', { personaId: 'p2' }));
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls.map((call) => call.request.scope)).toEqual([
+      { kind: 'personas', personaIds: ['p1'] },
+      { kind: 'personas', personaIds: ['p1', 'p2'] },
+    ]);
+    expect(harness.calls[1]!.at - harness.calls[0]!.at).toBeGreaterThanOrEqual(140);
+  });
+
+  it('новое подключение снимает паузу после временного отказа', async () => {
+    const harness = makeTrigger();
+    const a = device('a');
+    await connected(harness, [a]);
+    harness.control.outcomes.push({ kind: 'retry', afterMs: 60_000 });
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    await sleep(80);
+    expect(harness.calls).toHaveLength(1);
+
+    harness.online.set('a', 2);
+    harness.trigger.maintain([a]);
+    await harness.trigger.whenIdle();
+
+    expect(harness.calls.map((call) => call.request.scope)).toEqual([
+      { kind: 'personas', personaIds: ['p1'] },
+      { kind: 'all' },
     ]);
   });
 

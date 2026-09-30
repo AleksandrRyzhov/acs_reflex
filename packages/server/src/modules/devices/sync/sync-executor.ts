@@ -1,0 +1,429 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppException } from '@reflex/shared';
+import { PrismaService } from '../../../database/prisma.service';
+import { PersonasRepository } from '../../personas/personas.repository';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
+import { addressOf, DeviceClients } from '../connection/device-clients';
+import { DeviceConnections } from '../connection/device-connections';
+import type { DeviceLabel } from '../connection/device-errors';
+import type { RuntimeDevice } from '../devices.repository';
+import type { AccessDeviceDriver } from '../driver/access-device-driver';
+import { driverLimits, type DriverLimits } from '../driver/driver-limits';
+import { IsapiDriver } from '../driver/isapi-driver';
+import type { TerminalPayloadProfile } from '../payload/payload-profile';
+import { buildTerminalUser } from '../payload/user-info';
+import { buildPlanTemplate, buildWeekPlan } from '../payload/week-plan';
+import type { LanePriority } from '../runtime/device-lane';
+import { DeviceLanes } from '../runtime/device-lanes';
+import { DeviceSemaphores } from '../runtime/semaphore';
+import { DeviceSyncRepository, type AppliedChange } from './device-sync.repository';
+import type { RoundPlan, WritableParts } from './round-planner';
+import {
+  DEVICE_SYNC_EXECUTOR_SETTINGS,
+  failureAction,
+  personFailureException,
+  syncBackoffMs,
+  syncInputHash,
+  type SyncExecutorSettings,
+} from './sync-failures';
+import { SyncRoundPreparer, type PreparedRound } from './sync-round-preparer';
+import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
+
+/**
+ * The parts of a person this executor writes. Cards and faces have no driver
+ * methods yet — steps 113 and 114 add them and switch these on; until then the
+ * planner leaves those parts out (see `WritableParts`).
+ */
+export const SYNC_WRITABLE_PARTS: WritableParts = { cards: false, faces: false };
+
+/** DI token: the driver of a device for one round. Tests put an `InMemoryDriver` here. */
+export const SYNC_DRIVER_FACTORY = Symbol('SYNC_DRIVER_FACTORY');
+
+export type SyncDriverFactory = (device: RuntimeDevice, limits: DriverLimits) => AccessDeviceDriver;
+
+/** The driver of a running server: ISAPI over the device's lane client (one nonce context, DeviceClients). */
+export function isapiSyncDriverFactory(clients: DeviceClients): SyncDriverFactory {
+  return (device, limits) => new IsapiDriver(clients.clientOf(device), limits);
+}
+
+/**
+ * Kinds of work a device-level refusal (class c) pauses — each on its own: a
+ * full terminal refuses additions, and must still take deletions and changes
+ * (principle 6 of the plan: access goes before it is given).
+ */
+export type SyncWorkKind = 'deletes' | 'templates' | 'changes' | 'additions' | 'retire';
+
+/** The sync of one device as the executor last saw it — memory only (plan, principle 3); step 118 shows it. */
+export type DeviceSyncStatus = {
+  readonly running: boolean;
+  /** Operations of the round in flight (people for deletions): done of total. */
+  readonly progress: { readonly done: number; readonly total: number } | null;
+  /** Divergent people the last round left, those waiting after a refusal included. */
+  readonly deferred: number;
+  /** Device-level errors: of the preparation (numbers ran out, limits unknown) and of the paused kinds of work. */
+  readonly errors: readonly AppException[];
+  readonly lastRoundAt: number | null;
+};
+
+type Pause = { readonly until: number; readonly onlineSince: number | null; readonly error: AppException };
+
+type DeviceState = {
+  /** Transient failures in a row — the backoff exponent. */
+  failures: number;
+  readonly paused: Map<SyncWorkKind, Pause>;
+  status: DeviceSyncStatus;
+};
+
+/** Why a round ends before its last phase. */
+type Interruption = 'retry' | 'stop';
+
+/** One round in flight: what it recorded and how far it got. */
+class RoundRun {
+  readonly changes: AppliedChange[] = [];
+  /** Changes already written to the database. */
+  flushed = 0;
+  interruption: Interruption | null = null;
+  done = 0;
+
+  constructor(
+    readonly device: RuntimeDevice,
+    readonly label: DeviceLabel,
+    readonly driver: AccessDeviceDriver,
+    readonly profile: TerminalPayloadProfile,
+    readonly plan: RoundPlan,
+    readonly total: number,
+  ) {}
+}
+
+/**
+ * The sync executor (step 112; stage2 plan, «Раунды»; ADR-0019, «Исполнитель»):
+ * one round of one device — prepare it in the database, send its phases to the
+ * terminal through the device's lane, record what was applied.
+ *
+ * - Every request is its own lane task: a door command goes in between, and a
+ *   revocation-class task (deletions, templates, changes) goes before the
+ *   device's event pages and settings.
+ * - Data are read when sent, not when planned — the plan holds only ids and
+ *   hashes. Data newer than the plan's hash are recorded under the older hash
+ *   and simply written once more by the next round.
+ * - Nothing of the terminal inside a transaction (CLAUDE.md, «Устройства»,
+ *   п. 4): the preparation commits before the first request; what was applied
+ *   is recorded after the requests, in batches of `appliedBatchSize` rows.
+ *   A crash in between loses records, not correctness: the next round writes
+ *   the same again, every write being idempotent.
+ * - A person whose template did not get through this round is not written:
+ *   `RightPlan` to a template the terminal does not hold (ADR-0019, п. 17).
+ * - The pin is not sent yet: step 115 decrypts it. Until then `password` goes
+ *   as `""` — a person is written without a pin.
+ */
+@Injectable()
+export class DeviceSyncExecutor implements DeviceSyncRunner {
+  private readonly states = new Map<string, DeviceState>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly preparer: SyncRoundPreparer,
+    private readonly sync: DeviceSyncRepository,
+    private readonly personas: PersonasRepository,
+    private readonly lanes: DeviceLanes,
+    private readonly semaphores: DeviceSemaphores,
+    private readonly connections: DeviceConnections,
+    private readonly transient: TransientEventsPublisher,
+    @Inject(SYNC_DRIVER_FACTORY) private readonly driverOf: SyncDriverFactory,
+    @Inject(DEVICE_SYNC_EXECUTOR_SETTINGS) private readonly settings: SyncExecutorSettings,
+  ) {}
+
+  /** `null` — no round of the device since start. */
+  statusOf(deviceId: string): DeviceSyncStatus | null {
+    return this.states.get(deviceId)?.status ?? null;
+  }
+
+  async run(device: RuntimeDevice, request: SyncRequest): Promise<SyncOutcome> {
+    const state = this.stateOf(device.id);
+    const label: DeviceLabel = { id: device.id, name: device.name, address: addressOf(device) };
+    this.expirePauses(device.id, state);
+
+    const limits = device.capabilities
+      ? driverLimits(device.capabilities)
+      : { limits: null, missing: ['UserInfo', 'UserRightPlanTemplate'] };
+    if (limits.limits === null) {
+      // No guessing (CLAUDE.md, «Устройства», п. 10): a guessed delete list
+      // or template range is refused by the terminal, or worse, accepted.
+      const error = new AppException('device.unsupported', { name: device.name, deviceId: device.id, features: limits.missing.join(', ') });
+      this.finish(state, device.id, { errors: [error], deferred: state.status.deferred });
+      return { kind: 'done' };
+    }
+    const driver = this.driverOf(device, limits.limits);
+
+    this.setStatus(state, device.id, { running: true, progress: null });
+    let prepared: PreparedRound;
+    try {
+      prepared = await this.semaphores.reconcile.use(() =>
+        this.semaphores.database.use(() => this.preparer.prepare(device.id, request, { writable: SYNC_WRITABLE_PARTS })),
+      );
+    } catch (error) {
+      // The database: the trigger logs it and keeps the request (ADR-0020, п. 11).
+      this.setStatus(state, device.id, { running: false });
+      throw error;
+    }
+    if (prepared.plan === null || prepared.profile === null) {
+      this.finish(state, device.id, { errors: prepared.errors, deferred: 0 });
+      return { kind: 'done' };
+    }
+
+    const { plan } = prepared;
+    const total =
+      plan.deletes.length + plan.templates.length + plan.users.length + plan.retire.filter((item) => item.disable).length;
+    const round = new RoundRun(device, label, driver, prepared.profile, plan, total);
+    try {
+      await this.execute(round, state);
+    } finally {
+      // Whatever got through is recorded — also on the way out of a failure
+      // and on shutdown (plan, «Эксплуатация»: «сбросить пачки применённого»).
+      await this.flush(round);
+    }
+
+    this.finish(state, device.id, { errors: prepared.errors, deferred: plan.deferred });
+    if (round.interruption === 'retry') {
+      state.failures += 1;
+      return { kind: 'retry', afterMs: syncBackoffMs(state.failures, this.settings) };
+    }
+    state.failures = 0;
+    // A round that changed something may have made room for more — the
+    // budget's remainder, a template nobody refers to any longer: the next
+    // round looks. One that changed nothing would plan the same again.
+    if (round.interruption === null && round.changes.length > 0) return { kind: 'more' };
+    return { kind: 'done' };
+  }
+
+  private async execute(round: RoundRun, state: DeviceState): Promise<void> {
+    const { plan } = round;
+    this.progress(round, state);
+
+    // 1. Deletions — revocations, never deferred by the planner.
+    if (plan.deletes.length > 0 && this.allowed(state, 'deletes')) {
+      const employeeNos = plan.deletes.map((item) => String(item.terminalNo));
+      const deleted = await this.attempt(round, state, 'deletes', 'revoke', (signal) =>
+        round.driver.deleteUsers(employeeNos, {
+          signal,
+          onProgress: ({ done }) => this.progress(round, state, done),
+        }),
+      );
+      if (deleted) {
+        for (const item of plan.deletes) round.changes.push({ kind: 'erased', personaId: item.personaId });
+      }
+      round.done += plan.deletes.length;
+      this.progress(round, state);
+    }
+
+    // 2. Trims, 5. cards, 6. faces — steps 113–114: SYNC_WRITABLE_PARTS keeps them out of the plan.
+
+    // 3. Week plans, then templates. A narrowed schedule takes access away from
+    // the whole group — the revocation class.
+    const notWritten = new Set<number>();
+    if (plan.templates.length > 0 && round.interruption === null) {
+      const intervals = await this.semaphores.database.use(() =>
+        this.sync.findScheduleIntervals(this.prisma, plan.templates.map((template) => template.scheduleId)),
+      );
+      for (const template of plan.templates) {
+        const written =
+          round.interruption === null &&
+          this.allowed(state, 'templates') &&
+          (await this.attempt(round, state, 'templates', 'revoke', async (signal) => {
+            await round.driver.writeWeekPlan(template.templateNo, buildWeekPlan(intervals.get(template.scheduleId) ?? []), { signal });
+            await round.driver.writePlanTemplate(template.templateNo, buildPlanTemplate(template.templateNo), { signal });
+          }));
+        if (written) round.changes.push({ kind: 'template', templateNo: template.templateNo, hash: template.desiredHash });
+        else notWritten.add(template.templateNo);
+        round.done += 1;
+        this.progress(round, state);
+      }
+    }
+
+    // 4. UserInfo — changes, then additions (the planner's order).
+    if (plan.users.length > 0 && round.interruption === null) {
+      const fields = await this.semaphores.database.use(() =>
+        this.personas.findTerminalUsersByIds(this.prisma, plan.users.map((user) => user.personaId)),
+      );
+      for (const user of plan.users) {
+        if (round.interruption !== null) break;
+        round.done += 1;
+        const kind: SyncWorkKind = user.kind === 'change' ? 'changes' : 'additions';
+        const person = fields.get(user.personaId);
+        // Deleted since the plan — the next reconcile erases them; the template
+        // did not get through — RightPlan would point at nothing (ADR-0019, п. 17).
+        if (person === undefined || notWritten.has(user.desired.templateNo) || !this.allowed(state, kind)) continue;
+        try {
+          const terminalUser = buildTerminalUser({ ...person, templateNo: user.desired.templateNo }, round.profile);
+          // A change may take access away (a shorter term, a narrower group) — the revocation class.
+          await this.send(round, user.kind === 'change' ? 'revoke' : 'apply', (signal) =>
+            round.driver.setUpUser(terminalUser, null, { signal }),
+          );
+          round.changes.push({ kind: 'user', personaId: user.personaId, userHash: user.desired.userHash, templateNo: user.desired.templateNo });
+        } catch (error) {
+          this.failed(round, state, kind, error, user.personaId, syncInputHash(user.desired));
+        }
+        this.progress(round, state);
+        await this.flushFull(round);
+      }
+    }
+
+    // 7. Retirement. After the people are recorded: the number is released
+    // only when nobody applied points at it (the foreign key of step 106).
+    if (plan.retire.length > 0 && round.interruption === null) {
+      await this.flush(round);
+      for (const retire of plan.retire) {
+        if (round.interruption !== null) break;
+        if (retire.disable) {
+          round.done += 1;
+          const disabled =
+            this.allowed(state, 'retire') &&
+            (await this.attempt(round, state, 'retire', 'apply', (signal) => round.driver.disableTemplate(retire.templateNo, { signal })));
+          this.progress(round, state);
+          if (!disabled) continue;
+        }
+        round.changes.push({ kind: 'retired', templateNo: retire.templateNo });
+      }
+    }
+  }
+
+  /**
+   * One device-level operation through the lane. `false` — it failed and the
+   * failure is handled: the kind paused, the round interrupted, or — for a
+   * refusal of our own data (a template the terminal would not take) — an
+   * error in the device status.
+   */
+  private async attempt(
+    round: RoundRun,
+    state: DeviceState,
+    kind: SyncWorkKind,
+    priority: LanePriority,
+    call: (signal: AbortSignal) => Promise<void>,
+  ): Promise<boolean> {
+    try {
+      await this.send(round, priority, call);
+      return true;
+    } catch (error) {
+      this.failed(round, state, kind, error, null, null);
+      return false;
+    }
+  }
+
+  private send<T>(round: RoundRun, priority: LanePriority, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    return this.lanes.laneOf(round.device.id).run(priority, ({ signal }) => call(signal));
+  }
+
+  /** @param personaId the person the operation wrote — `null` for device-level operations. */
+  private failed(
+    round: RoundRun,
+    state: DeviceState,
+    kind: SyncWorkKind,
+    error: unknown,
+    personaId: string | null,
+    inputHash: string | null,
+  ): void {
+    const action = failureAction(error);
+    switch (action.kind) {
+      case 'retry':
+      case 'stop':
+        round.interruption = action.kind;
+        return;
+      case 'pause':
+        state.paused.set(kind, {
+          until: Date.now() + this.settings.devicePauseMs,
+          onlineSince: this.connections.onlineSince(round.device.id),
+          error: personFailureException(error, round.label),
+        });
+        return;
+      case 'person': {
+        const exception = personFailureException(error, round.label);
+        if (personaId === null || inputHash === null) {
+          // Our own device-level data refused (a week plan the terminal would
+          // not take) — nobody to pin it on: the kind waits, the status says why.
+          state.paused.set(kind, {
+            until: Date.now() + this.settings.devicePauseMs,
+            onlineSince: this.connections.onlineSince(round.device.id),
+            error: exception,
+          });
+          return;
+        }
+        round.changes.push({
+          kind: 'failed',
+          personaId,
+          errorClass: action.errorClass,
+          errorCode: exception.code,
+          errorText: exception.message,
+          errorInputHash: inputHash,
+          // Class a waits for its input to change (the preparer compares the
+          // hash); class b — for the holder to be served by the next rounds.
+          retryAt: action.errorClass === 'conflict' ? new Date(Date.now() + this.settings.conflictRetryMs) : null,
+        });
+      }
+    }
+  }
+
+  /** Writes a batch as soon as one is full: a long round does not keep hundreds of rows in memory. */
+  private async flushFull(round: RoundRun): Promise<void> {
+    if (round.changes.length - round.flushed >= this.settings.appliedBatchSize) await this.flush(round);
+  }
+
+  /** Writes what is not written yet, `appliedBatchSize` rows per transaction. */
+  private async flush(round: RoundRun): Promise<void> {
+    while (round.flushed < round.changes.length) {
+      const batch = round.changes.slice(round.flushed, round.flushed + this.settings.appliedBatchSize);
+      // No AuditWriter inside: the applied state is not a journal event, so a
+      // plain transaction (_PATTERNS.md, «Транзакции и аудит»).
+      await this.semaphores.database.use(() =>
+        this.prisma.$transaction((tx) => this.sync.applyChanges(tx, round.device.id, batch)),
+      );
+      round.flushed += batch.length;
+    }
+  }
+
+  private allowed(state: DeviceState, kind: SyncWorkKind): boolean {
+    const pause = state.paused.get(kind);
+    return pause === undefined || pause.until <= Date.now();
+  }
+
+  /** A pause ends with its time, or with a new connection — the operator freed the terminal and reconnected it. */
+  private expirePauses(deviceId: string, state: DeviceState): void {
+    const onlineSince = this.connections.onlineSince(deviceId);
+    for (const [kind, pause] of state.paused) {
+      if (pause.until <= Date.now() || pause.onlineSince !== onlineSince) state.paused.delete(kind);
+    }
+  }
+
+  private progress(round: RoundRun, state: DeviceState, deleting = 0): void {
+    this.setStatus(state, round.device.id, { progress: { done: round.done + deleting, total: round.total } });
+  }
+
+  private finish(state: DeviceState, deviceId: string, result: { errors: readonly AppException[]; deferred: number }): void {
+    const paused = [...state.paused.values()].map((pause) => pause.error);
+    this.setStatus(state, deviceId, {
+      running: false,
+      progress: null,
+      deferred: result.deferred,
+      errors: [...result.errors, ...paused],
+      lastRoundAt: Date.now(),
+    });
+  }
+
+  /** Throttled by the publisher (1 s per device, ADR-0013); the frame carries the id only — the page re-reads. */
+  private setStatus(state: DeviceState, deviceId: string, patch: Partial<DeviceSyncStatus>): void {
+    state.status = { ...state.status, ...patch };
+    this.transient.publish({ type: 'device.syncProgress', deviceId });
+  }
+
+  private stateOf(deviceId: string): DeviceState {
+    let state = this.states.get(deviceId);
+    if (!state) {
+      state = {
+        failures: 0,
+        paused: new Map(),
+        status: { running: false, progress: null, deferred: 0, errors: [], lastRoundAt: null },
+      };
+      this.states.set(deviceId, state);
+    }
+    return state;
+  }
+}

@@ -56,6 +56,17 @@ export interface DesiredTerminalStateParams {
   readonly personaIds?: readonly string[];
 }
 
+/** The persona's part of `UserInfo` (step 112) — dates as 'YYYY-MM-DD', the pin as a flag. */
+export interface PersonaTerminalFields {
+  readonly terminalNo: number;
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly middleName: string | null;
+  readonly validFrom: string | null;
+  readonly validUntil: string | null;
+  readonly hasPin: boolean;
+}
+
 /** Массовое изменение (шаг 76): отсутствующее поле не трогается, null у должности и дат — «снять». */
 export interface BulkPersonaUpdate {
   accessGroupId?: string;
@@ -188,6 +199,44 @@ export class PersonasRepository {
       select: { id: true, terminalNo: true },
     });
     return new Map(rows.map((row) => [row.id, row.terminalNo]));
+  }
+
+  /**
+   * What goes into `UserInfo` of these people (step 112): the sync executor
+   * reads it when it sends, after the plan — the latest data. Deleted people
+   * are left out: deleted after the plan, they are not written, and the next
+   * reconcile erases them. The pin — only whether there is one: the ciphertext
+   * is not read here (ADR-0009).
+   */
+  async findTerminalUsersByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, PersonaTerminalFields>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] }, deletedAt: null },
+      select: {
+        id: true,
+        terminalNo: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        validFrom: true,
+        validUntil: true,
+        pins: { select: { slot: true } },
+      },
+    });
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          terminalNo: row.terminalNo,
+          lastName: row.lastName,
+          firstName: row.firstName,
+          middleName: row.middleName,
+          validFrom: fromDbDate(row.validFrom),
+          validUntil: fromDbDate(row.validUntil),
+          hasPin: row.pins.length > 0,
+        },
+      ]),
+    );
   }
 
   /**
