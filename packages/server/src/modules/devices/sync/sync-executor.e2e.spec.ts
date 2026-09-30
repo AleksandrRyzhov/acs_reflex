@@ -173,6 +173,33 @@ describe('Синхронизация на терминал (e2e)', () => {
     expect(await e2e.prisma.deviceTemplate.count({ where: { deviceId, templateNo } })).toBe(0);
   });
 
+  it('карта: выдали — на терминале как введена; перенесли от A к B — у B, без ошибок; отозвали — снята', async () => {
+    const group = await createGroup();
+    const a = await createPersona(group, 'Первый');
+    const b = await createPersona(group, 'Второй');
+    await settled();
+
+    const issued = await operator.post<{ id: string }>(`/personas/${a.id}/cards`, { number: '0012 345 678' });
+    expect(issued.status).toBe(201);
+    await settled();
+    // Spaces are the operator's grouping; leading zeros are the card (recon В9).
+    expect(fake.accessRights.cardsOf(String(a.terminalNo))).toEqual(['0012345678']);
+
+    // The operator moves the card: taken from A, given to B — two signals, one after the other.
+    expect((await operator.delete(`/personas/${a.id}/cards/${issued.body.id}`)).status).toBe(204);
+    expect((await operator.post(`/personas/${b.id}/cards`, { number: '0012345678' })).status).toBe(201);
+    await settled();
+
+    expect(fake.accessRights.cardHolder('0012345678')).toBe(String(b.terminalNo));
+    const rows = await e2e.prisma.devicePersona.findMany({ where: { deviceId, personaId: { in: [a.id, b.id] } } });
+    expect(rows.map((row) => row.errorClass)).toEqual([null, null]);
+
+    const [card] = await e2e.prisma.personaCard.findMany({ where: { personaId: b.id } });
+    expect((await operator.delete(`/personas/${b.id}/cards/${card!.id}`)).status).toBe(204);
+    await settled();
+    expect(fake.accessRights.cardHolder('0012345678')).toBeUndefined();
+  });
+
   it('отзыв доступа доходит до терминала за ≤ 5 с даже во время заливки', async () => {
     const group = await createGroup();
     const victim = await createPersona(group, 'Отзываемый');

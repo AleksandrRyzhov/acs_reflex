@@ -10,6 +10,7 @@ import type { DriverCallOptions } from '../driver/access-device-driver';
 import type { DriverLimits } from '../driver/driver-limits';
 import { InMemoryDriver } from '../driver/in-memory-driver';
 import { IsapiError, type IsapiErrorClass } from '../isapi/isapi-errors';
+import type { TerminalCardInfo } from '../payload/card-face';
 import type { TerminalUser } from '../payload/user-info';
 import type { TerminalWeekPlan } from '../payload/week-plan';
 import { DeviceLanes } from '../runtime/device-lanes';
@@ -56,6 +57,15 @@ class FaultyDriver extends InMemoryDriver {
     const refusal = this.refuseWeekPlan.get(planNo);
     if (refusal) throw refusal;
     return super.writeWeekPlan(planNo, plan, options);
+  }
+
+  /** Card number → the refusal of its SetUp. */
+  readonly refuseCard = new Map<string, IsapiError>();
+
+  override async setUpCard(card: TerminalCardInfo, options?: DriverCallOptions): Promise<void> {
+    const refusal = this.refuseCard.get(card.CardInfo.cardNo);
+    if (refusal) throw refusal;
+    return super.setUpCard(card, options);
   }
 
   override async deleteUsers(employeeNos: readonly string[]): Promise<void> {
@@ -181,14 +191,15 @@ describe('Исполнитель синхронизации', () => {
   const applied = (deviceId: string) => prisma.devicePersona.findMany({ where: { deviceId }, orderBy: { personaId: 'asc' } });
 
   it('первичная заливка ограниченными раундами: все на терминале, применённое совпадает с желаемым', async () => {
-    budget.maxOperations = 4;
+    // A person is two operations: UserInfo and the cards (none here, but their hash is written — step 113).
+    budget.maxOperations = 8;
     const device = await createDevice();
     const group = await createGroup('Офис', device.id);
     const people = await Promise.all(Array.from({ length: 10 }, () => createPersona(group.id)));
 
     const outcomes = await converge(device);
 
-    // 10 people at 4 a round, each round asks for the next; the last one finds nothing.
+    // 10 people at 4 a round (8 operations), each round asks for the next; the last one finds nothing.
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(['more', 'more', 'more', 'done']);
     expect(onTerminal()).toEqual(people.map((person) => String(person.terminalNo)).sort());
     expect(driver.hasUsableTemplate(3)).toBe(true);
@@ -209,7 +220,8 @@ describe('Исполнитель синхронизации', () => {
 
     await converge(device);
 
-    expect(batches.reduce((sum, size) => sum + size, 0)).toBe(46); // 45 people and the template
+    // 45 people × (UserInfo + cards) and the template.
+    expect(batches.reduce((sum, size) => sum + size, 0)).toBe(91);
     expect(Math.max(...batches)).toBeLessThanOrEqual(20);
   });
 
@@ -405,5 +417,138 @@ describe('Исполнитель синхронизации', () => {
     expect(outcome).toEqual({ kind: 'done' });
     expect(driver.calls).toEqual([]);
     expect(executor.statusOf(device.id)!.errors[0]!.params).toMatchObject({ features: 'UserInfoDetail.EmployeeNoList' });
+  });
+
+  describe('карты (шаг 113)', () => {
+    let cardSlot = 0;
+    const giveCard = (personaId: string, number: string) =>
+      prisma.personaCard.create({ data: { personaId, number, slot: (cardSlot++ % 5) + 1 } });
+    const takeCard = (number: string) => prisma.personaCard.delete({ where: { number } });
+    const rowOf = (deviceId: string, personaId: string) =>
+      prisma.devicePersona.findUniqueOrThrow({ where: { deviceId_personaId: { deviceId, personaId } } });
+
+    beforeEach(() => {
+      cardSlot = 0;
+    });
+
+    it('карты уходят как хранятся — с ведущими нулями; отозвали одну — сняты все, записаны оставшиеся', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const employeeNo = String(persona.terminalNo);
+      await giveCard(persona.id, '0012345678');
+      await giveCard(persona.id, '98765432109876543210');
+
+      await converge(device);
+
+      // Recon В9: the reader, the passage event and CardInfo give the same string — no normalization.
+      expect(driver.cardsOf(employeeNo)).toEqual(['0012345678', '98765432109876543210']);
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedCardsHash: expect.any(String), errorClass: null });
+
+      await takeCard('98765432109876543210');
+      driver.calls.length = 0;
+      await converge(device);
+
+      expect(driver.cardsOf(employeeNo)).toEqual(['0012345678']);
+      // Phase 2 before phase 5; UserInfo is not rewritten — only the cards changed.
+      expect(driver.calls).toEqual([`deleteCards ${employeeNo}`, `setUpCard ${employeeNo} 0012345678`]);
+    });
+
+    it('перенос карты A→B и обратно: за один раунд и без конфликта, в каком бы порядке ни стояли сотрудники', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const a = await createPersona(group.id, 'Первый');
+      const b = await createPersona(group.id, 'Второй');
+      await giveCard(a.id, '0000000777');
+      await converge(device);
+      expect(driver.cards.get('0000000777')).toBe(String(a.terminalNo));
+
+      // Both directions: one of them has the new holder before the old one in the reconcile order.
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        await takeCard('0000000777');
+        await giveCard(to.id, '0000000777');
+        driver.calls.length = 0;
+
+        const outcome = await executor.run(device, { ...ALL, hot: [to.id, from.id] });
+
+        expect(outcome.kind).not.toBe('retry');
+        expect(driver.cards.get('0000000777')).toBe(String(to.terminalNo));
+        expect(driver.calls.indexOf(`deleteCards ${from.terminalNo}`)).toBeLessThan(driver.calls.indexOf(`setUpCard ${to.terminalNo} 0000000777`));
+        expect((await applied(device.id)).every((row) => row.errorClass === null)).toBe(true);
+        await converge(device);
+      }
+    });
+
+    it('карта занята чужим на терминале — конфликт (класс b) у сотрудника, UserInfo записан; освободили — карта дошла', async () => {
+      settings.conflictRetryMs = 150;
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      await giveCard(persona.id, '0000000555');
+      driver.cards.set('0000000555', '999999');
+
+      await converge(device);
+
+      expect(driver.users.has(String(persona.terminalNo))).toBe(true);
+      expect(await rowOf(device.id, persona.id)).toMatchObject({
+        appliedUserHash: expect.any(String),
+        appliedCardsHash: null,
+        errorClass: 'conflict',
+        retryAt: expect.any(Date),
+      });
+
+      driver.cards.delete('0000000555');
+      await Bun.sleep(200);
+      await converge(device);
+      expect(driver.cards.get('0000000555')).toBe(String(persona.terminalNo));
+      expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedCardsHash: expect.any(String), errorClass: null });
+    });
+
+    it('снятие карт записывается в применённое: прежний набор, вернувшийся после сбоя, всё равно дойдёт', async () => {
+      const device = await createDevice();
+      const persona = await createPersona((await createGroup('Офис', device.id)).id);
+      const employeeNo = String(persona.terminalNo);
+      await giveCard(persona.id, '0000000002');
+      await converge(device);
+      const before = (await rowOf(device.id, persona.id)).appliedCardsHash;
+
+      // A new card first in order fails transiently: the old one is taken off (phase 2) and not written back.
+      await giveCard(persona.id, '0000000001');
+      driver.refuseCard.set('0000000001', isapiError('transient', 'deviceBusy'));
+      expect((await executor.run(device, ALL)).kind).toBe('retry');
+      expect(driver.cardsOf(employeeNo)).toEqual([]);
+      expect((await rowOf(device.id, persona.id)).appliedCardsHash).toBeNull();
+
+      // The cards are back to the recorded set — the reconcile must still see the terminal has none.
+      await takeCard('0000000001');
+      driver.refuseCard.clear();
+      await converge(device);
+      expect(driver.cardsOf(employeeNo)).toEqual(['0000000002']);
+      expect((await rowOf(device.id, persona.id)).appliedCardsHash).toBe(before);
+    });
+
+    it('новый сотрудник, чей UserInfo не записан, карт не получает; изменённый — получает, его ошибка остаётся', async () => {
+      const device = await createDevice();
+      const group = await createGroup('Офис', device.id);
+      const newcomer = await createPersona(group.id);
+      const renamed = await createPersona(group.id, 'Старое');
+      await converge(device);
+      await prisma.devicePersona.deleteMany({ where: { personaId: newcomer.id } });
+      await driver.deleteUsers([String(newcomer.terminalNo)]);
+
+      driver.refuseUser.set(String(newcomer.terminalNo), isapiError('data'));
+      driver.refuseUser.set(String(renamed.terminalNo), isapiError('data'));
+      await giveCard(newcomer.id, '0000000011');
+      await giveCard(renamed.id, '0000000022');
+      await prisma.persona.update({ where: { id: renamed.id }, data: { lastName: 'Новое' } });
+      driver.calls.length = 0;
+
+      await converge(device);
+
+      expect(driver.calls.some((call) => call.startsWith(`setUpCard ${newcomer.terminalNo}`))).toBe(false);
+      expect(driver.cardsOf(String(renamed.terminalNo))).toEqual(['0000000022']);
+      expect(await rowOf(device.id, renamed.id)).toMatchObject({ appliedCardsHash: expect.any(String), errorClass: 'data' });
+    });
   });
 });

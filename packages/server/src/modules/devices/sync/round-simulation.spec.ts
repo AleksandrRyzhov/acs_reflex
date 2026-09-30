@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { InMemoryDriver } from '../driver/in-memory-driver';
+import { IsapiError } from '../isapi/isapi-errors';
+import { buildCardInfo } from '../payload/card-face';
 import type { DriverLimits } from '../driver/driver-limits';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { buildTerminalUser } from '../payload/user-info';
@@ -15,8 +17,9 @@ import { planRound, type RoundBudget, type RoundPlan } from './round-planner';
  * and runs them with a small executor of its own (the real one is step 112) —
  * with random changes and random failed writes in between. After every call
  * to the driver it checks what must hold on the terminal at ALL times, not
- * only at the end. Cards and faces have no driver methods yet (113–114): the
- * executor keeps them itself, unique per terminal as the terminal keeps them.
+ * only at the end. Cards are the driver's (step 113); faces have no driver
+ * methods yet (114): the executor keeps them itself, unique per terminal as
+ * the terminal keeps them.
  */
 
 const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
@@ -49,8 +52,7 @@ class Simulation {
   readonly rows = new Map<number, TemplateRow>();
   readonly applied = new Map<string, AppliedPersona>();
   readonly driver = new InMemoryDriver(LIMITS);
-  /** Cards and faces on the terminal: number / photo → employeeNo. */
-  readonly terminalCards = new Map<string, string>();
+  /** Faces on the terminal: photo → employeeNo (cards are `driver.cards`). */
   readonly terminalFaces = new Map<string, string>();
   conflicts = 0;
   /** Rounds run, and who waits until which round after a conflict — the backoff of step 112. */
@@ -157,11 +159,9 @@ class Simulation {
     const mustGo = plan.deletes.map((item) => String(item.terminalNo));
 
     // 1. Deletions — never failed here: the invariant under test is that they are never deferred.
-    // The terminal takes cards and faces away with the person (ISAPI 7.11.2.6) — in the same call.
-    for (const employeeNo of mustGo) {
-      this.dropCredentials(employeeNo, 'cards');
-      this.dropCredentials(employeeNo, 'faces');
-    }
+    // The terminal takes cards and faces away with the person (ISAPI 7.11.2.6) —
+    // in the same call; the driver drops the cards itself.
+    for (const employeeNo of mustGo) this.dropFaces(employeeNo);
     await this.driver.deleteUsers(mustGo);
     for (const item of plan.deletes) this.applied.delete(item.personaId);
     for (const employeeNo of mustGo) expect(this.driver.users.has(employeeNo)).toBe(false);
@@ -170,11 +170,11 @@ class Simulation {
     for (const trim of plan.trims) {
       const applied = this.applied.get(trim.personaId)!;
       if (trim.cards) {
-        this.dropCredentials(String(trim.terminalNo), 'cards');
+        await this.driver.deleteCards(String(trim.terminalNo));
         this.applied.set(trim.personaId, { ...this.applied.get(trim.personaId)!, cardsHash: null });
       }
       if (trim.face) {
-        this.dropCredentials(String(trim.terminalNo), 'faces');
+        this.dropFaces(String(trim.terminalNo));
         this.applied.set(trim.personaId, { ...this.applied.get(trim.personaId)!, faceKey: null });
       }
       expect(applied).toBeDefined();
@@ -209,19 +209,18 @@ class Simulation {
       });
     }
 
-    // 5. Cards: all of the person's off, then each on; one held by someone else — a conflict (class b).
+    // 5. Cards, each on its own, as step 113's executor: taken off in phase 2,
+    // so only the new ones go on; one held by someone else — a conflict (class b).
     for (const part of plan.cards) {
       const employeeNo = String(part.desired.terminalNo);
       if (!this.driver.users.has(employeeNo) || this.fails()) continue;
       const person = this.persons.get(part.personaId)!;
-      this.dropCredentials(employeeNo, 'cards');
       try {
-        for (const card of person.cards) this.put(this.terminalCards, card, employeeNo);
+        for (const card of [...person.cards].sort()) await this.driver.setUpCard(buildCardInfo(employeeNo, card));
         this.applied.set(part.personaId, { ...this.applied.get(part.personaId)!, cardsHash: part.desired.cardsHash });
       } catch (error) {
-        if (!(error instanceof Conflict)) throw error;
-        this.dropCredentials(employeeNo, 'cards');
-        this.applied.set(part.personaId, { ...this.applied.get(part.personaId)!, cardsHash: null });
+        if (!(error instanceof IsapiError) || error.errorClass !== 'conflict') throw error;
+        this.conflicts += 1;
         this.backoffUntil.set(part.personaId, this.round + 3);
       }
     }
@@ -230,7 +229,7 @@ class Simulation {
     for (const part of plan.faces) {
       const employeeNo = String(part.desired.terminalNo);
       if (!this.driver.users.has(employeeNo) || this.fails()) continue;
-      this.dropCredentials(employeeNo, 'faces');
+      this.dropFaces(employeeNo);
       try {
         this.put(this.terminalFaces, part.desired.faceKey!, employeeNo);
         this.applied.set(part.personaId, { ...this.applied.get(part.personaId)!, faceKey: part.desired.faceKey });
@@ -268,9 +267,8 @@ class Simulation {
     map.set(key, employeeNo);
   }
 
-  private dropCredentials(employeeNo: string, kind: 'cards' | 'faces'): void {
-    const map = kind === 'cards' ? this.terminalCards : this.terminalFaces;
-    for (const [key, holder] of map) if (holder === employeeNo) map.delete(key);
+  private dropFaces(employeeNo: string): void {
+    for (const [key, holder] of this.terminalFaces) if (holder === employeeNo) this.terminalFaces.delete(key);
   }
 
   // --- invariants ---------------------------------------------------------
@@ -284,7 +282,7 @@ class Simulation {
         throw new Error(`person ${employeeNo} is on template ${templateNo}, which the terminal does not hold`);
       }
     }
-    for (const map of [this.terminalCards, this.terminalFaces]) {
+    for (const map of [this.driver.cards, this.terminalFaces]) {
       for (const holder of map.values()) {
         if (!this.driver.users.has(holder)) throw new Error(`a card or face of ${holder}, who is not on the terminal`);
       }
@@ -303,7 +301,7 @@ class Simulation {
       expect(onTerminal.userInfo.name).toBe(`P${person.version} Тест`);
       expect(onTerminal.hasPin).toBe(person.hasPin);
       expect(Number(onTerminal.userInfo.RightPlan[0]!.planTemplateNo)).toBe(this.groups.get(person.group)!.templateNo);
-      const cards = [...this.terminalCards].filter(([, holder]) => holder === employeeNo).map(([card]) => card).sort();
+      const cards = this.driver.cardsOf(employeeNo);
       expect(cards).toEqual([...person.cards].sort());
       const faces = [...this.terminalFaces].filter(([, holder]) => holder === employeeNo).map(([face]) => face);
       expect(faces).toEqual(person.face === null ? [] : [person.face]);
@@ -320,7 +318,7 @@ class Simulation {
         plan.deferred === 0;
       if (idle && this.reconcilePersonas().length === 0) return round;
     }
-    throw new Error(`did not converge: ${JSON.stringify({ p: this.reconcilePersonas(), t: this.reconcileTemplates(), cards: [...this.terminalCards], faces: [...this.terminalFaces] })}`);
+    throw new Error(`did not converge: ${JSON.stringify({ p: this.reconcilePersonas(), t: this.reconcileTemplates(), cards: [...this.driver.cards], faces: [...this.terminalFaces] })}`);
   }
 }
 
@@ -335,7 +333,7 @@ describe('Раунды на терминале в памяти', () => {
   it('первичная заливка ограниченными раундами сходится к желаемому', async () => {
     const sim = world(1, 0);
     for (const person of sim.persons.values()) {
-      person.cards = [`card-${person.terminalNo}`];
+      person.cards = [String(900_000 + person.terminalNo)];
       person.face = `face-${person.terminalNo}`;
       person.hasPin = person.terminalNo % 2 === 0;
     }
@@ -401,7 +399,7 @@ describe('Раунды на терминале в памяти', () => {
     // Every write of the next rounds may fail; checkTerminal runs after each call.
     const flaky = new Simulation(prng(55), 0.5);
     Object.assign(flaky, { persons: sim.persons, groups: sim.groups, rows: sim.rows, applied: sim.applied });
-    Object.assign(flaky, { driver: sim.driver, terminalCards: sim.terminalCards, terminalFaces: sim.terminalFaces });
+    Object.assign(flaky, { driver: sim.driver, terminalFaces: sim.terminalFaces });
     sim.driver.afterCall = () => flaky.checkTerminal();
     for (let round = 0; round < 20; round++) await flaky.runRound([], { maxOperations: 1000, faceUploadCost: 3 });
     await sim.runUntilConverged({ maxOperations: 1000, faceUploadCost: 3 });
@@ -466,7 +464,7 @@ describe('Раунды на терминале в памяти', () => {
       // Writes stop failing — everything must come to the desired state.
       const settled = new Simulation(prng(seed), 0);
       Object.assign(settled, { persons: sim.persons, groups: sim.groups, rows: sim.rows, applied: sim.applied });
-      Object.assign(settled, { driver: sim.driver, terminalCards: sim.terminalCards, terminalFaces: sim.terminalFaces });
+      Object.assign(settled, { driver: sim.driver, terminalFaces: sim.terminalFaces });
       sim.driver.afterCall = () => settled.checkTerminal();
       await settled.runUntilConverged(budget);
       settled.expectConverged();

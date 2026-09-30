@@ -240,6 +240,20 @@ export class PersonasRepository {
   }
 
   /**
+   * Card numbers of people to put on a terminal (step 113), read when sent —
+   * as `findTerminalUsersByIds`. A deleted person is absent: the next
+   * reconcile erases them.
+   */
+  async findTerminalCardsByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string[]>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] }, deletedAt: null },
+      select: { id: true, cards: { select: { number: true } } },
+    });
+    return new Map(rows.map((row) => [row.id, row.cards.map((card) => card.number).sort()]));
+  }
+
+  /**
    * Who must be on one device and in what form (step 108; stage2 plan,
    * «Сверка в SQL»; ADR-0019) — a SQL fragment the sync repository wraps into
    * the reconciliation. It lives here because `personas` is read in this file

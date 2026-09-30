@@ -10,6 +10,7 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits, type DriverLimits } from '../driver/driver-limits';
 import { IsapiDriver } from '../driver/isapi-driver';
+import { buildCardInfo } from '../payload/card-face';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { buildTerminalUser } from '../payload/user-info';
 import { buildPlanTemplate, buildWeekPlan } from '../payload/week-plan';
@@ -30,11 +31,11 @@ import { SyncRoundPreparer, type PreparedRound } from './sync-round-preparer';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
 
 /**
- * The parts of a person this executor writes. Cards and faces have no driver
- * methods yet — steps 113 and 114 add them and switch these on; until then the
- * planner leaves those parts out (see `WritableParts`).
+ * The parts of a person this executor writes. Cards since step 113; faces have
+ * no driver methods yet — step 114 adds them and switches them on; until then
+ * the planner leaves faces out (see `WritableParts`).
  */
-export const SYNC_WRITABLE_PARTS: WritableParts = { cards: false, faces: false };
+export const SYNC_WRITABLE_PARTS: WritableParts = { cards: true, faces: false };
 
 /** DI token: the driver of a device for one round. Tests put an `InMemoryDriver` here. */
 export const SYNC_DRIVER_FACTORY = Symbol('SYNC_DRIVER_FACTORY');
@@ -84,6 +85,8 @@ class RoundRun {
   flushed = 0;
   interruption: Interruption | null = null;
   done = 0;
+  /** People a write of this round was refused for: a later part of theirs does not clear the error. */
+  readonly failedPersons = new Set<string>();
 
   constructor(
     readonly device: RuntimeDevice,
@@ -173,7 +176,12 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
 
     const { plan } = prepared;
     const total =
-      plan.deletes.length + plan.templates.length + plan.users.length + plan.retire.filter((item) => item.disable).length;
+      plan.deletes.length +
+      plan.trims.filter((trim) => trim.cards).length +
+      plan.templates.length +
+      plan.users.length +
+      plan.cards.length +
+      plan.retire.filter((item) => item.disable).length;
     const round = new RoundRun(device, label, driver, prepared.profile, plan, total);
     try {
       await this.execute(round, state);
@@ -216,7 +224,32 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
       this.progress(round, state);
     }
 
-    // 2. Trims, 5. cards, 6. faces — steps 113–114: SYNC_WRITABLE_PARTS keeps them out of the plan.
+    // Whose data a person-level failure is pinned to (`error_input_hash`).
+    const desiredOf = new Map([...plan.users, ...plan.cards].map((part) => [part.personaId, part.desired]));
+
+    // 2. Trims: the cards of everybody whose cards changed come off before
+    // anybody's go on (phase 5) — a card moving from A to B gets through in
+    // one round, whichever of the two is first. Taking access away — the
+    // revocation class. Faces — step 114 (SYNC_WRITABLE_PARTS keeps them out).
+    const trimFailed = new Set<string>();
+    for (const trim of plan.trims) {
+      if (round.interruption !== null) break;
+      if (!trim.cards) continue;
+      round.done += 1;
+      if (!this.allowed(state, 'changes')) {
+        trimFailed.add(trim.personaId);
+        continue;
+      }
+      try {
+        await this.send(round, 'revoke', (signal) => round.driver.deleteCards(String(trim.terminalNo), { signal }));
+        round.changes.push({ kind: 'cards', personaId: trim.personaId, cardsHash: null, clearsError: false });
+      } catch (error) {
+        trimFailed.add(trim.personaId);
+        const desired = desiredOf.get(trim.personaId);
+        this.failed(round, state, 'changes', error, trim.personaId, desired === undefined ? null : syncInputHash(desired));
+      }
+      this.progress(round, state);
+    }
 
     // 3. Week plans, then templates. A narrowed schedule takes access away from
     // the whole group — the revocation class.
@@ -241,6 +274,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     }
 
     // 4. UserInfo — changes, then additions (the planner's order).
+    const usersWritten = new Set<string>();
     if (plan.users.length > 0 && round.interruption === null) {
       const fields = await this.semaphores.database.use(() =>
         this.personas.findTerminalUsersByIds(this.prisma, plan.users.map((user) => user.personaId)),
@@ -260,8 +294,57 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
             round.driver.setUpUser(terminalUser, null, { signal }),
           );
           round.changes.push({ kind: 'user', personaId: user.personaId, userHash: user.desired.userHash, templateNo: user.desired.templateNo });
+          usersWritten.add(user.personaId);
         } catch (error) {
           this.failed(round, state, kind, error, user.personaId, syncInputHash(user.desired));
+        }
+        this.progress(round, state);
+        await this.flushFull(round);
+      }
+    }
+
+    // 5. Cards — each a `SetUp` of its own, as stored (recon В9: no
+    // normalization). Only to a person on the terminal: an addition whose
+    // UserInfo did not get through this round has nobody to hold them. A
+    // change whose UserInfo failed is still there with its old data — its new
+    // cards go on, the error of its UserInfo stays.
+    if (plan.cards.length > 0 && round.interruption === null) {
+      const kinds = new Map(plan.users.map((user) => [user.personaId, user.kind]));
+      const numbers = await this.semaphores.database.use(() =>
+        this.personas.findTerminalCardsByIds(this.prisma, plan.cards.map((part) => part.personaId)),
+      );
+      for (const part of plan.cards) {
+        if (round.interruption !== null) break;
+        round.done += 1;
+        const userKind = kinds.get(part.personaId);
+        const kind: SyncWorkKind = userKind === 'add' ? 'additions' : 'changes';
+        const cards = numbers.get(part.personaId);
+        if (
+          cards === undefined ||
+          (userKind === 'add' && !usersWritten.has(part.personaId)) ||
+          trimFailed.has(part.personaId) ||
+          !this.allowed(state, kind)
+        ) {
+          continue;
+        }
+        const employeeNo = String(part.desired.terminalNo);
+        let written = true;
+        for (const cardNo of cards) {
+          try {
+            const card = buildCardInfo(employeeNo, cardNo);
+            // Giving access — the apply class, as additions.
+            await this.send(round, 'apply', (signal) => round.driver.setUpCard(card, { signal }));
+          } catch (error) {
+            // The cards got through in part: the hash stays unwritten, the next
+            // attempt takes them all off first (phase 2) and writes them again.
+            this.failed(round, state, kind, error, part.personaId, syncInputHash(part.desired));
+            written = false;
+            break;
+          }
+        }
+        if (written) {
+          const clearsError = !round.failedPersons.has(part.personaId);
+          round.changes.push({ kind: 'cards', personaId: part.personaId, cardsHash: part.desired.cardsHash, clearsError });
         }
         this.progress(round, state);
         await this.flushFull(round);
@@ -347,6 +430,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
           });
           return;
         }
+        round.failedPersons.add(personaId);
         round.changes.push({
           kind: 'failed',
           personaId,

@@ -1,3 +1,5 @@
+import { IsapiError } from '../isapi/isapi-errors';
+import type { TerminalCardInfo } from '../payload/card-face';
 import { userInfoSetUpBody, type TerminalUser, type TerminalUserInfo } from '../payload/user-info';
 import { buildWeekPlan, type TerminalPlanTemplate, type TerminalWeekPlan } from '../payload/week-plan';
 import type {
@@ -18,13 +20,17 @@ import type { DriverLimits } from './driver-limits';
  * The pin is not kept: only whether one was set. Even in a test double a pin
  * has nowhere to be (CLAUDE.md, ban №6).
  *
- * Cards and faces come with their driver methods (steps 113–114).
+ * Cards (step 113) are unique per terminal, as the terminal keeps them: a card
+ * held by another person is the `conflict` IsapiDriver makes of the terminal's
+ * refusal. Faces come with their driver methods (step 114).
  */
 export class InMemoryDriver implements AccessDeviceDriver {
   readonly weekPlans = new Map<number, TerminalWeekPlan>();
   /** As the terminal holds a template — switched off too, which the builder never produces. */
   readonly templates = new Map<number, { readonly enable: boolean; readonly templateName: string; readonly weekPlanNo: number }>();
   readonly users = new Map<string, { readonly userInfo: TerminalUserInfo; readonly hasPin: boolean }>();
+  /** Card number → employeeNo of its holder. */
+  readonly cards = new Map<string, string>();
   /** Every call in order, `method arg` — for tests of the order of phases. */
   readonly calls: string[] = [];
   /**
@@ -70,9 +76,46 @@ export class InMemoryDriver implements AccessDeviceDriver {
     const unique = [...new Set(employeeNos)];
     for (const employeeNo of unique) this.assertEmployeeNo(employeeNo);
     if (unique.length === 0) return;
-    for (const employeeNo of unique) this.users.delete(employeeNo);
+    // The person goes with everything bound to them (ISAPI 7.11.2.6) — in the same call.
+    for (const employeeNo of unique) {
+      this.users.delete(employeeNo);
+      this.dropCards(employeeNo);
+    }
     options.onProgress?.({ done: unique.length, total: unique.length });
     this.done(`deleteUsers ${unique.join(',')}`);
+  }
+
+  async deleteCards(employeeNo: string, _options?: DriverCallOptions): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    this.dropCards(employeeNo);
+    this.done(`deleteCards ${employeeNo}`);
+  }
+
+  async setUpCard(card: TerminalCardInfo, _options?: DriverCallOptions): Promise<void> {
+    const { employeeNo, cardNo } = card.CardInfo;
+    this.assertEmployeeNo(employeeNo);
+    // What the terminal does then was not checked in recon; the sync never
+    // sends it (phase 5 writes cards of people on the terminal only) — a bug.
+    if (!this.users.has(employeeNo)) throw new Error('card for a person who is not on the terminal');
+    const holder = this.cards.get(cardNo);
+    if (holder !== undefined && holder !== employeeNo) {
+      throw new IsapiError({
+        kind: 'status',
+        errorClass: 'conflict',
+        method: 'PUT',
+        path: '/ISAPI/AccessControl/CardInfo/SetUp',
+        httpStatus: 400,
+        statusCode: 6,
+        subStatusCode: 'cardNoAlreadyExist',
+      });
+    }
+    this.cards.set(cardNo, employeeNo);
+    this.done(`setUpCard ${employeeNo} ${cardNo}`);
+  }
+
+  /** Cards of one person, sorted. */
+  cardsOf(employeeNo: string): string[] {
+    return [...this.cards].filter(([, holder]) => holder === employeeNo).map(([cardNo]) => cardNo).sort();
   }
 
   async listUsers(_searchId: string, position: number, _options?: DriverCallOptions): Promise<TerminalUserPage> {
@@ -84,6 +127,10 @@ export class InMemoryDriver implements AccessDeviceDriver {
   /** Enabled template N whose week plan was written — what `RightPlan` N lets through by. */
   hasUsableTemplate(templateNo: number): boolean {
     return this.templates.get(templateNo)?.enable === true && this.weekPlans.has(templateNo);
+  }
+
+  private dropCards(employeeNo: string): void {
+    for (const [cardNo, holder] of this.cards) if (holder === employeeNo) this.cards.delete(cardNo);
   }
 
   private done(call: string): void {

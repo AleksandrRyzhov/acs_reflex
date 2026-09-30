@@ -1,5 +1,6 @@
 import type { IsapiClient, IsapiMethod } from '../isapi/isapi-client';
 import { IsapiError, stripQuery } from '../isapi/isapi-errors';
+import type { TerminalCardInfo } from '../payload/card-face';
 import { userInfoSetUpBody, type TerminalUser } from '../payload/user-info';
 import { buildWeekPlan, type TerminalPlanTemplate, type TerminalWeekPlan } from '../payload/week-plan';
 import type {
@@ -11,7 +12,7 @@ import type {
 import type { DriverLimits } from './driver-limits';
 
 /**
- * `AccessDeviceDriver` over ISAPI (step 110; stage2 plan, «Раунды»;
+ * `AccessDeviceDriver` over ISAPI (steps 110, 113; stage2 plan, «Раунды»;
  * ADR-0011, п. 11–17; ADR-0018).
  *
  * Bodies come from the builders in `payload/`; the ones that are not the
@@ -27,6 +28,9 @@ const USER_SET_UP_PATH = '/ISAPI/AccessControl/UserInfo/SetUp?format=json';
 const USER_SEARCH_PATH = '/ISAPI/AccessControl/UserInfo/Search?format=json';
 const USER_DELETE_PATH = '/ISAPI/AccessControl/UserInfoDetail/Delete?format=json';
 const USER_DELETE_PROCESS_PATH = '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess?format=json';
+const CARD_SET_UP_PATH = '/ISAPI/AccessControl/CardInfo/SetUp?format=json';
+const CARD_DELETE_PATH = '/ISAPI/AccessControl/CardInfo/Delete?format=json';
+const CARD_SEARCH_PATH = '/ISAPI/AccessControl/CardInfo/Search?format=json';
 
 export type IsapiDriverSettings = {
   /** Between `DeleteProcess` polls. Recon В11: two people took ~540 ms, two polls at 500 ms. */
@@ -112,6 +116,62 @@ export class IsapiDriver implements AccessDeviceDriver {
       done += batch.length;
       options.onProgress?.({ done, total });
     }
+  }
+
+  /** The body recon deleted by (`card-delete-by-employee`, accepted; the person's cards were gone). */
+  async deleteCards(employeeNo: string, options: DriverCallOptions = {}): Promise<void> {
+    this.assertEmployeeNo(employeeNo);
+    const body = { CardInfoDelCond: { EmployeeNoList: [{ employeeNo }] } };
+    await this.send('PUT', CARD_DELETE_PATH, JSON.stringify(body), options);
+  }
+
+  /**
+   * The number goes as stored, leading zeros included: the terminal keeps the
+   * string it was given and reports the same string in passage events (recon
+   * В9), so there is nothing to normalize on the way — `buildCardInfo` only
+   * refuses a number that is not a stored one.
+   *
+   * The terminal answers a card held by someone else with the same bare
+   * `badJsonContent` as any invalid value (recon В9 `card-taken-by-a`). A
+   * search by the number tells them apart (ADR-0011, п. 6): held by another
+   * person — class b, it will be freed by the rounds that serve the holder;
+   * otherwise the refusal stays class a.
+   */
+  async setUpCard(card: TerminalCardInfo, options: DriverCallOptions = {}): Promise<void> {
+    this.assertEmployeeNo(card.CardInfo.employeeNo);
+    try {
+      await this.send('PUT', CARD_SET_UP_PATH, JSON.stringify(card), options);
+    } catch (error) {
+      if (!(error instanceof IsapiError) || error.subStatusCode !== 'badJsonContent') throw error;
+      const holder = await this.cardHolder(card.CardInfo.cardNo, options, error);
+      if (holder === null || holder === card.CardInfo.employeeNo) throw error;
+      // ISAPI's own code for this case: the operator reads «cardNoAlreadyExist»
+      // instead of a `badJsonContent` that says nothing (step 118 shows it).
+      throw new IsapiError({ ...detailsOf(error), errorClass: 'conflict', subStatusCode: 'cardNoAlreadyExist' });
+    }
+  }
+
+  /**
+   * Who holds the card on the terminal, `null` — nobody. The search by
+   * `CardNoList` is in the capabilities (cards/capabilities.json) but recon
+   * searched by `EmployeeNoList` only; a device that refuses it leaves the
+   * refusal as it was (class a) — except a transient failure of the search
+   * itself, which is thrown: the round retries the whole write.
+   */
+  private async cardHolder(cardNo: string, options: DriverCallOptions, refusal: IsapiError): Promise<string | null> {
+    const body = {
+      CardInfoSearchCond: { searchID: crypto.randomUUID(), searchResultPosition: 0, maxResults: 1, CardNoList: [{ cardNo }] },
+    };
+    let answer: unknown;
+    try {
+      answer = (await this.send('POST', CARD_SEARCH_PATH, JSON.stringify(body), options)).json();
+    } catch (error) {
+      if (error instanceof IsapiError && (error.errorClass === 'transient' || error.errorClass === 'unknownOutcome')) throw error;
+      throw refusal;
+    }
+    const holders = parseCardHolders(answer);
+    if (holders === null) throw refusal;
+    return holders.get(cardNo) ?? null;
   }
 
   async listUsers(searchId: string, position: number, options: DriverCallOptions = {}): Promise<TerminalUserPage> {
@@ -234,6 +294,25 @@ export function parseUserSearchPage(body: unknown): TerminalUserPage | null {
     totalMatches: typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : employeeNos.length,
     more: status === 'MORE',
   };
+}
+
+/**
+ * `CardInfoSearch` (recon cards/search.json): card number → employeeNo.
+ * `NO MATCH` comes without `CardInfo`. `null` — not a search answer.
+ */
+export function parseCardHolders(body: unknown): Map<string, string> | null {
+  if (!isRecord(body) || !isRecord(body.CardInfoSearch)) return null;
+  const search = body.CardInfoSearch;
+  const status = search.responseStatusStrg;
+  if (status !== 'OK' && status !== 'MORE' && status !== 'NO MATCH') return null;
+  const cards = search.CardInfo === undefined ? [] : search.CardInfo;
+  if (!Array.isArray(cards)) return null;
+  const holders = new Map<string, string>();
+  for (const card of cards) {
+    if (!isRecord(card) || typeof card.cardNo !== 'string' || typeof card.employeeNo !== 'string') return null;
+    holders.set(card.cardNo, card.employeeNo);
+  }
+  return holders;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

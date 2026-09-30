@@ -16,10 +16,17 @@
  *   list. `DeleteProcess` answers `processing` for `deletePolls` polls, then
  *   `success` — the people are gone only then. Before any deletion, and after
  *   a refused one, it is `taskNotExist`;
- * - `UserInfo/Search` pages of at most 30, pins in plain text (as the terminal).
+ * - `UserInfo/Search` pages of at most 30, pins in plain text (as the terminal);
+ * - cards (step 113, recon В9): `CardInfo/SetUp` keeps the number as sent,
+ *   up to 20 characters, and is idempotent; a card another person holds is
+ *   the bare `badJsonContent`, as is a 21st character. `CardInfo/Delete` by
+ *   `EmployeeNoList` takes the person's cards off; deleting a person takes
+ *   them too. `CardInfo/Search` by `EmployeeNoList` or `CardNoList`. A card
+ *   for somebody not on the terminal is `badJsonContent` too — the fake's
+ *   guess, not checked in recon (the sync never sends one).
  *
- * Cards and faces are not here: deleting a person deletes only the person
- * until steps 113–114 give the fake cards and faces.
+ * Faces are not here: deleting a person deletes only the person and the cards
+ * until step 114 gives the fake faces.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +55,9 @@ const VALID_MIN = '2000-01-01T00:00:00';
 const VALID_MAX = '2037-12-31T23:59:59';
 const PIN = /^\d{0,8}$/;
 const DELETE_LIST_MAX = 1500;
+/** cards/capabilities.json: `cardNo` 1…20, search and delete lists of 30. */
+const CARD_NO = /^[A-Za-z0-9]{1,20}$/;
+const CARD_LIST_MAX = 30;
 
 /** `UserInfo/Search` pages are at most this long (users/capabilities.json). */
 export const FAKE_USER_SEARCH_PAGE_LIMIT = 30;
@@ -100,6 +110,8 @@ export class FakeAccessRights {
   private readonly weekPlans = new Map<number, FakeWeekPlanSegment[]>();
   private readonly templates = new Map<number, FakePlanTemplate>();
   private readonly people = new Map<string, FakeTerminalUser>();
+  /** Card number → employeeNo, in the order written. */
+  private readonly cardHolders = new Map<string, string>();
   private deleteTask: DeleteTask | null = null;
   private deletePolls = 1;
   private failDeletes = 0;
@@ -121,6 +133,24 @@ export class FakeAccessRights {
     routes.route('POST', '/ISAPI/AccessControl/UserInfo/Search', (request) => this.refusing(() => this.searchUsers(request)));
     routes.route('PUT', '/ISAPI/AccessControl/UserInfoDetail/Delete', (request) => this.refusing(() => this.deleteUsers(request)));
     routes.route('GET', '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess', () => this.deleteProcess());
+    routes.route('PUT', '/ISAPI/AccessControl/CardInfo/SetUp', (request) => this.refusing(() => this.setUpCard(request)));
+    routes.route('PUT', '/ISAPI/AccessControl/CardInfo/Delete', (request) => this.refusing(() => this.deleteCards(request)));
+    routes.route('POST', '/ISAPI/AccessControl/CardInfo/Search', (request) => this.refusing(() => this.searchCards(request)));
+  }
+
+  /** Card numbers of one person, sorted. */
+  cardsOf(employeeNo: string): string[] {
+    return [...this.cardHolders].filter(([, holder]) => holder === employeeNo).map(([cardNo]) => cardNo).sort();
+  }
+
+  /** Who holds the card, `undefined` — nobody. */
+  cardHolder(cardNo: string): string | undefined {
+    return this.cardHolders.get(cardNo);
+  }
+
+  /** A card put there by hand or by another program. */
+  addCard(employeeNo: string, cardNo: string): void {
+    this.cardHolders.set(cardNo, employeeNo);
   }
 
   /** People on the terminal, in the order they were added. */
@@ -336,7 +366,7 @@ export class FakeAccessRights {
       totalMatches: matches.length,
     };
     if (page.length > 0) {
-      search.UserInfo = page.map((person) => ({ ...person, numOfCard: 0, numOfFace: 0 }));
+      search.UserInfo = page.map((person) => ({ ...person, numOfCard: this.cardsOf(person.employeeNo).length, numOfFace: 0 }));
     }
     return json(JSON.stringify({ UserInfoSearch: search }, null, 2));
   }
@@ -365,6 +395,68 @@ export class FakeAccessRights {
     return ok();
   }
 
+  private setUpCard(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { CardInfo?: Record<string, unknown> };
+    const card = body.CardInfo;
+    const employeeNo = card?.employeeNo;
+    const cardNo = card?.cardNo;
+    if (
+      typeof employeeNo !== 'string' ||
+      !this.people.has(employeeNo) ||
+      typeof cardNo !== 'string' ||
+      !CARD_NO.test(cardNo) ||
+      (card!.cardType !== undefined && card!.cardType !== 'normalCard')
+    ) {
+      throw new Refused(badJsonContent);
+    }
+    // Someone else's card: the same bare refusal (recon `card-taken-by-a`).
+    const holder = this.cardHolders.get(cardNo);
+    if (holder !== undefined && holder !== employeeNo) throw new Refused(badJsonContent);
+    this.cardHolders.set(cardNo, employeeNo);
+    return ok();
+  }
+
+  private deleteCards(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { CardInfoDelCond?: Record<string, unknown> };
+    const cond = body.CardInfoDelCond;
+    if (cond === undefined) throw new Refused(badJsonContent);
+    const employeeNos = listOf(cond.EmployeeNoList, 'employeeNo', EMPLOYEE_NO);
+    const cardNos = listOf(cond.CardNoList, 'cardNo', CARD_NO);
+    if (employeeNos === null && cardNos === null) throw new Refused(badJsonContent);
+    for (const [cardNo, holder] of this.cardHolders) {
+      if (employeeNos?.has(holder) || cardNos?.has(cardNo)) this.cardHolders.delete(cardNo);
+    }
+    return ok();
+  }
+
+  private searchCards(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { CardInfoSearchCond?: Record<string, unknown> };
+    const cond = body.CardInfoSearchCond;
+    if (cond === undefined || typeof cond.searchID !== 'string' || !Number.isInteger(cond.maxResults)) {
+      throw new Refused(badJsonContent);
+    }
+    const employeeNos = listOf(cond.EmployeeNoList, 'employeeNo', EMPLOYEE_NO);
+    const cardNos = listOf(cond.CardNoList, 'cardNo', CARD_NO);
+    const matches = [...this.cardHolders]
+      .filter(([cardNo, holder]) => (employeeNos === null || employeeNos.has(holder)) && (cardNos === null || cardNos.has(cardNo)))
+      .map(([cardNo, employeeNo]) => ({ employeeNo, cardNo, leaderCard: '', cardType: 'normalCard' }));
+    const position = Math.max(0, Number(cond.searchResultPosition ?? 0) || 0);
+    const size = Math.min(CARD_LIST_MAX, Math.max(1, cond.maxResults as number));
+    const page = matches.slice(position, position + size);
+    const search: Record<string, unknown> = {
+      searchID: cond.searchID,
+      responseStatusStrg: matches.length === 0 ? 'NO MATCH' : position + page.length < matches.length ? 'MORE' : 'OK',
+      numOfMatches: page.length,
+      totalMatches: matches.length,
+    };
+    if (page.length > 0) search.CardInfo = page;
+    return json(JSON.stringify({ CardInfoSearch: search }, null, 2));
+  }
+
+  private dropCards(employeeNo: string): void {
+    for (const [cardNo, holder] of this.cardHolders) if (holder === employeeNo) this.cardHolders.delete(cardNo);
+  }
+
   private deleteProcess(): Response {
     const task = this.deleteTask;
     if (task === null) return taskNotExist();
@@ -374,12 +466,29 @@ export class FakeAccessRights {
     }
     if (task.outcome === 'success' && !task.applied) {
       task.applied = true;
-      if (task.employeeNos === 'all') this.people.clear();
-      else for (const employeeNo of task.employeeNos) this.people.delete(employeeNo);
+      // Cards go with their person (ISAPI 7.11.2.6).
+      if (task.employeeNos === 'all') {
+        this.people.clear();
+        this.cardHolders.clear();
+      } else {
+        for (const employeeNo of task.employeeNos) {
+          this.people.delete(employeeNo);
+          this.dropCards(employeeNo);
+        }
+      }
     }
     if (task.outcome === 'failed') return json(JSON.stringify({ UserInfoDetailDeleteProcess: { status: 'failed' } }, null, 2));
     return json(sample('write/delete-b-deleteProcess-last.json'));
   }
+}
+
+/** `EmployeeNoList` / `CardNoList` of a card condition: `null` — absent; a bad list refuses the request. */
+function listOf(value: unknown, field: 'employeeNo' | 'cardNo', pattern: RegExp): Set<string> | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length === 0 || value.length > CARD_LIST_MAX) throw new Refused(badJsonContent);
+  const items = (value as Array<Record<string, unknown>>).map((item) => item?.[field]);
+  if (!items.every((item) => typeof item === 'string' && pattern.test(item))) throw new Refused(badJsonContent);
+  return new Set(items as string[]);
 }
 
 function numberAt(url: URL): number {

@@ -112,6 +112,20 @@ export type AppliedChange =
   | { readonly kind: 'erased'; readonly personaId: string }
   /** `UserInfo` written: the user part and its template; an earlier error is over. */
   | { readonly kind: 'user'; readonly personaId: string; readonly userHash: string; readonly templateNo: number }
+  /**
+   * The person's cards on the terminal (step 113): `cardsHash` — written to
+   * this hash, and an earlier error is over; `null` — taken off (phase 2) and
+   * not written yet. The trim is recorded too: if the desired cards came back
+   * to the old hash before phase 5 ran, the reconcile would see nothing to do
+   * while the terminal holds no card.
+   */
+  | {
+      readonly kind: 'cards';
+      readonly personaId: string;
+      readonly cardsHash: string | null;
+      /** `false` — another write of the person failed in this round: its error stays. */
+      readonly clearsError: boolean;
+    }
   /** The terminal refused the person — kept at the pair for the next rounds and the operator. */
   | {
       readonly kind: 'failed';
@@ -383,6 +397,8 @@ export class DeviceSyncRepository {
    *
    * - `user` keeps the parts not written in this round as they were (cards
    *   and faces are written by their own phases);
+   * - `cards` updates an existing row only: a person gets cards after its
+   *   `UserInfo`, whose row is made by the `user` change before it;
    * - `failed` on a person without a row (a first `add` refused) makes the row
    *   with nothing applied: the reconcile still sees an `add`;
    * - `template` updates the row by its number whatever its state: numbers are
@@ -403,6 +419,13 @@ export class DeviceSyncRepository {
             create: { deviceId, personaId: change.personaId, ...applied },
             update: applied,
           });
+          break;
+        }
+        case 'cards': {
+          // Cards are written only to a person on the terminal — the row is
+          // there (its `user` change is recorded earlier in the same list).
+          const applied = { appliedCardsHash: change.cardsHash, ...(change.clearsError && NO_ERROR) };
+          await db.devicePersona.updateMany({ where: { deviceId, personaId: change.personaId }, data: applied });
           break;
         }
         case 'failed': {

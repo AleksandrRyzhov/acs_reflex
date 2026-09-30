@@ -1,14 +1,19 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expectRejects } from '../../../testing/expect-rejects';
-import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
+import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
+import { buildCardInfo } from '../payload/card-face';
 import { buildTerminalUser, type TerminalUserInput } from '../payload/user-info';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { buildPlanTemplate, buildWeekPlan, type TerminalWeekPlan } from '../payload/week-plan';
 import type { DeleteProgress } from './access-device-driver';
 import type { DriverLimits } from './driver-limits';
-import { IsapiDriver, parseDeleteProcess, parseUserSearchPage, type IsapiDriverSettings } from './isapi-driver';
+import { IsapiDriver, parseCardHolders, parseDeleteProcess, parseUserSearchPage, type IsapiDriverSettings } from './isapi-driver';
+
+const RECON_DIR = join(import.meta.dir, '../../../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
 
 // The driver against the fake terminal (step 110): what it sends, what the
 // terminal is left with, and how the terminal's answers become error classes.
@@ -348,5 +353,108 @@ describe('разбор ответов', () => {
       totalMatches: 1,
       more: true,
     });
+  });
+});
+
+describe('карты', () => {
+  const CARD_SET_UP = '/ISAPI/AccessControl/CardInfo/SetUp';
+  const CARD_SEARCH = '/ISAPI/AccessControl/CardInfo/Search';
+
+  async function withPeople(...terminalNos: number[]) {
+    const context = setup();
+    for (const terminalNo of terminalNos) await context.driver.setUpUser(buildTerminalUser(person(terminalNo), PROFILE), null);
+    return context;
+  }
+
+  test('номер уходит как хранится: ведущие нули и 20 цифр — та же строка на терминале (В9)', async () => {
+    const { fake, driver } = await withPeople(17);
+    await driver.setUpCard(buildCardInfo('17', '0012345678'));
+    await driver.setUpCard(buildCardInfo('17', '98765432109876543210'));
+    // Idempotent (recon `card-setup-twice`): a repeat after an unknown outcome is harmless.
+    await driver.setUpCard(buildCardInfo('17', '0012345678'));
+    expect(fake.accessRights.cardsOf('17')).toEqual(['0012345678', '98765432109876543210']);
+  });
+
+  test('номер не в хранимом виде не собирается: 21 цифра, пробелы, буквы — ошибка программы, а не запрос', () => {
+    expect(() => buildCardInfo('17', '1'.repeat(21))).toThrow(RangeError);
+    expect(() => buildCardInfo('17', '0012 345 678')).toThrow(RangeError);
+    expect(() => buildCardInfo('17', 'AB12CD34')).toThrow(RangeError);
+  });
+
+  test('снятие по employeeNo: уходят все карты человека, чужие остаются; у человека без карт — не ошибка', async () => {
+    const { fake, driver } = await withPeople(17, 18);
+    await driver.setUpCard(buildCardInfo('17', '0000000001'));
+    await driver.setUpCard(buildCardInfo('17', '0000000002'));
+    await driver.setUpCard(buildCardInfo('18', '0000000003'));
+
+    await driver.deleteCards('17');
+    await driver.deleteCards('17');
+
+    expect(fake.accessRights.cardsOf('17')).toEqual([]);
+    expect(fake.accessRights.cardsOf('18')).toEqual(['0000000003']);
+  });
+
+  test('удаление человека уносит его карты: освободившуюся карту получает другой', async () => {
+    const { fake, driver } = await withPeople(17, 18);
+    await driver.setUpCard(buildCardInfo('17', '0000000001'));
+    await driver.deleteUsers(['17']);
+    await driver.setUpCard(buildCardInfo('18', '0000000001'));
+    expect(fake.accessRights.cardHolder('0000000001')).toBe('18');
+  });
+
+  test('карта занята другим — конфликт (класс b): голый badJsonContent различён поиском по номеру', async () => {
+    const { fake, driver, sent } = await withPeople(17, 18);
+    await driver.setUpCard(buildCardInfo('17', '0000000777'));
+
+    const error = await expectIsapiError(() => driver.setUpCard(buildCardInfo('18', '0000000777')));
+
+    expect(error).toMatchObject({ errorClass: 'conflict', subStatusCode: 'cardNoAlreadyExist', path: CARD_SET_UP });
+    expect(sent().slice(-2)).toEqual([`PUT ${CARD_SET_UP}`, `POST ${CARD_SEARCH}`]);
+    expect(fake.accessRights.cardHolder('0000000777')).toBe('17');
+  });
+
+  test('отказ без держателя карты остаётся ошибкой данных (класс a); в ошибке нет ни номера, ни тела', async () => {
+    const { driver } = await withPeople(17);
+    // A card for somebody the terminal does not hold — the fake's bare refusal.
+    const error = await expectIsapiError(() => driver.setUpCard(buildCardInfo('404', '0000000888')));
+    expect(error).toMatchObject({ errorClass: 'data', subStatusCode: 'badJsonContent' });
+    expect(error.message).not.toContain('0000000888');
+    expect(error.message).not.toContain('404');
+  });
+
+  test('поиск держателя не удался временно — временная ошибка: раунд повторит запись целиком', async () => {
+    const { fake, driver } = await withPeople(17, 18);
+    await driver.setUpCard(buildCardInfo('17', '0000000777'));
+    fake.inject({ kind: 'busy' }, { method: 'POST', path: CARD_SEARCH, times: 1 });
+
+    const error = await expectIsapiError(() => driver.setUpCard(buildCardInfo('18', '0000000777')));
+
+    expect(error.errorClass).toBe('transient');
+  });
+
+  test('поиск держателя не поддержан — остаётся исходный отказ (класс a)', async () => {
+    const { fake, driver } = await withPeople(17, 18);
+    await driver.setUpCard(buildCardInfo('17', '0000000777'));
+    fake.route('POST', CARD_SEARCH, () => notSupportResponse());
+
+    const error = await expectIsapiError(() => driver.setUpCard(buildCardInfo('18', '0000000777')));
+
+    expect(error).toMatchObject({ errorClass: 'data', subStatusCode: 'badJsonContent', path: CARD_SET_UP });
+  });
+
+  test('недопустимый employeeNo не уходит на терминал', async () => {
+    const { driver, sent } = setup();
+    const before = sent().length;
+    await expectRejects(() => driver.deleteCards('17-1'));
+    await expectRejects(() => driver.setUpCard(buildCardInfo('17-1', '0000000001')));
+    expect(sent().length).toBe(before);
+  });
+
+  test('CardInfoSearch: номер → держатель по образцу разведки; NO MATCH — пусто; мусор — не ответ', () => {
+    const sample = JSON.parse(readFileSync(join(RECON_DIR, 'cards/search.json'), 'utf8'));
+    expect(parseCardHolders(sample)!.get('0555084040')).toBe('mps12zosy3123ffg7b00mbw2b');
+    expect(parseCardHolders({ CardInfoSearch: { responseStatusStrg: 'NO MATCH', totalMatches: 0 } })).toEqual(new Map());
+    expect(parseCardHolders({ CardInfoSearch: { responseStatusStrg: 'OK', CardInfo: [{ cardNo: 1 }] } })).toBeNull();
+    expect(parseCardHolders({ statusCode: 1 })).toBeNull();
   });
 });

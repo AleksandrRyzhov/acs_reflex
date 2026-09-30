@@ -1,3 +1,4 @@
+import type { TerminalCardInfo } from '../payload/card-face';
 import type { TerminalUser } from '../payload/user-info';
 import type { TerminalPlanTemplate, TerminalWeekPlan } from '../payload/week-plan';
 
@@ -6,8 +7,8 @@ import type { TerminalPlanTemplate, TerminalWeekPlan } from '../payload/week-pla
  * «Раунды»). Narrow and in ISAPI terms: its worth is that the round planner
  * (step 111) can be tested on an in-memory implementation, not "many vendors".
  *
- * Step 110 — templates and people. Cards (113), faces (114) and the full wipe
- * (116) add their methods in their steps.
+ * Step 110 — templates and people, step 113 — cards. Faces (114) and the full
+ * wipe (116) add their methods in their steps.
  *
  * A driver says WHAT to send, never WHEN: every call is made from inside a
  * task of the device's lane (DeviceLane), and passes that task's `signal`
@@ -44,6 +45,22 @@ export interface AccessDeviceDriver {
    * that is not on the terminal is not an error.
    */
   deleteUsers(employeeNos: readonly string[], options?: DeleteUsersOptions): Promise<void>;
+
+  /**
+   * Takes all cards off one person (`CardInfo/Delete` by employeeNo, recon В9).
+   * A person with no cards, or not on the terminal, is not an error. Cards are
+   * rewritten whole on any change (stage2 plan, «Сверка в SQL»): the hash says
+   * that they changed, not which.
+   */
+  deleteCards(employeeNo: string, options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * `CardInfo/SetUp` — one card of a person already on the terminal
+   * (idempotent, recon В9 `card-setup-twice`). A card another person holds is
+   * a `conflict` (class b): the terminal refuses it with a bare
+   * `badJsonContent`, and the driver tells the two apart (ADR-0011, п. 6).
+   */
+  setUpCard(card: TerminalCardInfo, options?: DriverCallOptions): Promise<void>;
 
   /**
    * One page of the people on the terminal — for the deep reconciliation and
