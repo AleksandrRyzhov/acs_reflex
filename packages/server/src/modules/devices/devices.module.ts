@@ -63,7 +63,9 @@ import { PersonasRepository } from '../personas/personas.repository';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
+import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
 import { DEVICE_SYNC_RUNNER, IDLE_SYNC_RUNNER } from './sync/sync-runner';
+import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
 
 // AuthModule — SessionGuard, CsrfGuard.
@@ -110,6 +112,8 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
 // подключение и страховка (его зовёт тик); DEVICE_SYNC_TRIGGER_SETTINGS —
 // дебаунс и интервалы; DEVICE_SYNC_RUNNER — раунд устройства, до исполнителя
 // (шаг 112) — IDLE_SYNC_RUNNER, который ничего не пишет.
+// Раунд (шаг 111): SyncRoundPreparer — номера шаблонов и сверка одной
+// транзакцией и план по фазам; SYNC_ROUND_BUDGET — сколько операций в раунде.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController],
@@ -141,6 +145,8 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
     DeviceSupervisor,
     DeviceSyncRepository,
     DeviceTemplateAllocator,
+    SyncRoundPreparer,
+    { provide: SYNC_ROUND_BUDGET, useValue: DEFAULT_SYNC_ROUND_BUDGET },
     SyncTrigger,
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     { provide: DEVICE_SYNC_RUNNER, useValue: IDLE_SYNC_RUNNER },

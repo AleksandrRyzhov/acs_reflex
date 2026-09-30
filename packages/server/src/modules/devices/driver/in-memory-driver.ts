@@ -1,0 +1,105 @@
+import { userInfoSetUpBody, type TerminalUser, type TerminalUserInfo } from '../payload/user-info';
+import { buildWeekPlan, type TerminalPlanTemplate, type TerminalWeekPlan } from '../payload/week-plan';
+import type {
+  AccessDeviceDriver,
+  DeleteUsersOptions,
+  DriverCallOptions,
+  TerminalUserPage,
+} from './access-device-driver';
+import type { DriverLimits } from './driver-limits';
+
+/**
+ * A terminal in memory (stage2 plan, «Архитектура», driver/): the round
+ * planner and the executor are tested on it without HTTP (step 111). The
+ * contract is the one of IsapiDriver — the same local refusals (numbers outside
+ * the device range, a template on another plan, a bad employeeNo) — and the
+ * state is what the terminal would hold after the calls.
+ *
+ * The pin is not kept: only whether one was set. Even in a test double a pin
+ * has nowhere to be (CLAUDE.md, ban №6).
+ *
+ * Cards and faces come with their driver methods (steps 113–114).
+ */
+export class InMemoryDriver implements AccessDeviceDriver {
+  readonly weekPlans = new Map<number, TerminalWeekPlan>();
+  /** As the terminal holds a template — switched off too, which the builder never produces. */
+  readonly templates = new Map<number, { readonly enable: boolean; readonly templateName: string; readonly weekPlanNo: number }>();
+  readonly users = new Map<string, { readonly userInfo: TerminalUserInfo; readonly hasPin: boolean }>();
+  /** Every call in order, `method arg` — for tests of the order of phases. */
+  readonly calls: string[] = [];
+  /**
+   * Called after each call has changed the state — tests check their
+   * invariants on every intermediate state, not only at the end.
+   */
+  afterCall: (() => void) | null = null;
+
+  constructor(private readonly limits: DriverLimits) {}
+
+  async writeWeekPlan(planNo: number, plan: TerminalWeekPlan, _options?: DriverCallOptions): Promise<void> {
+    this.assertTemplateNo(planNo);
+    this.weekPlans.set(planNo, plan);
+    this.done(`writeWeekPlan ${planNo}`);
+  }
+
+  async writePlanTemplate(templateNo: number, template: TerminalPlanTemplate, _options?: DriverCallOptions): Promise<void> {
+    this.assertTemplateNo(templateNo);
+    if (template.UserRightPlanTemplate.weekPlanNo !== templateNo) {
+      throw new RangeError('template must point at the week plan of its own number');
+    }
+    this.templates.set(templateNo, template.UserRightPlanTemplate);
+    this.done(`writePlanTemplate ${templateNo}`);
+  }
+
+  async disableTemplate(templateNo: number, _options?: DriverCallOptions): Promise<void> {
+    this.assertTemplateNo(templateNo);
+    // The same order as IsapiDriver: the plan emptied first, then the template off.
+    this.weekPlans.set(templateNo, buildWeekPlan([]));
+    this.templates.set(templateNo, { enable: false, templateName: '', weekPlanNo: templateNo });
+    this.done(`disableTemplate ${templateNo}`);
+  }
+
+  async setUpUser(user: TerminalUser, pin: string | null, _options?: DriverCallOptions): Promise<void> {
+    // The same checks as the body that goes to the terminal; the body itself is dropped.
+    userInfoSetUpBody(user, pin);
+    this.assertEmployeeNo(user.userInfo.employeeNo);
+    this.users.set(user.userInfo.employeeNo, { userInfo: user.userInfo, hasPin: pin !== null });
+    this.done(`setUpUser ${user.userInfo.employeeNo}`);
+  }
+
+  async deleteUsers(employeeNos: readonly string[], options: DeleteUsersOptions = {}): Promise<void> {
+    const unique = [...new Set(employeeNos)];
+    for (const employeeNo of unique) this.assertEmployeeNo(employeeNo);
+    if (unique.length === 0) return;
+    for (const employeeNo of unique) this.users.delete(employeeNo);
+    options.onProgress?.({ done: unique.length, total: unique.length });
+    this.done(`deleteUsers ${unique.join(',')}`);
+  }
+
+  async listUsers(_searchId: string, position: number, _options?: DriverCallOptions): Promise<TerminalUserPage> {
+    const all = [...this.users.keys()];
+    const page = all.slice(position, position + this.limits.userSearchPageSize);
+    return { employeeNos: page, totalMatches: all.length, more: position + page.length < all.length };
+  }
+
+  /** Enabled template N whose week plan was written — what `RightPlan` N lets through by. */
+  hasUsableTemplate(templateNo: number): boolean {
+    return this.templates.get(templateNo)?.enable === true && this.weekPlans.has(templateNo);
+  }
+
+  private done(call: string): void {
+    this.calls.push(call);
+    this.afterCall?.();
+  }
+
+  private assertTemplateNo(templateNo: number): void {
+    if (!Number.isSafeInteger(templateNo) || templateNo < this.limits.templateNoFirst || templateNo > this.limits.templateNoLast) {
+      throw new RangeError('template number is outside the range the device gives the system');
+    }
+  }
+
+  private assertEmployeeNo(employeeNo: string): void {
+    if (!/^[A-Za-z0-9]+$/.test(employeeNo) || employeeNo.length > this.limits.employeeNoMaxLength) {
+      throw new RangeError('employeeNo is not a terminal number');
+    }
+  }
+}
