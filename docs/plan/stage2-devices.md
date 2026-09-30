@@ -387,8 +387,8 @@ serial_no)`. Экран «Проходы» — по образцу `routes/journ
 | лицо | Производный JPEG из фото |
 
 Шаблон группы на устройстве: недельный план из интервалов расписания (соприкасающиеся склеиваются —
-без потерь и экономит слоты; 1440 → по итогу В7; пустое расписание = нет доступа), шаблон ссылается на
-недельный план, праздников нет.
+без потерь и экономит слоты; 1440 → `24:00:00`; пустое расписание = нет доступа), шаблон ссылается на
+недельный план, праздников нет. Сборщики — `modules/devices/payload/`, решения — [ADR-0018](../adr/0018-terminal-mapping.md).
 
 ### Сверка в SQL
 
@@ -401,7 +401,7 @@ serial_no)`. Экран «Проходы» — по образцу `routes/journ
 SELECT p.id persona_id, p.terminal_no, t.template_no,
   md5(jsonb_build_array(${PAYLOAD_VERSION}::int, ${deviceProfile}::text, p.last_name, p.first_name,
       p.middle_name, p.valid_from, p.valid_until, t.template_no, pin.set_at)::text) user_hash,
-  md5(coalesce(c.nums, '[]'::jsonb)::text) cards_hash,
+  md5(jsonb_build_array(${PAYLOAD_VERSION}::int, coalesce(c.nums, '[]'::jsonb))::text) cards_hash,
   CASE WHEN ph.sha256 IS NULL THEN NULL ELSE ph.sha256 || ':' || ${FACE_PROFILE_VERSION}::text END face_key
 FROM personas p
 JOIN access_group_items i ON i.access_group_id = p.access_group_id AND i.device_id = ${deviceId}::uuid
@@ -425,8 +425,9 @@ WHERE p.deleted_at IS NULL
   производного от пина в таблицах синхронизации.
 - `device_personas` фильтруется по устройству **до** FULL JOIN — иначе строки других устройств станут
   «удалениями».
-- Профиль устройства (лимит имени и т.п.) и номер шаблона — в хэше: полезная нагрузка зависит от
-  устройства. `PAYLOAD_VERSION` / `FACE_PROFILE_VERSION` — константы; golden-тест на сборщике TS
+- Профиль устройства (лимит имени и т.п., строка `payloadProfileKey`) и номер шаблона — в хэше: полезная
+  нагрузка зависит от устройства. `PAYLOAD_VERSION` — в каждом хэше: пользователя, карт и шаблона
+  (ADR-0018, п. 11). `PAYLOAD_VERSION` / `FACE_PROFILE_VERSION` — константы; golden-тест на сборщике TS
   заставляет поднять версию при изменении вывода (иначе смена кода не дойдёт до терминалов).
 - Шаблоны сверяются так же, хэш — по содержимому интервалов (`jsonb_agg(jsonb_build_array(weekday,
   start, end) ORDER BY …)`): интервалы пересоздаются целиком при каждом сохранении, их UUID и
@@ -917,7 +918,7 @@ WHERE p.deleted_at IS NULL
 | Кадры проходов — [ADR-0017](../adr/0017-passage-photos.md) | Кадр из потока (`uploadVerificationPic`), переключатель «да / нет / не управляем», файл по ключу события вместо `picture_sha256`, срок и место | 102 |
 | Сверка желаемого состояния | Таблицы применённого, хэши и версии, фрагмент в `PersonasRepository`, фазы и раунды, классы ошибок, чужие люди | 108 |
 | Сигнал `audit.committed` | Сборщик в `AuditWriter`, уточнение ADR-0006, гонка `OutboxDispatcher` | 109 |
-| Сопоставление с терминалом | `terminal_no`, номера шаблонов на устройстве, сокращение ФИО, срок, пин, профиль фото; дополнение ADR-0010 | 107 |
+| Сопоставление с терминалом — [ADR-0018](../adr/0018-terminal-mapping.md) | `terminal_no`, номера шаблонов на устройстве, сокращение ФИО, срок, пин, профиль фото; дополнение ADR-0010 | 107 |
 | Время устройств — [ADR-0014](../adr/0014-device-time.md) | Доверие к часам, фиксированное смещение, ручная установка против NTP | 97 |
 | Секреты и идентичность устройства | HKDF-подключ, редакция, закрепление идентичности и карантин, что значит удалить/выключить | 90, 116 |
 | Транзитные SSE — [ADR-0013](../adr/0013-transient-sse.md) | Признак в каталоге, без догона, троттлинг, инвалидация при переподключении | 95 |
