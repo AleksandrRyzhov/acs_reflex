@@ -202,8 +202,6 @@ export const IconSearch = createIcon(
 
 export const IconChevronUp = createIcon(<path d="M6 15l6 -6l6 6" />);
 
-export const IconCheck = createIcon(<path d="M5 12l5 5l10 -10" />);
-
 export const IconAlertTriangle = createIcon(
   <>
     <path d="M12 9v4" />
