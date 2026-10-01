@@ -229,9 +229,51 @@ describe('Журнал проходов — GET /access-events (e2e)', () => {
       expect(times).toEqual([...times].sort().reverse());
     });
 
+    it('after — только строки строго новее ключа, новые сверху; больше страницы — догрузка тем же after с курсором', async () => {
+      const second = base + 20 * MINUTE;
+      const rows = Array.from({ length: 60 }, (_, i) =>
+        row({ at: second + Math.floor(i / 7) * 1_000, deviceId: i % 2 === 0 ? ids.deviceA : ids.deviceB, minor: 0x1 }),
+      );
+      await insert(...rows);
+      const window = { from: new Date(second).toISOString(), to: new Date(second + 10_000).toISOString() };
+      const items = await all(window);
+      expect(items).toHaveLength(60);
+      const keyOf = (item: AccessEventEntry) =>
+        encodeAccessEventsCursor({ occurredAt: item.occurredAt, deviceId: item.deviceId, serialNo: item.serialNo });
+
+      // Строки одной секунды разных устройств — ключ различает их и по устройству, и по номеру.
+      const tail = await list({ ...window, after: keyOf(items[10]!) });
+      expect(tail.status).toBe(200);
+      expect(tail.body.items).toEqual(items.slice(0, 10));
+      expect(tail.body.nextCursor).toBeNull();
+
+      expect((await list({ ...window, after: keyOf(items[0]!) })).body.items).toEqual([]);
+
+      const newest = await list({ ...window, after: keyOf(items[59]!) });
+      expect(newest.body.items).toEqual(items.slice(0, 50));
+      expect(newest.body.nextCursor).not.toBeNull();
+      const rest = await list({ ...window, after: keyOf(items[59]!), cursor: encodeAccessEventsCursor(newest.body.nextCursor!) });
+      expect(rest.body.items).toEqual(items.slice(50, 59));
+      expect(rest.body.nextCursor).toBeNull();
+    });
+
+    it('after без from — от ключа, а не за последние сутки: лента, открытая дольше суток, не теряет строк', async () => {
+      const device = (await e2e.prisma.device.create({ data: { name: 'Лента' } })).id;
+      const old = row({ at: Date.now() - 30 * HOUR, deviceId: device });
+      const recent = row({ at: base + 25 * MINUTE, deviceId: device });
+      await insert(old, recent);
+
+      expect((await list({ devices: device })).body.items.map((item) => item.serialNo)).toEqual([recent.serialNo!.toString()]);
+
+      const after = encodeAccessEventsCursor({ occurredAt: new Date(Date.now() - 48 * HOUR).toISOString(), deviceId: device, serialNo: '1' });
+      const res = await list({ devices: device, after });
+      expect(res.body.items.map((item) => item.serialNo)).toEqual([recent.serialNo!.toString(), old.serialNo!.toString()]);
+    });
+
     it('кривой курсор — 400', async () => {
       expect((await list({ cursor: 'вчера' })).status).toBe(400);
       expect((await list({ cursor: `${new Date().toISOString()}|${ids.deviceA}` })).status).toBe(400);
+      expect((await list({ after: 'вчера' })).status).toBe(400);
     });
   });
 

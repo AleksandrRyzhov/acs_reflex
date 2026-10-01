@@ -91,6 +91,14 @@ export const accessEventsQuerySchema = z.object({
   categories: listParam(z.enum(ACCESS_EVENT_CATEGORY_KEYS)),
   direction: z.enum(DEVICE_DIRECTIONS).optional(),
   cursor: cursorParamSchema,
+  /**
+   * Только строки строго новее этого ключа — догрузка живой ленты: клиент
+   * спрашивает «что пришло выше верхней показанной строки» и получает
+   * обычно одну-две строки вместо целой первой страницы. Порядок и размер
+   * страницы те же; `nextCursor` не `null` — новых больше страницы, следующая
+   * страница — с тем же `after` и этим `cursor` (между ними).
+   */
+  after: cursorParamSchema,
 });
 
 export type AccessEventsQueryDto = z.infer<typeof accessEventsQuerySchema>;

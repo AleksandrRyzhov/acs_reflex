@@ -25,11 +25,14 @@ export const queryKeys = {
   },
   accessEvents: {
     /**
-     * Показанный список проходов (шаг 104). SSE его не трогает: новые
-     * проходы подставляются только кнопкой «Новых событий: N — показать».
+     * Страницы журнала проходов (шаг 104) — бесконечная прокрутка вниз.
+     * SSE их не трогает: новые проходы приходят хвостом (`newer`).
      */
     list: (params: AccessEventsListParams) => ['accessEvents', 'list', params] as const,
-    /** Фоновая проверка «есть ли новые» — единственное, что будит сигнал accessEvents.appended. */
+    /**
+     * Хвост живой ленты — строки новее верхней показанной
+     * (`useAccessEventsFeed`). Его и будит сигнал accessEvents.appended.
+     */
     newerAll: ['accessEvents', 'newer'] as const,
     newer: (params: AccessEventsListParams) => ['accessEvents', 'newer', params] as const,
     /**

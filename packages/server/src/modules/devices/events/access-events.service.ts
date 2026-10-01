@@ -51,7 +51,7 @@ export class AccessEventsService {
       : undefined;
 
     const rows = await this.repository.findPage(this.prisma, {
-      from: query.from ? new Date(query.from) : new Date(Date.now() - ACCESS_EVENTS_DEFAULT_RANGE_HOURS * 3_600_000),
+      from: query.from ? new Date(query.from) : defaultFrom(query),
       to: query.to ? new Date(query.to) : undefined,
       deviceIds: query.devices,
       personaIds: query.personas,
@@ -59,6 +59,7 @@ export class AccessEventsService {
       categories: query.categories,
       direction: query.direction ? DIRECTIONS[query.direction] : undefined,
       cursor: query.cursor,
+      after: query.after,
     });
 
     const hasMore = rows.length > ACCESS_EVENTS_PAGE_SIZE;
@@ -141,6 +142,16 @@ export class AccessEventsService {
       };
     });
   }
+}
+
+/**
+ * Without `from`: the last day — or, for the live tail (`after`), from the
+ * key itself. A page left open longer than a day still gets every row above
+ * its top one, and the bound keeps the scan on the newest partitions.
+ */
+function defaultFrom(query: AccessEventsQueryDto): Date {
+  if (query.after) return new Date(query.after.occurredAt);
+  return new Date(Date.now() - ACCESS_EVENTS_DEFAULT_RANGE_HOURS * 3_600_000);
 }
 
 /** The photo route of AccessEventsController (step 102). */
