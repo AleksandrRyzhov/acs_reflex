@@ -17,6 +17,7 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
+  ACCESS_EVENTS_PAGE_SIZE,
   ACCESS_EVENT_CATEGORIES,
   UI_MESSAGES,
   entityIdSchema,
@@ -25,21 +26,24 @@ import {
   type AccessEventCategory,
   type AccessEventEntry,
   type AccessEventSeverity,
-  type AccessEventsPage,
   type DeviceDirection,
 } from '@reflex/shared';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { z } from 'zod';
-import { accessEventsApi, type AccessEventsListParams } from '../api/access-events';
+import { type AccessEventsListParams } from '../api/access-events';
 import { departmentsApi } from '../api/departments';
 import { devicesApi } from '../api/devices';
 import { personasApi } from '../api/personas';
 import { PermissionGate } from '../components/PermissionGate';
+import { useAccessEventsFeed } from '../components/access-events/useAccessEventsFeed';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { usePermission } from '../hooks/usePermission';
+import { usePrependScrollAnchor } from '../hooks/usePrependScrollAnchor';
+import { accessEventKey } from '../lib/access-events-feed';
 import { formatDateTime } from '../lib/format';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
@@ -66,11 +70,6 @@ interface Option {
   label: string;
 }
 
-/** Ключ строки — первичный ключ `access_events` (шаг 98). */
-function rowKey(entry: AccessEventEntry): string {
-  return `${entry.deviceId}:${entry.serialNo}:${entry.occurredAt}`;
-}
-
 /**
  * Параметры URL журнала (шаг 105) — только начальный фильтр, с которым журнал
  * открывают из карточки сотрудника или устройства («Все проходы»). Дальше
@@ -85,11 +84,10 @@ const accessEventsSearchSchema = z.object({
 type AccessEventsSearch = z.infer<typeof accessEventsSearchSchema>;
 
 /**
- * Журнал проходов (шаг 104) — по образцу журнала действий (`journal.tsx`):
- * фильтры, подгрузка страниц по keyset-курсору и кнопка «Новых событий: N».
+ * Журнал проходов (шаг 104) — живая лента: новые проходы появляются сверху
+ * сами, старые подгружаются прокруткой (`useAccessEventsFeed`).
  */
 function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
-  const queryClient = useQueryClient();
   const canViewPersonas = usePermission('personas.view');
   const canViewDevices = usePermission('devices.view');
 
@@ -134,46 +132,15 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
     [from, to, devices, personas, departments, categories, direction],
   );
 
-  const query = useInfiniteQuery({
-    queryKey: queryKeys.accessEvents.list(params),
-    queryFn: ({ pageParam }) => accessEventsApi.list({ ...params, cursor: pageParam ?? undefined }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.nextCursor
-        ? `${lastPage.nextCursor.occurredAt}|${lastPage.nextCursor.deviceId}|${lastPage.nextCursor.serialNo}`
-        : undefined,
-  });
+  // Период, закончившийся в прошлом, не пополняется — хвост не запрашивается.
+  const live = !to || new Date(to).getTime() > Date.now();
+  const { list: query, rows, fresh } = useAccessEventsFeed(params, live);
 
-  const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const shown = useMemo(() => new Set(rows.map(accessEventKey)), [rows]);
+  usePrependScrollAnchor(rows[0] && accessEventKey(rows[0]), (key) => shown.has(key));
 
-  // «Новых событий: N». Сигнал accessEvents.appended не несёт ни числа
-  // проходов, ни устройства (шаг 103, троттлинг 1 с на все устройства),
-  // поэтому считать сигналы, как журнал действий считает события, нельзя —
-  // вышло бы число секунд с проходами, да ещё и мимо фильтров. Сигнал
-  // перечитывает первую страницу тех же фильтров отдельным ключом (карта
-  // SSE), а N — строки этой страницы, которых нет в показанном списке.
-  // Сам список не подменяется, пока оператор не нажмёт кнопку (как в журнале).
-  //
-  // initialData + staleTime: Infinity — при открытии страницы проверка не
-  // запрашивается (первую страницу только что прочитал сам список); первый
-  // запрос — по первому сигналу.
-  //
-  // Проход, пришедший с опозданием (догон после обрыва связи) со временем
-  // ниже первой страницы, в N не попадает: он встанет в список на своё
-  // место по времени, а не наверх, и увидится при следующем перечитывании.
-  const newer = useQuery({
-    queryKey: queryKeys.accessEvents.newer(params),
-    queryFn: (): Promise<AccessEventsPage | null> => accessEventsApi.list(params),
-    initialData: null,
-    staleTime: Infinity,
-  });
-
-  const shown = useMemo(() => new Set(rows.map(rowKey)), [rows]);
-  const newRows = newer.data?.items.filter((entry) => !shown.has(rowKey(entry))) ?? [];
-  // Вся страница проверки новая — за ней могут быть ещё.
-  const moreNew = newRows.length > 0 && newRows.length === newer.data?.items.length && newer.data.nextCursor !== null;
-
-  const showNewEvents = () => void queryClient.refetchQueries({ queryKey: queryKeys.accessEvents.list(params), exact: true });
+  const canLoadMore = query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError;
+  const sentinelRef = useInfiniteScroll<HTMLDivElement>(canLoadMore, () => void query.fetchNextPage({ cancelRefetch: false }));
 
   return (
     <Stack gap="md">
@@ -224,13 +191,7 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
         </Group>
       </Card>
 
-      {newRows.length > 0 && (
-        <Button variant="light" onClick={showNewEvents} loading={query.isRefetching && !query.isFetchingNextPage}>
-          {MESSAGES.newEventsAvailable(newRows.length, moreNew)}
-        </Button>
-      )}
-
-      {query.isError && (
+      {query.isError && !query.isFetchNextPageError && (
         <Alert color="red" title={MESSAGES.loadError}>
           <Button variant="default" size="xs" onClick={() => void query.refetch()}>
             {UI_MESSAGES.common.retry}
@@ -254,7 +215,13 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
             </Table.Thead>
             <Table.Tbody>
               {rows.map((entry) => (
-                <AccessEventRow key={rowKey(entry)} entry={entry} links={links} onPhoto={setPhoto} />
+                <AccessEventRow
+                  key={accessEventKey(entry)}
+                  entry={entry}
+                  fresh={fresh.has(accessEventKey(entry))}
+                  links={links}
+                  onPhoto={setPhoto}
+                />
               ))}
             </Table.Tbody>
           </Table>
@@ -271,10 +238,30 @@ function AccessEventsPage({ preset }: { preset: AccessEventsSearch }) {
         <EmptyBlock icon={<IconDoor size={22} />} title={MESSAGES.empty} />
       )}
 
-      {query.hasNextPage && (
-        <Button variant="default" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-          {MESSAGES.loadMore}
-        </Button>
+      {/* Метка бесконечной прокрутки: подходит к экрану — грузится следующая страница. */}
+      <div ref={sentinelRef} />
+
+      {query.isFetchingNextPage && (
+        <Group justify="center">
+          <Loader size="sm" />
+        </Group>
+      )}
+
+      {query.isFetchNextPageError && (
+        <Group justify="center" gap="sm">
+          <Text size="sm" c="red.8">
+            {MESSAGES.loadError}
+          </Text>
+          <Button variant="default" size="xs" onClick={() => void query.fetchNextPage()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Group>
+      )}
+
+      {query.isSuccess && !query.hasNextPage && rows.length > ACCESS_EVENTS_PAGE_SIZE && (
+        <Text size="sm" c="dimmed" ta="center">
+          {MESSAGES.endOfList}
+        </Text>
       )}
 
       <Modal opened={photo !== null} onClose={() => setPhoto(null)} title={MESSAGES.photoTitle} size="lg" centered>
@@ -302,18 +289,25 @@ interface RowLinks {
   devices: boolean;
 }
 
-function AccessEventRow({
+/**
+ * `memo`: новый проход перерисовывает ленту, а не каждую из сотен строк —
+ * `entry` из кэша запроса не меняет ссылку, `links` и `onPhoto` стабильны.
+ */
+const AccessEventRow = memo(function AccessEventRow({
   entry,
+  fresh,
   links,
   onPhoto,
 }: {
   entry: AccessEventEntry;
+  /** Пришла живой лентой — подсветка один раз при появлении. */
+  fresh: boolean;
   links: RowLinks;
   onPhoto: (entry: AccessEventEntry) => void;
 }) {
   const deviceId = entry.deviceId;
   return (
-    <Table.Tr>
+    <Table.Tr className={fresh ? 'rx-row-fresh' : undefined}>
       <Table.Td>
         <Text size="sm">{formatDateTime(entry.occurredAt)}</Text>
         {entry.deviceReportedAt && (
@@ -353,7 +347,7 @@ function AccessEventRow({
       </Table.Td>
     </Table.Tr>
   );
-}
+});
 
 /**
  * Кто прошёл. Сотрудник — ссылкой на карточку (удалённый — тоже: карточка

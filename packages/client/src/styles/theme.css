@@ -204,6 +204,24 @@ table.rx-table:not(:has(thead)) {
   background: transparent;
 }
 
+/*
+ * Строка, пришедшая живой лентой (журнал проходов): подсвечивается при
+ * появлении и гаснет. Анимация — на ячейках: под ними остаётся полоса
+ * `striped`. Без движения (prefers-reduced-motion) — сразу обычная строка.
+ */
+@keyframes rx-row-fresh {
+  from {
+    background-color: var(--mantine-color-brand-light);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.rx-row-fresh > td {
+  animation: rx-row-fresh 2.4s ease-out;
+}
+
 /* Сортируемый заголовок колонки. */
 .rx-sort {
   display: inline-flex;

@@ -14,6 +14,8 @@ export interface AccessEventsFilter {
   /** 1 — in, 2 — out (ADR-0015, п. 11). */
   readonly direction: 1 | 2 | undefined;
   readonly cursor: AccessEventsCursor | undefined;
+  /** Only rows strictly newer than this key — the live tail of the journal. */
+  readonly after: AccessEventsCursor | undefined;
 }
 
 /**
@@ -39,7 +41,8 @@ export class AccessEventsRepository {
     if (filter.departmentIds) and.push({ departmentId: { in: [...filter.departmentIds] } });
     if (filter.direction) and.push({ direction: filter.direction });
     if (categories) and.push(categories);
-    if (filter.cursor) and.push({ OR: keysetCondition(filter.cursor) });
+    if (filter.cursor) and.push({ OR: keysetCondition(filter.cursor, 'lt') });
+    if (filter.after) and.push({ OR: keysetCondition(filter.after, 'gt') });
 
     return db.accessEvent.findMany({
       where: { AND: and },
@@ -72,14 +75,15 @@ export class AccessEventsRepository {
 }
 
 /**
- * "Strictly after the cursor" for `(occurredAt, deviceId, serialNo) desc`.
+ * Rows on one side of the key in `(occurredAt, deviceId, serialNo)` order:
+ * `lt` — strictly older (the next page of `desc`), `gt` — strictly newer.
  */
-function keysetCondition(cursor: AccessEventsCursor): Prisma.AccessEventWhereInput[] {
+function keysetCondition(cursor: AccessEventsCursor, op: 'lt' | 'gt'): Prisma.AccessEventWhereInput[] {
   const occurredAt = new Date(cursor.occurredAt);
   return [
-    { occurredAt: { lt: occurredAt } },
-    { occurredAt, deviceId: { lt: cursor.deviceId } },
-    { occurredAt, deviceId: cursor.deviceId, serialNo: { lt: BigInt(cursor.serialNo) } },
+    { occurredAt: { [op]: occurredAt } },
+    { occurredAt, deviceId: { [op]: cursor.deviceId } },
+    { occurredAt, deviceId: cursor.deviceId, serialNo: { [op]: BigInt(cursor.serialNo) } },
   ];
 }
 
