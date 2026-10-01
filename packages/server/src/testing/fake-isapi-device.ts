@@ -243,6 +243,21 @@ export type FakeIsapiRequestRecord = {
  */
 export type FakeIsapiClock = { skewMs: number; timeZone: string; timeMode: string };
 
+/**
+ * The door after remote commands (step 120): `open` is a pulse — the lock
+ * opens for its time and the mode stays; `alwaysOpen` / `alwaysClose` hold
+ * until `close`.
+ */
+export type FakeDoorMode = 'normal' | 'alwaysOpen' | 'alwaysClose';
+
+/** `RemoteControlDoor.cmd` → the terminal's own event, major 3 (event-codes.md: 0x400–0x403). */
+const DOOR_COMMAND_EVENTS: Readonly<Record<string, number>> = {
+  open: 0x400,
+  close: 0x401,
+  alwaysOpen: 0x402,
+  alwaysClose: 0x403,
+};
+
 /** `deviceInfo` fields a test may change — a replaced terminal has another serial. */
 export type FakeIsapiIdentity = Partial<Record<'serialNumber' | 'macAddress' | 'model' | 'firmwareVersion', string>>;
 
@@ -368,6 +383,8 @@ export class FakeIsapiDevice {
   private readonly subscribers = new Set<Subscriber>();
   private readonly streamHeartbeatMs: number | undefined;
   private streamsSilent = false;
+  private doorModeState: FakeDoorMode = 'normal';
+  private reboots = 0;
   /** `AcsCfg` from the sample: every picture field off, as the terminal came (recon `acs/acsCfg.json`). */
   private acsCfg = (JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> }).AcsCfg;
 
@@ -406,6 +423,8 @@ export class FakeIsapiDevice {
     this.route('GET', '/ISAPI/AccessControl/AcsCfg', () => jsonResponse(JSON.stringify({ AcsCfg: this.acsCfg }, null, 2)));
     this.route('PUT', '/ISAPI/AccessControl/AcsCfg', (request) => this.putAcsConfig(request));
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
+    this.route('PUT', '/ISAPI/AccessControl/RemoteControl/door/1', (request) => this.controlDoor(request.text()));
+    this.route('PUT', '/ISAPI/System/reboot', () => this.reboot());
     this.accessRights.install(this);
 
     this.server = Bun.serve({
@@ -491,6 +510,15 @@ export class FakeIsapiDevice {
       this.broadcast(concatBytes(parts));
       return serialNo;
     });
+  }
+
+  get doorMode(): FakeDoorMode {
+    return this.doorModeState;
+  }
+
+  /** Reboots accepted (`PUT System/reboot`). The fake stays on the line: going down is the test's to stage. */
+  get rebootCount(): number {
+    return this.reboots;
   }
 
   /** `AcsCfg` as the terminal holds it now — what the server wrote. */
@@ -736,6 +764,35 @@ export class FakeIsapiDevice {
     root.child('localTime')?.setText(formatIsapiDateTime(new Date(Date.now() + this.clockState.skewMs), offset));
     root.child('timeZone')?.setText(this.clockState.timeZone);
     return serializeXml(root);
+  }
+
+  /**
+   * `PUT /ISAPI/AccessControl/RemoteControl/door/1` with `RemoteControlDoor`
+   * (XML only, recon В1). The commands are the terminal's list (recon
+   * `door/remoteControl-capabilities.xml`); another one is `notSupport`. Each
+   * accepted one lands in the event log as the terminal's own event (recon:
+   * `open` → 3/0x400). That `close` ends a hold is the ISAPI meaning, not yet
+   * seen on the live terminal (door-control.ts).
+   */
+  private controlDoor(body: string): Response {
+    let command: string | undefined;
+    try {
+      command = parseXml(body).childText('cmd')?.trim();
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    const minor = command === undefined ? undefined : DOOR_COMMAND_EVENTS[command];
+    if (minor === undefined) return notSupportResponse();
+    if (command === 'alwaysOpen' || command === 'alwaysClose') this.doorModeState = command;
+    else if (command === 'close') this.doorModeState = 'normal';
+    this.addEvents({ major: 3, minor, doorNo: 1 });
+    return xmlResponse(OK_XML);
+  }
+
+  /** `PUT /ISAPI/System/reboot`: accepted. What the terminal answers was not recorded (recon did not reboot it). */
+  private reboot(): Response {
+    this.reboots += 1;
+    return xmlResponse(OK_XML);
   }
 
   /**

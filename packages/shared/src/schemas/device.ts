@@ -80,6 +80,20 @@ export const setDeviceEnabledSchema = z.object({
 export type SetDeviceEnabledDto = z.infer<typeof setDeviceEnabledSchema>;
 
 /**
+ * Управление дверью (шаг 120): открыть на время открытия замка, держать
+ * открытой, держать закрытой, вернуть обычный режим. Имена — наши, а не ISAPI:
+ * перевод в команды терминала — на сервере (settings/door-control.ts).
+ */
+export const DOOR_COMMANDS = ['open', 'holdOpen', 'holdClosed', 'normal'] as const;
+export type DoorCommand = (typeof DOOR_COMMANDS)[number];
+
+export const doorCommandSchema = z.object({
+  command: z.enum(DOOR_COMMANDS),
+});
+
+export type DoorCommandDto = z.infer<typeof doorCommandSchema>;
+
+/**
  * Параметры подключения (шаг 92). Полная замена, как у справочников, кроме
  * пароля: он только на запись — сервер его не отдаёт, пустая строка значит
  * «оставить прежний».

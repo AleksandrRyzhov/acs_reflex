@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   adoptDeviceSchema,
+  doorCommandSchema,
   entityIdSchema,
   probeDeviceSchema,
   removeDeviceQuerySchema,
@@ -9,6 +10,7 @@ import {
   setDeviceEnabledSchema,
   setPassagePhotosSchema,
   type AdoptDeviceDto,
+  type DoorCommandDto,
   type DeviceAdoptionInspection,
   type DeviceItem,
   type DeviceProbeResult,
@@ -33,6 +35,7 @@ import { DeviceConnectionService } from './connection/device-connection.service'
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceClocks } from './runtime/device-clocks';
+import { DeviceControlService } from './settings/device-control.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncService } from './sync/device-sync.service';
 
@@ -46,6 +49,7 @@ export class DevicesController {
     private readonly adoption: DeviceAdoptionService,
     private readonly deepReconciliation: DeepReconcileService,
     private readonly sync: DeviceSyncService,
+    private readonly control: DeviceControlService,
   ) {}
 
   @Get()
@@ -282,6 +286,35 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.sync.fullResync(id, request.user);
+  }
+
+  /**
+   * Open / hold open / hold closed / back to normal (step 120). Its own
+   * permission: opening a door is more dangerous than renaming a device
+   * (plan, «Права»). 204 — the terminal accepted the command.
+   */
+  @Post(':id/door')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.control')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  controlDoor(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(doorCommandSchema)) dto: DoorCommandDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.control.door(id, dto.command, request.user);
+  }
+
+  /** Reboot the terminal (step 120). 204 — it accepted and is going down. */
+  @Post(':id/reboot')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  reboot(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.control.reboot(id, request.user);
   }
 
   /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */

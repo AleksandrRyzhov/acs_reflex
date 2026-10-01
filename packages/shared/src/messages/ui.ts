@@ -18,6 +18,15 @@ import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../sche
 import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
+import type { DoorCommand } from '../schemas/device';
+
+/** Что сделано с дверью — для журнала (шаг 120, событие device.doorControlled). */
+const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
+  open: 'дверь открыта',
+  holdOpen: 'дверь оставлена открытой',
+  holdClosed: 'дверь заблокирована закрытой',
+  normal: 'дверь возвращена в обычный режим',
+};
 
 export const UI_MESSAGES = {
   /** Общее для нескольких экранов. */
@@ -476,6 +485,42 @@ export const UI_MESSAGES = {
     syncRetryOnChange: 'после изменения данных',
     syncRetryAt: (time: string) => `после ${time}`,
     syncPersonaDeleted: (fio: string) => `${fio} (удалён)`,
+
+    // Блок «Управление» на странице устройства (шаг 120): дверь и перезагрузка.
+    controlTitle: 'Управление',
+    doorCommands: {
+      open: 'Открыть дверь',
+      holdOpen: 'Держать открытой',
+      holdClosed: 'Держать закрытой',
+      normal: 'Обычный режим',
+    } satisfies Record<DoorCommand, string>,
+    doorCommandHints: {
+      open: 'Открыть замок на время, заданное в терминале, — как по карте или лицу.',
+      holdOpen: 'Замок открыт, пока дверь не вернут в обычный режим: пройти может любой.',
+      holdClosed:
+        'Замок закрыт, пока дверь не вернут в обычный режим: терминал не пропускает сотрудников ни по карте, ни по лицу, ни по пин-коду.',
+      normal: 'Снять «держать открытой» или «держать закрытой»: дверь снова пропускает по правам доступа.',
+    } satisfies Record<DoorCommand, string>,
+    doorCommandDone: {
+      open: 'Дверь открыта',
+      holdOpen: 'Дверь держится открытой',
+      holdClosed: 'Дверь держится закрытой',
+      normal: 'Дверь в обычном режиме',
+    } satisfies Record<DoorCommand, string>,
+    /** {command} события device.doorControlled: «Устройство Вход: дверь открыта»; оператор — в своей колонке журнала. */
+    doorCommandSummary: (command: DoorCommand): string => DOOR_COMMAND_SUMMARIES[command],
+    confirmDoorHoldTitle: (command: 'holdOpen' | 'holdClosed') =>
+      command === 'holdOpen' ? 'Держать дверь открытой?' : 'Держать дверь закрытой?',
+    confirmDoorHoldMessage: (command: 'holdOpen' | 'holdClosed', name: string) =>
+      command === 'holdOpen'
+        ? `Замок двери устройства «${name}» останется открытым, пока дверь не вернут в обычный режим. Пройти сможет любой.`
+        : `Замок двери устройства «${name}» останется закрытым, пока дверь не вернут в обычный режим. Терминал не пропустит сотрудников ни по карте, ни по лицу, ни по пин-коду.`,
+    controlNeedsOnline: 'Управлять дверью и перезагружать терминал можно, когда устройство на связи.',
+    reboot: 'Перезагрузить',
+    rebootRequested: 'Терминал перезагружается',
+    confirmRebootTitle: 'Перезагрузка терминала',
+    confirmRebootMessage: (name: string) =>
+      `Терминал устройства «${name}» перезагрузится и какое-то время не будет на связи. Если он не вернётся за 3 минуты, в журнал запишется потеря связи.`,
   },
 
   /**

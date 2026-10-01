@@ -8,6 +8,7 @@ import type {
   SaveDeviceDto,
   DeviceStatus,
   DeviceSyncOverview,
+  DoorCommand,
   ServerClockStatus,
   SetDeviceEnabledDto,
 } from '@reflex/shared';
@@ -39,4 +40,7 @@ export const devicesApi = {
   // Часы сервера (шаг 97): доверие и подтверждение оператором «время верное».
   clock: () => api.get<ServerClockStatus>('/devices/clock'),
   confirmClock: () => api.post<ServerClockStatus>('/devices/clock/confirm', {}),
+  // Управление (шаг 120): дверь — право devices.control, перезагрузка — devices.manage.
+  controlDoor: (id: string, command: DoorCommand) => api.post<void>(`/devices/${id}/door`, { command }),
+  reboot: (id: string) => api.post<void>(`/devices/${id}/reboot`, {}),
 };

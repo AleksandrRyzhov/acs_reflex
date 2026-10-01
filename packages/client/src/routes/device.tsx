@@ -19,6 +19,7 @@ import { RecentAccessEvents } from '../components/access-events/RecentAccessEven
 import { NoAccess } from '../components/common/NoAccess';
 import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
+import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { DeviceSyncPanel } from '../components/devices/DeviceSyncPanel';
@@ -35,7 +36,8 @@ import { rootRoute } from './root';
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
  * сообщил о себе, подключение; включить / выключить, подтвердить замену;
  * принять устройство (шаг 116);
- * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118).
+ * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
+ * дверь и перезагрузка (шаг 120).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -248,6 +250,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           />
         </Section>
       </SimpleGrid>
+
+      {/* Дверь и перезагрузка (шаг 120) — и у непринятого: команда не несёт ничьих данных. */}
+      {device.configured && device.enabled && <DeviceControlPanel device={device} status={status} />}
 
       {/* Синхронизация — только принятого: непринятому система ничего не записывает (шаг 116). */}
       {device.adoptionState === 'adopted' && <DeviceSyncPanel device={device} status={status} />}

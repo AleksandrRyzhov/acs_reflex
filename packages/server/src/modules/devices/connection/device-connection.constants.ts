@@ -35,6 +35,15 @@ export const DEFAULT_DEVICE_CONNECTION_SETTINGS: DeviceConnectionSettings = {
 };
 
 /**
+ * After our own command that takes the terminal off the line — reboot
+ * (step 120), later the network change and clearing — «связь потеряна» is
+ * not journaled for this long (plan, «Настройки, сеть, управление дверью»:
+ * "подавляется на 3 мин"). A constant, not a field of the settings above:
+ * tests check the window through `maintain(devices, now)`.
+ */
+export const EXPECTED_DOWNTIME_MS = 3 * 60_000;
+
+/**
  * Pause before attempt number `failures + 1`: exponential, capped, with
  * "equal jitter" — half fixed, half random. The fixed half keeps a pause from
  * collapsing to zero; the random half spreads 40 terminals behind one switch

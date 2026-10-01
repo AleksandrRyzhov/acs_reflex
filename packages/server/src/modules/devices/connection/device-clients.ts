@@ -57,6 +57,7 @@ export class DeviceClients {
   private readonly guards = new Map<string, IsapiAuthGuard>();
   private readonly clients = new Map<string, { key: string; client: IsapiClient }>();
   private readonly streamClients = new Map<string, { key: string; client: IsapiClient }>();
+  private readonly doorClients = new Map<string, { key: string; client: IsapiClient }>();
 
   constructor(
     @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
@@ -100,10 +101,26 @@ export class DeviceClients {
     return client;
   }
 
+  /**
+   * The client of the lane's reserved slot (step 120): door control runs
+   * there while the main slot is busy — at the same time as the main slot's
+   * request, so in a nonce context of its own (ADR-0012, п. 3; DeviceLane,
+   * `LaneSlot`). The device's guard, as every client of it.
+   */
+  doorClientOf(device: DeviceConnectionFields): IsapiClient {
+    const key = connectionKey(device);
+    const cached = this.doorClients.get(device.id);
+    if (cached?.key === key) return cached.client;
+    const client = this.build(device);
+    this.doorClients.set(device.id, { key, client });
+    return client;
+  }
+
   /** Forgets devices outside `deviceIds` (removed); their guard goes with them. */
   retainOnly(deviceIds: ReadonlySet<string>): void {
     for (const id of this.clients.keys()) if (!deviceIds.has(id)) this.clients.delete(id);
     for (const id of this.streamClients.keys()) if (!deviceIds.has(id)) this.streamClients.delete(id);
+    for (const id of this.doorClients.keys()) if (!deviceIds.has(id)) this.doorClients.delete(id);
     for (const id of this.guards.keys()) if (!deviceIds.has(id)) this.guards.delete(id);
   }
 

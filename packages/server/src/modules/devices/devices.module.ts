@@ -67,6 +67,7 @@ import { TERMINAL_FACE_DERIVER, VipsTerminalFaceDeriver } from './faces/terminal
 import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceDeepReconciler } from './sync/deep-reconcile';
+import { DeviceControlService } from './settings/device-control.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceSyncService } from './sync/device-sync.service';
@@ -152,6 +153,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // отказы устройства, сотрудник на устройствах, «перезалить всё»; кнопку «синхронизировать»
 // ставит в слот раунда DeepReconcileService. PersonaDevicesController — GET /personas/:id/devices
 // здесь, а не в PersonasModule: тот не может импортировать DevicesModule (цикл, см. выше).
+// Управление (шаг 120): DeviceControlService — дверь (приоритет door, резервный слот очереди)
+// и перезагрузка терминала.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
@@ -190,6 +193,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceDeepReconciler,
     DeepReconcileService,
     DeviceSyncService,
+    DeviceControlService,
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },

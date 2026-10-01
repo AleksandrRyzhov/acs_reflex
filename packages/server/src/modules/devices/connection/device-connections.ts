@@ -56,6 +56,8 @@ type Entry = {
   offlineSince: number | null;
   /** «связь потеряна» for this downtime is in the journal (devices.connection_lost_at). */
   lostAudited: boolean;
+  /** «связь потеряна» is not journaled before this moment: the downtime is ours (expectDowntime). */
+  quietUntil: number;
   counts: DeviceRecordCounts | null;
   countsChanged: boolean;
 };
@@ -165,6 +167,19 @@ export class DeviceConnections {
     entry.nextAt = Math.max(entry.nextAt, at + this.settings.livenessIntervalMs);
   }
 
+  /**
+   * Our own command takes the terminal off the line (reboot, step 120):
+   * «связь потеряна» is not journaled before `until` — an expected downtime
+   * is not an accident (plan, «Настройки, сеть, управление дверью»). One
+   * that outlasts the window is journaled as usual, from its real start.
+   * The state itself is not touched: the status shows the device offline
+   * while it is.
+   */
+  expectDowntime(deviceId: string, until: number): void {
+    const entry = this.entries.get(deviceId);
+    if (entry) entry.quietUntil = Math.max(entry.quietUntil, until);
+  }
+
   /** The next tick attempts the device at once — after the operator changed or checked it. */
   poke(deviceId: string): void {
     const entry = this.entries.get(deviceId);
@@ -265,7 +280,8 @@ export class DeviceConnections {
       entry.state === 'offline' &&
       !entry.lostAudited &&
       entry.offlineSince !== null &&
-      now - entry.offlineSince >= this.settings.lostAuditDelayMs;
+      now - entry.offlineSince >= this.settings.lostAuditDelayMs &&
+      now >= entry.quietUntil;
     if (lostDue) {
       this.start(entry, () => this.writeConnectionLost(device, entry));
       return;
@@ -596,6 +612,7 @@ export class DeviceConnections {
         // and «восстановлена» counts from its real start.
         offlineSince: lostAt?.getTime() ?? null,
         lostAudited: lostAt !== null,
+        quietUntil: 0,
         counts: null,
         countsChanged: false,
       };
