@@ -152,6 +152,12 @@ export type AppliedChange =
       readonly kind: 'face';
       readonly personaId: string;
       readonly faceKey: string | null;
+      /**
+       * The photo the written face was made of — the executor marks it accepted
+       * by the terminal (`PhotoVerdicts`) in the same transaction; `null` with
+       * `faceKey` `null`.
+       */
+      readonly photoSha256: string | null;
       /** `false` — another write of the person failed in this round: its error stays. */
       readonly clearsError: boolean;
     }

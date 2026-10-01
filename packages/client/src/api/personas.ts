@@ -13,6 +13,7 @@ import {
   type RestorePersonaDto,
   type PersonaCardInfo,
   type PersonaPhotoInfo,
+  type PhotoRejectionNotice,
   type PersonaPlateInfo,
   type SetPinDto,
   type PersonaDepartmentCounts,
@@ -36,6 +37,7 @@ export const personasApi = {
   get: (id: string) => api.get<PersonaDetail>(`/personas/${id}`),
   // Сотрудник на устройствах (шаг 118): записан, ожидает, отказ терминала.
   devices: (id: string) => api.get<PersonaDeviceSync[]>(`/personas/${id}/devices`),
+  photoRejections: () => api.get<PhotoRejectionNotice[]>('/personas/photo-rejections'),
   create: (dto: SavePersonaDto) => api.post<PersonaDetail>('/personas', dto),
   update: (id: string, dto: SavePersonaDto) => api.put<PersonaDetail>(`/personas/${id}`, dto),
   remove: (id: string) => api.delete<void>(`/personas/${id}`),

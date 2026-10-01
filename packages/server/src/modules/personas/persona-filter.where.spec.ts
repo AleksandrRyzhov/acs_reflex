@@ -97,6 +97,14 @@ describe('buildPersonaFilterWhere — структура условия', () => 
     });
   });
 
+  describe('фото (приговор терминала)', () => {
+    it('нет фото — строки фото нет; остальное — по terminal_verdict, через OR', () => {
+      expect(buildPersonaFilterWhere({ photo: ['none', 'rejected'] }, { today: TODAY })).toEqual({
+        AND: [{ OR: [{ photo: { is: null } }, { photo: { is: { terminalVerdict: 'rejected' } } }] }],
+      });
+    });
+  });
+
   it('измерения — через AND', () => {
     expect(
       buildPersonaFilterWhere(

@@ -273,6 +273,13 @@ export const ERROR_CATALOG = {
     template:
       'Фото не отправлено на устройство «{name}»: на сервере не установлен vips, а без него терминал примет только фото в JPEG до {maxKb} КБ',
   },
+  // Терминал получил фото и отказал (не нашёл лицо, плохое качество): ошибка у
+  // сотрудника на этом устройстве, фото помечается «не подходит». {reason} —
+  // UI_MESSAGES.photoCheck.reasons, {code} — код терминала для разбора.
+  'device.faceRejected': {
+    status: ErrorStatus.unprocessable,
+    template: 'Устройство «{name}» не приняло фото: {reason} (код {code})',
+  },
   'device.faceNotPrepared': {
     status: ErrorStatus.unprocessable,
     template: 'Фото не удалось подготовить для устройства «{name}» (до {maxKb} КБ) — загрузите другое фото',

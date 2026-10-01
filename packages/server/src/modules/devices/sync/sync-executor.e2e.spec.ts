@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
+import type { DeviceItem, PersonaDetail, PersonaListPage, PhotoRejectionNotice, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { buildJpeg } from '../../../testing/test-images';
@@ -237,6 +237,9 @@ describe('Синхронизация на терминал (e2e)', () => {
     await settled();
     expect(fake.accessRights.faceOf(employeeNo)).toEqual(first);
     expect(await row()).toMatchObject({ appliedFaceKey: expect.stringMatching(/^[0-9a-f]{64}:\d+$/), errorClass: null });
+    // The card shows the terminal took the photo.
+    const accepted = await operator.get<PersonaDetail>(`/personas/${persona.id}`);
+    expect(accepted.body.photo?.terminalCheck).toEqual({ verdict: 'accepted', checkedAt: expect.any(String) });
 
     const second = buildJpeg(480, 640, { seed: 2 });
     expect((await upload(second)).status).toBe(200);
@@ -250,7 +253,24 @@ describe('Синхронизация на терминал (e2e)', () => {
     await settled();
     expect(onTerminal(persona.terminalNo)).toBeDefined();
     expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
-    expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: 'data', errorCode: 'device.rejected' });
+    expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: 'data', errorCode: 'device.faceRejected' });
+    // The photo stays, marked unfit — in the card, in the list filter, as a fresh notice; one journal entry.
+    const rejected = await operator.get<PersonaDetail>(`/personas/${persona.id}`);
+    expect(rejected.body.photo?.terminalCheck).toEqual({
+      verdict: 'rejected',
+      checkedAt: expect.any(String),
+      reason: 'noFace',
+      code: 'SubpicAnalysisModelingError',
+      deviceId,
+      deviceName: expect.any(String),
+    });
+    const unfit = await operator.get<PersonaListPage>('/personas', { photo: 'rejected' });
+    expect(unfit.body.items.map((item) => item.id)).toEqual([persona.id]);
+    expect(unfit.body.items[0]!.photoVerdict).toBe('rejected');
+    const notices = await operator.get<PhotoRejectionNotice[]>('/personas/photo-rejections');
+    expect(notices.body).toEqual([expect.objectContaining({ personaId: persona.id, fio: expect.stringMatching(/^Лицов/), reason: 'noFace', deviceId })]);
+    const entries = await e2e.prisma.event.findMany({ where: { personaId: persona.id, type: 'persona.photoRejected' } });
+    expect(entries).toHaveLength(1);
 
     expect((await operator.delete(`/personas/${persona.id}/photo`)).status).toBe(204);
     await settled();

@@ -10,6 +10,7 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits, type DriverLimits } from '../driver/driver-limits';
 import { IsapiDriver } from '../driver/isapi-driver';
+import { PhotoVerdicts, type RejectedFace } from '../faces/photo-verdicts';
 import { TerminalFaces } from '../faces/terminal-faces';
 import { buildCardInfo, terminalFaceKey } from '../payload/card-face';
 import { FACE_PROFILE_VERSION } from '../payload/payload-versions';
@@ -23,6 +24,8 @@ import { DeviceSyncRepository, type AppliedChange, type DesiredPersona } from '.
 import type { RoundPlan, WritableParts } from './round-planner';
 import {
   DEVICE_SYNC_EXECUTOR_SETTINGS,
+  faceRefusalCode,
+  faceRejectedException,
   failureAction,
   personFailureException,
   pinNotSentException,
@@ -112,6 +115,8 @@ class RoundRun {
   done = 0;
   /** People a write of this round was refused for: a later part of theirs does not clear the error. */
   readonly failedPersons = new Set<string>();
+  /** Photos the terminal refused this round — marked «не подходит» after it (`PhotoVerdicts.reject`). */
+  readonly rejectedFaces: RejectedFace[] = [];
 
   constructor(
     readonly device: RuntimeDevice,
@@ -160,6 +165,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     private readonly transient: TransientEventsPublisher,
     private readonly faces: TerminalFaces,
     private readonly pins: TerminalPins,
+    private readonly verdicts: PhotoVerdicts,
     @Inject(SYNC_DRIVER_FACTORY) private readonly driverOf: SyncDriverFactory,
     @Inject(DEVICE_SYNC_EXECUTOR_SETTINGS) private readonly settings: SyncExecutorSettings,
   ) {}
@@ -231,6 +237,11 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
       // Whatever got through is recorded — also on the way out of a failure
       // and on shutdown (plan, «Эксплуатация»: «сбросить пачки применённого»).
       await this.flush(round);
+      // After the pair's errors: the mark and the journal entry say the same
+      // as the error the device page shows.
+      if (round.rejectedFaces.length > 0) {
+        await this.semaphores.database.use(() => this.verdicts.reject(round.device, round.rejectedFaces));
+      }
     }
 
     this.finish(state, device.id, { errors: prepared.errors, deferred: plan.deferred });
@@ -293,7 +304,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
         // came back to the old one after a failure must still be sent.
         if (trim.face) {
           await this.send(round, 'revoke', (signal) => round.driver.deleteFace(employeeNo, { signal }));
-          round.changes.push({ kind: 'face', personaId: trim.personaId, faceKey: null, clearsError: false });
+          round.changes.push({ kind: 'face', personaId: trim.personaId, faceKey: null, photoSha256: null, clearsError: false });
         }
       } catch (error) {
         trimFailed.add(trim.personaId);
@@ -457,9 +468,21 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
           );
           // The key of the photo actually sent — it may be newer than the plan's.
           const faceKey = terminalFaceKey(photo.sha256, FACE_PROFILE_VERSION);
-          round.changes.push({ kind: 'face', personaId: part.personaId, faceKey, clearsError: !round.failedPersons.has(part.personaId) });
+          round.changes.push({
+            kind: 'face',
+            personaId: part.personaId,
+            faceKey,
+            photoSha256: photo.sha256,
+            clearsError: !round.failedPersons.has(part.personaId),
+          });
         } catch (error) {
-          this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired));
+          // The terminal refused this photo (no face, poor quality): the photo
+          // is marked unfit after the round, and the pair's error says why in
+          // words, not as a bare code of the terminal.
+          const refusal = faceRefusalCode(error);
+          if (refusal !== null) round.rejectedFaces.push({ personaId: part.personaId, sha256: photo.sha256, code: refusal.code });
+          const describe = refusal === null ? personFailureException : () => faceRejectedException(refusal.code, round.label);
+          this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired), describe);
         }
         this.progress(round, state);
         await this.flushFull(round);
@@ -519,6 +542,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     error: unknown,
     personaId: string | null,
     inputHash: string | null,
+    describe: (error: unknown, device: DeviceLabel) => AppException = personFailureException,
   ): void {
     const action = failureAction(error);
     switch (action.kind) {
@@ -534,7 +558,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
         });
         return;
       case 'person': {
-        const exception = personFailureException(error, round.label);
+        const exception = describe(error, round.label);
         if (personaId === null || inputHash === null) {
           // Our own device-level data refused (a week plan the terminal would
           // not take) — nobody to pin it on: the kind waits, the status says why.
@@ -596,9 +620,17 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     while (round.flushed < round.changes.length) {
       const batch = round.changes.slice(round.flushed, round.flushed + this.settings.appliedBatchSize);
       // No AuditWriter inside: the applied state is not a journal event, so a
-      // plain transaction (_PATTERNS.md, «Транзакции и аудит»).
+      // plain transaction (_PATTERNS.md, «Транзакции и аудит»). The photos of
+      // the faces written are accepted by the terminal — in the same
+      // transaction as the faces themselves (`PhotoVerdicts.accept`, no entry).
+      const accepted = batch.flatMap((change) =>
+        change.kind === 'face' && change.photoSha256 !== null ? [{ personaId: change.personaId, sha256: change.photoSha256 }] : [],
+      );
       await this.semaphores.database.use(() =>
-        this.prisma.$transaction((tx) => this.sync.applyChanges(tx, round.device.id, batch)),
+        this.prisma.$transaction(async (tx) => {
+          await this.sync.applyChanges(tx, round.device.id, batch);
+          await this.verdicts.accept(tx, accepted);
+        }),
       );
       round.flushed += batch.length;
     }

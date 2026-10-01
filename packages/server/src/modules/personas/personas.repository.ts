@@ -15,8 +15,23 @@ export interface PersonaWithReferences extends Persona {
    * Не `_count`: он дороже на странице из 50 строк (замер: +2,2 мс против +0,9 мс).
    */
   pins: Array<{ slot: number }>;
-  photo: Pick<PersonaPhoto, 'sha256' | 'width' | 'height' | 'uploadedAt'> | null;
+  photo: PersonaPhotoSummary | null;
 }
+
+/** Поля фото для карточки и списка: URL, размеры и приговор терминала. */
+export type PersonaPhotoSummary = Pick<
+  PersonaPhoto,
+  | 'sha256'
+  | 'width'
+  | 'height'
+  | 'uploadedAt'
+  | 'terminalVerdict'
+  | 'terminalCheckedAt'
+  | 'rejectReason'
+  | 'rejectCode'
+  | 'rejectedByDeviceId'
+  | 'rejectedByDeviceName'
+>;
 
 const referenceInclude = {
   department: { select: { id: true, name: true } },
@@ -26,8 +41,21 @@ const referenceInclude = {
   plates: { select: { id: true, number: true, originalNumber: true, createdAt: true }, orderBy: { slot: 'asc' } },
   // hasPin — только slot, без шифротекста; см. тип PersonaWithReferences.pins.
   pins: { select: { slot: true } },
-  // Фото (шаг 68) — одна строка 1:1, только поля для URL и размеров.
-  photo: { select: { sha256: true, width: true, height: true, uploadedAt: true } },
+  // Фото (шаг 68) — одна строка 1:1: поля для URL и размеров и приговор терминала.
+  photo: {
+    select: {
+      sha256: true,
+      width: true,
+      height: true,
+      uploadedAt: true,
+      terminalVerdict: true,
+      terminalCheckedAt: true,
+      rejectReason: true,
+      rejectCode: true,
+      rejectedByDeviceId: true,
+      rejectedByDeviceName: true,
+    },
+  },
 } as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {
@@ -45,6 +73,15 @@ export interface CreatePersonaInput {
 }
 
 export type UpdatePersonaInput = CreatePersonaInput;
+
+/** Свежий отказ терминала по фото — строка для `findRecentPhotoRejections`. */
+export interface RecentPhotoRejection {
+  id: string;
+  lastName: string;
+  firstName: string;
+  middleName: string | null;
+  photo: Pick<PersonaPhoto, 'rejectReason' | 'rejectedByDeviceId' | 'rejectedByDeviceName' | 'terminalCheckedAt'> | null;
+}
 
 /** Parameters of `desiredTerminalStateSql` (step 108). */
 export interface DesiredTerminalStateParams {
@@ -473,6 +510,26 @@ export class PersonasRepository {
    * Страница корзины (шаг 78) — только удалённые: сначала недавно удалённые,
    * `id` — уникальный хвост, чтобы строки с равным `deletedAt` не менялись местами.
    */
+  /**
+   * Фото, которые терминал отклонил не раньше `since`, — у активных сотрудников
+   * и только текущие (заменённое фото приговор сбросило). Новые сверху; для
+   * уведомления на любом экране, поэтому не больше `take`.
+   */
+  async findRecentPhotoRejections(db: PrismaLike, since: Date, take: number): Promise<RecentPhotoRejection[]> {
+    return db.persona.findMany({
+      where: { deletedAt: null, photo: { is: { terminalVerdict: 'rejected', terminalCheckedAt: { gte: since } } } },
+      select: {
+        id: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        photo: { select: { rejectReason: true, rejectedByDeviceId: true, rejectedByDeviceName: true, terminalCheckedAt: true } },
+      },
+      orderBy: { photo: { terminalCheckedAt: 'desc' } },
+      take,
+    });
+  }
+
   async findDeletedPage(
     db: PrismaLike,
     params: { where: Prisma.PersonaWhereInput; skip: number; take: number },

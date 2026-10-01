@@ -216,14 +216,14 @@ describe('Статус синхронизации (e2e)', () => {
         fio: expect.stringMatching(/^Безлицев. Иван$/),
         deleted: false,
         errorClass: 'data',
-        error: { code: 'device.rejected', message: expect.any(String) },
+        error: { code: 'device.faceRejected', message: expect.any(String) },
       }),
     ]);
     // Тот же вход терминал отклонит так же — сотрудник ждёт изменения данных, а не в фазах.
     expect(status.queue).toMatchObject({ waiting: 1, faces: 0, additions: 0 });
 
     const card = await personaOn(persona.id);
-    expect(card).toMatchObject({ state: 'failed', error: { code: 'device.rejected' } });
+    expect(card).toMatchObject({ state: 'failed', error: { code: 'device.faceRejected' } });
     expect(card!.error!.message).toBe(status.failures[0]!.error.message);
   });
 

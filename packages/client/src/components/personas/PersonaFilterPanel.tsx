@@ -1,6 +1,7 @@
 import { Button, Checkbox, Chip, Collapse, Group, MultiSelect, Paper, Pill, SegmentedControl, Stack, Text } from '@mantine/core';
 import {
   NO_POSITION,
+  PHOTO_FILTER_STATUSES,
   UI_MESSAGES,
   VALIDITY_STATUSES,
   buildDepartmentTree,
@@ -8,6 +9,7 @@ import {
   type FilterMode,
   type PersonaFilter,
   type PersonaReference,
+  type PhotoFilterStatus,
   type ValidityStatus,
 } from '@reflex/shared';
 import { useState } from 'react';
@@ -16,7 +18,7 @@ const MESSAGES = UI_MESSAGES.personaFilters;
 
 /** Число заданных измерений фильтра — для подписи «Фильтры (2)». */
 export function countActiveDimensions(filter: PersonaFilter): number {
-  return [filter.departments, filter.positions, filter.accessGroups, filter.validity].filter(Boolean).length;
+  return [filter.departments, filter.positions, filter.accessGroups, filter.validity, filter.photo].filter(Boolean).length;
 }
 
 type ModeDimension = 'departments' | 'positions' | 'accessGroups';
@@ -88,6 +90,12 @@ export function PersonaFilterPanel({ expanded, filter, reference, onChange }: Pe
     // одинаковый фильтр даёт одинаковый URL.
     const statuses = VALIDITY_STATUSES.filter((status) => values.includes(status));
     onChange({ ...filter, validity: statuses.length > 0 ? statuses : undefined });
+  }
+
+  function changePhoto(values: string[]) {
+    // Порядок — как в PHOTO_FILTER_STATUSES, по той же причине, что у срока.
+    const statuses = PHOTO_FILTER_STATUSES.filter((status) => values.includes(status));
+    onChange({ ...filter, photo: statuses.length > 0 ? statuses : undefined });
   }
 
   const departmentOptions = reference
@@ -168,6 +176,22 @@ export function PersonaFilterPanel({ expanded, filter, reference, onChange }: Pe
                 {VALIDITY_STATUSES.map((status) => (
                   <Chip key={status} value={status}>
                     {MESSAGES.validityStatus[status]}
+                  </Chip>
+                ))}
+              </Group>
+            </Chip.Group>
+          </Group>
+
+          {/* Фото и приговор терминала: «Не подходит» — кому загрузить другое фото. */}
+          <Group gap="md" wrap="nowrap">
+            <Text size="sm" w={LABEL_WIDTH}>
+              {MESSAGES.photo}
+            </Text>
+            <Chip.Group multiple value={filter.photo ?? []} onChange={changePhoto}>
+              <Group gap="xs">
+                {PHOTO_FILTER_STATUSES.map((status) => (
+                  <Chip key={status} value={status}>
+                    {MESSAGES.photoStatus[status]}
                   </Chip>
                 ))}
               </Group>
@@ -257,6 +281,9 @@ export function PersonaFilterSummary({ filter, reference, onChange }: PersonaFil
   }
   if (filter.validity) {
     pills.push({ key: 'validity', text: MESSAGES.validitySummary(filter.validity as ValidityStatus[]) });
+  }
+  if (filter.photo) {
+    pills.push({ key: 'photo', text: MESSAGES.photoSummary(filter.photo as PhotoFilterStatus[]) });
   }
 
   if (pills.length === 0) return null;

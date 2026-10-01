@@ -33,6 +33,7 @@ export const personaSearchSchema = z.object({
   pos: z.string().optional().catch(undefined),
   grp: z.string().optional().catch(undefined),
   val: z.string().optional().catch(undefined),
+  photo: z.string().optional().catch(undefined),
 });
 
 export type PersonaSearch = z.infer<typeof personaSearchSchema>;

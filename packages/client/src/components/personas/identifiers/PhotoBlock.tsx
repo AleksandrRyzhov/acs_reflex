@@ -13,6 +13,7 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
+import { PhotoVerdictBadge, PhotoVerdictDetails } from '../card/PhotoVerdict';
 
 const T = UI_MESSAGES.personaIdentifiers;
 const PREVIEW_SIZE = 120;
@@ -72,7 +73,10 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
-        <Title order={4}>{T.photoTitle}</Title>
+        <Group justify="space-between" gap="xs">
+          <Title order={4}>{T.photoTitle}</Title>
+          {photo && <PhotoVerdictBadge verdict={photo.terminalCheck.verdict} />}
+        </Group>
         <Group align="flex-start">
           {photo ? (
             <UnstyledButton onClick={() => setViewing(true)}>
@@ -92,7 +96,13 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
           <Stack gap="xs">
             <FileButton resetRef={resetFileRef} accept={PHOTO_ACCEPTED_TYPES.join(',')} onChange={handleFile}>
               {(props) => (
-                <GatedButton permission="personas.update" variant="light" loading={upload.isPending} {...props}>
+                <GatedButton
+                  permission="personas.update"
+                  // Терминал фото не принял — замена и есть главное действие карточки.
+                  variant={photo?.terminalCheck.verdict === 'rejected' ? 'filled' : 'light'}
+                  loading={upload.isPending}
+                  {...props}
+                >
                   {photo ? T.photoReplace : T.photoUpload}
                 </GatedButton>
               )}
@@ -109,6 +119,7 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
             {localError}
           </Text>
         )}
+        {photo && <PhotoVerdictDetails check={photo.terminalCheck} />}
       </Stack>
 
       <Modal opened={viewing && photo !== null} onClose={() => setViewing(false)} size="auto" title={persona.fio}>

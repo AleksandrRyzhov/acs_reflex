@@ -13,6 +13,7 @@ import {
   type PersonaReference,
   type PersonaRestoreResult,
   type PersonaSort,
+  type PhotoRejectionNotice,
   type RestorePersonaDto,
   type SavePersonaDto,
 } from '@reflex/shared';
@@ -36,12 +37,17 @@ import { personaState, stateFromDto } from './history/persona-state';
 import { PersonaFilterService } from './persona-filter.service';
 import { buildSearchWhere } from './persona-search.where';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
-import { photoThumbUrl, toPersonaPhotoInfo } from './photo/photo-info';
+import { photoThumbUrl, photoVerdict, toPersonaPhotoInfo, toRejectReason } from './photo/photo-info';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
 /** Частичный уникальный индекс табельного номера среди неудалённых (шаг 57). */
 const PERSONNEL_NUMBER_INDEX = 'personas_personnel_number_active_key';
+
+/** Сколько отказ по фото считается свежим для уведомления — как тревога двери (шаг 105). */
+const PHOTO_REJECTION_WINDOW_MS = 10 * 60_000;
+/** Больше за десять минут не бывает и при первой заливке терминала: уведомление всё равно сводное. */
+const PHOTO_REJECTION_LIMIT = 200;
 
 @Injectable()
 export class PersonasService {
@@ -84,6 +90,30 @@ export class PersonasService {
       positions: positions.map((position) => ({ id: position.id, name: position.name })),
       accessGroups: accessGroups.map((accessGroup) => ({ id: accessGroup.id, name: accessGroup.name })),
     };
+  }
+
+  /**
+   * Свежие отказы терминалов по фото — уведомление на любом экране. Окно —
+   * как у тревог двери: клиент запоминает первый ответ и показывает только
+   * новые, а отказ, пришедший без связи, не теряется, пока он свежий.
+   */
+  async photoRejections(): Promise<PhotoRejectionNotice[]> {
+    const since = new Date(Date.now() - PHOTO_REJECTION_WINDOW_MS);
+    const rows = await this.repository.findRecentPhotoRejections(this.prisma, since, PHOTO_REJECTION_LIMIT);
+    return rows.flatMap((row) =>
+      row.photo?.terminalCheckedAt
+        ? [
+            {
+              personaId: row.id,
+              fio: personaFullName(row),
+              reason: toRejectReason(row.photo.rejectReason),
+              deviceId: row.photo.rejectedByDeviceId,
+              deviceName: row.photo.rejectedByDeviceName ?? '',
+              checkedAt: row.photo.terminalCheckedAt.toISOString(),
+            },
+          ]
+        : [],
+    );
   }
 
   /** Число активных сотрудников по подразделению — только прямые, сумму по поддереву считает клиент. */
@@ -518,6 +548,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     plateNumbers: persona.plates.map((plate) => plate.number),
     hasPin: persona.pins.length > 0,
     photoThumbUrl: photoThumbUrl(persona.id, persona.photo),
+    photoVerdict: photoVerdict(persona.photo),
     createdAt: persona.createdAt.toISOString(),
   };
 }

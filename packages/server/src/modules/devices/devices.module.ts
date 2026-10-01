@@ -79,6 +79,9 @@ import { DEFAULT_SYNC_EXECUTOR_SETTINGS, DEVICE_SYNC_EXECUTOR_SETTINGS } from '.
 import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
 import { TerminalPins } from './sync/terminal-pins';
+import { PhotoVerdicts } from './faces/photo-verdicts';
+import { PersonaPhotosRepository } from '../personas/photo/persona-photos.repository';
+import { PersonaHistoryWriter } from '../personas/history/persona-history.writer';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
@@ -141,6 +144,10 @@ import { TerminalPins } from './sync/terminal-pins';
 // Глубокая сверка (шаг 117): DeviceDeepReconciler — список людей с терминала против
 // device_personas (его зовёт SyncTrigger в слоте раунда устройства: ночью, при
 // расхождении счётчиков после подключения, по кнопке); DeepReconcileService — кнопка.
+// Приговор терминала фото: PhotoVerdicts — пометка «подходит / не подходит» у фото
+// сотрудника, событие persona.photoRejected и история; PersonaPhotosRepository и
+// PersonaHistoryWriter — провайдерами здесь, как PersonasRepository (цикл импорта),
+// состояния у них нет.
 // Статус синхронизации (шаг 118): DeviceSyncService — ход раунда, очередь по фазам и
 // отказы устройства, сотрудник на устройствах, «перезалить всё»; кнопку «синхронизировать»
 // ставит в слот раунда DeepReconcileService. PersonaDevicesController — GET /personas/:id/devices
@@ -189,6 +196,9 @@ import { TerminalPins } from './sync/terminal-pins';
     { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
     { provide: SYNC_DRIVER_FACTORY, useFactory: isapiSyncDriverFactory, inject: [DeviceClients] },
     TerminalFaces,
+    PhotoVerdicts,
+    PersonaPhotosRepository,
+    PersonaHistoryWriter,
     TerminalPins,
     PersonaPinsRepository,
     {

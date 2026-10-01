@@ -13,6 +13,7 @@ import {
   type PersonaListQueryDto,
   type PersonaReference,
   type PersonaRestoreResult,
+  type PhotoRejectionNotice,
   type RestorePersonaDto,
   type SavePersonaDto,
 } from '@reflex/shared';
@@ -49,6 +50,17 @@ export class PersonasController {
   @RequirePermissions('personas.view')
   departmentCounts(): Promise<PersonaDepartmentCounts> {
     return this.personas.departmentCounts();
+  }
+
+  /**
+   * Свежие отказы терминалов по фото — для уведомления на любом экране. Под
+   * правом просмотра сотрудников, как и сама пометка у фото в карточке.
+   */
+  @Get('photo-rejections')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.view')
+  photoRejections(): Promise<PhotoRejectionNotice[]> {
+    return this.personas.photoRejections();
   }
 
   /**

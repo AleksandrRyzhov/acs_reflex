@@ -78,6 +78,8 @@ export const queryKeys = {
     all: ['personas'] as const,
     list: (params: PersonaListParams) => ['personas', 'list', params] as const,
     detail: (id: string) => ['personas', 'detail', id] as const,
+    // Все карточки: приговор терминала фото меняется ходом синхронизации (device.syncProgress).
+    detailAll: ['personas', 'detail'] as const,
     reference: ['personas', 'reference'] as const,
     departmentCounts: ['personas', 'departmentCounts'] as const,
     // Под 'personas': SSE persona.* инвалидирует personas.all и заодно ленту (шаг 74).
@@ -88,5 +90,8 @@ export const queryKeys = {
     // ход синхронизации (device.syncProgress) обновляет только этот ключ.
     devicesAll: ['personas', 'devices'] as const,
     devices: (id: string) => ['personas', 'devices', id] as const,
+    // Не под 'personas': иначе каждое изменение любого сотрудника перечитывало бы
+    // уведомитель на всех экранах; перечитывается только по persona.photoRejected.
+    photoRejections: ['photoRejections'] as const,
   },
 } as const;

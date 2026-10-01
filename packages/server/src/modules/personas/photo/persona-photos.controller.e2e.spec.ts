@@ -3,8 +3,16 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PHOTO_MAX_BYTES, type ErrorResponse, type PersonaDetail, type PersonaListPage, type PersonaPhotoInfo } from '@reflex/shared';
+import {
+  PHOTO_MAX_BYTES,
+  type ErrorResponse,
+  type PersonaDetail,
+  type PersonaListPage,
+  type PersonaPhotoInfo,
+  type PhotoRejectionNotice,
+} from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { expectRejects } from '../../../testing/expect-rejects';
 import { buildJpeg, buildPng } from '../../../testing/test-images';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from './photo-preview';
 
@@ -290,6 +298,142 @@ describe('PersonaPhotosController (e2e)', () => {
     expect((await upload(viewer, id, buildJpeg(200, 200, { seed: 11 }))).status).toBe(403);
     expect((await viewer.delete(`/personas/${id}/photo`)).status).toBe(403);
     expect((await ctx.e2e.anonymous().raw(`/personas/${id}/photo`)).status).toBe(401);
+  });
+
+  describe('приговор терминала', () => {
+    /** Отказ так, как его пишет синхронизация (PhotoVerdicts) — без терминала. */
+    const reject = (personaId: string, at = new Date()) =>
+      ctx.e2e.prisma.personaPhoto.update({
+        where: { personaId },
+        data: {
+          terminalVerdict: 'rejected',
+          terminalCheckedAt: at,
+          rejectReason: 'noFace',
+          rejectCode: 'SubpicAnalysisModelingError',
+          rejectedByDeviceName: 'Проходная',
+        },
+      });
+    const checkOf = async (personaId: string) =>
+      (await ctx.admin.get<PersonaDetail>(`/personas/${personaId}`)).body.photo?.terminalCheck;
+
+    it('новое фото — «не проверено»; отказ виден в карточке с причиной и терминалом, фото на месте', async () => {
+      const id = await ctx.createPersona('Приговоров');
+      await uploadOk(ctx.admin, id, buildJpeg(200, 200, { seed: 40 }));
+      expect(await checkOf(id)).toEqual({ verdict: 'unchecked' });
+
+      await reject(id);
+
+      expect(await checkOf(id)).toEqual({
+        verdict: 'rejected',
+        checkedAt: expect.any(String),
+        reason: 'noFace',
+        code: 'SubpicAnalysisModelingError',
+        deviceId: null,
+        deviceName: 'Проходная',
+      });
+      expect((await ctx.admin.raw(`/personas/${id}/photo`)).status).toBe(200);
+    });
+
+    it('тот же файл ещё раз — приговор остаётся; другой файл — сброшен в «не проверено»', async () => {
+      const id = await ctx.createPersona('Перезагрузов');
+      const jpeg = buildJpeg(200, 200, { seed: 41 });
+      await uploadOk(ctx.admin, id, jpeg);
+      await reject(id);
+
+      await uploadOk(ctx.admin, id, jpeg);
+      expect((await checkOf(id))?.verdict).toBe('rejected');
+
+      await uploadOk(ctx.admin, id, buildJpeg(200, 200, { seed: 42 }));
+      expect(await checkOf(id)).toEqual({ verdict: 'unchecked' });
+      const row = await ctx.e2e.prisma.personaPhoto.findUniqueOrThrow({ where: { personaId: id } });
+      expect(row).toMatchObject({ terminalCheckedAt: null, rejectReason: null, rejectCode: null, rejectedByDeviceName: null });
+    });
+
+    it('фильтр списка по фото: «не подходит», «нет фото»; приговор — в строке списка', async () => {
+      const unfit = await ctx.createPersona('Фильтрфото');
+      const without = await ctx.createPersona('Фильтрфото');
+      const fresh = await ctx.createPersona('Фильтрфото');
+      await uploadOk(ctx.admin, unfit, buildJpeg(200, 200, { seed: 43 }));
+      await uploadOk(ctx.admin, fresh, buildJpeg(200, 200, { seed: 44 }));
+      await reject(unfit);
+
+      const ids = async (photo: string) =>
+        (await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфото', photo })).body.items.map((item) => item.id);
+      expect(await ids('rejected')).toEqual([unfit]);
+      expect(await ids('none')).toEqual([without]);
+      expect((await ids('unchecked,rejected')).sort()).toEqual([unfit, fresh].sort());
+      const list = await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфото' });
+      expect(Object.fromEntries(list.body.items.map((item) => [item.id, item.photoVerdict]))).toEqual({
+        [unfit]: 'rejected',
+        [without]: null,
+        [fresh]: 'unchecked',
+      });
+      expect((await ctx.admin.get('/personas', { photo: 'blurry' })).status).toBe(400);
+    });
+
+    it('свежие отказы: за последние 10 минут, только активные сотрудники, под personas.view', async () => {
+      const recent = await ctx.createPersona('Свежеотказов');
+      const old = await ctx.createPersona('Староотказов');
+      const deleted = await ctx.createPersona('Удаленотказов');
+      for (const [id, seed] of [[recent, 45], [old, 46], [deleted, 47]] as const) {
+        await uploadOk(ctx.admin, id, buildJpeg(200, 200, { seed }));
+      }
+      await reject(recent);
+      await reject(old, new Date(Date.now() - 11 * 60_000));
+      await reject(deleted);
+      expect((await ctx.admin.delete(`/personas/${deleted}`)).status).toBe(204);
+
+      const viewer = await ctx.e2e.operator(['personas.view']);
+      const res = await viewer.get<PhotoRejectionNotice[]>('/personas/photo-rejections');
+      expect(res.status).toBe(200);
+      const mine = res.body.filter((notice) => [recent, old, deleted].includes(notice.personaId));
+      expect(mine).toEqual([
+        {
+          personaId: recent,
+          fio: 'Свежеотказов Иван',
+          reason: 'noFace',
+          deviceId: null,
+          deviceName: 'Проходная',
+          checkedAt: expect.any(String),
+        },
+      ]);
+
+      expect((await (await ctx.e2e.operator([])).get('/personas/photo-rejections')).status).toBe(403);
+    });
+
+    describe('целостность приговора (CHECK)', () => {
+      let id: string;
+      beforeAll(async () => {
+        id = await ctx.createPersona('Проверкин');
+        await uploadOk(ctx.admin, id, buildJpeg(200, 200, { seed: 48 }));
+      });
+      const update = (data: Record<string, unknown>) => ctx.e2e.prisma.personaPhoto.update({ where: { personaId: id }, data });
+
+      it('неизвестный приговор отклоняется', async () => {
+        await expectRejects(() => update({ terminalVerdict: 'maybe' }));
+      });
+
+      it('отказ без причины или без имени терминала отклоняется', async () => {
+        await expectRejects(() => update({ terminalVerdict: 'rejected', terminalCheckedAt: new Date(), rejectedByDeviceName: 'X' }));
+        await expectRejects(() => update({ terminalVerdict: 'rejected', terminalCheckedAt: new Date(), rejectReason: 'noFace' }));
+      });
+
+      it('причина не из списка отклоняется', async () => {
+        await expectRejects(() =>
+          update({ terminalVerdict: 'rejected', terminalCheckedAt: new Date(), rejectReason: 'ugly', rejectedByDeviceName: 'X' }),
+        );
+      });
+
+      it('время приговора — ровно у вынесенного: «не проверено» со временем и «подходит» без времени отклоняются', async () => {
+        await expectRejects(() => update({ terminalCheckedAt: new Date() }));
+        await expectRejects(() => update({ terminalVerdict: 'accepted' }));
+      });
+
+      it('причина и терминал у «подходит» отклоняются', async () => {
+        await expectRejects(() => update({ terminalVerdict: 'accepted', terminalCheckedAt: new Date(), rejectReason: 'noFace' }));
+        await expectRejects(() => update({ terminalVerdict: 'accepted', terminalCheckedAt: new Date(), rejectCode: 'X' }));
+      });
+    });
   });
 
   it('байты ответа совпадают с загруженными; Content-Type, nosniff, Cache-Control, ETag', async () => {

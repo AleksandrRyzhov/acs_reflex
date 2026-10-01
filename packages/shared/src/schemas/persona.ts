@@ -3,7 +3,7 @@ import { assemblePersonaFilter, personaFilterQueryShape } from '../personas/filt
 import { VALIDITY_MAX_DATE, VALIDITY_MIN_DATE } from '../personas/validity';
 import { entityIdSchema } from './common';
 import type { PersonaCardInfo } from './persona-card';
-import type { PersonaPhotoInfo } from './persona-photo';
+import type { PersonaPhotoInfo, PhotoTerminalVerdict } from './persona-photo';
 import type { PersonaPlateInfo } from './persona-plate';
 
 const namePart = (required: string) =>
@@ -172,9 +172,9 @@ export const personaListQuerySchema = z
     order: z.enum(['asc', 'desc']).default('asc'),
     ...personaFilterQueryShape,
   })
-  .transform(({ dep, depSub, pos, grp, val, ...rest }, ctx) => ({
+  .transform(({ dep, depSub, pos, grp, val, photo, ...rest }, ctx) => ({
     ...rest,
-    filter: assemblePersonaFilter({ dep, depSub, pos, grp, val }, ctx),
+    filter: assemblePersonaFilter({ dep, depSub, pos, grp, val, photo }, ctx),
   }));
 
 export type PersonaListQueryDto = z.infer<typeof personaListQuerySchema>;
@@ -198,6 +198,8 @@ export interface PersonaListItem {
   hasPin: boolean;
   /** URL превью фото (`?v=<sha256>`); `null` — фото нет. */
   photoThumbUrl: string | null;
+  /** Приговор терминала фото — для пометки на аватаре; `null` — фото нет. */
+  photoVerdict: PhotoTerminalVerdict | null;
   createdAt: string;
 }
 

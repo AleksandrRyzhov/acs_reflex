@@ -11,6 +11,7 @@ import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
 import { ValidityBadge } from '../columns';
 import { PersonaFormDrawer } from '../PersonaFormDrawer';
+import { PhotoVerdictBadge, PhotoVerdictCorner } from './PhotoVerdict';
 
 const PHOTO_SIZE = 96;
 
@@ -58,16 +59,19 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
     <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
       <Group align="flex-start" wrap="nowrap" gap="md">
         {photo ? (
-          <UnstyledButton onClick={() => setViewingPhoto(true)}>
-            <Image
-              src={photo.thumbUrl}
-              alt={UI_MESSAGES.personaIdentifiers.photoAlt(persona.fio)}
-              w={PHOTO_SIZE}
-              h={PHOTO_SIZE}
-              fit="cover"
-              radius="sm"
-            />
-          </UnstyledButton>
+          // Подошло ли фото терминалу — значком в углу; подробности — в блоке «Фото».
+          <PhotoVerdictCorner verdict={photo.terminalCheck.verdict}>
+            <UnstyledButton onClick={() => setViewingPhoto(true)}>
+              <Image
+                src={photo.thumbUrl}
+                alt={UI_MESSAGES.personaIdentifiers.photoAlt(persona.fio)}
+                w={PHOTO_SIZE}
+                h={PHOTO_SIZE}
+                fit="cover"
+                radius="sm"
+              />
+            </UnstyledButton>
+          </PhotoVerdictCorner>
         ) : (
           <Avatar name={persona.fio} color="initials" size={PHOTO_SIZE} radius="sm" />
         )}
@@ -85,6 +89,10 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
           <Group gap="xs">
             <Text size="sm">{UI_MESSAGES.personas.validityRange(from, until)}</Text>
             <ValidityBadge range={persona} />
+            {/* Только отказ: его надо заметить с порога, «подходит» видно по значку на фото. */}
+            {photo?.terminalCheck.verdict === 'rejected' && (
+              <PhotoVerdictBadge verdict="rejected" label={UI_MESSAGES.photoCheck.headerBadge} />
+            )}
           </Group>
         </Stack>
       </Group>
