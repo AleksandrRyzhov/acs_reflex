@@ -1,5 +1,6 @@
 import { rename, rm, stat } from 'node:fs/promises';
 import { Logger } from '@nestjs/common';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { TERMINAL_FACE_PROFILE } from '../payload/card-face';
 
 /** DI token of the deriver: tests put a fake here, so as not to depend on `vips` on the machine (as PHOTO_PREVIEW_GENERATOR). */
@@ -57,6 +58,8 @@ const DERIVE_TIMEOUT_MS = 30_000;
  */
 export class VipsTerminalFaceDeriver implements TerminalFaceDeriver {
   private readonly logger = new Logger(VipsTerminalFaceDeriver.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
 
   /**
    * @param command the executable and its leading arguments — for the unit
@@ -95,7 +98,7 @@ export class VipsTerminalFaceDeriver implements TerminalFaceDeriver {
       }
       return 'tooLarge';
     } catch (error) {
-      this.logger.warn(`Terminal face not derived: ${error instanceof Error ? error.message : String(error)}`);
+      this.throttled.warn('failed', `Terminal face not derived: ${error instanceof Error ? error.message : String(error)}`);
       return 'failed';
     } finally {
       await rm(base, { force: true });
@@ -114,17 +117,17 @@ export class VipsTerminalFaceDeriver implements TerminalFaceDeriver {
       });
       const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
       if (proc.signalCode) {
-        this.logger.warn(`vipsthumbnail killed (${proc.signalCode}) — terminal face not derived`);
+        this.throttled.warn('killed', `vipsthumbnail killed (${proc.signalCode}) — terminal face not derived`);
         return false;
       }
       if (exitCode !== 0) {
         // The first line of stderr is the reason; nothing of the file is in it.
-        this.logger.warn(`vipsthumbnail exited with ${exitCode}: ${firstLine(stderr)}`);
+        this.throttled.warn('exited', `vipsthumbnail exited with ${exitCode}: ${firstLine(stderr)}`);
         return false;
       }
       return true;
     } catch (error) {
-      this.logger.warn(`vipsthumbnail did not start: ${error instanceof Error ? error.message : String(error)}`);
+      this.throttled.warn('notStarted', `vipsthumbnail did not start: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
   }

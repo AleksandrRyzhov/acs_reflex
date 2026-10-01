@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { formatErrorMessage, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { addressOf, DeviceClients } from '../connection/device-clients';
@@ -98,6 +99,8 @@ export type DevicePassagePhotosStatus = {
 @Injectable()
 export class DevicePassagePhotos {
   private readonly logger = new Logger(DevicePassagePhotos.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
   private sweeping: Promise<void> | null = null;
@@ -210,7 +213,7 @@ export class DevicePassagePhotos {
         await job();
       } catch (error) {
         // Not the device (handled in bringTerminal): the database, recording a refused password.
-        this.logger.error('Passage photos: terminal setting failed', error instanceof Error ? error.stack : String(error));
+        this.throttled.error('job', 'Passage photos: terminal setting failed', error instanceof Error ? error.stack : String(error));
         entry.nextAt = Date.now() + this.settings.terminalRetryMs;
       }
     });

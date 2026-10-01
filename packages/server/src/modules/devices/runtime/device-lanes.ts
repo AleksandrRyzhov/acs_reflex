@@ -35,6 +35,11 @@ export class DeviceLanes {
     return lane;
   }
 
+  /** Tasks waiting in the device's lane; 0 — no lane (diagnostics, step 125: asking must not make one). */
+  queuedOf(deviceId: string): number {
+    return this.lanes.get(deviceId)?.queued ?? 0;
+  }
+
   /** Ids of the devices that have a lane — for the supervisor and tests. */
   deviceIds(): string[] {
     return [...this.lanes.keys()];

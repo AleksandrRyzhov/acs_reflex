@@ -27,6 +27,7 @@ export * from './schemas/auth';
 export * from './schemas/common';
 export * from './schemas/department';
 export * from './schemas/device';
+export * from './schemas/device-diagnostics';
 export * from './schemas/device-settings';
 export * from './schemas/device-sync';
 export * from './schemas/position';

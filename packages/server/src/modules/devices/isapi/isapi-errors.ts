@@ -107,7 +107,7 @@ export function stripQuery(path: string): string {
 }
 
 /**
- * `errorMsg` is device text from the response body. It is kept only when it
+ * `errorMsg` (and `subStatusCode`, step 125) is device text from the response body. It is kept only when it
  * is a single identifier-like token — a field name such as `name` or
  * `UserInfo.employeeNo`. Free text is dropped (its meaning is already in
  * `subStatusCode`), and so is anything starting with a digit: a device that

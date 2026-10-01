@@ -84,3 +84,11 @@ test('batch status 8 is a success only as allSuccess', () => {
   expect(isSuccessStatus(batch('allSuccess'))).toBe(true);
   expect(isSuccessStatus(batch('partSuccess'))).toBe(false);
 });
+
+test('subStatusCode — только код-идентификатор: эхо запроса или цифры не проходят (шаг 125)', () => {
+  expect(jsonResponseStatus({ statusCode: 6, subStatusCode: 'badJsonContent' })?.subStatusCode).toBe('badJsonContent');
+  expect(jsonResponseStatus({ statusCode: 6, subStatusCode: '{"UserInfo":{"password":"1234"}}' })?.subStatusCode).toBeUndefined();
+  expect(jsonResponseStatus({ statusCode: 6, subStatusCode: '1234' })?.subStatusCode).toBeUndefined();
+  const xml = parseXml('<ResponseStatus><statusCode>4</statusCode><subStatusCode>name: Иванов</subStatusCode></ResponseStatus>');
+  expect(xmlResponseStatus(xml)?.subStatusCode).toBeUndefined();
+});

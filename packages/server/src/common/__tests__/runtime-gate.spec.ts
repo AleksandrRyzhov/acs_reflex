@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { HealthController } from '../../modules/health/health.controller';
+import { DeviceDiagnosticsService } from '../../modules/devices/diagnostics/device-diagnostics.service';
 import { DeviceClocks } from '../../modules/devices/runtime/device-clocks';
 
 /**
@@ -28,7 +29,7 @@ describe('GATE: NestJS на Bun', () => {
     expect(config).toBeInstanceOf(AppConfigService);
 
     // Значение проходит через DI: контроллер получил конфигурацию.
-    const health = controller.check();
+    const health = await controller.check();
     expect(health.status).toBe('ok');
     expect(health.environment).toBeString();
 
@@ -41,8 +42,8 @@ describe('GATE: NestJS на Bun', () => {
     // Без emitDecoratorMetadata здесь был бы undefined,
     // и DI не смог бы определить, что внедрять в конструктор.
     expect(paramTypes).toBeDefined();
-    // DeviceClocks — доверие к часам в ответе health (шаг 97).
-    expect(paramTypes).toEqual([AppConfigService, DeviceClocks]);
+    // DeviceClocks — доверие к часам в ответе health (шаг 97), DeviceDiagnosticsService — устройства (шаг 125).
+    expect(paramTypes).toEqual([AppConfigService, DeviceClocks, DeviceDiagnosticsService]);
   });
 
   it('применяет глобальный фильтр исключений к ответам', async () => {

@@ -1,5 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
+import type { DevicesHealth } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
+import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnostics.service';
 import { DeviceClocks } from '../devices/runtime/device-clocks';
 import { AllowWithoutLicense } from '../license/allow-without-license.decorator';
 
@@ -13,6 +15,12 @@ interface HealthResponse {
    * Только признаки: без сессии подробности (время, расхождения) не отдаются.
    */
   clock: { trusted: boolean; suspect: boolean };
+  /**
+   * Устройства (шаг 125): только агрегаты — по состояниям, отставание приёма
+   * событий, очередь синхронизации, партиции, место под кадры. Подробности по
+   * устройству — `GET /devices/:id/diagnostics` под `devices.view`.
+   */
+  devices: DevicesHealth;
 }
 
 /**
@@ -27,19 +35,21 @@ export class HealthController {
   constructor(
     private readonly config: AppConfigService,
     private readonly clocks: DeviceClocks,
+    private readonly devices: DeviceDiagnosticsService,
   ) {}
 
   // Доступен без лицензии: systemd и nginx должны видеть,
   // что процесс жив, в том числе до активации.
   @Get()
   @AllowWithoutLicense()
-  check(): HealthResponse {
+  async check(): Promise<HealthResponse> {
     const clock = this.clocks.serverStatus();
     return {
       status: 'ok',
       environment: this.config.nodeEnv,
       uptimeSeconds: Math.floor(process.uptime()),
       clock: { trusted: clock.trusted, suspect: clock.suspect },
+      devices: await this.devices.health(),
     };
   }
 }

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { formatErrorMessage, type ErrorCode } from '@reflex/shared';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
+import { formatErrorMessage, type DeviceEventStreamState, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { addressOf, connectionKey, DeviceClients } from '../connection/device-clients';
 import { backoffDelayMs } from '../connection/device-connection.constants';
@@ -53,8 +54,10 @@ export const DEFAULT_DEVICE_EVENT_STREAM_SETTINGS: DeviceEventStreamSettings = {
  * - `connecting` — opening, or waiting to reopen after a break;
  * - `live`       — open; searches follow its signals, the poll is the safety poll;
  * - `pollOnly`   — the terminal refused the subscription: the poll every 10 s is all there is.
+ *
+ * In shared since step 125: the diagnostics show it.
  */
-export type DeviceEventStreamState = 'off' | 'connecting' | 'live' | 'pollOnly';
+export type { DeviceEventStreamState };
 
 /** In memory, for the diagnostics of step 125. */
 export type DeviceEventStreamStatus = {
@@ -113,6 +116,8 @@ type Entry = {
 @Injectable()
 export class DeviceEventStreams {
   private readonly logger = new Logger(DeviceEventStreams.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
 
@@ -228,7 +233,7 @@ export class DeviceEventStreams {
     } catch (error) {
       // Not the device (handled above): the database, while recording a
       // refused password. The stream is retried like a broken one.
-      this.logger.error('Device event stream failed', error instanceof Error ? error.stack : String(error));
+      this.throttled.error('job', 'Device event stream failed', error instanceof Error ? error.stack : String(error));
       this.retryLater(entry);
     }
   }

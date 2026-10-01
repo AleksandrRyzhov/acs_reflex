@@ -17,6 +17,7 @@ import {
   type AdoptDeviceDto,
   type DoorCommandDto,
   type DeviceAdoptionInspection,
+  type DeviceDiagnostics,
   type DeviceItem,
   type DeviceProbeResult,
   type DeviceStatus,
@@ -41,6 +42,7 @@ import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
+import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeviceControlService } from './settings/device-control.service';
 import { DeviceNetworkService } from './settings/device-network.service';
@@ -61,6 +63,7 @@ export class DevicesController {
     private readonly control: DeviceControlService,
     private readonly settings: DeviceSettingsService,
     private readonly network: DeviceNetworkService,
+    private readonly diagnosticsService: DeviceDiagnosticsService,
   ) {}
 
   @Get()
@@ -122,6 +125,17 @@ export class DevicesController {
   @RequirePermissions('devices.view')
   status(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceStatus> {
     return this.connections.status(id);
+  }
+
+  /**
+   * Diagnostics (step 125): response time, the latest exchange errors, the
+   * event stream. From the server's memory, like the status — `devices.view`.
+   */
+  @Get(':id/diagnostics')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  diagnostics(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceDiagnostics> {
+    return this.diagnosticsService.diagnostics(id);
   }
 
   @Post()

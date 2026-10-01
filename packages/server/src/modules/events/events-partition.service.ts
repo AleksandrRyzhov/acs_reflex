@@ -82,6 +82,13 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
    */
   private ddlQueue: Promise<unknown> = Promise.resolve();
   private readonly retentionDays: Readonly<Record<PartitionedTable, number>>;
+  /**
+   * Конец последнего месяца, партиции до которого гарантированно созданы
+   * последним успешным обслуживанием; для health (шаг 125). В памяти: каталог
+   * не читается на каждый запрос health, а сбой обслуживания виден сам —
+   * запас тает с календарём.
+   */
+  private readonly coveredUntil = new Map<PartitionedTable, Date>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -171,6 +178,20 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     return addMonths(monthStartOf(oldestUpper), -1);
   }
 
+  /**
+   * Полных месяцев после текущего (UTC), на которые партиции таблицы созданы;
+   * `null` — обслуживание с запуска ещё не прошло успешно. Обычно
+   * EVENTS_PARTITION_LOOKAHEAD_MONTHS; 0 — в полночь 1-го числа запись
+   * событий упадёт.
+   */
+  monthsAhead(table: PartitionedTable, now: Date = new Date()): number | null {
+    const until = this.coveredUntil.get(table);
+    if (!until) return null;
+    const next = addMonths(monthStartOf(now), 1);
+    const months = (until.getUTCFullYear() - next.getUTCFullYear()) * 12 + (until.getUTCMonth() - next.getUTCMonth());
+    return Math.max(0, months);
+  }
+
   private serialized<T>(task: () => Promise<T>): Promise<T> {
     const run = this.ddlQueue.then(task, task);
     this.ddlQueue = run.catch(() => undefined);
@@ -182,6 +203,7 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     for (let i = 0; i <= EVENTS_PARTITION_LOOKAHEAD_MONTHS; i++) {
       await this.createPartition(table, addMonths(currentMonthStart, i));
     }
+    this.coveredUntil.set(table, addMonths(currentMonthStart, EVENTS_PARTITION_LOOKAHEAD_MONTHS + 1));
   }
 
   private async createPartition(table: PartitionedTable, from: Date): Promise<void> {

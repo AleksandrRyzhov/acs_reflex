@@ -12,6 +12,8 @@ import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DeviceClients } from './connection/device-clients';
+import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
+import { DeviceExchangeLog } from './diagnostics/device-exchange-log';
 import {
   DEFAULT_DEVICE_CONNECTION_SETTINGS,
   DEVICE_CONNECTION_SETTINGS,
@@ -174,6 +176,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // Смена IP (шаг 123): DeviceNetworkService — проверки, запись адреса на терминал и проверка
 // нового и старого адреса в фоне; DeviceNetworkChanges — её ход в памяти (статус устройства);
 // DEVICE_NETWORK_SETTINGS — сколько ждать терминал.
+// Health и диагностика (шаг 125): DeviceExchangeLog — время ответа и последние ошибки
+// обмена в памяти (его кормят клиенты DeviceClients); DeviceDiagnosticsService —
+// GET /devices/:id/diagnostics и агрегаты устройств для health (экспортируется).
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
@@ -183,6 +188,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceConnectionService,
     DeviceAdoptionService,
     DeviceClients,
+    DeviceExchangeLog,
+    DeviceDiagnosticsService,
     DeviceConnections,
     { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },
     ClockTrust,
@@ -268,6 +275,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DEVICE_ADDRESS_POLICY,
     DeviceSecretKeyCheckService,
     DeviceClocks,
+    DeviceDiagnosticsService,
   ],
 })
 export class DevicesModule {}

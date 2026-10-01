@@ -16,6 +16,11 @@ import type { XmlElement } from './xml';
 
 export type ResponseStatus = {
   statusCode: number;
+  /**
+   * Only an identifier-like token, as `errorMsg` (step 125): it reaches the
+   * error message, the logs and `device.rejected {reason}`, and a terminal
+   * that echoed the request there would carry its body along.
+   */
   subStatusCode: string | undefined;
   errorCode: number | undefined;
   /** Only an identifier-like token — see `safeErrorMsg`. */
@@ -51,7 +56,7 @@ export function jsonResponseStatus(parsed: unknown): ResponseStatus | null {
   if (statusCode === undefined) return null;
   return {
     statusCode,
-    subStatusCode: typeof record.subStatusCode === 'string' ? nonEmpty(record.subStatusCode) : undefined,
+    subStatusCode: typeof record.subStatusCode === 'string' ? safeErrorMsg(nonEmpty(record.subStatusCode)) : undefined,
     errorCode: toNumber(record.errorCode),
     errorMsg: safeErrorMsg(record.errorMsg),
   };
@@ -68,7 +73,7 @@ export function xmlResponseStatus(root: XmlElement): ResponseStatus | null {
   if (statusCode === undefined) return null;
   return {
     statusCode,
-    subStatusCode: nonEmpty(root.childText('subStatusCode')),
+    subStatusCode: safeErrorMsg(nonEmpty(root.childText('subStatusCode'))),
     errorCode: toNumber(root.childText('errorCode')),
     errorMsg: safeErrorMsg(root.childText('errorMsg')?.trim()),
   };

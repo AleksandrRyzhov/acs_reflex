@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
@@ -82,6 +83,8 @@ class IncompleteListing extends Error {}
 @Injectable()
 export class DeviceDeepReconciler {
   private readonly logger = new Logger(DeviceDeepReconciler.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -110,7 +113,7 @@ export class DeviceDeepReconciler {
       return await this.reconcile(device, driver, listed, ask.actor);
     } catch (error) {
       if (error instanceof IncompleteListing) {
-        this.logger.warn(`Deep reconcile of device ${device.id}: the terminal's listing did not add up, retrying later`);
+        this.throttled.warn(`listing:${device.id}`, `Deep reconcile of device ${device.id}: the terminal's listing did not add up, retrying later`);
         return { kind: 'retry', afterMs: this.settings.backoffMaxMs };
       }
       const action = failureAction(error);
@@ -119,7 +122,7 @@ export class DeviceDeepReconciler {
         // A refusal of the search or of the deletion as such (class a/c): the
         // same request would be refused again — waits for the next ask. The
         // message has method, path and codes only (isapi-errors.ts).
-        this.logger.warn(`Deep reconcile of device ${device.id} refused: ${(error as Error).message}`);
+        this.throttled.warn(`refused:${device.id}`, `Deep reconcile of device ${device.id} refused: ${(error as Error).message}`);
       }
       return { kind: 'stop' };
     }

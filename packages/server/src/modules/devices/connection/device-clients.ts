@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Device } from '../../../../generated/prisma/client';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
+import { DeviceExchangeLog } from '../diagnostics/device-exchange-log';
 import {
   IsapiAuthGuard,
   IsapiClient,
@@ -62,6 +63,7 @@ export class DeviceClients {
   constructor(
     @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
     @Inject(ISAPI_TRANSPORT_SETTINGS) private readonly transport: IsapiTransportSettings,
+    private readonly exchanges: DeviceExchangeLog,
   ) {}
 
   guardOf(deviceId: string): IsapiAuthGuard {
@@ -125,7 +127,7 @@ export class DeviceClients {
    * refusal — a stranger's IP lock is not ours to trip.
    */
   clientAt(device: DeviceConnectionFields, host: string): IsapiClient {
-    return this.build({ ...device, host }, new IsapiAuthGuard());
+    return this.build({ ...device, host }, 'elsewhere');
   }
 
   /** Forgets devices outside `deviceIds` (removed); their guard goes with them. */
@@ -134,9 +136,16 @@ export class DeviceClients {
     for (const id of this.streamClients.keys()) if (!deviceIds.has(id)) this.streamClients.delete(id);
     for (const id of this.doorClients.keys()) if (!deviceIds.has(id)) this.doorClients.delete(id);
     for (const id of this.guards.keys()) if (!deviceIds.has(id)) this.guards.delete(id);
+    this.exchanges.retainOnly(deviceIds);
   }
 
-  private build(device: DeviceConnectionFields, authGuard: IsapiAuthGuard = this.guardOf(device.id)): IsapiClient {
+  /**
+   * `elsewhere` — a client at another address (`clientAt`): a guard of its
+   * own, and its exchanges are not the device's diagnostics — the look for a
+   * moved terminal fails by design until it answers (step 125).
+   */
+  private build(device: DeviceConnectionFields, at: 'device' | 'elsewhere' = 'device'): IsapiClient {
+    const authGuard = at === 'device' ? this.guardOf(device.id) : new IsapiAuthGuard();
     const password = this.cipher.decrypt(device.id, {
       nonce: device.passwordNonce!,
       ciphertext: device.passwordCipher!,
@@ -146,7 +155,12 @@ export class DeviceClients {
     return new IsapiClient(
       endpointOf(device),
       { login: device.login!, password },
-      { label: device.id, settings: this.transport, authGuard },
+      {
+        label: device.id,
+        settings: this.transport,
+        authGuard,
+        onExchange: at === 'device' ? this.exchanges.observerOf(device.id) : undefined,
+      },
     );
   }
 }

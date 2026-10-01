@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { AppConfigService } from '../../../config/app-config.service';
 import type { TerminalPhoto } from '../../personas/personas.repository';
 import { photoRelativePath, terminalFaceRelativePath } from '../../personas/photo/photo-storage';
@@ -58,6 +59,8 @@ export class TerminalFaceUnavailable extends RangeError {
 @Injectable()
 export class TerminalFaces {
   private readonly logger = new Logger(TerminalFaces.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
   private readonly root: string;
 
   constructor(
@@ -91,7 +94,7 @@ export class TerminalFaces {
       originalBytes = (await stat(original)).size;
     } catch {
       // The row points at nothing — a restore without the photo directory (ADR-0010, «Резервная копия»).
-      this.logger.warn(`Photo file ${photo.sha256} is missing on disk — its face is not sent`);
+      this.throttled.warn('missingPhoto', `Photo file ${photo.sha256} is missing on disk — its face is not sent`);
       throw new TerminalFaceUnavailable('unusable', limit);
     }
 

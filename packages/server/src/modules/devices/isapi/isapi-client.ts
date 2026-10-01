@@ -193,6 +193,21 @@ export type IsapiClientOptions = {
   context?: DigestContext;
   /** Shared by every client of one device; a client of its own by default. */
   authGuard?: IsapiAuthGuard;
+  /** Told the outcome of every request and stream opening — the device's diagnostics (step 125). */
+  onExchange?: (exchange: IsapiExchange) => void;
+};
+
+/**
+ * One finished exchange as the diagnostics see it: what an IsapiError already
+ * carries and the time it took — never a body, a header or the query string.
+ */
+export type IsapiExchange = {
+  method: IsapiMethod;
+  /** Path without query. */
+  path: string;
+  /** From the first byte sent to the answer read (handshake included); for a stream — to its opening. */
+  ms: number;
+  error: IsapiError | null;
 };
 
 /**
@@ -210,6 +225,7 @@ export class IsapiClient {
   private readonly context: DigestContext;
   private readonly label: string;
   private readonly authGuard: IsapiAuthGuard;
+  private readonly onExchange: ((exchange: IsapiExchange) => void) | undefined;
   private credentials: DigestCredentials;
 
   constructor(
@@ -222,6 +238,7 @@ export class IsapiClient {
     this.context = options.context ?? new DigestContext();
     this.label = options.label;
     this.authGuard = options.authGuard ?? new IsapiAuthGuard();
+    this.onExchange = options.onExchange;
   }
 
   /**
@@ -248,7 +265,9 @@ export class IsapiClient {
 
   async request(request: IsapiRequest): Promise<IsapiResponse> {
     const timeoutSignal = AbortSignal.timeout(this.settings.timeoutsMs[request.timeout ?? 'request']);
-    return this.exchange(request, timeoutSignal, (res) => this.finish(request, stripQuery(request.path), res, timeoutSignal));
+    return this.observed(request, () =>
+      this.exchange(request, timeoutSignal, (res) => this.finish(request, stripQuery(request.path), res, timeoutSignal)),
+    );
   }
 
   /**
@@ -267,7 +286,7 @@ export class IsapiClient {
     const timer = setTimeout(() => opening.abort(), this.settings.timeoutsMs[request.timeout ?? 'request']);
     const safePath = stripQuery(request.path);
     try {
-      return await this.exchange(request, opening.signal, async (res) => {
+      return await this.observed(request, () => this.exchange(request, opening.signal, async (res) => {
         const contentType = res.headers.get('content-type') ?? '';
         const boundary = multipartBoundary(contentType);
         // By the header, not by the first byte: a stream has no first byte
@@ -278,10 +297,27 @@ export class IsapiClient {
         }
         await this.finish(request, safePath, res, opening.signal);
         throw new IsapiError({ kind: 'badResponse', errorClass: 'device', method: request.method, path: safePath, httpStatus: res.status });
-      });
+      }));
     } finally {
       // Opened (or failed): from here on only `request.signal` cuts the stream.
       clearTimeout(timer);
+    }
+  }
+
+  /** Runs one exchange and tells `onExchange` how it ended. Other errors than IsapiError are bugs, not the device's — not reported. */
+  private async observed<T>(request: IsapiRequest, run: () => Promise<T>): Promise<T> {
+    const observer = this.onExchange;
+    if (!observer) return run();
+    const started = performance.now();
+    const report = (error: IsapiError | null) =>
+      observer({ method: request.method, path: stripQuery(request.path), ms: Math.round(performance.now() - started), error });
+    try {
+      const result = await run();
+      report(null);
+      return result;
+    } catch (error) {
+      if (error instanceof IsapiError) report(error);
+      throw error;
     }
   }
 

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import {
   formatErrorMessage,
   type DeviceLanguage,
@@ -93,6 +94,8 @@ export function wantedSettingsOf(device: SupervisedDevice): WantedTerminalSettin
 @Injectable()
 export class DeviceTerminalSettings {
   private readonly logger = new Logger(DeviceTerminalSettings.name);
+  /** Lines that repeat per round or tick (step 125). */
+  private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
 
@@ -160,7 +163,7 @@ export class DeviceTerminalSettings {
         await job();
       } catch (error) {
         // Not the device (handled in bringTerminal): the database, recording a refused password.
-        this.logger.error('Terminal settings failed', error instanceof Error ? error.stack : String(error));
+        this.throttled.error('job', 'Terminal settings failed', error instanceof Error ? error.stack : String(error));
         entry.nextAt = Date.now() + this.timing.retryMs;
       }
     });
