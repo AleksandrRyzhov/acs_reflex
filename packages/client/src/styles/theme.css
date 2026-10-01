@@ -290,3 +290,260 @@ table.rx-table:not(:has(thead)) {
   border-radius: var(--mantine-radius-lg);
   background: color-mix(in srgb, var(--rx-surface) 60%, transparent);
 }
+
+/* ── Дерево подразделений ─────────────────────────────────────────────── */
+
+.rx-tree {
+  --rx-tree-row-height: 44px;
+  --rx-tree-accent: var(--mantine-color-brand-filled);
+
+  &:where([data-dragging]) {
+    cursor: grabbing;
+    user-select: none;
+  }
+}
+
+/* Корневые ветки разделены линией — у большой структуры видно, где кончается одна и начинается другая. */
+.rx-tree-node:where([data-root]) + .rx-tree-node:where([data-root]) {
+  border-top: 1px solid var(--rx-border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.rx-tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--rx-tree-row-height);
+  padding: 0 8px 0 6px;
+  border-radius: var(--mantine-radius-md);
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease,
+    box-shadow 120ms ease;
+
+  &:hover {
+    background: var(--mantine-color-default-hover);
+  }
+
+  &:where([data-edit]) {
+    cursor: grab;
+  }
+
+  &:where([data-moved]) {
+    background: color-mix(in srgb, var(--mantine-color-brand-light) 60%, transparent);
+    box-shadow: inset 3px 0 0 var(--rx-tree-accent);
+  }
+
+  &:where([data-dragging]) {
+    opacity: 0.4;
+  }
+
+  /* Место броска: «внутрь» — подсвеченная строка, «до/после» — линия с точкой. */
+  &:where([data-drop='inside']) {
+    background: var(--mantine-color-brand-light);
+    box-shadow: inset 0 0 0 1.5px var(--rx-tree-accent);
+  }
+
+  &:where([data-drop='before'], [data-drop='after'])::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--rx-tree-accent);
+    pointer-events: none;
+  }
+
+  &:where([data-drop='before'], [data-drop='after'])::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 2px solid var(--rx-tree-accent);
+    background: var(--rx-surface);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  &:where([data-drop='before'])::after {
+    top: -1px;
+  }
+
+  &:where([data-drop='before'])::before {
+    top: -4px;
+  }
+
+  &:where([data-drop='after'])::after {
+    bottom: -1px;
+  }
+
+  &:where([data-drop='after'])::before {
+    bottom: -4px;
+  }
+
+  &:where([data-refused]) {
+    --rx-tree-accent: var(--mantine-color-red-filled);
+  }
+
+  &:where([data-refused][data-drop='inside']) {
+    background: var(--mantine-color-red-light);
+  }
+}
+
+.rx-tree-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.rx-tree-toggle {
+  color: var(--rx-text-subtle);
+
+  & svg {
+    transition: transform 150ms ease;
+  }
+
+  &:where([data-expanded]) svg {
+    transform: rotate(90deg);
+  }
+}
+
+.rx-tree-toggle-spacer {
+  width: 22px;
+  flex: none;
+}
+
+.rx-tree-menu {
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.rx-tree-row:hover .rx-tree-menu,
+.rx-tree-menu:where([aria-expanded='true'], :focus-visible) {
+  opacity: 1;
+}
+
+/* Ручка перетаскивания: палец берётся за неё, не прокручивая страницу. */
+.rx-tree-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  padding: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: transparent;
+  color: var(--rx-text-subtle);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    background: var(--mantine-color-default-hover);
+    color: var(--mantine-color-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mantine-primary-color-filled);
+    outline-offset: 1px;
+  }
+}
+
+/* Направляющая вложенности — вертикальная линия под шевроном родителя. */
+.rx-tree-children {
+  position: relative;
+  margin-left: 17px;
+  padding-left: 8px;
+  border-left: 1px solid var(--rx-border);
+}
+
+/* Карточка, которая едет за указателем при перетаскивании. */
+.rx-tree-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 8px 12px;
+  border-radius: var(--mantine-radius-md);
+  background: var(--rx-surface);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-brand-filled) 40%, var(--rx-border));
+  box-shadow: var(--mantine-shadow-lg);
+  color: var(--mantine-color-text);
+  pointer-events: none;
+
+  &:where([data-refused]) {
+    border-color: color-mix(in srgb, var(--mantine-color-red-filled) 50%, var(--rx-border));
+  }
+}
+
+/*
+ * Плавающая панель действий режима (массовое редактирование): прибита к низу
+ * окна над областью контента, в раскладку страницы не входит — ничего не сдвигает.
+ */
+.rx-floating-bar-dock {
+  position: fixed;
+  left: var(--app-shell-navbar-offset, 0px);
+  right: 0;
+  bottom: 16px;
+  z-index: 150;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.rx-floating-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 880px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--mantine-radius-lg);
+  background: color-mix(in srgb, var(--rx-surface) 92%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-brand-filled) 35%, var(--rx-border));
+  box-shadow: var(--mantine-shadow-xl);
+
+  &:where([data-stale]) {
+    border-color: color-mix(in srgb, var(--mantine-color-orange-filled) 55%, var(--rx-border));
+  }
+}
+
+.rx-label-narrow {
+  display: none;
+}
+
+/* Узкий экран: кнопки уходят на вторую строку панели, главная растягивается, подпись короче. */
+@media (max-width: 640px) {
+  .rx-floating-bar {
+    flex-wrap: wrap;
+  }
+
+  .rx-floating-bar-actions {
+    width: 100%;
+  }
+
+  .rx-floating-bar-primary {
+    flex: 1;
+  }
+
+  .rx-label-wide {
+    display: none;
+  }
+
+  .rx-label-narrow {
+    display: inline;
+  }
+}
+
+/* Место под плавающей панелью в конце страницы — чтобы она не закрывала последние строки. */
+.rx-floating-bar-spacer {
+  height: 96px;
+}

@@ -528,18 +528,51 @@ export const UI_MESSAGES = {
     created: 'Подразделение создано',
     updated: 'Подразделение переименовано',
     deleted: 'Подразделение удалено',
-    moved: 'Подразделение перемещено',
     confirmDeleteMessage: (name: string) => `Подразделение «${name}» будет удалено`,
     /** Пункты меню узла дерева. */
     menuAddChild: 'Добавить вложенное',
     menuRename: 'Переименовать',
-    menuMove: 'Переместить в…',
     menuDelete: 'Удалить',
-    /** Модалка перемещения без мыши. */
-    moveTitle: 'Переместить подразделение',
-    moveTarget: 'Новый родитель',
-    moveToRoot: 'Верхний уровень',
-    moveSubmit: 'Переместить',
+    menuActions: 'Действия с подразделением',
+    expand: 'Развернуть',
+    collapse: 'Свернуть',
+    childCountHint: (count: number) => `Вложенных подразделений: ${count}`,
+    /**
+     * Массовое редактирование структуры: перетаскивание мышью, пальцем или
+     * с клавиатуры, изменения применяются одной кнопкой «Сохранить».
+     */
+    restructure: 'Массовое редактирование',
+    restructureTitle: 'Редактирование структуры',
+    restructureHint:
+      'Перетаскивайте подразделения мышью за строку или пальцем за ручку справа: на строку — чтобы вложить, ' +
+      'между строками — чтобы поставить рядом. ' +
+      'Изменения применятся после сохранения.',
+    restructureKeyboardHint: 'С клавиатуры: фокус на ручке, ↑ ↓ — порядок, → — вложить в соседа сверху, ← — вынести на уровень выше.',
+    restructureChanges: (count: number) =>
+      count === 0 ? 'Изменений нет' : `${count} ${pluralizeMoves(count)}`,
+    restructureUndo: 'Отменить шаг',
+    restructureSave: 'Сохранить структуру',
+    /** Та же кнопка на узком экране. */
+    restructureSaveShort: 'Сохранить',
+    restructureSaving: (done: number, total: number) => `Сохранение… ${done} из ${total}`,
+    restructureSaved: 'Структура подразделений сохранена',
+    restructurePartial: (applied: number, total: number) =>
+      `Применено ${applied} из ${total} — остальные перемещения не сохранены. Дерево обновлено с сервера.`,
+    restructureStaleTitle: 'Структуру изменил другой пользователь',
+    restructureStale: 'Пока вы редактировали, подразделения изменились. Начните заново, чтобы не затереть чужие изменения.',
+    restructureStaleShort: 'Начните заново, чтобы не затереть чужие изменения',
+    restructureHelp: 'Как перемещать',
+    restructureRestart: 'Начать заново',
+    restructureLeaveTitle: 'Несохранённые изменения',
+    restructureLeaveMessage: 'Перемещения подразделений не сохранены и будут потеряны.',
+    restructureLeaveConfirm: 'Уйти без сохранения',
+    restructureDiscardTitle: 'Отменить изменения?',
+    restructureDiscardMessage: (count: number) => `Будет отброшено: ${count} ${pluralizeMoves(count)}.`,
+    restructureDiscardConfirm: 'Отбросить',
+    restructureMoved: 'Перемещено',
+    dragHandle: (name: string) => `Переместить «${name}»`,
+    dropRefusedCycle: 'Нельзя вложить подразделение в самого себя',
+    dropRefusedNameTaken: 'Здесь уже есть подразделение с таким названием',
     /** Число сотрудников у узла дерева (шаг 60) — бейдж считает поддерево, подсказка — прямых. */
     personaCountDirectHint: (direct: number) => `Прямо в подразделении: ${direct}`,
   },
@@ -1159,6 +1192,17 @@ export function pluralizeEmployees(count: number): string {
   if (last === 1) return 'сотрудник';
   if (last >= 2 && last <= 4) return 'сотрудника';
   return 'сотрудников';
+}
+
+/** Склоняет слово «перемещение» по числу: 1 перемещение, 2 перемещения, 5 перемещений. */
+export function pluralizeMoves(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'перемещений';
+  if (last === 1) return 'перемещение';
+  if (last >= 2 && last <= 4) return 'перемещения';
+  return 'перемещений';
 }
 
 /** Текст баннера о частичной замене оборудования. */

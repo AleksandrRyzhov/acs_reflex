@@ -1,8 +1,8 @@
 import { Alert, Card, Button, Center, Loader, Modal, Stack } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { createRoute, useBlocker } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { departmentsApi } from '../api/departments';
 import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -11,18 +11,19 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { DepartmentForm } from '../components/departments/DepartmentForm';
 import { DepartmentTree } from '../components/departments/DepartmentTree';
-import { MoveDepartmentModal } from '../components/departments/MoveDepartmentModal';
+import { RestructureBar } from '../components/departments/RestructureBar';
+import { useDepartmentRestructure } from '../components/departments/useDepartmentRestructure';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
-import { IconSitemap } from '../components/icons';
+import { IconArrowsMove, IconPlus, IconSitemap } from '../components/icons';
 import { rootRoute } from './root';
 
 type EditingState = { mode: 'create'; parentId: string | null } | { mode: 'rename'; item: DepartmentItem } | null;
 
-/** Экран подразделений (шаг 50) — дерево со сборкой мышью и без неё. */
+/** Экран подразделений (шаг 50) — дерево и массовое редактирование структуры. */
 function DepartmentsPage() {
   const queryClient = useQueryClient();
   const canViewPersonas = usePermission('personas.view');
@@ -41,8 +42,39 @@ function DepartmentsPage() {
   });
 
   const [editing, setEditing] = useState<EditingState>(null);
-  const [moving, setMoving] = useState<DepartmentItem | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [deleting, setDeleting] = useState<DepartmentItem | null>(null);
+
+  const restructure = useDepartmentRestructure(departments.data);
+  const dirty = restructure.changes > 0 && !restructure.saving;
+
+  // Уход со страницы с несохранёнными перемещениями — спросить; закрытие вкладки — браузерное предупреждение.
+  const leave = useBlocker({
+    shouldBlockFn: () => dirty,
+    enableBeforeUnload: () => dirty,
+    disabled: !dirty,
+    withResolver: true,
+  });
+
+  // Ctrl+Z / ⌘Z — отменить последний шаг (кроме полей ввода: там это их собственная отмена).
+  useEffect(() => {
+    if (!restructure.active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        restructure.undo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [restructure.active, restructure.undo]);
+
+  function cancelRestructure() {
+    if (restructure.changes > 0) setConfirmingDiscard(true);
+    else restructure.discard();
+  }
 
   const remove = useMutation({
     mutationFn: (id: string) => departmentsApi.remove(id),
@@ -58,13 +90,41 @@ function DepartmentsPage() {
       <PageHeader
         title={UI_MESSAGES.departments.title}
         actions={
-          <GatedButton
-            permission="departments.manage"
-            onClick={() => setEditing({ mode: 'create', parentId: null })}
-          >
-            {UI_MESSAGES.departments.create}
-          </GatedButton>
+          // Кнопки не исчезают в режиме редактирования: заголовок не меняет
+          // высоту, и дерево под ним не прыгает (управление — в плавающей панели).
+          <>
+            <GatedButton
+              permission="departments.manage"
+              variant={restructure.active ? 'light' : 'default'}
+              aria-pressed={restructure.active}
+              leftSection={<IconArrowsMove size={16} />}
+              disabled={!departments.isSuccess || departments.data.length < 2 || restructure.saving}
+              onClick={restructure.active ? cancelRestructure : restructure.start}
+            >
+              {UI_MESSAGES.departments.restructure}
+            </GatedButton>
+            <GatedButton
+              permission="departments.manage"
+              leftSection={<IconPlus size={16} />}
+              disabled={restructure.active}
+              onClick={() => setEditing({ mode: 'create', parentId: null })}
+            >
+              {UI_MESSAGES.departments.create}
+            </GatedButton>
+          </>
         }
+      />
+
+      <RestructureBar
+        opened={restructure.active}
+        changes={restructure.changes}
+        stale={restructure.stale}
+        saving={restructure.saving}
+        progress={restructure.progress}
+        onUndo={restructure.undo}
+        onCancel={cancelRestructure}
+        onSave={restructure.save}
+        onRestart={restructure.restart}
       />
 
       {departments.isPending && (
@@ -99,15 +159,27 @@ function DepartmentsPage() {
       {departments.isSuccess && departments.data.length > 0 && (
         <Card padding="xs">
           <DepartmentTree
-            items={departments.data}
-            onAddChild={(parent) => setEditing({ mode: 'create', parentId: parent.id })}
-            onRename={(item) => setEditing({ mode: 'rename', item })}
-            onMove={(item) => setMoving(item)}
-            onDelete={(item) => setDeleting(item)}
+            items={restructure.draft ?? departments.data}
             personaDirectCounts={canViewPersonas ? departmentCounts.data : undefined}
+            view={
+              restructure.active
+                ? undefined
+                : {
+                    onAddChild: (parent) => setEditing({ mode: 'create', parentId: parent.id }),
+                    onRename: (item) => setEditing({ mode: 'rename', item }),
+                    onDelete: (item) => setDeleting(item),
+                  }
+            }
+            edit={
+              restructure.active && !restructure.saving
+                ? { onMove: restructure.push, movedIds: restructure.movedIds }
+                : undefined
+            }
           />
         </Card>
       )}
+
+      {restructure.active && <div className="rx-floating-bar-spacer" />}
 
       <Modal
         opened={editing !== null}
@@ -128,10 +200,27 @@ function DepartmentsPage() {
         )}
       </Modal>
 
-      <MoveDepartmentModal
-        department={moving}
-        items={departments.data ?? []}
-        onClose={() => setMoving(null)}
+      <ConfirmModal
+        opened={confirmingDiscard}
+        title={UI_MESSAGES.departments.restructureDiscardTitle}
+        message={UI_MESSAGES.departments.restructureDiscardMessage(restructure.changes)}
+        confirmLabel={UI_MESSAGES.departments.restructureDiscardConfirm}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        onConfirm={() => {
+          setConfirmingDiscard(false);
+          restructure.discard();
+        }}
+        onClose={() => setConfirmingDiscard(false)}
+      />
+
+      <ConfirmModal
+        opened={leave.status === 'blocked'}
+        title={UI_MESSAGES.departments.restructureLeaveTitle}
+        message={UI_MESSAGES.departments.restructureLeaveMessage}
+        confirmLabel={UI_MESSAGES.departments.restructureLeaveConfirm}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        onConfirm={() => leave.proceed?.()}
+        onClose={() => leave.reset?.()}
       />
 
       <ConfirmModal
