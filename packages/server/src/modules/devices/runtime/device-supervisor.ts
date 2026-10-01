@@ -9,6 +9,7 @@ import { DevicesRepository } from '../devices.repository';
 import { DeviceEventStreams } from '../events/device-event-streams';
 import { DeviceEvents } from '../events/device-events';
 import { DevicePassagePhotos } from '../events/device-passage-photos';
+import { DeviceNetworkService } from '../settings/device-network.service';
 import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 import { SyncTrigger } from '../sync/sync-trigger';
 import { DeviceLanes } from './device-lanes';
@@ -66,6 +67,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly photos: DevicePassagePhotos,
     private readonly terminalSettings: DeviceTerminalSettings,
     private readonly sync: SyncTrigger,
+    private readonly network: DeviceNetworkService,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
     @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
   ) {}
@@ -95,6 +97,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     const settingsDrained = this.terminalSettings.shutdown(this.shutdownDeadlineMs);
     // A round in flight ends with the lanes' abort; rounds due later are dropped.
     const syncDrained = this.sync.shutdown(this.shutdownDeadlineMs);
+    // An IP change being followed: its waits end on the abort, its requests with the lanes'.
+    const networkDrained = this.network.shutdown(this.shutdownDeadlineMs);
     const drained = await Promise.all([
       syncDrained,
       lanesDrained,
@@ -104,6 +108,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
       streamsDrained,
       photosDrained,
       settingsDrained,
+      networkDrained,
     ]);
     if (drained.includes(false)) {
       this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);

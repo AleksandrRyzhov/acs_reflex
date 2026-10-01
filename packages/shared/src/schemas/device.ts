@@ -94,6 +94,47 @@ export const doorCommandSchema = z.object({
 export type DoorCommandDto = z.infer<typeof doorCommandSchema>;
 
 /**
+ * Смена IP-адреса терминала (шаг 123, ADR-0022). Только адрес: маска, шлюз и
+ * DNS остаются, как на терминале. Что это IPv4 из разрешённых сетей, решает
+ * сервер — как у формы подключения.
+ */
+export const changeDeviceNetworkSchema = z.object({
+  host: z.string().trim().min(1, 'Укажите новый IP-адрес').max(45, 'Не длиннее 45 символов'),
+});
+
+export type ChangeDeviceNetworkDto = z.infer<typeof changeDeviceNetworkSchema>;
+
+/** Сеть терминала, как он её сообщил (`GET /devices/:id/network`); `null` — поля нет в ответе. */
+export interface DeviceNetworkView {
+  /** `static` / `dhcp` — как ответил терминал. */
+  addressingType: string | null;
+  ipAddress: string | null;
+  subnetMask: string | null;
+  gateway: string | null;
+}
+
+/**
+ * Ход смены адреса — в памяти сервера, как состояние связи:
+ * - `applying`    — новый адрес отправлен терминалу;
+ * - `checkingNew` — ждём терминал по новому адресу;
+ * - `checkingOld` — по новому не ответил: проверяем, остался ли на прежнем;
+ * - `done`        — терминал отвечает по новому адресу, адрес сохранён;
+ * - `failed`      — адрес не сменился или терминал пропал (причина — в `error`).
+ */
+export const DEVICE_NETWORK_CHANGE_STATES = ['applying', 'checkingNew', 'checkingOld', 'done', 'failed'] as const;
+export type DeviceNetworkChangeState = (typeof DEVICE_NETWORK_CHANGE_STATES)[number];
+
+export interface DeviceNetworkChangeStatus {
+  state: DeviceNetworkChangeState;
+  oldHost: string;
+  newHost: string;
+  startedAt: string;
+  /** `null` — ещё идёт. */
+  finishedAt: string | null;
+  error: { code: string; message: string } | null;
+}
+
+/**
  * Параметры подключения (шаг 92). Полная замена, как у справочников, кроме
  * пароля: он только на запись — сервер его не отдаёт, пустая строка значит
  * «оставить прежний».
@@ -244,6 +285,8 @@ export interface DeviceStatus {
   countsChanged: boolean;
   /** Часы терминала при последней проверке (шаг 97); `null` — с запуска сервера не проверялись. */
   clock: DeviceClockStatus | null;
+  /** Последняя смена IP-адреса с запуска сервера (шаг 123); `null` — не меняли. */
+  network: DeviceNetworkChangeStatus | null;
 }
 
 /**

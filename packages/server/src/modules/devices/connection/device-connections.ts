@@ -27,6 +27,7 @@ import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-cert
 import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
+import { DeviceNetworkChanges } from '../settings/device-network-changes';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
 import {
   CAPABILITIES_READ_VERSION,
@@ -114,6 +115,7 @@ export class DeviceConnections {
     private readonly transientEvents: TransientEventsPublisher,
     private readonly clocks: DeviceClocks,
     private readonly eventCursors: DeviceEventsRepository,
+    private readonly networkChanges: DeviceNetworkChanges,
   ) {}
 
   /**
@@ -246,6 +248,7 @@ export class DeviceConnections {
         counts: entry?.counts ?? null,
         countsChanged: entry?.countsChanged ?? false,
         clock: this.clocks.statusOf(deviceId),
+        network: this.networkChanges.statusOf(deviceId),
       };
     }
     return {
@@ -258,6 +261,7 @@ export class DeviceConnections {
       counts: entry.counts,
       countsChanged: entry.countsChanged,
       clock: this.clocks.statusOf(deviceId),
+      network: this.networkChanges.statusOf(deviceId),
     };
   }
 

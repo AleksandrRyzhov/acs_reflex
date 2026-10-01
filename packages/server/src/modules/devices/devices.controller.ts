@@ -8,6 +8,10 @@ import {
   saveDeviceConnectionSchema,
   saveDeviceSchema,
   saveDeviceSettingsSchema,
+  changeDeviceNetworkSchema,
+  type ChangeDeviceNetworkDto,
+  type DeviceNetworkChangeStatus,
+  type DeviceNetworkView,
   setDeviceEnabledSchema,
   setPassagePhotosSchema,
   type AdoptDeviceDto,
@@ -39,6 +43,7 @@ import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeviceControlService } from './settings/device-control.service';
+import { DeviceNetworkService } from './settings/device-network.service';
 import { DeviceSettingsService } from './settings/device-settings.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncService } from './sync/device-sync.service';
@@ -55,6 +60,7 @@ export class DevicesController {
     private readonly sync: DeviceSyncService,
     private readonly control: DeviceControlService,
     private readonly settings: DeviceSettingsService,
+    private readonly network: DeviceNetworkService,
   ) {}
 
   @Get()
@@ -344,6 +350,36 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.control.reboot(id, request.user);
+  }
+
+  /**
+   * The terminal's network as it reports it (step 123) — the IP change dialog
+   * warns of DHCP. `devices.manage`, a POST: it talks to the terminal, as the
+   * adoption's inspect (step 116).
+   */
+  @Post(':id/network/inspect')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  inspectNetwork(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceNetworkView> {
+    return this.network.read(id);
+  }
+
+  /**
+   * Change the terminal's IP address (step 123). 202: the terminal took the
+   * new address, the check that it answers there goes on in the background —
+   * its course and outcome in the device status (`network`).
+   */
+  @Post(':id/network')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  changeNetwork(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(changeDeviceNetworkSchema)) dto: ChangeDeviceNetworkDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceNetworkChangeStatus> {
+    return this.network.change(id, dto, request.user);
   }
 
   /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */

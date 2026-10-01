@@ -27,6 +27,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { DigestCredentials } from '../modules/devices/isapi/digest';
 import type { IsapiEndpoint } from '../modules/devices/isapi/isapi-client';
@@ -136,6 +137,16 @@ const OK_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <statusCode>1</statusCode>
 <statusString>OK</statusString>
 <subStatusCode>ok</subStatusCode>
+</ResponseStatus>
+`;
+
+// «Reboot Required» — a success that takes effect after a restart (ADR-0012, п. 7).
+const REBOOT_REQUIRED_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>7</statusCode>
+<statusString>Reboot Required</statusString>
+<subStatusCode>rebootRequired</subStatusCode>
 </ResponseStatus>
 `;
 
@@ -252,6 +263,17 @@ export type FakeIsapiClock = { skewMs: number; timeZone: string; timeMode: strin
  */
 export type FakeDoorMode = 'normal' | 'alwaysOpen' | 'alwaysClose';
 
+/**
+ * What the fake does with a new IP address (step 123; recon В15 is not
+ * answered — the live terminal's behaviour is step 129's):
+ * - `move`   — answers OK and then listens on the new address only, same port;
+ * - `stay`   — answers OK and stays where it is (the address did not apply);
+ * - `vanish` — answers OK and stops listening anywhere (the operator has to go and look);
+ * - `drop`   — moves without answering: the connection is cut mid-request, as
+ *   when the terminal changes its address before the response leaves.
+ */
+export type FakeNetworkMove = 'move' | 'stay' | 'vanish' | 'drop';
+
 /** `RemoteControlDoor.cmd` → the terminal's own event, major 3 (event-codes.md: 0x400–0x403). */
 const DOOR_COMMAND_EVENTS: Readonly<Record<string, number>> = {
   open: 0x400,
@@ -362,7 +384,13 @@ export class FakeIsapiDevice {
   /** People, week plans and templates on the terminal (step 110). */
   readonly accessRights = new FakeAccessRights();
 
-  private readonly server: ReturnType<typeof Bun.serve>;
+  private server: ReturnType<typeof Bun.serve>;
+  /** The address it listens on — 127.0.0.1 until it moves (step 123). */
+  private hostState = '127.0.0.1';
+  /** `Network/interfaces/1/ipAddress` from the sample, with the fake's own address. */
+  private ipAddressXml = parseXml(sample('system/network-interface1-ipAddress.xml').replace('<ipAddress>192.168.0.125</ipAddress>', '<ipAddress>127.0.0.1</ipAddress>'));
+  /** See FakeNetworkMove; `rebootRequired` — answer statusCode 7 instead of 1. */
+  networkMove: { mode: FakeNetworkMove; rebootRequired: boolean; delayMs: number } = { mode: 'move', rebootRequired: false, delayMs: 50 };
   private readonly realm = 'DS-FAKE0089';
   private readonly nonceTtlMs: number;
   private readonly lockAfterFailures: number;
@@ -436,6 +464,8 @@ export class FakeIsapiDevice {
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
     this.route('PUT', '/ISAPI/AccessControl/RemoteControl/door/1', (request) => this.controlDoor(request.text()));
     this.route('PUT', '/ISAPI/System/reboot', () => this.reboot());
+    this.route('GET', '/ISAPI/System/Network/interfaces/1/ipAddress', () => xmlResponse(serializeXml(this.ipAddressXml)));
+    this.route('PUT', '/ISAPI/System/Network/interfaces/1/ipAddress', (request) => this.putIpAddress(request.text()));
     this.route('GET', '/ISAPI/AccessControl/Door/param/1', () => xmlResponse(serializeXml(this.doorParamXml)));
     this.route('PUT', '/ISAPI/AccessControl/Door/param/1', (request) => this.putDoorParam(request.text()));
     this.route('GET', '/ISAPI/AccessControl/CardReaderCfg/1', () =>
@@ -446,9 +476,13 @@ export class FakeIsapiDevice {
     this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
     this.accessRights.install(this);
 
-    this.server = Bun.serve({
-      port: 0,
-      hostname: '127.0.0.1',
+    this.server = this.listen('127.0.0.1', 0);
+  }
+
+  private listen(hostname: string, port: number): ReturnType<typeof Bun.serve> {
+    return Bun.serve({
+      port,
+      hostname,
       // Bun closes a connection idle for 10 s by default — the event stream
       // with a 10 s heartbeat would be cut (stage2 plan, «Тестирование»).
       idleTimeout: 0,
@@ -461,10 +495,20 @@ export class FakeIsapiDevice {
     return this.server.port!;
   }
 
+  /** Where it listens now: 127.0.0.1, or the address it moved to (step 123). */
+  get host(): string {
+    return this.hostState;
+  }
+
+  /** `addressingType` of its network interface — `dhcp` to see the operator warned. */
+  setAddressingType(type: 'static' | 'dhcp'): void {
+    this.ipAddressXml.child('addressingType')!.setText(type);
+  }
+
   /** With HTTPS — pinned to the device's own certificate. */
   get endpoint(): IsapiEndpoint {
-    if (this.tls) return { scheme: 'https', host: '127.0.0.1', port: this.port, pinnedCertificatePem: this.tls.cert };
-    return { scheme: 'http', host: '127.0.0.1', port: this.port };
+    if (this.tls) return { scheme: 'https', host: this.hostState, port: this.port, pinnedCertificatePem: this.tls.cert };
+    return { scheme: 'http', host: this.hostState, port: this.port };
   }
 
   /** Adds or replaces a handler; later steps add their resources this way. */
@@ -908,6 +952,42 @@ export class FakeIsapiDevice {
     this.deviceLanguage = language;
     return xmlResponse(OK_XML);
   }
+  /**
+   * `PUT Network/interfaces/1/ipAddress`: takes the whole object, as the
+   * server sends it; the move itself per `networkMove` (step 123).
+   */
+  private putIpAddress(body: string): Response | Promise<Response> {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    const ip = root.childText('ipAddress')?.trim();
+    if (root.localName !== 'IPAddress' || !ip || isIP(ip) !== 4) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    const { mode, rebootRequired, delayMs } = this.networkMove;
+    if (mode !== 'stay') this.ipAddressXml = root;
+
+    const port = this.port;
+    const old = this.server;
+    const moveTo = async (host: string | null) => {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      for (const subscriber of [...this.subscribers]) this.dropSubscriber(subscriber);
+      await old.stop(true);
+      if (host === null) return;
+      this.server = this.listen(host, port);
+      this.hostState = host;
+    };
+    if (mode === 'drop') {
+      // Cut before the answer leaves: the server sees the outcome as unknown.
+      void moveTo(ip);
+      return new Promise<Response>(() => {});
+    }
+    if (mode === 'move') void moveTo(ip);
+    if (mode === 'vanish') void moveTo(null);
+    return xmlResponse(rebootRequired ? REBOOT_REQUIRED_XML : OK_XML);
+  }
+
   private reboot(): Response {
     this.reboots += 1;
     return xmlResponse(OK_XML);

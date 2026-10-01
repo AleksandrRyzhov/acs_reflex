@@ -342,6 +342,44 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» ещё не принято — сначала примите его',
   },
+  // Шаг 123: смена IP-адреса терминала. Адрес — в fieldErrors.host.
+  'device.networkIpVersion': {
+    status: ErrorStatus.unprocessable,
+    template: 'Терминалу можно задать только адрес IPv4',
+  },
+  'device.networkSameAddress': {
+    status: ErrorStatus.unprocessable,
+    template: 'Устройство «{name}» уже на адресе {host}',
+  },
+  // Адрес записан у другого устройства системы — ссылка по holderId.
+  'device.networkAddressTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Адрес {host} уже у устройства «{holderName}»',
+  },
+  // Проверка конфликта: на новом адресе и порту терминала кто-то принимает соединения.
+  'device.networkAddressBusy': {
+    status: ErrorStatus.conflict,
+    template: 'По адресу {host} уже кто-то отвечает — выберите свободный адрес',
+  },
+  'device.networkChangeInProgress': {
+    status: ErrorStatus.conflict,
+    template: 'Адрес устройства «{name}» уже меняется — дождитесь окончания',
+  },
+  // Терминал не ответил по новому адресу, но отвечает по прежнему: адрес не сменился.
+  'device.networkNotApplied': {
+    status: ErrorStatus.badGateway,
+    template: 'Терминал устройства «{name}» остался на прежнем адресе {oldHost}: новый адрес {newHost} не применился',
+  },
+  // По новому адресу ответил не этот терминал, по прежнему — никто.
+  'device.networkOtherTerminal': {
+    status: ErrorStatus.badGateway,
+    template: 'По новому адресу {newHost} отвечает не терминал устройства «{name}», а по прежнему {oldHost} терминал не отвечает. Проверьте терминал на месте',
+  },
+  'device.networkLost': {
+    status: ErrorStatus.badGateway,
+    template:
+      'Терминал устройства «{name}» не отвечает ни по новому адресу {newHost}, ни по прежнему {oldHost}. Проверьте терминал на месте; если он на новом адресе — укажите его в параметрах подключения',
+  },
   // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
   'device.clockTrustForced': {
     status: ErrorStatus.conflict,

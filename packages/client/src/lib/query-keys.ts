@@ -65,6 +65,9 @@ export const queryKeys = {
     settings: (id: string) => ['devices', 'settings', id] as const,
     sync: (id: string) => ['devices', 'sync', id] as const,
   },
+  // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
+  // ['devices', …] инвалидирует каждый device.statusChanged.
+  deviceNetwork: (id: string) => ['deviceNetwork', id] as const,
   positions: {
     all: ['positions'] as const,
   },

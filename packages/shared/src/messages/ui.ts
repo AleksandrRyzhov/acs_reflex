@@ -584,6 +584,32 @@ export const UI_MESSAGES = {
     settingsWrittenAt: 'Записано',
     settingsNotAdopted: 'Терминал приводится к этим параметрам после принятия устройства.',
     settingsSaved: 'Параметры сохранены: терминал получит их, как только будет на связи',
+
+    // Смена IP-адреса терминала (шаг 123).
+    networkChange: 'Сменить IP-адрес',
+    networkChangeTitle: (name: string) => `Смена IP-адреса: ${name}`,
+    networkChangeNeedsOnline: 'Сменить адрес можно, когда устройство на связи.',
+    networkCurrent: 'Сейчас на терминале',
+    networkAddressing: 'Адресация',
+    networkAddressingStatic: 'Статический адрес',
+    networkAddressingDhcp: 'DHCP',
+    networkSubnetMask: 'Маска',
+    networkGateway: 'Шлюз',
+    networkDhcpWarning:
+      'Терминал получает адрес по DHCP — такой адрес может смениться сам, и система потеряет терминал. Система задаст ему статический адрес; маска и шлюз останутся нынешними.',
+    networkNewHost: 'Новый IP-адрес',
+    networkNewHostHint:
+      'Порт, логин и пароль не меняются. Терминал может перезагрузиться: проверка, что он отвечает по новому адресу, займёт до нескольких минут.',
+    networkSubmit: 'Сменить адрес',
+    networkRequested: 'Адрес отправлен терминалу — проверяем, что он отвечает по новому адресу',
+    networkInProgress: (oldHost: string, newHost: string) => `Смена адреса ${oldHost} → ${newHost}`,
+    networkStates: {
+      applying: 'отправляем адрес терминалу',
+      checkingNew: 'ждём терминал по новому адресу',
+      checkingOld: 'по новому адресу не ответил — проверяем прежний',
+    },
+    networkDone: (oldHost: string, newHost: string) => `Адрес терминала изменён: ${oldHost} → ${newHost}`,
+    networkFailedTitle: 'Адрес не сменился',
   },
 
   /**

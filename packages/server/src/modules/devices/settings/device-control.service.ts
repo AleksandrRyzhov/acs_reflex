@@ -6,13 +6,14 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
-import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
+import { addressOf, DeviceClients } from '../connection/device-clients';
 import { EXPECTED_DOWNTIME_MS } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import { IsapiError } from '../isapi/isapi-errors';
 import { DeviceLanes } from '../runtime/device-lanes';
+import { assertReachable } from './device-reachable';
 import { doorControlBody, DOOR_CONTROL_PATH, REBOOT_PATH } from './door-control';
 
 /**
@@ -85,23 +86,10 @@ export class DeviceControlService {
     await this.journal({ type: 'device.rebooted', actor, target: { device }, params: { name: device.name } });
   }
 
-  /**
-   * Enabled, configured, the password accepted, not quarantined, and on the
-   * line — as the adoption (step 116). Not necessarily adopted: a command to
-   * the door sends no one's data to the terminal. A quarantined one is another
-   * terminal answering at the device's address: it gets nothing from us until
-   * the operator confirms it.
-   */
+  /** See assertReachable. */
   private async reachable(deviceId: string): Promise<RuntimeDevice> {
     const device = await this.repository.findRuntimeDevice(this.prisma, deviceId);
-    if (!device) throw new AppException('common.notFound');
-    const params = { name: device.name, deviceId: device.id };
-
-    if (!device.enabled) throw new AppException('device.disabled', params);
-    if (connectionGap(device) !== null) throw new AppException('device.notConfigured', params);
-    if (device.authFailedAt !== null) throw new AppException('device.authStopped', params);
-    if (device.adoptionState === 'replaced') throw new AppException('device.quarantined', params);
-    if (this.connections.onlineSince(device.id) === null) throw new AppException('device.notOnline', params);
+    assertReachable(device, this.connections);
     return device;
   }
 

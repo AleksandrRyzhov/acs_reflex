@@ -68,6 +68,12 @@ import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceDeepReconciler } from './sync/deep-reconcile';
 import { DeviceControlService } from './settings/device-control.service';
+import { DeviceNetworkChanges } from './settings/device-network-changes';
+import {
+  DEFAULT_DEVICE_NETWORK_SETTINGS,
+  DEVICE_NETWORK_SETTINGS,
+  DeviceNetworkService,
+} from './settings/device-network.service';
 import { DeviceSettingsRepository } from './settings/device-settings.repository';
 import { DeviceSettingsService } from './settings/device-settings.service';
 import {
@@ -165,6 +171,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // Параметры (шаг 121): DeviceSettingsService — выбор оператора в БД, DeviceSettingsRepository —
 // device_settings, device_door_settings и варианты из capabilities; DeviceTerminalSettings —
 // приведение терминала к ним (его зовёт тик); DEVICE_SETTINGS_TIMING — раз в час и повтор.
+// Смена IP (шаг 123): DeviceNetworkService — проверки, запись адреса на терминал и проверка
+// нового и старого адреса в фоне; DeviceNetworkChanges — её ход в памяти (статус устройства);
+// DEVICE_NETWORK_SETTINGS — сколько ждать терминал.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
@@ -204,6 +213,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeepReconcileService,
     DeviceSyncService,
     DeviceControlService,
+    DeviceNetworkChanges,
+    DeviceNetworkService,
+    { provide: DEVICE_NETWORK_SETTINGS, useValue: DEFAULT_DEVICE_NETWORK_SETTINGS },
     DeviceSettingsRepository,
     DeviceSettingsService,
     DeviceTerminalSettings,

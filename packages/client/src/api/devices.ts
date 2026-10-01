@@ -1,5 +1,8 @@
 import type {
   AdoptDeviceDto,
+  ChangeDeviceNetworkDto,
+  DeviceNetworkChangeStatus,
+  DeviceNetworkView,
   DeviceAdoptionInspection,
   DeviceItem,
   DeviceProbeResult,
@@ -50,4 +53,7 @@ export const devicesApi = {
   settings: (id: string) => api.get<DeviceSettingsView>(`/devices/${id}/settings`),
   saveSettings: (id: string, dto: SaveDeviceSettingsDto) => api.put<DeviceSettingsView>(`/devices/${id}/settings`, dto),
   setPassagePhotos: (id: string, dto: SetPassagePhotosDto) => api.put<DeviceItem>(`/devices/${id}/passage-photos`, dto),
+  // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
+  inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),
+  changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),
 };

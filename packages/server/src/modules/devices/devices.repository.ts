@@ -92,6 +92,20 @@ export class DevicesRepository {
     });
   }
 
+  /**
+   * Another device of the system already at this address (step 123): two
+   * devices on one terminal would both push their people to it. The port is
+   * not compared — the terminal keeps its port when it moves.
+   */
+  async findOtherByHost(db: PrismaLike, host: string, exceptId: string): Promise<{ id: string; name: string } | null> {
+    return db.device.findFirst({ where: { host, id: { not: exceptId } }, select: { id: true, name: true } });
+  }
+
+  /** The terminal answered at its new address (step 123): only the address changes — port, scheme, pin stay. */
+  async updateHost(db: PrismaLike, id: string, host: string): Promise<void> {
+    await db.device.update({ where: { id }, data: { host } });
+  }
+
   /** Identity read by a successful probe and, when the operator confirmed it, the pinned certificate. */
   async saveProbeResult(
     db: PrismaLike,

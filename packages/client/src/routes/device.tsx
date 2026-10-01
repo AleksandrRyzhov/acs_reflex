@@ -21,6 +21,7 @@ import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
 import { DeviceFields } from '../components/devices/DeviceFields';
+import { DeviceNetworkChangeButton, DeviceNetworkChangeStatusAlert } from '../components/devices/DeviceNetworkChange';
 import { DeviceSettingsPanel } from '../components/devices/DeviceSettingsPanel';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
@@ -39,7 +40,7 @@ import { rootRoute } from './root';
  * сообщил о себе, подключение; включить / выключить, подтвердить замену;
  * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
- * дверь и перезагрузка (шаг 120); параметры и направление (шаг 122).
+ * дверь и перезагрузка (шаг 120); параметры и направление (шаг 122); смена IP (шаг 123).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -179,6 +180,8 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <Alert color={status.state === 'offline' ? 'orange' : 'red'}>{status.error.message}</Alert>
       )}
 
+      <DeviceNetworkChangeStatusAlert change={status?.network ?? null} />
+
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
 
       <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
@@ -242,6 +245,16 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
               [UI_MESSAGES.devices.login, device.login],
             ]}
           />
+          {/* Смена IP (шаг 123) — на связи и не в карантине: адрес отправляется терминалу. */}
+          {device.configured && device.adoptionState !== 'replaced' && (
+            <Group>
+              <DeviceNetworkChangeButton
+                device={device}
+                online={status?.state === 'online'}
+                running={status?.network != null && status.network.finishedAt === null}
+              />
+            </Group>
+          )}
         </Section>
       </SimpleGrid>
 

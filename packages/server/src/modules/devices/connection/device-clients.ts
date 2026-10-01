@@ -116,6 +116,18 @@ export class DeviceClients {
     return client;
   }
 
+  /**
+   * A client of the device's credentials at another address — the IP change
+   * (step 123) asks there whether the terminal moved. Not cached, and a guard
+   * of its own: whoever answers at the probed address is not proven to be the
+   * terminal, and its refusal of the password must not stop the device
+   * (ADR-0012, «Правила 401»). The caller makes one attempt per address on a
+   * refusal — a stranger's IP lock is not ours to trip.
+   */
+  clientAt(device: DeviceConnectionFields, host: string): IsapiClient {
+    return this.build({ ...device, host }, new IsapiAuthGuard());
+  }
+
   /** Forgets devices outside `deviceIds` (removed); their guard goes with them. */
   retainOnly(deviceIds: ReadonlySet<string>): void {
     for (const id of this.clients.keys()) if (!deviceIds.has(id)) this.clients.delete(id);
@@ -124,7 +136,7 @@ export class DeviceClients {
     for (const id of this.guards.keys()) if (!deviceIds.has(id)) this.guards.delete(id);
   }
 
-  private build(device: DeviceConnectionFields): IsapiClient {
+  private build(device: DeviceConnectionFields, authGuard: IsapiAuthGuard = this.guardOf(device.id)): IsapiClient {
     const password = this.cipher.decrypt(device.id, {
       nonce: device.passwordNonce!,
       ciphertext: device.passwordCipher!,
@@ -134,7 +146,7 @@ export class DeviceClients {
     return new IsapiClient(
       endpointOf(device),
       { login: device.login!, password },
-      { label: device.id, settings: this.transport, authGuard: this.guardOf(device.id) },
+      { label: device.id, settings: this.transport, authGuard },
     );
   }
 }
