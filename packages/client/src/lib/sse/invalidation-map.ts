@@ -49,6 +49,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],
   'device.replacementConfirmed': [queryKeys.devices.all],
+  // Шаг 122: параметры и кадры проходов, изменённые другим оператором.
+  'device.settingsChanged': [queryKeys.devices.all],
   // Шаг 118: ход раунда и глубокой сверки — блок «Синхронизация» и раздел
   // «На устройствах» в карточке сотрудника. Транзитный: после переподключения
   // перечитывается через TRANSIENT_INVALIDATION_KEYS.

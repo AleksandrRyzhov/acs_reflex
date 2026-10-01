@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import {
   UI_MESSAGES,
   formatClockMoment,
@@ -20,6 +20,8 @@ import { NoAccess } from '../components/common/NoAccess';
 import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
 import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
+import { DeviceFields } from '../components/devices/DeviceFields';
+import { DeviceSettingsPanel } from '../components/devices/DeviceSettingsPanel';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { DeviceSyncPanel } from '../components/devices/DeviceSyncPanel';
@@ -37,7 +39,7 @@ import { rootRoute } from './root';
  * сообщил о себе, подключение; включить / выключить, подтвердить замену;
  * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
- * дверь и перезагрузка (шаг 120).
+ * дверь и перезагрузка (шаг 120); параметры и направление (шаг 122).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -181,7 +183,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
         <Section title={UI_MESSAGES.devices.statusTitle}>
-          <Fields
+          <DeviceFields
             rows={[
               [UI_MESSAGES.devices.statusSince, status && formatMoment(status.since)],
               [UI_MESSAGES.devices.nextAttempt, status?.nextAttemptAt ? formatDateTime(status.nextAttemptAt) : null],
@@ -193,7 +195,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
               <Text size="sm" fw={500}>
                 {UI_MESSAGES.devices.countsTitle}
               </Text>
-              <Fields
+              <DeviceFields
                 rows={[
                   [UI_MESSAGES.devices.countPersons, formatCount(status.counts.persons)],
                   [UI_MESSAGES.devices.countCards, formatCount(status.counts.cards)],
@@ -205,7 +207,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         </Section>
 
         <Section title={UI_MESSAGES.devices.identityTitle}>
-          <Fields
+          <DeviceFields
             rows={[
               [UI_MESSAGES.devices.model, device.model],
               [UI_MESSAGES.devices.serialNumber, device.serialNumber],
@@ -230,7 +232,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         </Section>
 
         <Section title={UI_MESSAGES.devices.columnConnection}>
-          <Fields
+          <DeviceFields
             rows={[
               [UI_MESSAGES.devices.address, device.host === null ? null : formatAddress(device)],
               [
@@ -238,14 +240,6 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
                 device.scheme === 'https' ? UI_MESSAGES.devices.schemeHttps : UI_MESSAGES.devices.schemeHttp,
               ],
               [UI_MESSAGES.devices.login, device.login],
-              [
-                UI_MESSAGES.devices.direction,
-                device.direction === 'in'
-                  ? UI_MESSAGES.devices.directionIn
-                  : device.direction === 'out'
-                    ? UI_MESSAGES.devices.directionOut
-                    : UI_MESSAGES.devices.directionNone,
-              ],
             ]}
           />
         </Section>
@@ -253,6 +247,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       {/* Дверь и перезагрузка (шаг 120) — и у непринятого: команда не несёт ничьих данных. */}
       {device.configured && device.enabled && <DeviceControlPanel device={device} status={status} />}
+
+      {/* Параметры (шаг 122) — у любого устройства: сохраняются и без связи, терминал догонит. */}
+      <DeviceSettingsPanel device={device} />
 
       {/* Синхронизация — только принятого: непринятому система ничего не записывает (шаг 116). */}
       {device.adoptionState === 'adopted' && <DeviceSyncPanel device={device} status={status} />}
@@ -315,24 +312,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** Подпись — значение; `null` — «—». */
-function Fields({ rows }: { rows: Array<[string, string | null]> }) {
-  return (
-    <Table withRowBorders={false} verticalSpacing={4}>
-      <Table.Tbody>
-        {rows.map(([label, value]) => (
-          <Table.Tr key={label}>
-            <Table.Td c="dimmed" w="45%">
-              {label}
-            </Table.Td>
-            <Table.Td style={{ overflowWrap: 'anywhere' }}>{value ?? '—'}</Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
-  );
-}
-
 /**
  * Часы терминала (шаг 97): проверяются при подключении и раз в час, живут в
  * памяти сервера. Время терминала — в его собственном поясе: так его видно на
@@ -360,7 +339,7 @@ function DeviceClockFields({ clock }: { clock: DeviceClockStatus | null }) {
         : clock.timeMode;
   return (
     <>
-      <Fields
+      <DeviceFields
         rows={[
           [UI_MESSAGES.devices.clockOutcome, UI_MESSAGES.devices.clockOutcomes[clock.outcome]],
           [UI_MESSAGES.devices.clockDeviceTime, deviceTime],

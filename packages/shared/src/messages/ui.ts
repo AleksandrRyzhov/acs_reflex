@@ -19,6 +19,7 @@ import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
+import type { DeviceLanguage, DeviceVerifyMode, DoorContactType } from '../schemas/device-settings';
 
 /** Что сделано с дверью — для журнала (шаг 120, событие device.doorControlled). */
 const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
@@ -521,6 +522,68 @@ export const UI_MESSAGES = {
     confirmRebootTitle: 'Перезагрузка терминала',
     confirmRebootMessage: (name: string) =>
       `Терминал устройства «${name}» перезагрузится и какое-то время не будет на связи. Если он не вернётся за 3 минуты, в журнал запишется потеря связи.`,
+
+    // Блок «Параметры» на странице устройства (шаг 122): дверь, терминал, кадры проходов, направление.
+    settingsTitle: 'Параметры',
+    settingsEdit: 'Изменить',
+    settingsFormTitle: (name: string) => `Параметры устройства «${name}»`,
+    settingsDoorSection: 'Дверь',
+    settingsTerminalSection: 'Терминал',
+    settingsSystemSection: 'Журнал проходов',
+    settingsManagedHint:
+      'Включённый переключатель — значение задаёт система и возвращает его, если на терминале его изменят. Выключенный — система значение не трогает: остаётся то, что настроено на самом терминале.',
+    settingsManage: 'Задавать из системы',
+    settingsAsOnDevice: 'как на устройстве',
+    settingsNeverConnected:
+      'Устройство ещё не подключалось: что умеет терминал, неизвестно. Параметры можно будет задать после первого подключения.',
+    settingsNotSupported: 'Терминал не поддерживает',
+    settingsNoLongerSupported: 'Терминал больше не предлагает это значение — выберите другое или выключите',
+    settingsChooseValue: 'Выберите значение',
+    settingsEnterValue: 'Укажите значение',
+    settingsRange: (min: number, max: number) => `От ${min} до ${max} с`,
+    settingsSeconds: (value: number) => `${value} с`,
+    settingsSecondsSuffix: ' с',
+    settingsOpenDuration: 'Время открытия замка',
+    settingsAlarmTimeout: 'Тревога «дверь не закрыта» через',
+    settingsDoorSensor: 'Датчик двери',
+    settingsExitButton: 'Кнопка выхода',
+    settingsVerifyMode: 'Режим идентификации',
+    settingsLanguage: 'Язык терминала',
+    settingsShowName: 'ФИО на экране при проходе',
+    settingsShowNameValues: { on: 'Показывать', off: 'Не показывать' },
+    settingsPassagePhotos: 'Кадры проходов',
+    settingsPassagePhotosHint: 'Кадр камеры в момент прохода — в журнале проходов. Хранятся на диске сервера ограниченный срок.',
+    settingsPassagePhotosValues: { on: 'Снимать', off: 'Не снимать' },
+    settingsDirectionHint: 'Как отмечать проходы через это устройство в журнале. Терминалу не передаётся.',
+    settingsDirectionNeedsConnection: 'Задаётся после настройки подключения',
+    contactTypes: {
+      normallyClosed: 'Нормально замкнутый (НЗ)',
+      normallyOpen: 'Нормально разомкнутый (НО)',
+    } satisfies Record<DoorContactType, string>,
+    verifyModes: {
+      face: 'Лицо',
+      card: 'Карта',
+      Pw: 'Пин-код',
+      cardOrFace: 'Карта или лицо',
+      cardOrPw: 'Карта или пин-код',
+      faceOrPw: 'Лицо или пин-код',
+      cardOrfaceOrPw: 'Карта, лицо или пин-код',
+      faceAndCard: 'Лицо и карта',
+      faceAndPw: 'Лицо и пин-код',
+      cardAndPw: 'Карта и пин-код',
+      faceAndCardAndPw: 'Лицо, карта и пин-код',
+    } satisfies Record<DeviceVerifyMode, string>,
+    languages: {
+      Russian: 'Русский',
+      English: 'Английский',
+      Kazak: 'Казахский',
+      Uzbek: 'Узбекский',
+    } satisfies Record<DeviceLanguage, string>,
+    settingsTerminalStatus: 'На терминале',
+    settingsCheckedAt: 'Проверено',
+    settingsWrittenAt: 'Записано',
+    settingsNotAdopted: 'Терминал приводится к этим параметрам после принятия устройства.',
+    settingsSaved: 'Параметры сохранены: терминал получит их, как только будет на связи',
   },
 
   /**

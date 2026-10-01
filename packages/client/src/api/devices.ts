@@ -3,7 +3,10 @@ import type {
   DeviceAdoptionInspection,
   DeviceItem,
   DeviceProbeResult,
+  DeviceSettingsView,
   ProbeDeviceDto,
+  SaveDeviceSettingsDto,
+  SetPassagePhotosDto,
   SaveDeviceConnectionDto,
   SaveDeviceDto,
   DeviceStatus,
@@ -43,4 +46,8 @@ export const devicesApi = {
   // Управление (шаг 120): дверь — право devices.control, перезагрузка — devices.manage.
   controlDoor: (id: string, command: DoorCommand) => api.post<void>(`/devices/${id}/door`, { command }),
   reboot: (id: string) => api.post<void>(`/devices/${id}/reboot`, {}),
+  // Параметры (шаги 121–122): дверь и терминал; кадры проходов — своим запросом (шаг 102).
+  settings: (id: string) => api.get<DeviceSettingsView>(`/devices/${id}/settings`),
+  saveSettings: (id: string, dto: SaveDeviceSettingsDto) => api.put<DeviceSettingsView>(`/devices/${id}/settings`, dto),
+  setPassagePhotos: (id: string, dto: SetPassagePhotosDto) => api.put<DeviceItem>(`/devices/${id}/passage-photos`, dto),
 };

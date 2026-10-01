@@ -1,9 +1,8 @@
-import { Alert, Button, Group, NumberInput, PasswordInput, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, NumberInput, PasswordInput, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
   saveDeviceConnectionSchema,
-  type DeviceDirection,
   type DeviceItem,
   type DeviceScheme,
   type SaveDeviceConnectionDto,
@@ -20,9 +19,6 @@ export interface DeviceConnectionFormProps {
   onSaved: (device: DeviceItem) => void;
 }
 
-// Select Mantine не держит null значением — «не задано» кодируется отдельной строкой.
-const NO_DIRECTION = 'none';
-
 /**
  * Параметры подключения устройства (шаг 92). Пароль только на запись: поле
  * всегда пустое, пустое при сохранении — «не менять» (если пароль уже задан).
@@ -37,6 +33,8 @@ export function DeviceConnectionForm({ device, onSaved }: DeviceConnectionFormPr
       scheme: device.scheme,
       login: device.login ?? 'admin',
       password: '',
+      // Направление задаётся в блоке «Параметры» (шаг 122): здесь — прежнее, без
+      // изменений. Там же — без проверки связи: менять его не повод входить в терминал.
       direction: device.direction,
     },
     validate: zodFormValidator(saveDeviceConnectionSchema),
@@ -108,20 +106,6 @@ export function DeviceConnectionForm({ device, onSaved }: DeviceConnectionFormPr
             {...form.getInputProps('password')}
           />
         </Group>
-
-        <Select
-          label={UI_MESSAGES.devices.direction}
-          data={[
-            { value: NO_DIRECTION, label: UI_MESSAGES.devices.directionNone },
-            { value: 'in', label: UI_MESSAGES.devices.directionIn },
-            { value: 'out', label: UI_MESSAGES.devices.directionOut },
-          ]}
-          allowDeselect={false}
-          value={form.values.direction ?? NO_DIRECTION}
-          onChange={(value) =>
-            form.setFieldValue('direction', value === NO_DIRECTION || value === null ? null : (value as DeviceDirection))
-          }
-        />
 
         <Group justify="flex-end" mt="xs">
           <Button type="submit" loading={submit.isPending}>

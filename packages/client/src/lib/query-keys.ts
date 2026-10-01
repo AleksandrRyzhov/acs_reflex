@@ -60,6 +60,9 @@ export const queryKeys = {
     // devices.all: во время заливки кадр приходит раз в секунду, и список
     // устройств перечитывался бы вместе с ним.
     syncAll: ['devices', 'sync'] as const,
+    // Под 'devices' (шаг 122): статус приведения терминала живёт в памяти
+    // сервера и перечитывается вместе со статусом связи.
+    settings: (id: string) => ['devices', 'settings', id] as const,
     sync: (id: string) => ['devices', 'sync', id] as const,
   },
   positions: {
