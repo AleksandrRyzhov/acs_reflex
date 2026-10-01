@@ -202,6 +202,21 @@ export const IconSearch = createIcon(
 
 export const IconChevronUp = createIcon(<path d="M6 15l6 -6l6 6" />);
 
+export const IconAlertTriangle = createIcon(
+  <>
+    <path d="M12 9v4" />
+    <path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" />
+    <path d="M12 16h.01" />
+  </>,
+);
+
+export const IconClock = createIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" />
+    <path d="M12 7v5l3 3" />
+  </>,
+);
+
 export const IconChevronDown = createIcon(<path d="M6 9l6 6l6 -6" />);
 
 export const IconBuilding = createIcon(

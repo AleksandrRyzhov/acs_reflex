@@ -13,9 +13,10 @@
  *    дублировать их на клиенте означало бы расхождение UI и внешнего API.
  */
 
-import type { FilterMode } from '../personas/filter';
+import type { FilterMode, PhotoFilterStatus } from '../personas/filter';
 import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../schemas/persona-bulk';
 import type { PersonaHistoryField } from '../schemas/persona-history';
+import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 
 export const UI_MESSAGES = {
@@ -809,6 +810,61 @@ export const UI_MESSAGES = {
     photoDeleted: 'Фото удалено',
   },
 
+  /**
+   * Подошло ли фото терминалу: пометка у фото в карточке, уведомление на любом
+   * экране, фильтр списка. `reasons` подставляет и сервер — в текст ошибки
+   * `device.faceRejected` и в событие `persona.photoRejected`, — поэтому
+   * формулировки здесь со строчной буквы и без точки.
+   */
+  photoCheck: {
+    reasons: {
+      noFace: 'на фото не найдено лицо',
+      poorQuality: 'лицо на фото слишком мелкое или нечёткое',
+      unreadable: 'файл фото не удалось прочитать',
+      tooLarge: 'файл фото слишком большой для терминала',
+      other: 'причина не расшифрована',
+    } satisfies Record<FaceRejectReason, string>,
+    /** Что сделать оператору — по причине. */
+    advice: {
+      noFace: 'Загрузите портрет, на котором лицо видно целиком: анфас, без маски и тёмных очков.',
+      poorQuality: 'Загрузите снимок, где лицо крупное и резкое: портрет по плечи при ровном свете, без бликов и теней.',
+      unreadable: 'Загрузите фото заново — файл, похоже, повреждён.',
+      tooLarge: 'Загрузите фото меньшего размера.',
+      other: 'Попробуйте другое фото: лицо анфас, крупно, при ровном свете.',
+    } satisfies Record<FaceRejectReason, string>,
+    /** Подпись бейджа у фото. */
+    badge: {
+      unchecked: 'Не проверено',
+      accepted: 'Подходит',
+      rejected: 'Не подходит',
+    },
+    /** Бейдж в шапке карточки — рядом с ФИО «Не подходит» без слова «фото» непонятно. */
+    headerBadge: 'Фото не подходит',
+    /** Подсказка к значку на фото в шапке карточки. */
+    headerHint: {
+      accepted: 'Терминал принял фото — сотрудник может проходить по лицу',
+      rejected: 'Фото не подошло терминалу — подробности в блоке «Фото»',
+    },
+    uncheckedHint: 'Фото проверит терминал, когда сотрудника запишут на устройство.',
+    acceptedHint: (date: string) => `Терминал принял фото ${date}. Сотрудник может проходить по лицу.`,
+    rejectedTitle: 'Фото не подошло для прохода по лицу',
+    /** Имя устройства отрисовывается отдельно (ссылкой), поэтому текст разбит на части. */
+    rejectedByPrefix: 'Устройство «',
+    rejectedBySuffix: (date: string, reason: string) => `» не приняло фото ${date}: ${reason}.`,
+    rejectedKept:
+      'Фото осталось в карточке, но на терминал не записано. Карты и пин-код сотрудника на терминале действуют как обычно.',
+    terminalCode: (code: string) => `Код терминала: ${code}`,
+    /** Уведомление на любом экране. */
+    noticeTitle: 'Фото не подошло для терминала',
+    noticeMessage: (fio: string, deviceName: string, reason: string) =>
+      `${fio}: устройство «${deviceName}» не приняло фото — ${reason}`,
+    /** Отказов сразу много (первая заливка терминала) — одно уведомление вместо десятков. */
+    noticeManyTitle: 'Терминалы не приняли фото',
+    noticeManyMessage: (count: number) =>
+      `Фото не подошло у ${count} ${pluralizeEmployeesGenitive(count)}. Загрузите им другие фото.`,
+    openRejectedList: 'Показать сотрудников',
+  },
+
   /** Шапка и сведения карточки сотрудника (шаг 70). */
   personaCard: {
     noPosition: 'Без должности',
@@ -889,6 +945,13 @@ export const UI_MESSAGES = {
       pending: 'Ещё не начался',
       expired: 'Истёк',
     } satisfies Record<ValidityStatus, string>,
+    photo: 'Фото',
+    photoStatus: {
+      none: 'Нет фото',
+      unchecked: 'Не проверено',
+      accepted: 'Подходит',
+      rejected: 'Не подходит',
+    } satisfies Record<PhotoFilterStatus, string>,
     reset: 'Сбросить фильтры',
     removeDimension: 'Снять фильтр',
     /** Имя записи, которой уже нет в справочнике (удалили, пока ссылка лежала в закладках). */
@@ -902,6 +965,8 @@ export const UI_MESSAGES = {
       `Группа доступа: ${filterModeWord(mode)} ${joinFilterNames(names)}`,
     validitySummary: (statuses: readonly ValidityStatus[]) =>
       `Срок доступа: ${statuses.map((status) => VALIDITY_SUMMARY_WORDS[status]).join(', ')}`,
+    photoSummary: (statuses: readonly PhotoFilterStatus[]) =>
+      `Фото: ${statuses.map((status) => PHOTO_SUMMARY_WORDS[status]).join(', ')}`,
   },
 
   /** Массовые операции над сотрудниками (шаги 76–77). */
@@ -1074,6 +1139,18 @@ const VALIDITY_SUMMARY_WORDS: Record<ValidityStatus, string> = {
   pending: 'ещё не начался',
   expired: 'истёк',
 };
+
+const PHOTO_SUMMARY_WORDS: Record<PhotoFilterStatus, string> = {
+  none: 'нет',
+  unchecked: 'не проверено',
+  accepted: 'подходит',
+  rejected: 'не подходит',
+};
+
+/** «у 1 сотрудника», «у 12 сотрудников» — родительный падеж. */
+function pluralizeEmployeesGenitive(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? 'сотрудника' : 'сотрудников';
+}
 
 function filterModeWord(mode: FilterMode): string {
   return mode === 'include' ? 'только' : 'кроме';

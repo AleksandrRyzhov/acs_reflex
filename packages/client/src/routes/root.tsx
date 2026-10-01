@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
 import { DoorAlarmNotifier } from '../components/access-events/DoorAlarmNotifier';
+import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
 import { IconBuilding, IconDeviceLaptop, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
@@ -165,6 +166,12 @@ function RootLayout() {
           {isAuthenticated && (
             <PermissionGate permission="accessEvents.view">
               <DoorAlarmNotifier />
+            </PermissionGate>
+          )}
+          {/* Терминал не принял фото — на любом экране, кто видит сотрудников. */}
+          {isAuthenticated && (
+            <PermissionGate permission="personas.view">
+              <PhotoRejectionNotifier />
             </PermissionGate>
           )}
           <Outlet />

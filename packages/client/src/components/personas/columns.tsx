@@ -10,6 +10,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { formatDateOnly } from '../../lib/format';
+import { PhotoVerdictCorner } from './card/PhotoVerdict';
 
 export type PersonaColumnId =
   | 'fio'
@@ -150,7 +151,12 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     label: UI_MESSAGES.personas.columnPhoto,
     // Без фото Avatar показывает инициалы. Скрыта по умолчанию: 50 превью
     // на странице — 50 запросов к Pi на каждую смену страницы.
-    render: (item) => <Avatar src={item.photoThumbUrl} name={item.fio} color="initials" size="md" />,
+    // Значок в углу — подошло ли фото терминалу (не проверенное — без значка).
+    render: (item) => (
+      <PhotoVerdictCorner verdict={item.photoVerdict} size={14}>
+        <Avatar src={item.photoThumbUrl} name={item.fio} color="initials" size="md" />
+      </PhotoVerdictCorner>
+    ),
     defaultVisible: false,
   },
 ];

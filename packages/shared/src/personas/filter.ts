@@ -19,6 +19,14 @@ export type FilterMode = (typeof FILTER_MODES)[number];
 /** Значение «без должности» в фильтре по должностям. */
 export const NO_POSITION = 'none';
 
+/**
+ * Фото и что о нём сказали терминалы: `none` — фото нет, остальные —
+ * приговор терминала (`PHOTO_TERMINAL_VERDICTS`). Отбор «не подходит» —
+ * список тех, кому надо загрузить другое фото.
+ */
+export const PHOTO_FILTER_STATUSES = ['none', 'unchecked', 'accepted', 'rejected'] as const;
+export type PhotoFilterStatus = (typeof PHOTO_FILTER_STATUSES)[number];
+
 export const personaFilterSchema = z.object({
   departments: z
     .object({
@@ -41,6 +49,8 @@ export const personaFilterSchema = z.object({
     .optional(),
   /** Состояние срока доступа на сегодня: «любое из». Режима «кроме» нет — три статуса и так делят всех. */
   validity: z.array(z.enum(VALIDITY_STATUSES)).min(1).max(3).optional(),
+  /** Фото: «любое из», как срок доступа. */
+  photo: z.array(z.enum(PHOTO_FILTER_STATUSES)).min(1).max(4).optional(),
 });
 
 export type PersonaFilter = z.infer<typeof personaFilterSchema>;
@@ -54,6 +64,7 @@ const PARAM_BY_DIMENSION = {
   positions: 'pos',
   accessGroups: 'grp',
   validity: 'val',
+  photo: 'photo',
 } as const satisfies Record<keyof PersonaFilter, string>;
 
 const MODE_PREFIX: Record<FilterMode, string> = { include: 'in', exclude: 'ex' };
@@ -74,6 +85,9 @@ export function encodePersonaFilter(filter: PersonaFilter): Record<string, strin
   }
   if (filter.validity) {
     params.val = filter.validity.join(',');
+  }
+  if (filter.photo) {
+    params.photo = filter.photo.join(',');
   }
 
   return params;
@@ -116,6 +130,7 @@ export const personaFilterQueryShape = {
   pos: modeIdsParamSchema,
   grp: modeIdsParamSchema,
   val: listParamSchema,
+  photo: listParamSchema,
 };
 
 const personaFilterQueryObject = z.object(personaFilterQueryShape);
@@ -132,6 +147,7 @@ export function assemblePersonaFilter(params: PersonaFilterQueryParsed, ctx: z.R
   if (params.pos) raw.positions = params.pos;
   if (params.grp) raw.accessGroups = params.grp;
   if (params.val) raw.validity = params.val;
+  if (params.photo) raw.photo = params.photo;
 
   const parsed = personaFilterSchema.safeParse(raw);
   if (!parsed.success) {

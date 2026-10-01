@@ -51,7 +51,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Шаг 118: ход раунда и глубокой сверки — блок «Синхронизация» и раздел
   // «На устройствах» в карточке сотрудника. Транзитный: после переподключения
   // перечитывается через TRANSIENT_INVALIDATION_KEYS.
-  'device.syncProgress': [queryKeys.devices.syncAll, queryKeys.personas.devicesAll],
+  // И открытая карточка сотрудника: терминал принял фото — пометка «подходит» у фото.
+  'device.syncProgress': [queryKeys.devices.syncAll, queryKeys.personas.devicesAll, queryKeys.personas.detailAll],
   // Шаг 118: «перезалить всё» другим оператором — очередь и отказы сброшены.
   'device.fullResyncRequested': [queryKeys.devices.syncAll, queryKeys.personas.devicesAll],
   // Шаг 117: глубокая сверка удалила чужих — сменились счётчики и очередь.
@@ -94,6 +95,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'persona.pinSet': [queryKeys.personas.all],
   'persona.pinCleared': [queryKeys.personas.all],
   'persona.photoChanged': [queryKeys.personas.all],
+  // Терминал отказал фото: пометка в карточке и списке, уведомление на любом экране.
+  'persona.photoRejected': [queryKeys.personas.all, queryKeys.personas.photoRejections],
 };
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */

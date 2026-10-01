@@ -1,4 +1,4 @@
-import { NO_POSITION, type PersonaFilter, type ValidityStatus } from '@reflex/shared';
+import { NO_POSITION, type PersonaFilter, type PhotoFilterStatus, type ValidityStatus } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 
@@ -41,6 +41,10 @@ export function buildPersonaFilterWhere(
   if (filter.validity) {
     const today = toDbDate(resolved.today);
     parts.push({ OR: filter.validity.map((status) => validityCondition(status, today)) });
+  }
+
+  if (filter.photo) {
+    parts.push({ OR: filter.photo.map(photoCondition) });
   }
 
   return parts.length > 0 ? { AND: parts } : {};
@@ -90,4 +94,10 @@ function validityCondition(status: ValidityStatus, today: Date): Prisma.PersonaW
     case 'expired':
       return { validUntil: { lt: today } };
   }
+}
+
+/** Фото и приговор терминала: `none` — строки фото нет вовсе, иначе — её `terminal_verdict`. */
+function photoCondition(status: PhotoFilterStatus): Prisma.PersonaWhereInput {
+  if (status === 'none') return { photo: { is: null } };
+  return { photo: { is: { terminalVerdict: status } } };
 }

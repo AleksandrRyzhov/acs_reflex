@@ -502,6 +502,15 @@ export const EVENT_CATALOG = {
     requiredPermission: 'personas.view',
     template: '{fio}: изменена фотография',
   },
+  // Системное: пишет синхронизация, когда терминал отказал фото — один раз на
+  // файл (повторный отказ того же фото другим терминалом не пишется). {reason} —
+  // UI_MESSAGES.photoCheck.reasons.
+  'persona.photoRejected': {
+    group: 'personas',
+    title: 'Фото не подошло для терминала',
+    requiredPermission: 'personas.view',
+    template: '{fio}: устройство «{name}» не приняло фото — {reason}',
+  },
 
   // --- Система ---
   'system.activated': {

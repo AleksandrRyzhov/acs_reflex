@@ -98,7 +98,7 @@ function PersonasPage() {
   const filter = useMemo(
     () => parsePersonaFilter(search),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [search.dep, search.depSub, search.pos, search.grp, search.val],
+    [search.dep, search.depSub, search.pos, search.grp, search.val, search.photo],
   );
   const activeDimensions = countActiveDimensions(filter);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -113,6 +113,7 @@ function PersonasPage() {
         pos: params.pos,
         grp: params.grp,
         val: params.val,
+        photo: params.photo,
         page: undefined,
       }),
     });
@@ -386,6 +387,7 @@ function parsePersonaFilter(search: PersonaSearch): PersonaFilter {
     pos: search.pos,
     grp: search.grp,
     val: search.val,
+    photo: search.photo,
   });
   return parsed.success ? parsed.data : {};
 }

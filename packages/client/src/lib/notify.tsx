@@ -4,12 +4,16 @@ import { UI_MESSAGES, formatErrorMessage } from '@reflex/shared';
 import type { ReactNode } from 'react';
 import { ApiError } from '../api/client';
 
-/** Сущность, на страницу которой ведёт ссылка в нотификации. */
-export type EntityLink = { kind: 'persona'; id: string } | { kind: 'device'; id: string };
+/**
+ * Куда ведёт ссылка в нотификации: страница сущности или список сотрудников,
+ * чьё фото терминал не принял (фильтр «Фото: не подходит»).
+ */
+export type EntityLink = { kind: 'persona'; id: string } | { kind: 'device'; id: string } | { kind: 'rejectedPhotos' };
 
 const LINK_LABELS: Record<EntityLink['kind'], string> = {
   persona: UI_MESSAGES.notify.openPersona,
   device: UI_MESSAGES.doorAlarm.openDevice,
+  rejectedPhotos: UI_MESSAGES.photoCheck.openRejectedList,
 };
 
 let entityNavigator: ((link: EntityLink) => void) | null = null;
@@ -66,6 +70,24 @@ export const notify = {
    * как он её увидит. `id` — ключ события: повторный показ той же тревоги
    * заменит нотификацию, а не добавит вторую.
    */
+  /**
+   * Нужно действие оператора, но не тревога (терминал не принял фото).
+   * Не закрывается сама — по той же причине, что тревога: оператор мог
+   * отойти. Нотификация с тем же `id` заменяется, а не добавляется вторая:
+   * сводная растёт вместо того, чтобы множиться (`show` Mantine не добавляет
+   * уже показанный `id`, `update` не трогает закрытый — вместе это «показать
+   * или обновить»).
+   */
+  attention({ id, title, message, link }: { id: string; title: string; message: string; link: EntityLink | null }): void {
+    const options = { id, title, message: link ? withLink(message, link, id) : message, color: 'red', autoClose: false } as const;
+    notifications.update(options);
+    notifications.show(options);
+  },
+
+  hide(id: string): void {
+    notifications.hide(id);
+  },
+
   alarm({ id, title, message, link }: { id: string; title: string; message: string; link: EntityLink | null }): void {
     const notificationId = `alarm-${id}`;
     notifications.show({

@@ -95,14 +95,12 @@ export class PersonaPhotosService {
         return { result: { previous: null, saved: previous } };
       }
 
-      const saved = await this.photos.upsert(tx, personaId, {
-        sha256,
-        mimeType: image.mime,
-        sizeBytes: bytes.length,
-        width: image.width,
-        height: image.height,
-        hasPreview,
-      });
+      const saved = await this.photos.upsert(
+        tx,
+        personaId,
+        { sha256, mimeType: image.mime, sizeBytes: bytes.length, width: image.width, height: image.height, hasPreview },
+        previous?.sha256 !== sha256,
+      );
 
       // Смена одного hasPreview — не смена фото: ни события, ни истории.
       if (previous?.sha256 !== sha256) {

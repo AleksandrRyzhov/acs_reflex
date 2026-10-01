@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AppException } from '@reflex/shared';
+import { AppException, UI_MESSAGES, faceRejectReasonOf } from '@reflex/shared';
 import { toDeviceException, type DeviceLabel } from '../connection/device-errors';
 import { TerminalFaceUnavailable } from '../faces/terminal-faces';
 import { IsapiError } from '../isapi/isapi-errors';
@@ -132,4 +132,30 @@ export function personFailureException(error: unknown, device: DeviceLabel): App
   }
   // The builders refused before anything was sent — the device never saw it.
   return new AppException('device.rejected', { name: device.name, deviceId: device.id, reason: 'invalidPayload' });
+}
+
+/**
+ * The terminal took the photo and refused it (`FDSetUp`, class a): no face
+ * found, poor quality, a picture it cannot read. Not the device, not the
+ * moment — this photo; the person's other parts are on the terminal. The
+ * photo gets the mark «не подходит» (`PhotoVerdicts`), the pair keeps this
+ * error. `null` — any other failure: a conflict (the same face on another
+ * person), a transient one, ours.
+ */
+export function faceRefusalCode(error: unknown): { readonly code: string | null } | null {
+  if (!(error instanceof IsapiError) || error.kind !== 'status' || error.errorClass !== 'data') return null;
+  return { code: error.subStatusCode ?? null };
+}
+
+/**
+ * The error kept at the pair for a refused photo — with the reason in words
+ * (`UI_MESSAGES.photoCheck.reasons`) and the terminal's code for support.
+ */
+export function faceRejectedException(code: string | null, device: DeviceLabel): AppException {
+  return new AppException('device.faceRejected', {
+    name: device.name,
+    deviceId: device.id,
+    reason: UI_MESSAGES.photoCheck.reasons[faceRejectReasonOf(code)],
+    code: code ?? '—',
+  });
 }

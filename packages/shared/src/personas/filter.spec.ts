@@ -43,12 +43,19 @@ describe('encodePersonaFilter / personaFilterQuerySchema', () => {
       expect(roundTrip(filter)).toEqual(filter);
     });
 
+    it('фото и приговор терминала', () => {
+      const filter: PersonaFilter = { photo: ['rejected', 'none'] };
+      expect(roundTrip(filter)).toEqual(filter);
+      expect(encodePersonaFilter(filter)).toEqual({ photo: 'rejected,none' });
+    });
+
     it('все измерения сразу', () => {
       const filter: PersonaFilter = {
         departments: { mode: 'exclude', ids: [ID_A], withDescendants: true },
         positions: { mode: 'exclude', ids: [ID_B, NO_POSITION] },
         accessGroups: { mode: 'include', ids: [ID_A, ID_B] },
         validity: ['active'],
+        photo: ['accepted'],
       };
       expect(roundTrip(filter)).toEqual(filter);
     });

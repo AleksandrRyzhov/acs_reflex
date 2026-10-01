@@ -304,6 +304,7 @@ model Device {
   personas         DevicePersona[]
   accessGroupItems AccessGroupItem[]
   events           Event[]
+  rejectedPhotos   PersonaPhoto[]
 
   @@map("devices")
 }
@@ -688,6 +689,24 @@ model PersonaPhoto {
   /// Есть ли файл превью. Нет `vips` или он не справился — false, отдаётся оригинал.
   hasPreview Boolean  @map("has_preview")
   uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  /// Приговор терминала фото (сверх шага 119): `unchecked` — ни один терминал
+  /// его ещё не получал, `accepted` — терминал записал лицо, `rejected` —
+  /// терминал отказал (не нашёл лицо и т.п.). Строкой с CHECK, как mime_type.
+  /// Сбрасывается в `unchecked` при загрузке другого файла; `rejected` не
+  /// меняется на `accepted` — фото, которое один терминал не принял, для
+  /// прохода по лицу не годится.
+  terminalVerdict      String    @default("unchecked") @map("terminal_verdict")
+  /// Когда терминал вынес приговор; NULL — пока `unchecked`.
+  terminalCheckedAt    DateTime? @map("terminal_checked_at")
+  /// Почему отказал — категория из FACE_REJECT_REASONS (shared), CHECK в миграции.
+  rejectReason         String?   @map("reject_reason")
+  /// Код терминала как есть (subStatusCode) — для разбора с поставщиком.
+  rejectCode           String?   @map("reject_code")
+  /// Какой терминал отказал: FK для ссылки + снимок имени, как у событий.
+  rejectedByDeviceId   String?   @map("rejected_by_device_id") @db.Uuid
+  rejectedByDevice     Device?   @relation(fields: [rejectedByDeviceId], references: [id], onDelete: SetNull)
+  rejectedByDeviceName String?   @map("rejected_by_device_name")
 
   /// Поиск ссылок на файл перед его удалением.
   @@index([sha256])
