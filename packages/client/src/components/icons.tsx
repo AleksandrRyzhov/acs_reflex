@@ -241,3 +241,66 @@ export function BrandMark({ size = 32 }: { size?: number }) {
     </svg>
   );
 }
+
+export const IconFolder = createIcon(
+  <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />,
+);
+
+export const IconChevronRight = createIcon(<path d="M9 6l6 6l-6 6" />);
+
+export const IconGripVertical = createIcon(
+  <>
+    <path d="M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </>,
+);
+
+export const IconArrowBackUp = createIcon(
+  <>
+    <path d="M9 14l-4 -4l4 -4" />
+    <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
+  </>,
+);
+
+export const IconArrowsMove = createIcon(
+  <>
+    <path d="M18 9l3 3l-3 3" />
+    <path d="M15 12h6" />
+    <path d="M6 9l-3 3l3 3" />
+    <path d="M3 12h6" />
+    <path d="M9 18l3 3l3 -3" />
+    <path d="M12 15v6" />
+    <path d="M15 6l-3 -3l-3 3" />
+    <path d="M12 3v6" />
+  </>,
+);
+
+export const IconCheck = createIcon(<path d="M5 12l5 5l10 -10" />);
+
+export const IconPlus = createIcon(
+  <>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </>,
+);
+
+export const IconPencil = createIcon(
+  <>
+    <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+    <path d="M13.5 6.5l4 4" />
+  </>,
+);
+
+export const IconTrash = createIcon(
+  <>
+    <path d="M4 7h16" />
+    <path d="M10 11v6" />
+    <path d="M14 11v6" />
+    <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+    <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
+  </>,
+);
