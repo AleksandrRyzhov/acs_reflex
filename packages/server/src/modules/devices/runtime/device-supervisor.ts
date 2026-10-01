@@ -9,6 +9,7 @@ import { DevicesRepository } from '../devices.repository';
 import { DeviceEventStreams } from '../events/device-event-streams';
 import { DeviceEvents } from '../events/device-events';
 import { DevicePassagePhotos } from '../events/device-passage-photos';
+import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 import { SyncTrigger } from '../sync/sync-trigger';
 import { DeviceLanes } from './device-lanes';
 import { DEVICE_SHUTDOWN_DEADLINE_MS, DEVICE_SUPERVISOR_TICK_MS } from './device-runtime.constants';
@@ -27,7 +28,8 @@ export type SupervisorTick =
  * 100 — event ingestion of the online adopted devices (DeviceEvents); step
  * 101 — their event streams (DeviceEventStreams); step 102 — passage photos
  * (DevicePassagePhotos); step 109 — when to sync them (SyncTrigger: the
- * connection and safety rounds; its signals come from `audit.committed`).
+ * connection and safety rounds; its signals come from `audit.committed`);
+ * step 121 — door and terminal parameters (DeviceTerminalSettings).
  * The rounds themselves come with the steps that own them.
  *
  * The timer runs only with DEVICE_WORKERS_ENABLED (off in tests — CLAUDE.md,
@@ -62,6 +64,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly events: DeviceEvents,
     private readonly streams: DeviceEventStreams,
     private readonly photos: DevicePassagePhotos,
+    private readonly terminalSettings: DeviceTerminalSettings,
     private readonly sync: SyncTrigger,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
     @Inject(DEVICE_SHUTDOWN_DEADLINE_MS) private readonly shutdownDeadlineMs: number,
@@ -88,6 +91,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     const streamsDrained = this.streams.shutdown(this.shutdownDeadlineMs);
     // The terminal's picture setting ends with the lanes' abort; a sweep finishes its folder.
     const photosDrained = this.photos.shutdown(this.shutdownDeadlineMs);
+    // Door and terminal settings end with the lanes' abort too.
+    const settingsDrained = this.terminalSettings.shutdown(this.shutdownDeadlineMs);
     // A round in flight ends with the lanes' abort; rounds due later are dropped.
     const syncDrained = this.sync.shutdown(this.shutdownDeadlineMs);
     const drained = await Promise.all([
@@ -98,6 +103,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
       eventsDrained,
       streamsDrained,
       photosDrained,
+      settingsDrained,
     ]);
     if (drained.includes(false)) {
       this.logger.warn(`Device work did not stop within ${this.shutdownDeadlineMs} ms; shutting down anyway`);
@@ -126,6 +132,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // Before the streams: a picture in a stream is kept by the switch noted
     // here; the terminal's picture upload follows the switch (step 102).
     this.photos.maintain(devices);
+    // Door and terminal parameters of the online adopted devices (step 121).
+    this.terminalSettings.maintain(devices);
     // After the events: a signal finds the device's ingestion entry (step 101).
     this.streams.maintain(devices);
     // After the connections: a device that came online is synced in full (step 109).

@@ -7,10 +7,36 @@
  * Every field is `null` when the terminal did not report it; the code that
  * needs the value decides whether to be careful or to refuse.
  */
-import type { DeviceRecordCounts } from '@reflex/shared';
+import {
+  DEVICE_LANGUAGES,
+  DEVICE_VERIFY_MODES,
+  type DeviceLanguage,
+  type DeviceRecordCounts,
+  type DeviceVerifyMode,
+  type DoorContactType,
+} from '@reflex/shared';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import type { XmlElement } from '../isapi/xml';
+
+/**
+ * Version of what `readDeviceCapabilities` reads. A stored row of a lower
+ * version is read again on connect though the firmware is the same: step 121
+ * added the settings' options (version 1), rows before it have 0.
+ */
+export const CAPABILITIES_READ_VERSION = 1;
+
+/** A value of an enumerated setting the terminal offers — a row of `device_capability_options`. */
+export type CapabilityOption =
+  | { setting: 'verifyMode'; value: DeviceVerifyMode }
+  | { setting: 'language'; value: DeviceLanguage }
+  | { setting: 'doorSensor' | 'exitButton'; value: DoorContactType };
+
+/** `Door/param` contact types → ours (`alwaysClose` — normally closed, NC). */
+export const DOOR_CONTACT_FROM_ISAPI: Readonly<Record<string, DoorContactType>> = {
+  alwaysClose: 'normallyClosed',
+  alwaysOpen: 'normallyOpen',
+};
 
 /** Columns of `device_capabilities` besides the key and `read_at`. */
 export type DeviceCapabilitiesRow = {
@@ -41,6 +67,9 @@ export type DeviceCapabilitiesRow = {
   doorOpenDurationMax: number | null;
   doorAlarmTimeoutMin: number | null;
   doorAlarmTimeoutMax: number | null;
+  supportsShowName: boolean | null;
+  /** `device_capability_options` — stored with the row, replaced with it. */
+  options: CapabilityOption[];
 };
 
 /** The answers the row is built from; `null` — the terminal does not have the resource. */
@@ -69,6 +98,12 @@ export type CapabilityResources = {
   time: XmlElement | null;
   /** `/ISAPI/AccessControl/Door/param/1/capabilities` (XML). */
   door: XmlElement | null;
+  /** `/ISAPI/AccessControl/AcsCfg/capabilities` (JSON). */
+  acsCfg: unknown;
+  /** `/ISAPI/AccessControl/CardReaderCfg/capabilities` (JSON). */
+  cardReader: unknown;
+  /** `/ISAPI/System/DeviceLanguage/capabilities` (XML). */
+  language: XmlElement | null;
 };
 
 /**
@@ -141,7 +176,41 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     doorOpenDurationMax: openDuration.max,
     doorAlarmTimeoutMin: alarmTimeout.min,
     doorAlarmTimeoutMax: alarmTimeout.max,
+    supportsShowName: sources.acsCfg === null ? null : at(sources.acsCfg, 'AcsCfg', 'showName') !== undefined,
+    options: settingOptions(sources),
   };
+}
+
+/**
+ * The enumerated settings' values the terminal offers (step 121), only those
+ * of the shared lists: the terminal lists ~80 verify modes, most for
+ * fingerprints and irises it does not have.
+ */
+function settingOptions(sources: CapabilityResources): CapabilityOption[] {
+  const options: CapabilityOption[] = [];
+  // JSON capabilities give the list as `{"@opt": "a,b"}`, as a bare "a,b" string, or as an array.
+  const verifyModes = jsonOptions(at(sources.cardReader, 'CardReaderCfg', 'defaultVerifyMode'));
+  for (const mode of DEVICE_VERIFY_MODES) if (verifyModes.includes(mode)) options.push({ setting: 'verifyMode', value: mode });
+
+  const languages = optionList(sources.language?.child('language')?.attribute('opt')) ?? [];
+  for (const language of DEVICE_LANGUAGES) if (languages.includes(language)) options.push({ setting: 'language', value: language });
+
+  for (const [setting, field] of [
+    ['doorSensor', 'magneticType'],
+    ['exitButton', 'openButtonType'],
+  ] as const) {
+    const values = optionList(sources.door?.child(field)?.attribute('opt')) ?? [];
+    const ours = new Set(values.flatMap((value) => DOOR_CONTACT_FROM_ISAPI[value] ?? []));
+    for (const value of ours) options.push({ setting, value });
+  }
+  return options;
+}
+
+function jsonOptions(value: unknown): string[] {
+  const list = typeof value === 'object' && value !== null && !Array.isArray(value) ? at(value, '@opt') : value;
+  if (typeof list === 'string') return list.split(',').map((option) => option.trim());
+  if (Array.isArray(list)) return list.filter((option): option is string => typeof option === 'string');
+  return [];
 }
 
 /**
@@ -249,7 +318,7 @@ function getter(client: IsapiClient, signal: AbortSignal | undefined): Get {
 }
 
 /**
- * Twelve GETs, one at a time, as one lane task. `?format=json` on the JSON
+ * Fifteen GETs, one at a time, as one lane task. `?format=json` on the JSON
  * resources always (ADR-0011, п. 2).
  */
 export async function readDeviceCapabilities(
@@ -273,6 +342,9 @@ export async function readDeviceCapabilities(
   const deployInfo = await xml('/ISAPI/AccessControl/DeployInfo/capabilities');
   const time = await xml('/ISAPI/System/time/capabilities');
   const door = await xml('/ISAPI/AccessControl/Door/param/1/capabilities');
+  const acsCfg = await json('/ISAPI/AccessControl/AcsCfg/capabilities?format=json');
+  const cardReader = await json('/ISAPI/AccessControl/CardReaderCfg/capabilities?format=json');
+  const language = await xml('/ISAPI/System/DeviceLanguage/capabilities');
 
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
@@ -287,6 +359,9 @@ export async function readDeviceCapabilities(
     deployInfo,
     time,
     door,
+    acsCfg,
+    cardReader,
+    language,
   });
 }
 

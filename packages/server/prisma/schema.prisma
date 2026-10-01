@@ -299,6 +299,8 @@ model Device {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   capabilities     DeviceCapabilities?
+  settings         DeviceSettings?
+  doorSettings     DeviceDoorSettings[]
   eventCursor      DeviceEventCursor?
   templates        DeviceTemplate[]
   personas         DevicePersona[]
@@ -373,7 +375,77 @@ model DeviceCapabilities {
   doorAlarmTimeoutMin Int? @map("door_alarm_timeout_min")
   doorAlarmTimeoutMax Int? @map("door_alarm_timeout_max")
 
+  /// `AcsCfg.showName` есть у терминала — показ ФИО управляем (шаг 121).
+  supportsShowName Boolean? @map("supports_show_name")
+
+  /// Версия набора того, что читается (CAPABILITIES_READ_VERSION): меньше текущей —
+  /// перечитать при подключении, хотя прошивка та же. Строки, прочитанные до
+  /// шага 121, получили 0 и перечитываются вместе с вариантами настроек.
+  readVersion Int @default(0) @map("read_version")
+
+  /// Варианты перечислимых настроек, объявленные терминалом (шаг 121).
+  options DeviceCapabilityOption[]
+
   @@map("device_capabilities")
+}
+
+/// Значение перечислимой настройки, которое терминал объявил в capabilities
+/// (шаг 121): режим идентификации, язык, тип контакта датчика двери и кнопки
+/// выхода. Строкой на значение, а не массивом (запрет №1). Хранятся только
+/// значения из списков shared (DEVICE_VERIFY_MODES и др.) — у терминала их до 80.
+/// Заменяются целиком вместе со строкой capabilities.
+model DeviceCapabilityOption {
+  deviceId     String             @map("device_id") @db.Uuid
+  capabilities DeviceCapabilities @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  /// `verifyMode` / `language` / `doorSensor` / `exitButton` — CHECK в миграции.
+  setting      String
+  value        String
+
+  @@id([deviceId, setting, value])
+  @@map("device_capability_options")
+}
+
+/// Параметры терминала (шаг 121, stage2-devices.md, «Настройки»), 1:1.
+/// NULL в колонке — «не управляем, оставить как на устройстве». Хэша
+/// применённого нет: сверка идёт чтением с устройства. Нет строки — не
+/// управляем ничем. Значения — CHECK по спискам shared.
+model DeviceSettings {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  /// `AcsCfg.showName`.
+  showName   Boolean? @map("show_name")
+  /// `CardReaderCfg/1.defaultVerifyMode` (DEVICE_VERIFY_MODES).
+  verifyMode String?  @map("verify_mode")
+  /// `System/DeviceLanguage` (DEVICE_LANGUAGES).
+  language   String?
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("device_settings")
+}
+
+/// Параметры двери (шаг 121): `Door/param/<door_no>`. Номер двери — задел на
+/// контроллеры на несколько дверей; у F-KD-3323PMC дверь одна.
+/// NULL — не управляем, как в device_settings.
+model DeviceDoorSettings {
+  deviceId String @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  doorNo   Int    @map("door_no")
+
+  /// Время открытия замка, с (`openDuration`).
+  openDuration Int?    @map("open_duration")
+  /// Тревога «дверь не закрыта», с (`magneticAlarmTimeout`).
+  alarmTimeout Int?    @map("alarm_timeout")
+  /// Датчик двери (`magneticType`): `normallyClosed` / `normallyOpen`.
+  doorSensor   String? @map("door_sensor")
+  /// Кнопка выхода (`openButtonType`): `normallyClosed` / `normallyOpen`.
+  exitButton   String? @map("exit_button")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@id([deviceId, doorNo])
+  @@map("device_door_settings")
 }
 
 /// Курсор приёма событий устройства (1:1, stage2-devices.md, «События устройств»).

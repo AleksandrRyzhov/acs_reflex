@@ -218,6 +218,17 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Устройство «{name}» не поддерживает эту операцию',
   },
+  // Шаг 121: значение настройки, которого терминал не объявил в capabilities
+  // (или терминал ещё не подключался — что он умеет, неизвестно). Поле — в fieldErrors.
+  'device.settingNotSupported': {
+    status: ErrorStatus.unprocessable,
+    template: 'Устройство «{name}» не поддерживает это значение настройки',
+  },
+  // Шаг 121: число вне пределов, которые терминал объявил в capabilities.
+  'device.settingOutOfRange': {
+    status: ErrorStatus.unprocessable,
+    template: 'Допустимо от {min} до {max}',
+  },
   'device.rejected': {
     status: ErrorStatus.unprocessable,
     // {reason} — код устройства (subStatusCode, например badJsonContent): для разбора с терминалом.

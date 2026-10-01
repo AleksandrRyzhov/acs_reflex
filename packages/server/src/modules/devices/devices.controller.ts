@@ -7,6 +7,7 @@ import {
   removeDeviceQuerySchema,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
+  saveDeviceSettingsSchema,
   setDeviceEnabledSchema,
   setPassagePhotosSchema,
   type AdoptDeviceDto,
@@ -20,6 +21,8 @@ import {
   type RemoveDeviceQuery,
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
+  type SaveDeviceSettingsDto,
+  type DeviceSettingsView,
   type ServerClockStatus,
   type SetDeviceEnabledDto,
   type SetPassagePhotosDto,
@@ -36,6 +39,7 @@ import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeviceControlService } from './settings/device-control.service';
+import { DeviceSettingsService } from './settings/device-settings.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncService } from './sync/device-sync.service';
 
@@ -50,6 +54,7 @@ export class DevicesController {
     private readonly deepReconciliation: DeepReconcileService,
     private readonly sync: DeviceSyncService,
     private readonly control: DeviceControlService,
+    private readonly settings: DeviceSettingsService,
   ) {}
 
   @Get()
@@ -189,6 +194,30 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
     return this.devices.setPassagePhotos(id, dto, request.user);
+  }
+
+  /**
+   * Door and terminal parameters (step 121): the chosen values, what the
+   * terminal offers for them (capabilities of its last connect) and how the
+   * last bringing of the terminal went. Nothing is sent to the terminal.
+   */
+  @Get(':id/settings')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('devices.view')
+  getSettings(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSettingsView> {
+    return this.settings.get(id);
+  }
+
+  /** Whole settings, `null` — not managed (step 121). The terminal follows on the next tick. */
+  @Put(':id/settings')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  saveSettings(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(saveDeviceSettingsSchema)) dto: SaveDeviceSettingsDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceSettingsView> {
+    return this.settings.save(id, dto, request.user);
   }
 
   /** The quarantined device is now another terminal — confirmed by the operator (step 96). */

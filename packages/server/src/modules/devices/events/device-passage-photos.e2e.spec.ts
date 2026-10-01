@@ -145,8 +145,10 @@ describe('Кадры проходов (e2e)', () => {
   }
 
   const rows = (deviceId: string) => e2e.prisma.accessEvent.findMany({ where: { deviceId }, orderBy: { serialNo: 'asc' } });
-  const acsCfgWrites = () => fake.journal.filter((r) => r.method === 'PUT' && r.path.startsWith(ACS_CFG) && r.auth === 'ok');
-  const acsCfgReads = () => fake.journal.filter((r) => r.method === 'GET' && r.path.startsWith(ACS_CFG) && r.auth === 'ok');
+  // The object itself, not `AcsCfg/capabilities` read on connect (step 121).
+  const isAcsCfg = (path: string) => path.split('?')[0] === ACS_CFG;
+  const acsCfgWrites = () => fake.journal.filter((r) => r.method === 'PUT' && isAcsCfg(r.path) && r.auth === 'ok');
+  const acsCfgReads = () => fake.journal.filter((r) => r.method === 'GET' && isAcsCfg(r.path) && r.auth === 'ok');
 
   /** Rows of the device once there are `count`, with their photo files (or `null`). */
   async function rowsWithPhotos(deviceId: string, count: number) {

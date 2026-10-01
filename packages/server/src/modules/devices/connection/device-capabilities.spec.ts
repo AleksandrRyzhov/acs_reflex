@@ -28,6 +28,9 @@ function recon(): CapabilityResources {
     deployInfo: xml('acs/deployInfo-capabilities.xml'),
     time: xml('system/time-capabilities.xml'),
     door: xml('door/param-1-capabilities.xml'),
+    acsCfg: json('acs/acsCfg-capabilities.json'),
+    cardReader: json('door/cardReaderCfg-capabilities.json'),
+    language: xml('system/deviceLanguage-capabilities.xml'),
   };
 }
 
@@ -44,6 +47,9 @@ const NOTHING: CapabilityResources = {
   deployInfo: null,
   time: null,
   door: null,
+  acsCfg: null,
+  cardReader: null,
+  language: null,
 };
 
 describe('parseDeviceCapabilities', () => {
@@ -77,16 +83,46 @@ describe('parseDeviceCapabilities', () => {
       doorOpenDurationMax: 255,
       doorAlarmTimeoutMin: 0,
       doorAlarmTimeoutMax: 255,
+      supportsShowName: true,
+      // Of the ~80 verify modes the terminal lists, only the shared ones (step 121).
+      options: [
+        ...(['face', 'card', 'Pw', 'cardOrFace', 'cardOrPw', 'faceOrPw', 'cardOrfaceOrPw', 'faceAndCard', 'faceAndPw', 'cardAndPw', 'faceAndCardAndPw'] as const).map(
+          (value) => ({ setting: 'verifyMode' as const, value }),
+        ),
+        ...(['Russian', 'English', 'Kazak', 'Uzbek'] as const).map((value) => ({ setting: 'language' as const, value })),
+        { setting: 'doorSensor', value: 'normallyClosed' },
+        { setting: 'doorSensor', value: 'normallyOpen' },
+        { setting: 'exitButton', value: 'normallyClosed' },
+        { setting: 'exitButton', value: 'normallyOpen' },
+      ],
     });
   });
 
   it('терминал без ресурсов — NULL, а не выдуманные значения', () => {
     const row = parseDeviceCapabilities('', NOTHING);
-    const { firmwareVersion, supportsSubscribeEvent, ...rest } = row;
+    const { firmwareVersion, supportsSubscribeEvent, options, ...rest } = row;
     expect(firmwareVersion).toBe('');
     // No subscribeEventCap answer is itself an answer: the stream falls back to polling.
     expect(supportsSubscribeEvent).toBe(false);
+    expect(options).toEqual([]);
     expect(Object.values(rest).every((value) => value === null)).toBe(true);
+  });
+
+  it('варианты настроек: только из списков shared, тип контакта — в наших именах', () => {
+    const cardReader = { CardReaderCfg: { defaultVerifyMode: { '@opt': 'fpAndPw,cardOrFace,iris' } } };
+    const door = parseXml('<DoorParam><magneticType opt="alwaysOpen"/><openButtonType opt="alwaysClose,other"/></DoorParam>');
+    const language = parseXml('<DeviceLanguage><language opt="Russian,Klingon"/></DeviceLanguage>');
+    expect(parseDeviceCapabilities('', { ...NOTHING, cardReader, door, language }).options).toEqual([
+      { setting: 'verifyMode', value: 'cardOrFace' },
+      { setting: 'language', value: 'Russian' },
+      { setting: 'doorSensor', value: 'normallyOpen' },
+      { setting: 'exitButton', value: 'normallyClosed' },
+    ]);
+  });
+
+  it('показ ФИО: есть showName в AcsCfg — управляем, нет — нет', () => {
+    expect(parseDeviceCapabilities('', { ...NOTHING, acsCfg: { AcsCfg: { showName: 'true,false' } } }).supportsShowName).toBe(true);
+    expect(parseDeviceCapabilities('', { ...NOTHING, acsCfg: { AcsCfg: { voicePrompt: 'true,false' } } }).supportsShowName).toBe(false);
   });
 
   it('поиск по номеру — только когда есть и beginSerialNo, и endSerialNo (ADR-0011, п. 7)', () => {

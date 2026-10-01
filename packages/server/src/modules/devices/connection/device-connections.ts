@@ -28,7 +28,12 @@ import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
-import { missingMandatoryFeatures, readDeviceCapabilities, readRecordCounts } from './device-capabilities';
+import {
+  CAPABILITIES_READ_VERSION,
+  missingMandatoryFeatures,
+  readDeviceCapabilities,
+  readRecordCounts,
+} from './device-capabilities';
 import { addressOf, connectionGap, connectionKey, DeviceClients, DEFAULT_DEVICE_PORT } from './device-clients';
 import { backoffDelayMs, DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
 import { toDeviceException } from './device-errors';
@@ -353,10 +358,15 @@ export class DeviceConnections {
 
       const firmware = identity.firmwareVersion ?? '';
       let capabilities = device.capabilities;
-      if (capabilities === null || capabilities.firmwareVersion !== firmware) {
+      if (
+        capabilities === null ||
+        capabilities.firmwareVersion !== firmware ||
+        capabilities.readVersion < CAPABILITIES_READ_VERSION
+      ) {
         const row = await lane.run('settings', ({ signal }) => readDeviceCapabilities(client, firmware, signal));
+        // No audit inside: a plain transaction, so the row never stands without its options.
         capabilities = await this.semaphores.database.use(() =>
-          this.repository.saveCapabilities(this.prisma, device.id, row),
+          this.prisma.$transaction((tx) => this.repository.saveCapabilities(tx, device.id, row)),
         );
       }
       const missing = missingMandatoryFeatures(capabilities);

@@ -68,6 +68,13 @@ import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceDeepReconciler } from './sync/deep-reconcile';
 import { DeviceControlService } from './settings/device-control.service';
+import { DeviceSettingsRepository } from './settings/device-settings.repository';
+import { DeviceSettingsService } from './settings/device-settings.service';
+import {
+  DEFAULT_DEVICE_SETTINGS_TIMING,
+  DEVICE_SETTINGS_TIMING,
+  DeviceTerminalSettings,
+} from './settings/device-terminal-settings';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 import { DeviceSyncService } from './sync/device-sync.service';
@@ -155,6 +162,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // здесь, а не в PersonasModule: тот не может импортировать DevicesModule (цикл, см. выше).
 // Управление (шаг 120): DeviceControlService — дверь (приоритет door, резервный слот очереди)
 // и перезагрузка терминала.
+// Параметры (шаг 121): DeviceSettingsService — выбор оператора в БД, DeviceSettingsRepository —
+// device_settings, device_door_settings и варианты из capabilities; DeviceTerminalSettings —
+// приведение терминала к ним (его зовёт тик); DEVICE_SETTINGS_TIMING — раз в час и повтор.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
@@ -194,6 +204,10 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeepReconcileService,
     DeviceSyncService,
     DeviceControlService,
+    DeviceSettingsRepository,
+    DeviceSettingsService,
+    DeviceTerminalSettings,
+    { provide: DEVICE_SETTINGS_TIMING, useValue: DEFAULT_DEVICE_SETTINGS_TIMING },
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },

@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
-import type { Device, DeviceCapabilities } from '../../../generated/prisma/client';
+import type { Device, DeviceCapabilities, DeviceDoorSettings, DeviceSettings } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
-import type { DeviceCapabilitiesRow } from './connection/device-capabilities';
+import { CAPABILITIES_READ_VERSION, type DeviceCapabilitiesRow } from './connection/device-capabilities';
 import type { EncryptedDeviceSecret } from './credentials/device-secret-cipher';
 
 /** A device as the connection runtime sees it (step 94). */
 export type RuntimeDevice = Device & { capabilities: DeviceCapabilities | null };
+
+/** A device of the supervisor's tick: with its door and terminal settings (step 121). */
+export type SupervisedDevice = RuntimeDevice & { settings: DeviceSettings | null; doorSettings: DeviceDoorSettings[] };
 
 /** Устройство со счётчиком групп доступа, в которых оно используется. */
 export interface DeviceWithAccessGroupCount extends Device {
@@ -107,12 +110,14 @@ export class DevicesRepository {
    * Devices the runtime keeps a connection to: enabled and configured
    * (address and password set). Read every supervisor tick — one query for
    * all devices (1–40 rows), with what the connection state machine needs:
-   * parameters, identity, stored flags and the firmware of the capabilities.
+   * parameters, identity, stored flags and the firmware of the capabilities;
+   * the settings, so that a saved change reaches the terminal on the next
+   * tick without a call from the service (step 121; CLAUDE.md, «Устройства», п. 3).
    */
-  async findRuntimeDevices(db: PrismaLike): Promise<RuntimeDevice[]> {
+  async findRuntimeDevices(db: PrismaLike): Promise<SupervisedDevice[]> {
     return db.device.findMany({
       where: { enabled: true, host: { not: null }, passwordCipher: { not: null } },
-      include: { capabilities: true },
+      include: { capabilities: true, settings: true, doorSettings: true },
     });
   }
 
@@ -139,10 +144,26 @@ export class DevicesRepository {
     await db.device.update({ where: { id }, data: identity });
   }
 
-  /** Whole row: a new firmware may drop what the old one reported. */
+  /**
+   * Whole row with its options: a new firmware may drop what the old one
+   * reported. Three statements — the caller gives a transaction, or a
+   * connect could leave the row without its options.
+   */
   async saveCapabilities(db: PrismaLike, id: string, row: DeviceCapabilitiesRow): Promise<DeviceCapabilities> {
-    const data = { ...row, readAt: new Date(), validMinDate: toDbDate(row.validMinDate), validMaxDate: toDbDate(row.validMaxDate) };
-    return db.deviceCapabilities.upsert({ where: { deviceId: id }, create: { deviceId: id, ...data }, update: data });
+    const { options, ...columns } = row;
+    const data = {
+      ...columns,
+      readAt: new Date(),
+      readVersion: CAPABILITIES_READ_VERSION,
+      validMinDate: toDbDate(row.validMinDate),
+      validMaxDate: toDbDate(row.validMaxDate),
+    };
+    const saved = await db.deviceCapabilities.upsert({ where: { deviceId: id }, create: { deviceId: id, ...data }, update: data });
+    await db.deviceCapabilityOption.deleteMany({ where: { deviceId: id } });
+    if (options.length > 0) {
+      await db.deviceCapabilityOption.createMany({ data: options.map((option) => ({ deviceId: id, ...option })) });
+    }
+    return saved;
   }
 
   // The marks below are conditional updates: `true` — this call changed the

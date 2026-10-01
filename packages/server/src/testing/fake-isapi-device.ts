@@ -17,7 +17,9 @@
  * (`AcsEvent` search, step 100) with its stream (step 101) and `AcsCfg` with
  * the pictures it sends after events (step 102), people, week plans and templates
  * (`accessRights`, step 110 — fake-isapi-access-rights.ts), their cards (step 113)
- * and faces (step 114). Other steps register their own routes with `route()`.
+ * and faces (step 114), the door and terminal parameters — `Door/param/1`,
+ * `CardReaderCfg/1`, `DeviceLanguage` (step 121). Other steps register their
+ * own routes with `route()`.
  *
  * Rule 9 of CLAUDE.md, «Устройства»: a test starts its own device and stops it
  * in `afterAll` — `stop()` also cuts open streams, an unclosed streaming
@@ -385,6 +387,15 @@ export class FakeIsapiDevice {
   private streamsSilent = false;
   private doorModeState: FakeDoorMode = 'normal';
   private reboots = 0;
+  /**
+   * Door and terminal parameters (step 121), from the samples: `Door/param/1`
+   * (its super password redacted to empty by `sample`), `CardReaderCfg/1`,
+   * `DeviceLanguage`. A PUT changes only the fields it carries — the
+   * terminal's behaviour (recon В14); the server sends the whole object anyway.
+   */
+  private doorParamXml = parseXml(sample('door/param-1.xml'));
+  private cardReaderCfg = (JSON.parse(sample('door/cardReaderCfg-1.json')) as { CardReaderCfg: Record<string, unknown> }).CardReaderCfg;
+  private deviceLanguage = parseXml(sample('system/deviceLanguage.xml')).childText('language') ?? 'Russian';
   /** `AcsCfg` from the sample: every picture field off, as the terminal came (recon `acs/acsCfg.json`). */
   private acsCfg = (JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> }).AcsCfg;
 
@@ -425,6 +436,14 @@ export class FakeIsapiDevice {
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
     this.route('PUT', '/ISAPI/AccessControl/RemoteControl/door/1', (request) => this.controlDoor(request.text()));
     this.route('PUT', '/ISAPI/System/reboot', () => this.reboot());
+    this.route('GET', '/ISAPI/AccessControl/Door/param/1', () => xmlResponse(serializeXml(this.doorParamXml)));
+    this.route('PUT', '/ISAPI/AccessControl/Door/param/1', (request) => this.putDoorParam(request.text()));
+    this.route('GET', '/ISAPI/AccessControl/CardReaderCfg/1', () =>
+      jsonResponse(JSON.stringify({ CardReaderCfg: this.cardReaderCfg }, null, 2)),
+    );
+    this.route('PUT', '/ISAPI/AccessControl/CardReaderCfg/1', (request) => this.putCardReaderConfig(request));
+    this.route('GET', '/ISAPI/System/DeviceLanguage', () => xmlResponse(this.languageXml()));
+    this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
     this.accessRights.install(this);
 
     this.server = Bun.serve({
@@ -517,6 +536,45 @@ export class FakeIsapiDevice {
   }
 
   /** Reboots accepted (`PUT System/reboot`). The fake stays on the line: going down is the test's to stage. */
+  /** A field of `Door/param/1` as the terminal holds it now. */
+  doorParam(field: string): string | undefined {
+    return this.doorParamXml.childText(field);
+  }
+
+  /** Changes `Door/param/1` — as someone in the terminal's web page would. */
+  setDoorParam(fields: Record<string, string>): void {
+    for (const [field, value] of Object.entries(fields)) this.doorParamXml.child(field)?.setText(value);
+  }
+
+  /** A firmware whose `Door/param` lacks this field. */
+  dropDoorParam(field: string): void {
+    this.doorParamXml.children = this.doorParamXml.children.filter(
+      (node) => typeof node === 'string' || node.localName !== field,
+    );
+  }
+
+  /** `Door/param/1` back to the sample. */
+  resetDoorParam(): void {
+    this.doorParamXml = parseXml(sample('door/param-1.xml'));
+  }
+
+  /** `CardReaderCfg/1` as the terminal holds it now. */
+  get cardReaderConfig(): Readonly<Record<string, unknown>> {
+    return this.cardReaderCfg;
+  }
+
+  setCardReaderConfig(fields: Record<string, unknown>): void {
+    this.cardReaderCfg = { ...this.cardReaderCfg, ...fields };
+  }
+
+  /** `DeviceLanguage.language` now. */
+  get language(): string {
+    return this.deviceLanguage;
+  }
+
+  setLanguage(language: string): void {
+    this.deviceLanguage = language;
+  }
   get rebootCount(): number {
     return this.reboots;
   }
@@ -790,6 +848,66 @@ export class FakeIsapiDevice {
   }
 
   /** `PUT /ISAPI/System/reboot`: accepted. What the terminal answers was not recorded (recon did not reboot it). */
+  /**
+   * `PUT Door/param/1`: each element given replaces the held one (recon В14:
+   * a partial PUT changes only what it carries). An element the terminal does
+   * not have is refused, as an unknown value is.
+   */
+  private putDoorParam(body: string): Response {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    if (root.localName !== 'DoorParam') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    for (const element of root.elements) {
+      if (this.doorParamXml.child(element.localName) === undefined) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    for (const element of root.elements) {
+      const index = this.doorParamXml.children.indexOf(this.doorParamXml.child(element.localName)!);
+      this.doorParamXml.children[index] = element;
+    }
+    return xmlResponse(OK_XML);
+  }
+
+  /** `PUT CardReaderCfg/1` (JSON only, recon В1): the fields given replace the held ones. */
+  private putCardReaderConfig(request: FakeIsapiRequest): Response {
+    try {
+      const body = request.json<{ CardReaderCfg?: unknown }>();
+      if (typeof body.CardReaderCfg !== 'object' || body.CardReaderCfg === null || Array.isArray(body.CardReaderCfg)) {
+        throw new Error('no CardReaderCfg');
+      }
+      this.cardReaderCfg = { ...this.cardReaderCfg, ...(body.CardReaderCfg as Record<string, unknown>) };
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
+  }
+
+  private languageXml(): string {
+    const root = parseXml(sample('system/deviceLanguage.xml'));
+    root.child('language')?.setText(this.deviceLanguage);
+    return serializeXml(root);
+  }
+
+  /**
+   * `PUT DeviceLanguage`: a language of the terminal's list (capabilities).
+   * Whether the live terminal reboots on it was not seen (step 129); the fake
+   * just answers OK.
+   */
+  private putLanguage(body: string): Response {
+    let language: string | undefined;
+    try {
+      language = parseXml(body).childText('language')?.trim();
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    const offered = parseXml(sample('system/deviceLanguage-capabilities.xml')).child('language')?.attribute('opt')?.split(',') ?? [];
+    if (language === undefined || !offered.includes(language)) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    this.deviceLanguage = language;
+    return xmlResponse(OK_XML);
+  }
   private reboot(): Response {
     this.reboots += 1;
     return xmlResponse(OK_XML);

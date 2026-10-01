@@ -231,20 +231,24 @@ export class DevicePassagePhotos {
     }
     const lane = this.lanes.laneOf(device.id);
     try {
-      const current = await lane.run('settings', ({ signal }) => client.request({ method: 'GET', path: ACS_CFG_PATH, signal }));
-      const update = acsCfgUpdate(current.json(), enabled);
+      // Read and write in ONE lane task: the terminal settings (step 121) write
+      // `AcsCfg` too, and a write of either between the other's read and write
+      // would be overwritten with a stale copy.
+      const update = await lane.run('settings', async ({ signal }) => {
+        const current = await client.request({ method: 'GET', path: ACS_CFG_PATH, signal });
+        const planned = acsCfgUpdate(current.json(), enabled);
+        if (planned.kind === 'update') {
+          await client.request({ method: 'PUT', path: ACS_CFG_PATH, body: planned.body, contentType: 'application/json', signal });
+        }
+        return planned;
+      });
       if (update.kind === 'unsupported') {
         // Asked again only on the next connection or change of the switch.
         entry.nextAt = Number.POSITIVE_INFINITY;
         this.fail(device, entry, { code: 'device.notSupported', params: { name: device.name, deviceId: device.id } });
         return;
       }
-      if (update.kind === 'update') {
-        await lane.run('settings', ({ signal }) =>
-          client.request({ method: 'PUT', path: ACS_CFG_PATH, body: update.body, contentType: 'application/json', signal }),
-        );
-        this.logger.log(`Device ${device.id}: terminal picture upload ${enabled ? 'on' : 'off'}`);
-      }
+      if (update.kind === 'update') this.logger.log(`Device ${device.id}: terminal picture upload ${enabled ? 'on' : 'off'}`);
       entry.nextAt = Date.now() + this.settings.terminalRecheckMs;
       if (entry.failing) this.logger.log(`Device ${device.id}: terminal picture setting recovered`);
       entry.failing = false;
