@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Center, Group, Loader, Paper, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Group, Loader, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type AccessEventEntry, type AccessEventSeverity } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -7,6 +7,8 @@ import { accessEventsApi, type AccessEventsListParams } from '../../api/access-e
 import { usePermission } from '../../hooks/usePermission';
 import { formatDateTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
+import { SectionCard } from '../common/SectionCard';
+import { IconDoor } from '../icons';
 
 const MESSAGES = UI_MESSAGES.accessEvents;
 
@@ -56,79 +58,82 @@ export function RecentAccessEvents({ subject }: { subject: Subject }) {
   const showsDevice = 'personaId' in subject;
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={3}>{MESSAGES.recentTitle}</Title>
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/access-events"
-                search={'personaId' in subject ? { persona: subject.personaId } : { device: subject.deviceId }}
-              />
-            )}
-          >
-            {MESSAGES.recentAll}
-          </Anchor>
-        </Group>
+    <SectionCard
+      title={MESSAGES.recentTitle}
+      icon={<IconDoor size={16} />}
+      aside={
+        <Anchor
+          size="sm"
+          renderRoot={(props) => (
+            <Link
+              {...props}
+              to="/access-events"
+              search={'personaId' in subject ? { persona: subject.personaId } : { device: subject.deviceId }}
+            />
+          )}
+        >
+          {MESSAGES.recentAll}
+        </Anchor>
+      }
+    >
+      {query.isPending && (
+        <Center py="md">
+          <Loader size="sm" />
+        </Center>
+      )}
 
-        {query.isPending && (
-          <Center py="md">
-            <Loader size="sm" />
-          </Center>
-        )}
+      {query.isError && (
+        <Alert color="red" title={MESSAGES.loadError}>
+          <Button variant="default" size="xs" onClick={() => void query.refetch()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Alert>
+      )}
 
-        {query.isError && (
-          <Alert color="red" title={MESSAGES.loadError}>
-            <Button variant="default" size="xs" onClick={() => void query.refetch()}>
-              {UI_MESSAGES.common.retry}
-            </Button>
-          </Alert>
-        )}
+      {query.isSuccess && rows.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {MESSAGES.recentEmpty}
+        </Text>
+      )}
 
-        {query.isSuccess && rows.length === 0 && <Text c="dimmed">{MESSAGES.recentEmpty}</Text>}
-
-        {rows.length > 0 && (
-          <Table verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{MESSAGES.columnTime}</Table.Th>
-                <Table.Th>{MESSAGES.columnEvent}</Table.Th>
-                <Table.Th>{showsDevice ? MESSAGES.columnDevice : MESSAGES.columnPersona}</Table.Th>
-                <Table.Th>{MESSAGES.columnDirection}</Table.Th>
+      {rows.length > 0 && (
+        <Table verticalSpacing={6}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{MESSAGES.columnTime}</Table.Th>
+              <Table.Th>{MESSAGES.columnEvent}</Table.Th>
+              <Table.Th>{showsDevice ? MESSAGES.columnDevice : MESSAGES.columnPersona}</Table.Th>
+              <Table.Th>{MESSAGES.columnDirection}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((entry) => (
+              <Table.Tr key={`${entry.deviceId}:${entry.serialNo}:${entry.occurredAt}`}>
+                <Table.Td>{formatDateTime(entry.occurredAt)}</Table.Td>
+                <Table.Td>
+                  <Text
+                    size="sm"
+                    c={SEVERITY_COLORS[entry.severity]}
+                    fw={entry.severity === 'info' ? undefined : 600}
+                    title={entry.code}
+                  >
+                    {entry.title}
+                  </Text>
+                </Table.Td>
+                <Table.Td>{showsDevice ? <DeviceName entry={entry} /> : <PersonaName entry={entry} />}</Table.Td>
+                <Table.Td>
+                  {entry.direction === 'in'
+                    ? MESSAGES.directionIn
+                    : entry.direction === 'out'
+                      ? MESSAGES.directionOut
+                      : UI_MESSAGES.common.emptyValue}
+                </Table.Td>
               </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((entry) => (
-                <Table.Tr key={`${entry.deviceId}:${entry.serialNo}:${entry.occurredAt}`}>
-                  <Table.Td>{formatDateTime(entry.occurredAt)}</Table.Td>
-                  <Table.Td>
-                    <Text
-                      size="sm"
-                      c={SEVERITY_COLORS[entry.severity]}
-                      fw={entry.severity === 'info' ? undefined : 600}
-                      title={entry.code}
-                    >
-                      {entry.title}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>{showsDevice ? <DeviceName entry={entry} /> : <PersonaName entry={entry} />}</Table.Td>
-                  <Table.Td>
-                    {entry.direction === 'in'
-                      ? MESSAGES.directionIn
-                      : entry.direction === 'out'
-                        ? MESSAGES.directionOut
-                        : UI_MESSAGES.common.emptyValue}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        )}
-      </Stack>
-    </Paper>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </SectionCard>
   );
 }
 

@@ -1,8 +1,8 @@
-import { Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Badge, Group, Text, TextInput } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ZodType } from 'zod';
 import { usePermission } from '../../../hooks/usePermission';
 import { applyServerFieldErrors, zodFormValidator } from '../../../lib/forms';
@@ -10,6 +10,7 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
+import { SectionCard } from '../../common/SectionCard';
 import { OwnerLink } from './OwnerLink';
 
 export interface AssignableItem {
@@ -22,6 +23,8 @@ export interface AssignableItem {
 
 export interface AssignableListProps {
   title: string;
+  /** Иконка шапки блока (size 16). */
+  icon: ReactNode;
   items: AssignableItem[];
   limit: number;
   schema: ZodType<{ number: string }>;
@@ -44,7 +47,7 @@ export interface AssignableListProps {
  * у них одинаковы лимит 5, выдача по Enter, ошибка занятости под полем и
  * отзыв через подтверждение. Отличаются только тексты, схема и API.
  */
-export function AssignableList({ title, items, limit, schema, texts, assign, revoke }: AssignableListProps) {
+export function AssignableList({ title, icon, items, limit, schema, texts, assign, revoke }: AssignableListProps) {
   const queryClient = useQueryClient();
   const canUpdate = usePermission('personas.update');
   const [revoking, setRevoking] = useState<AssignableItem | null>(null);
@@ -79,53 +82,66 @@ export function AssignableList({ title, items, limit, schema, texts, assign, rev
   });
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={4}>{title}</Title>
-          <Text c="dimmed" size="sm">
-            {UI_MESSAGES.personaIdentifiers.counter(items.length, limit)}
-          </Text>
-        </Group>
+    <SectionCard
+      title={title}
+      icon={icon}
+      aside={
+        <Badge color={full ? 'orange' : 'gray'} variant="light">
+          {UI_MESSAGES.personaIdentifiers.counter(items.length, limit)}
+        </Badge>
+      }
+    >
+      {items.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {texts.empty}
+        </Text>
+      )}
 
-        {items.length === 0 && <Text c="dimmed">{texts.empty}</Text>}
-
-        {items.map((item) => (
-          <Group key={item.id} justify="space-between" wrap="nowrap">
-            <Stack gap={0}>
-              <Text ff="monospace">{item.number}</Text>
-              {item.details.map((detail) => (
-                <Text key={detail} c="dimmed" size="xs">
-                  {detail}
+      {items.length > 0 && (
+        <div className="rx-id-list">
+          {items.map((item) => (
+            <div key={item.id} className="rx-id-row">
+              <div style={{ minWidth: 0 }}>
+                <Text size="sm" fw={600} ff="monospace" truncate>
+                  {item.number}
                 </Text>
-              ))}
-            </Stack>
-            <GatedButton
-              permission="personas.update"
-              variant="subtle"
-              color="red"
-              size="compact-sm"
-              onClick={() => setRevoking(item)}
-            >
-              {texts.revoke}
-            </GatedButton>
-          </Group>
-        ))}
+                <Text c="dimmed" size="xs" truncate>
+                  {item.details.join(' · ')}
+                </Text>
+              </div>
+              <GatedButton
+                permission="personas.update"
+                variant="subtle"
+                color="red"
+                size="compact-sm"
+                onClick={() => setRevoking(item)}
+              >
+                {texts.revoke}
+              </GatedButton>
+            </div>
+          ))}
+        </div>
+      )}
 
-        {/* Без права изменения — только чтение: поле неактивно, кнопка с подсказкой (GatedButton). */}
+      {/* Лимит — подсказка вместо поля: поле, в которое нельзя ничего ввести, только путает. */}
+      {full ? (
+        <Text size="xs" c="dimmed">
+          {texts.limitHint}
+        </Text>
+      ) : (
+        // Без права изменения — только чтение: поле неактивно, кнопка с подсказкой (GatedButton).
         <form onSubmit={form.onSubmit((values) => assignMutation.mutate(values))}>
-          <Group align="flex-start" wrap="nowrap">
+          <Group align="flex-start" wrap="nowrap" gap="xs">
             <TextInput
               placeholder={texts.placeholder}
-              disabled={full || !canUpdate}
-              description={full ? texts.limitHint : undefined}
+              disabled={!canUpdate}
               style={{ flex: 1 }}
               {...form.getInputProps('number')}
             />
             <GatedButton
               permission="personas.update"
               type="submit"
-              disabled={full}
+              variant="light"
               loading={assignMutation.isPending}
             >
               {UI_MESSAGES.personaIdentifiers.assign}
@@ -134,7 +150,7 @@ export function AssignableList({ title, items, limit, schema, texts, assign, rev
           {/* Ссылка живёт, пока висит ошибка поля: правка номера её снимает (clearInputErrorOnChange). */}
           {form.errors.number && <OwnerLink error={assignMutation.error} />}
         </form>
-      </Stack>
+      )}
 
       <ConfirmModal
         opened={revoking !== null}
@@ -146,6 +162,6 @@ export function AssignableList({ title, items, limit, schema, texts, assign, rev
         onConfirm={() => revoking && revokeMutation.mutate(revoking.id)}
         onClose={() => setRevoking(null)}
       />
-    </Paper>
+    </SectionCard>
   );
 }

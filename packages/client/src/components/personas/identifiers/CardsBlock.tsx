@@ -1,6 +1,7 @@
 import { PERSONA_CARD_LIMIT, UI_MESSAGES, assignCardSchema, type PersonaDetail } from '@reflex/shared';
 import { personasApi } from '../../../api/personas';
 import { formatDate } from '../../../lib/format';
+import { IconCreditCard } from '../../icons';
 import { AssignableList } from './AssignableList';
 
 const T = UI_MESSAGES.personaIdentifiers;
@@ -9,6 +10,7 @@ const T = UI_MESSAGES.personaIdentifiers;
 export function CardsBlock({ persona }: { persona: PersonaDetail }) {
   return (
     <AssignableList
+      icon={<IconCreditCard size={16} />}
       title={T.cardsTitle}
       limit={PERSONA_CARD_LIMIT}
       schema={assignCardSchema}

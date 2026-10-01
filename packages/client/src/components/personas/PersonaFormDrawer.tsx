@@ -1,4 +1,19 @@
-import { Alert, Anchor, Button, Center, Drawer, Group, Loader, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Center,
+  Drawer,
+  Group,
+  Loader,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+  Textarea,
+  ThemeIcon,
+} from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
@@ -14,9 +29,10 @@ import {
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { personasApi } from '../../api/personas';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { IconBriefcase, IconNote, IconShieldCheck, IconUser } from '../icons';
 import { isConfirmableError, useConfirmation } from '../../lib/confirmable';
 import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
@@ -54,9 +70,17 @@ export function PersonaFormDrawer({ opened, persona, initialDepartmentId, onClos
     <Drawer
       opened={opened}
       onClose={onClose}
-      title={persona ? UI_MESSAGES.personaForm.editTitle : UI_MESSAGES.personaForm.createTitle}
+      title={
+        <Stack gap={2}>
+          <span>{persona ? UI_MESSAGES.personaForm.editTitle : UI_MESSAGES.personaForm.createTitle}</span>
+          {/* В изменении — чьи данные правим; в создании — где выдаются идентификаторы. */}
+          <Text size="xs" c="dimmed" fw={400}>
+            {persona ? persona.fio : UI_MESSAGES.personaForm.createSubtitle}
+          </Text>
+        </Stack>
+      }
       position="right"
-      size="md"
+      size={560}
     >
       {reference.isPending && (
         <Center py="xl">
@@ -125,6 +149,8 @@ function toFormValues(
   };
 }
 
+const validatePersona = zodFormValidator(savePersonaSchema);
+
 interface PersonaFormProps {
   persona?: PersonaDetail;
   initialDepartmentId?: string;
@@ -142,7 +168,12 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
 
   const form = useForm<SavePersonaDto>({
     initialValues: toFormValues(persona, reference, initialDepartmentId),
-    validate: zodFormValidator(savePersonaSchema),
+    validate: (values) => ({
+      ...validatePersona(values),
+      // Пустой выбор — «выберите…», а не общее «некорректный идентификатор» из схемы.
+      ...(values.departmentId ? {} : { departmentId: UI_MESSAGES.personaForm.departmentRequired }),
+      ...(values.accessGroupId ? {} : { accessGroupId: UI_MESSAGES.personaForm.accessGroupRequired }),
+    }),
   });
 
   // persona.fioExists — сервер отвечает «можно, но уточните» (см. lib/confirmable.ts).
@@ -195,18 +226,22 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
   return (
     <>
       <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
-        <Stack gap="md">
-          <TextInput
-            label={UI_MESSAGES.personaForm.lastName}
-            withAsterisk
-            data-autofocus
-            {...form.getInputProps('lastName')}
-          />
-          <TextInput label={UI_MESSAGES.personaForm.firstName} withAsterisk {...form.getInputProps('firstName')} />
-          <TextInput label={UI_MESSAGES.personaForm.middleName} {...nullableText('middleName')} />
-          <TextInput label={UI_MESSAGES.personaForm.personnelNumber} {...nullableText('personnelNumber')} />
+        <Stack gap={20}>
+          <FormSection icon={<IconUser size={16} />} title={UI_MESSAGES.personaForm.sectionPerson}>
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" verticalSpacing="sm">
+              <TextInput
+                label={UI_MESSAGES.personaForm.lastName}
+                withAsterisk
+                data-autofocus
+                {...form.getInputProps('lastName')}
+              />
+              <TextInput label={UI_MESSAGES.personaForm.firstName} withAsterisk {...form.getInputProps('firstName')} />
+              <TextInput label={UI_MESSAGES.personaForm.middleName} {...nullableText('middleName')} />
+              <TextInput label={UI_MESSAGES.personaForm.personnelNumber} {...nullableText('personnelNumber')} />
+            </SimpleGrid>
+          </FormSection>
 
-          <Stack gap={4}>
+          <FormSection icon={<IconBriefcase size={16} />} title={UI_MESSAGES.personaForm.sectionWork}>
             <Select
               label={UI_MESSAGES.personaForm.department}
               placeholder={UI_MESSAGES.personaForm.departmentPlaceholder}
@@ -216,6 +251,9 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
               value={form.values.departmentId || null}
               onChange={(value) => form.setFieldValue('departmentId', value ?? '')}
               error={form.errors.departmentId}
+              // Полный путь — иначе два «Склада» в разных цехах не отличить.
+              description={selectedDepartmentPath}
+              inputWrapperOrder={['label', 'input', 'description', 'error']}
               // Отступ по уровню — через renderOption, а не пробелами в label:
               // пробелы в label сломали бы поиск по названию.
               renderOption={({ option }) => {
@@ -224,63 +262,75 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
               }}
               comboboxProps={{ withinPortal: true }}
             />
-            {selectedDepartmentPath && (
+            <Select
+              label={UI_MESSAGES.personaForm.position}
+              placeholder={UI_MESSAGES.personaForm.noPosition}
+              clearable
+              searchable
+              data={positionOptions}
+              value={form.values.positionId}
+              onChange={(value) => form.setFieldValue('positionId', value)}
+              error={form.errors.positionId}
+            />
+          </FormSection>
+
+          <FormSection icon={<IconShieldCheck size={16} />} title={UI_MESSAGES.personaForm.sectionAccess}>
+            <Select
+              label={UI_MESSAGES.personaForm.accessGroup}
+              withAsterisk
+              searchable
+              data={accessGroupOptions}
+              value={form.values.accessGroupId || null}
+              onChange={(value) => form.setFieldValue('accessGroupId', value ?? '')}
+              error={form.errors.accessGroupId}
+            />
+            <Stack gap={4}>
+              <SimpleGrid cols={2} spacing="sm">
+                <TextInput
+                  type="date"
+                  label={UI_MESSAGES.personaForm.validFrom}
+                  min={VALIDITY_MIN_DATE}
+                  max={VALIDITY_MAX_DATE}
+                  {...nullableText('validFrom')}
+                />
+                <TextInput
+                  type="date"
+                  label={UI_MESSAGES.personaForm.validUntil}
+                  min={VALIDITY_MIN_DATE}
+                  max={VALIDITY_MAX_DATE}
+                  {...nullableText('validUntil')}
+                />
+              </SimpleGrid>
               <Text size="xs" c="dimmed">
-                {selectedDepartmentPath}
+                {UI_MESSAGES.personaForm.validityHint}
               </Text>
-            )}
-          </Stack>
+            </Stack>
+          </FormSection>
 
-          <Select
-            label={UI_MESSAGES.personaForm.position}
-            placeholder={UI_MESSAGES.personaForm.noPosition}
-            clearable
-            data={positionOptions}
-            value={form.values.positionId}
-            onChange={(value) => form.setFieldValue('positionId', value)}
-            error={form.errors.positionId}
-          />
-
-          <Select
-            label={UI_MESSAGES.personaForm.accessGroup}
-            withAsterisk
-            data={accessGroupOptions}
-            value={form.values.accessGroupId || null}
-            onChange={(value) => form.setFieldValue('accessGroupId', value ?? '')}
-            error={form.errors.accessGroupId}
-          />
-
-          <Stack gap={4}>
-            <Group grow align="flex-start">
-              <TextInput
-                type="date"
-                label={UI_MESSAGES.personaForm.validFrom}
-                min={VALIDITY_MIN_DATE}
-                max={VALIDITY_MAX_DATE}
-                {...nullableText('validFrom')}
-              />
-              <TextInput
-                type="date"
-                label={UI_MESSAGES.personaForm.validUntil}
-                min={VALIDITY_MIN_DATE}
-                max={VALIDITY_MAX_DATE}
-                {...nullableText('validUntil')}
-              />
-            </Group>
-            <Text size="xs" c="dimmed">
-              {UI_MESSAGES.personaForm.validityHint}
-            </Text>
-          </Stack>
-
-          <TextInput label={UI_MESSAGES.personaForm.phone} {...nullableText('phone')} />
-          <Textarea label={UI_MESSAGES.personaForm.note} autosize minRows={2} {...nullableText('note')} />
-
-          <Group justify="flex-end" mt="xs">
-            <Button type="submit" loading={submit.isPending}>
-              {UI_MESSAGES.common.save}
-            </Button>
-          </Group>
+          <FormSection icon={<IconNote size={16} />} title={UI_MESSAGES.personaForm.sectionContacts}>
+            <TextInput label={UI_MESSAGES.personaForm.phone} type="tel" {...nullableText('phone')} />
+            <Textarea
+              label={UI_MESSAGES.personaForm.note}
+              placeholder={UI_MESSAGES.personaForm.notePlaceholder}
+              autosize
+              minRows={3}
+              maxRows={8}
+              description={UI_MESSAGES.personaForm.noteCounter((form.values.note ?? '').length, NOTE_MAX_LENGTH)}
+              inputWrapperOrder={['label', 'input', 'description', 'error']}
+              {...nullableText('note')}
+            />
+          </FormSection>
         </Stack>
+
+        {/* Прилипает к низу шторки: сохранить можно, не прокручивая длинную форму. */}
+        <Group justify="flex-end" gap="sm" className="rx-drawer-footer">
+          <Button variant="default" onClick={onDone}>
+            {UI_MESSAGES.common.cancel}
+          </Button>
+          <Button type="submit" loading={submit.isPending}>
+            {UI_MESSAGES.common.save}
+          </Button>
+        </Group>
       </form>
 
       <ConfirmModal
@@ -323,5 +373,25 @@ function PersonaForm({ persona, initialDepartmentId, reference, onDone }: Person
         )}
       </ConfirmModal>
     </>
+  );
+}
+
+/** Длина примечания — как в savePersonaSchema (optionalText(1000)): счётчик под полем. */
+const NOTE_MAX_LENGTH = 1000;
+
+/** Раздел формы: иконка и заголовок, поля под ними. */
+function FormSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <Stack gap="sm" className="rx-form-section">
+      <Group gap={8} wrap="nowrap">
+        <ThemeIcon variant="light" color="brand" size={26} radius="md">
+          {icon}
+        </ThemeIcon>
+        <Text fw={600} size="sm">
+          {title}
+        </Text>
+      </Group>
+      {children}
+    </Stack>
   );
 }

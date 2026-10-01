@@ -724,12 +724,23 @@ export const UI_MESSAGES = {
   personaForm: {
     createTitle: 'Новый сотрудник',
     editTitle: 'Изменение сотрудника',
+    /** Подзаголовок формы создания: идентификаторы выдаются в карточке. */
+    createSubtitle: 'Карты, автономера, пин-код и фото — в карточке сотрудника после сохранения.',
+    /** Разделы формы. */
+    sectionPerson: 'Личные данные',
+    sectionWork: 'Место работы',
+    sectionAccess: 'Доступ',
+    sectionContacts: 'Контакты и примечание',
+    notePlaceholder: 'Например: пропуск на время ремонта, водитель директора',
+    noteCounter: (length: number, max: number) => `${length} / ${max}`,
     lastName: 'Фамилия',
     firstName: 'Имя',
     middleName: 'Отчество',
     personnelNumber: 'Табельный номер',
     department: 'Подразделение',
     departmentPlaceholder: 'Выберите подразделение',
+    departmentRequired: 'Выберите подразделение',
+    accessGroupRequired: 'Выберите группу доступа',
     position: 'Должность',
     noPosition: 'Без должности',
     accessGroup: 'Группа доступа',
@@ -790,6 +801,8 @@ export const UI_MESSAGES = {
     pinSetAction: 'Установить',
     pinChangeAction: 'Сменить',
     pinClearAction: 'Сбросить',
+    pinSetHint: 'Сотрудник может проходить по пин-коду. Сам код не показывается никому.',
+    pinNotSetHint: 'Пин-код не назначен — проход по коду недоступен.',
     pinModalTitle: 'Пин-код сотрудника',
     pin: 'Пин-код',
     pinConfirm: 'Повторите пин-код',
@@ -868,14 +881,21 @@ export const UI_MESSAGES = {
   /** Шапка и сведения карточки сотрудника (шаг 70). */
   personaCard: {
     noPosition: 'Без должности',
-    personnelNumber: (value: string) => `Таб. № ${value}`,
-    detailsTitle: 'Сведения',
+    /** Полоса ключевых фактов под ФИО. */
+    personnelNumber: 'Табельный номер',
+    accessGroup: 'Группа доступа',
+    validity: 'Срок доступа',
     phone: 'Телефон',
-    /** Номер сотрудника в терминале (шаг 91): под ним сотрудник записан на терминале и в его журнале проходов. */
-    terminalNo: 'Номер в терминале',
     note: 'Примечание',
-    createdAt: 'Создан',
-    updatedAt: 'Изменён',
+    noteEmpty: 'Примечания нет',
+    noteShowMore: 'Показать полностью',
+    noteShowLess: 'Свернуть',
+    /** Кнопки шапки. */
+    history: 'История',
+    moreActions: 'Ещё действия',
+    openPhoto: 'Открыть фото',
+    /** Строка под фактами: когда карточку создали и меняли. */
+    meta: (createdAt: string, updatedAt: string) => `Создан ${createdAt} · изменён ${updatedAt}`,
   },
 
   /** Раздел «На устройствах» в карточке сотрудника (шаг 118). */

@@ -547,3 +547,134 @@ table.rx-table:not(:has(thead)) {
 .rx-floating-bar-spacer {
   height: 96px;
 }
+
+/* ── Карточка объекта: шапка-профиль ─────────────────────────────────── */
+
+.rx-profile {
+  overflow: hidden;
+}
+
+.rx-profile-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 20px;
+  padding: 20px;
+  background:
+    radial-gradient(600px 160px at 0% 0%, color-mix(in srgb, var(--mantine-color-brand-5) 9%, transparent), transparent 70%),
+    var(--rx-surface);
+}
+
+.rx-profile-photo {
+  flex: none;
+  border-radius: var(--mantine-radius-lg);
+  box-shadow:
+    0 0 0 3px var(--rx-surface),
+    0 0 0 4px var(--rx-border),
+    var(--mantine-shadow-sm);
+}
+
+.rx-profile-identity {
+  min-width: 0;
+  padding-top: 4px;
+}
+
+/* Узкий экран: действия уходят под ФИО, на всю ширину. */
+@media (max-width: 768px) {
+  .rx-profile-main {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .rx-profile-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+}
+
+/* Факты — ячейки одной высоты: длина значения не двигает раскладку. */
+.rx-profile-facts {
+  border-top: 1px solid var(--rx-border);
+  background: var(--rx-surface-muted);
+}
+
+.rx-profile-fact {
+  min-width: 0;
+  min-height: 64px;
+  padding: 12px 20px;
+  border-right: 1px solid var(--rx-border);
+
+  &:last-child {
+    border-right: 0;
+  }
+}
+
+@media (max-width: 1199px) {
+  .rx-profile-fact {
+    border-bottom: 1px solid var(--rx-border);
+  }
+}
+
+.rx-profile-meta {
+  padding: 8px 20px;
+  border-top: 1px solid var(--rx-border);
+}
+
+/* Список идентификаторов / устройств внутри блока карточки. */
+.rx-id-list {
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.rx-id-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 8px 8px 12px;
+  transition: background-color 120ms ease;
+
+  & + & {
+    border-top: 1px solid var(--rx-border);
+  }
+
+  &:hover {
+    background: var(--mantine-color-default-hover);
+  }
+
+  &:where([data-align='start']) {
+    align-items: flex-start;
+  }
+}
+
+/* ── Форма в шторке: разделы и прилипающие кнопки ─────────────────────── */
+
+.rx-form-section + .rx-form-section {
+  border-top: 1px solid var(--rx-border);
+  padding-top: 20px;
+}
+
+.rx-drawer-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 24px calc(-1 * var(--mb-padding, 16px)) calc(-1 * var(--mb-padding, 16px));
+  padding: 12px var(--mb-padding, 16px);
+  background: color-mix(in srgb, var(--rx-surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--rx-border);
+}
+
+/* «Показать полностью» — размером с текст, который раскрывает, а не крупнее. */
+.rx-spoiler-control {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  margin-top: 4px;
+}
+
+@media (max-width: 575px) {
+  .rx-profile-fact {
+    border-right: 0;
+  }
+}

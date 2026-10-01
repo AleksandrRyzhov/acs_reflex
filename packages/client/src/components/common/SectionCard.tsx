@@ -1,0 +1,39 @@
+import { Group, Paper, Stack, ThemeIcon, Title } from '@mantine/core';
+import type { ReactNode } from 'react';
+
+export interface SectionCardProps {
+  title: string;
+  /** Иконка из components/icons.tsx, size 16. */
+  icon?: ReactNode;
+  /** Справа в шапке: счётчик, статус или ссылка. */
+  aside?: ReactNode;
+  children: ReactNode;
+}
+
+/**
+ * Блок карточки объекта (сотрудник, устройство): поверхность с шапкой
+ * «иконка — заголовок — справа статус». Все блоки одной карточки собираются
+ * из него — тогда они выглядят одинаково (docs/ui/DESIGN.md, «Карточка объекта»).
+ */
+export function SectionCard({ title, icon, aside, children }: SectionCardProps) {
+  return (
+    <Paper withBorder p="md" className="rx-section-card">
+      <Stack gap="sm">
+        <Group justify="space-between" gap="xs" wrap="nowrap" mih={30}>
+          <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
+            {icon && (
+              <ThemeIcon variant="light" color="gray" size={30} radius="md">
+                {icon}
+              </ThemeIcon>
+            )}
+            <Title order={4} lineClamp={1}>
+              {title}
+            </Title>
+          </Group>
+          {aside}
+        </Group>
+        {children}
+      </Stack>
+    </Paper>
+  );
+}

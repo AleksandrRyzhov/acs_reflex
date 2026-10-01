@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Modal, Paper, PasswordInput, Stack, Title, type PasswordInputProps } from '@mantine/core';
+import { Badge, Button, Group, Modal, PasswordInput, Stack, Text, type PasswordInputProps } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { UI_MESSAGES, pinSchema, type PersonaDetail } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,8 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
+import { SectionCard } from '../../common/SectionCard';
+import { IconKey } from '../../icons';
 
 const T = UI_MESSAGES.personaIdentifiers;
 
@@ -50,25 +52,28 @@ export function PinBlock({ persona }: { persona: PersonaDetail }) {
   });
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={4}>{T.pinTitle}</Title>
-          <Badge color={persona.hasPin ? 'green' : 'gray'} variant="light">
-            {persona.hasPin ? T.pinIsSet : T.pinNotSet}
-          </Badge>
-        </Group>
-        <Group gap="sm">
-          <GatedButton permission="personas.update" variant="light" onClick={() => setEditing(true)}>
-            {persona.hasPin ? T.pinChangeAction : T.pinSetAction}
+    <SectionCard
+      title={T.pinTitle}
+      icon={<IconKey size={16} />}
+      aside={
+        <Badge color={persona.hasPin ? 'green' : 'gray'} variant={persona.hasPin ? 'light' : 'outline'}>
+          {persona.hasPin ? T.pinIsSet : T.pinNotSet}
+        </Badge>
+      }
+    >
+      <Text size="sm" c="dimmed">
+        {persona.hasPin ? T.pinSetHint : T.pinNotSetHint}
+      </Text>
+      <Group gap="xs">
+        <GatedButton permission="personas.update" variant="default" size="xs" onClick={() => setEditing(true)}>
+          {persona.hasPin ? T.pinChangeAction : T.pinSetAction}
+        </GatedButton>
+        {persona.hasPin && (
+          <GatedButton permission="personas.update" variant="subtle" color="red" size="xs" onClick={() => setClearing(true)}>
+            {T.pinClearAction}
           </GatedButton>
-          {persona.hasPin && (
-            <GatedButton permission="personas.update" variant="subtle" color="red" onClick={() => setClearing(true)}>
-              {T.pinClearAction}
-            </GatedButton>
-          )}
-        </Group>
-      </Stack>
+        )}
+      </Group>
 
       {/* Modal размонтирует содержимое при закрытии — вместе с формой исчезает и введённый пин. */}
       <Modal opened={editing} onClose={() => setEditing(false)} title={T.pinModalTitle}>
@@ -85,7 +90,7 @@ export function PinBlock({ persona }: { persona: PersonaDetail }) {
         onConfirm={() => clear.mutate()}
         onClose={() => setClearing(false)}
       />
-    </Paper>
+    </SectionCard>
   );
 }
 

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Loader, Paper, Stack, Title } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Grid, Loader, Stack } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute, useParams } from '@tanstack/react-router';
@@ -7,22 +7,24 @@ import { personasApi } from '../api/personas';
 import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { BackToList } from '../components/personas/BackToList';
-import { PersonaDetails } from '../components/personas/card/PersonaDetails';
 import { PersonaDevicesSection } from '../components/personas/card/PersonaDevicesSection';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
-import { PersonaHistoryFeed } from '../components/personas/history/PersonaHistoryFeed';
-import { IdentifiersSection } from '../components/personas/identifiers/IdentifiersSection';
+import { PersonaNote } from '../components/personas/card/PersonaNote';
+import { CardsBlock } from '../components/personas/identifiers/CardsBlock';
+import { PhotoBlock } from '../components/personas/identifiers/PhotoBlock';
+import { PinBlock } from '../components/personas/identifiers/PinBlock';
+import { PlatesBlock } from '../components/personas/identifiers/PlatesBlock';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 
 /**
- * Карточка сотрудника (шаги 69–70): шапка с действиями, сведения, под
- * ними идентификаторы и история изменений (шаг 74).
+ * Карточка сотрудника (шаги 69–70): шапка-профиль с фактами и действиями,
+ * под ней две колонки — слева то, с чем работают чаще (карты, автономера,
+ * проходы), справа — фото, пин-код, устройства и примечание.
  *
- * История — под PermissionGate без fallback: раздел, который нельзя смотреть,
- * скрыт целиком (в отличие от кнопок-GatedButton), а PersonaHistoryFeed
- * не монтируется — запрос /history не уходит.
+ * История изменений (шаг 74) — по кнопке в шапке, в шторке. Разделы под
+ * своими правами (устройства, проходы) без права скрыты целиком.
  */
 function PersonaPage() {
   const { personaId } = useParams({ from: '/personas/$personaId' });
@@ -71,24 +73,31 @@ function PersonaPage() {
       {persona.isSuccess && (
         <>
           <PersonaHeader persona={persona.data} />
-          <PersonaDetails persona={persona.data} />
-          <IdentifiersSection persona={persona.data} />
-          {/* Шаг 118: состояние на устройствах — их право, без него раздел скрыт, как история. */}
-          <PermissionGate permission="devices.view">
-            <PersonaDevicesSection personaId={persona.data.id} />
-          </PermissionGate>
-          {/* Шаг 105: проходы — отдельное право, раздел без него скрыт, как история. */}
-          <PermissionGate permission="accessEvents.view">
-            <RecentAccessEvents subject={{ personaId: persona.data.id }} />
-          </PermissionGate>
-          <PermissionGate permission="personas.history">
-            <Paper withBorder p="md">
-              <Stack gap="sm">
-                <Title order={3}>{UI_MESSAGES.personaHistory.title}</Title>
-                <PersonaHistoryFeed personaId={persona.data.id} />
+
+          <Grid gap="md" align="flex-start">
+            <Grid.Col span={{ base: 12, md: 7, xl: 8 }}>
+              <Stack gap="md">
+                <CardsBlock persona={persona.data} />
+                <PlatesBlock persona={persona.data} />
+                {/* Шаг 105: проходы — отдельное право, раздел без него скрыт. */}
+                <PermissionGate permission="accessEvents.view">
+                  <RecentAccessEvents subject={{ personaId: persona.data.id }} />
+                </PermissionGate>
               </Stack>
-            </Paper>
-          </PermissionGate>
+            </Grid.Col>
+
+            <Grid.Col span={{ base: 12, md: 5, xl: 4 }}>
+              <Stack gap="md">
+                <PhotoBlock persona={persona.data} />
+                <PinBlock persona={persona.data} />
+                {/* Шаг 118: состояние на устройствах — их право, без него раздел скрыт. */}
+                <PermissionGate permission="devices.view">
+                  <PersonaDevicesSection personaId={persona.data.id} />
+                </PermissionGate>
+                <PersonaNote persona={persona.data} />
+              </Stack>
+            </Grid.Col>
+          </Grid>
         </>
       )}
     </Stack>

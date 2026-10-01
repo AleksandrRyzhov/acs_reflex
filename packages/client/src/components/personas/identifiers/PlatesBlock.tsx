@@ -1,6 +1,7 @@
 import { PERSONA_PLATE_LIMIT, UI_MESSAGES, assignPlateSchema, type PersonaDetail } from '@reflex/shared';
 import { personasApi } from '../../../api/personas';
 import { formatDate } from '../../../lib/format';
+import { IconCar } from '../../icons';
 import { AssignableList } from './AssignableList';
 
 const T = UI_MESSAGES.personaIdentifiers;
@@ -13,6 +14,7 @@ const T = UI_MESSAGES.personaIdentifiers;
 export function PlatesBlock({ persona }: { persona: PersonaDetail }) {
   return (
     <AssignableList
+      icon={<IconCar size={16} />}
       title={T.platesTitle}
       limit={PERSONA_PLATE_LIMIT}
       schema={assignPlateSchema}

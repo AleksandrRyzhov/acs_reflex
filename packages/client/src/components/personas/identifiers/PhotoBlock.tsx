@@ -1,4 +1,4 @@
-import { Avatar, FileButton, Group, Image, Modal, Paper, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { Avatar, FileButton, Group, Image, Modal, Stack, Text, UnstyledButton } from '@mantine/core';
 import {
   PHOTO_ACCEPTED_TYPES,
   PHOTO_MAX_BYTES,
@@ -13,10 +13,12 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
+import { SectionCard } from '../../common/SectionCard';
+import { IconCamera } from '../../icons';
 import { PhotoVerdictBadge, PhotoVerdictDetails } from '../card/PhotoVerdict';
 
 const T = UI_MESSAGES.personaIdentifiers;
-const PREVIEW_SIZE = 120;
+const PREVIEW_SIZE = 96;
 const BYTES_IN_MB = 1024 * 1024;
 
 /**
@@ -71,56 +73,55 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
   }
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Group justify="space-between" gap="xs">
-          <Title order={4}>{T.photoTitle}</Title>
-          {photo && <PhotoVerdictBadge verdict={photo.terminalCheck.verdict} />}
-        </Group>
-        <Group align="flex-start">
-          {photo ? (
-            <UnstyledButton onClick={() => setViewing(true)}>
-              <Image
-                src={photo.thumbUrl}
-                alt={T.photoAlt(persona.fio)}
-                w={PREVIEW_SIZE}
-                h={PREVIEW_SIZE}
-                fit="cover"
-                radius="sm"
-              />
-            </UnstyledButton>
-          ) : (
-            <Avatar name={persona.fio} color="initials" size={PREVIEW_SIZE} radius="sm" />
-          )}
+    <SectionCard
+      title={T.photoTitle}
+      icon={<IconCamera size={16} />}
+      aside={photo && <PhotoVerdictBadge verdict={photo.terminalCheck.verdict} />}
+    >
+      <Group align="flex-start" wrap="nowrap">
+        {photo ? (
+          <UnstyledButton onClick={() => setViewing(true)}>
+            <Image
+              src={photo.thumbUrl}
+              alt={T.photoAlt(persona.fio)}
+              w={PREVIEW_SIZE}
+              h={PREVIEW_SIZE}
+              fit="cover"
+              radius="md"
+            />
+          </UnstyledButton>
+        ) : (
+          <Avatar name={persona.fio} color="initials" size={PREVIEW_SIZE} radius="md" />
+        )}
 
-          <Stack gap="xs">
-            <FileButton resetRef={resetFileRef} accept={PHOTO_ACCEPTED_TYPES.join(',')} onChange={handleFile}>
-              {(props) => (
-                <GatedButton
-                  permission="personas.update"
-                  // Терминал фото не принял — замена и есть главное действие карточки.
-                  variant={photo?.terminalCheck.verdict === 'rejected' ? 'filled' : 'light'}
-                  loading={upload.isPending}
-                  {...props}
-                >
-                  {photo ? T.photoReplace : T.photoUpload}
-                </GatedButton>
-              )}
-            </FileButton>
-            {photo && (
-              <GatedButton permission="personas.update" variant="subtle" color="red" onClick={() => setDeleting(true)}>
-                {T.photoDelete}
+        <Stack gap="xs">
+          <FileButton resetRef={resetFileRef} accept={PHOTO_ACCEPTED_TYPES.join(',')} onChange={handleFile}>
+            {(props) => (
+              <GatedButton
+                permission="personas.update"
+                size="xs"
+                // Терминал фото не принял — замена и есть главное действие карточки.
+                variant={photo?.terminalCheck.verdict === 'rejected' ? 'filled' : 'default'}
+                loading={upload.isPending}
+                {...props}
+              >
+                {photo ? T.photoReplace : T.photoUpload}
               </GatedButton>
             )}
-          </Stack>
-        </Group>
-        {localError && (
-          <Text c="red" size="sm">
-            {localError}
-          </Text>
-        )}
-        {photo && <PhotoVerdictDetails check={photo.terminalCheck} />}
-      </Stack>
+          </FileButton>
+          {photo && (
+            <GatedButton permission="personas.update" variant="subtle" color="red" size="xs" onClick={() => setDeleting(true)}>
+              {T.photoDelete}
+            </GatedButton>
+          )}
+        </Stack>
+      </Group>
+      {localError && (
+        <Text c="red" size="sm">
+          {localError}
+        </Text>
+      )}
+      {photo && <PhotoVerdictDetails check={photo.terminalCheck} />}
 
       <Modal opened={viewing && photo !== null} onClose={() => setViewing(false)} size="auto" title={persona.fio}>
         {photo && <Image src={photo.url} alt={T.photoAlt(persona.fio)} maw="80vw" mah="80vh" fit="contain" />}
@@ -136,6 +137,6 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
         onConfirm={() => remove.mutate()}
         onClose={() => setDeleting(false)}
       />
-    </Paper>
+    </SectionCard>
   );
 }

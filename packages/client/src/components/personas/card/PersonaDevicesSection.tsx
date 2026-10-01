@@ -1,9 +1,11 @@
-import { Alert, Anchor, Badge, Loader, Paper, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type PersonaDeviceSync, type PersonaDeviceSyncState } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { personasApi } from '../../../api/personas';
 import { queryKeys } from '../../../lib/query-keys';
+import { SectionCard } from '../../common/SectionCard';
+import { IconFaceId } from '../../icons';
 
 const T = UI_MESSAGES.personaDevices;
 
@@ -29,42 +31,52 @@ export function PersonaDevicesSection({ personaId }: { personaId: string }) {
   });
 
   return (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <Title order={3}>{T.title}</Title>
-        {devices.isPending && <Loader size="sm" />}
-        {devices.isError && <Alert color="red">{devices.error.message}</Alert>}
-        {devices.isSuccess && devices.data.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {T.empty}
-          </Text>
-        )}
-        {devices.isSuccess && devices.data.length > 0 && (
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{T.device}</Table.Th>
-                <Table.Th>{T.state}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {devices.data.map((item) => (
-                <Table.Tr key={item.deviceId}>
-                  <Table.Td>
-                    <Anchor renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: item.deviceId }} />}>
-                      {item.deviceName}
-                    </Anchor>
-                  </Table.Td>
-                  <Table.Td>
-                    <DeviceState item={item} />
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        )}
-      </Stack>
-    </Paper>
+    <SectionCard title={T.title} icon={<IconFaceId size={16} />}>
+      {devices.isPending && <Loader size="sm" />}
+      {devices.isError && <Alert color="red">{devices.error.message}</Alert>}
+      {devices.isSuccess && devices.data.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {T.empty}
+        </Text>
+      )}
+      {devices.isSuccess && devices.data.length > 0 && (
+        <div className="rx-id-list">
+          {devices.data.map((item) => (
+            <div
+              key={item.deviceId}
+              className="rx-id-row"
+              // Со строкой хода или отказа под именем бейдж — вверху, иначе по центру.
+              data-align={item.pending !== null || item.error ? 'start' : undefined}
+            >
+              <Stack gap={2} style={{ minWidth: 0 }}>
+                <Anchor
+                  size="sm"
+                  fw={500}
+                  truncate
+                  renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: item.deviceId }} />}
+                >
+                  {item.deviceName}
+                </Anchor>
+                {item.pending !== null && (
+                  <Text size="xs" c="dimmed">
+                    {T.pending[item.pending]}
+                  </Text>
+                )}
+                {/* Причина отказа — готовым текстом с сервера. */}
+                {item.error && (
+                  <Text size="xs" c="red" style={{ overflowWrap: 'anywhere' }}>
+                    {item.error.message}
+                  </Text>
+                )}
+              </Stack>
+              <Group gap={0} style={{ flex: 'none' }}>
+                <DeviceState item={item} />
+              </Group>
+            </div>
+          ))}
+        </div>
+      )}
+    </SectionCard>
   );
 }
 
@@ -74,20 +86,5 @@ function DeviceState({ item }: { item: PersonaDeviceSync }) {
       {T.states[item.state]}
     </Badge>
   );
-  return (
-    <Stack gap={4}>
-      {item.state === 'inactive' ? <Tooltip label={T.inactiveHint}>{badge}</Tooltip> : badge}
-      {item.pending !== null && (
-        <Text size="xs" c="dimmed">
-          {T.pending[item.pending]}
-        </Text>
-      )}
-      {/* Причина отказа — готовым текстом с сервера. */}
-      {item.error && (
-        <Text size="sm" c="red" style={{ overflowWrap: 'anywhere' }}>
-          {item.error.message}
-        </Text>
-      )}
-    </Stack>
-  );
+  return item.state === 'inactive' ? <Tooltip label={T.inactiveHint}>{badge}</Tooltip> : badge;
 }

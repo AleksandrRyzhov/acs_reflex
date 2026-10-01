@@ -14,6 +14,7 @@ import {
   Notification,
   Paper,
   Popover,
+  Spoiler,
   SegmentedControl,
   Table,
   Tabs,
@@ -175,6 +176,9 @@ export const theme = createTheme({
     Popover: Popover.extend({
       defaultProps: { radius: 'md', shadow: 'lg' },
       classNames: { dropdown: 'rx-popover' },
+    }),
+    Spoiler: Spoiler.extend({
+      classNames: { control: 'rx-spoiler-control' },
     }),
     Tooltip: Tooltip.extend({
       defaultProps: { radius: 'sm', openDelay: 250, withArrow: true, arrowSize: 6 },
