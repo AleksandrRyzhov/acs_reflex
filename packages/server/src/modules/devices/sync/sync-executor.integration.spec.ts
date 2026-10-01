@@ -93,8 +93,11 @@ class FaultyDriver extends InMemoryDriver {
 
   /** employeeNo → the refusal of its face. */
   readonly refuseFace = new Map<string, IsapiError>();
+  /** employeeNo of every `setUpFace`, refused ones included: `calls` records only what the terminal took. */
+  readonly faceAttempts: string[] = [];
 
   override async setUpFace(employeeNo: string, jpeg: Uint8Array, options?: DriverCallOptions): Promise<void> {
+    this.faceAttempts.push(employeeNo);
     const refusal = this.refuseFace.get(employeeNo);
     if (refusal) throw refusal;
     return super.setUpFace(employeeNo, jpeg, options);
@@ -211,9 +214,12 @@ describe('Исполнитель синхронизации', () => {
     startExecutor(serverCipher);
   });
 
-  /** @param faceLibrary `false` — the terminal reported no face library (`max_faces` NULL). */
-  async function createDevice(faceLibrary = true): Promise<RuntimeDevice> {
-    const device = await prisma.device.create({ data: { name: 'Проходная' } });
+  /**
+   * @param faceLibrary `false` — the terminal reported no face library (`max_faces` NULL).
+   * @param name unique (`devices_name_key`): a test with two devices names the second.
+   */
+  async function createDevice(faceLibrary = true, name = 'Проходная'): Promise<RuntimeDevice> {
+    const device = await prisma.device.create({ data: { name } });
     await prisma.deviceCapabilities.create({
       data: {
         deviceId: device.id,
@@ -850,16 +856,17 @@ describe('Исполнитель синхронизации', () => {
         await converge(device);
 
         await prisma.persona.update({ where: { id: persona.id }, data: { lastName: 'Петров', searchName: 'петров иван' } });
-        driver.calls.length = 0;
+        driver.faceAttempts.length = 0;
         await converge(device);
 
-        expect(driver.calls).toContain(`setUpFace ${persona.terminalNo}`);
+        // Sent again (the input changed) and refused again — `calls` keeps only accepted calls.
+        expect(driver.faceAttempts).toContain(String(persona.terminalNo));
         expect(await rejectedEntries(persona.id)).toHaveLength(1);
       });
 
       it('один терминал отказал, другой принял — фото остаётся «не подходит»: для прохода по лицу оно не годится', async () => {
         const refusing = await createDevice();
-        const accepting = await createDevice();
+        const accepting = await createDevice(true, 'Проходная 2');
         const group = await createGroup('Офис', refusing.id);
         await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId: accepting.id, scheduleId } });
         const persona = await createPersona(group.id);

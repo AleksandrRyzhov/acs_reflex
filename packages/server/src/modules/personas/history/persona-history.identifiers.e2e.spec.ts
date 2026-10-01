@@ -12,6 +12,7 @@ import {
 } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { buildJpeg } from '../../../testing/test-images';
+import { PhotoVerdicts } from '../../devices/faces/photo-verdicts';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../photo/photo-preview';
 
 /**
@@ -33,6 +34,7 @@ describe('История для идентификаторов (e2e, шаг 73)'
   let storageDir: string;
   let departmentId: string;
   let accessGroupId: string;
+  let rejectingDevice: { id: string; name: string } | undefined;
 
   beforeAll(async () => {
     storageDir = await mkdtemp(join(tmpdir(), 'reflex-photos-history-'));
@@ -105,6 +107,12 @@ describe('История для идентификаторов (e2e, шаг 73)'
     expect(res.status).toBe(200);
   }
 
+  async function rejectPhoto(personaId: string): Promise<void> {
+    const { sha256 } = await e2e.prisma.personaPhoto.findUniqueOrThrow({ where: { personaId } });
+    rejectingDevice ??= await e2e.prisma.device.create({ data: { name: 'Терминал истории' } });
+    await e2e.get(PhotoVerdicts).reject(rejectingDevice, [{ personaId, sha256, code: 'faceQualityLow' }]);
+  }
+
   async function deletePersona(personaId: string): Promise<void> {
     expect((await admin.delete(`/personas/${personaId}`)).status).toBe(204);
   }
@@ -139,6 +147,10 @@ describe('История для идентификаторов (e2e, шаг 73)'
     const photo = buildJpeg(200, 200, { seed: 73 });
     await uploadPhoto(id, photo);
     await uploadPhoto(id, photo); // то же — ни события, ни истории
+    // Отказ терминала (persona.photoRejected) пишет синхронизация, а не HTTP:
+    // зовём тот же PhotoVerdicts.reject, что и исполнитель после раунда.
+    await rejectPhoto(id);
+    await rejectPhoto(id); // тот же файл — ни события, ни истории
     expect((await admin.delete(`/personas/${id}/photo`)).status).toBe(204);
     await clearPin(id);
     await setPin(id, '905731');
@@ -155,6 +167,7 @@ describe('История для идентификаторов (e2e, шаг 73)'
     // Повторы не дали записей: пин — установка, смена и повторная установка; фото — загрузка и удаление.
     expect(history['persona.pinSet']).toBe(3);
     expect(history['persona.photoChanged']).toBe(2);
+    expect(history['persona.photoRejected']).toBe(1);
 
     // Новый тип события сотрудника, не покрытый сценарием, роняет тест своим именем.
     const uncovered = PERSONA_EVENT_TYPES.filter((type) => !events[type]);

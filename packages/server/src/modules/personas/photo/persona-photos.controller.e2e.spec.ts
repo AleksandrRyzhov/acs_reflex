@@ -350,19 +350,20 @@ describe('PersonaPhotosController (e2e)', () => {
     });
 
     it('фильтр списка по фото: «не подходит», «нет фото»; приговор — в строке списка', async () => {
-      const unfit = await ctx.createPersona('Фильтрфото');
-      const without = await ctx.createPersona('Фильтрфото');
-      const fresh = await ctx.createPersona('Фильтрфото');
+      // Разные фамилии с общим началом: одинаковое ФИО — persona.fioExists, а поиск q — по подстроке.
+      const unfit = await ctx.createPersona('Фильтрфотов');
+      const without = await ctx.createPersona('Фильтрфотин');
+      const fresh = await ctx.createPersona('Фильтрфотенко');
       await uploadOk(ctx.admin, unfit, buildJpeg(200, 200, { seed: 43 }));
       await uploadOk(ctx.admin, fresh, buildJpeg(200, 200, { seed: 44 }));
       await reject(unfit);
 
       const ids = async (photo: string) =>
-        (await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфото', photo })).body.items.map((item) => item.id);
+        (await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфот', photo })).body.items.map((item) => item.id);
       expect(await ids('rejected')).toEqual([unfit]);
       expect(await ids('none')).toEqual([without]);
       expect((await ids('unchecked,rejected')).sort()).toEqual([unfit, fresh].sort());
-      const list = await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфото' });
+      const list = await ctx.admin.get<PersonaListPage>('/personas', { q: 'Фильтрфот' });
       expect(Object.fromEntries(list.body.items.map((item) => [item.id, item.photoVerdict]))).toEqual({
         [unfit]: 'rejected',
         [without]: null,
