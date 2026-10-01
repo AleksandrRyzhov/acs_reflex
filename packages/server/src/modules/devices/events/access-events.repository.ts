@@ -72,7 +72,31 @@ export class AccessEventsRepository {
       take: window.limit,
     });
   }
+
+  /**
+   * Refusals of unknown cards since `occurredSince`, newest first (step 124).
+   * Bounded by the partition key and its index, like the door alarms; one
+   * card presented many times is many rows — the caller keeps the newest.
+   */
+  async findRecentUnknownCards(
+    db: PrismaLike,
+    window: { readonly occurredSince: Date; readonly limit: number },
+  ): Promise<Array<Pick<AccessEvent, 'cardNo' | 'deviceId' | 'deviceNameSnapshot' | 'occurredAt'>>> {
+    return db.accessEvent.findMany({
+      where: { occurredAt: { gte: window.occurredSince }, ...UNKNOWN_CARD, cardNo: { not: null } },
+      select: { cardNo: true, deviceId: true, deviceNameSnapshot: true, occurredAt: true },
+      orderBy: [{ occurredAt: 'desc' }, { deviceId: 'desc' }, { serialNo: 'desc' }],
+      take: window.limit,
+    });
+  }
 }
+
+/**
+ * «Card not registered» (0x5/0x09): the terminal read a card it does not know —
+ * the fallback of the card capture (step 124; stage2 plan, «Снятие фото и карты
+ * терминалом»).
+ */
+const UNKNOWN_CARD = { major: 0x5, minor: 0x09 } as const;
 
 /**
  * Rows on one side of the key in `(occurredAt, deviceId, serialNo)` order:

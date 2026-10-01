@@ -282,6 +282,26 @@ const DOOR_COMMAND_EVENTS: Readonly<Record<string, number>> = {
   alwaysClose: 0x403,
 };
 
+/**
+ * Who is at the terminal when the server asks it to capture (step 124):
+ * `face` — the picture its camera takes, `card` — the number of the card
+ * presented; `null` — nobody. They show up `afterMs` after the request: the
+ * terminal holds it until then (recon В9, В16).
+ */
+export type FakeCapturePresence = { face: Uint8Array | null; card: string | null; afterMs: number };
+
+/** The answer of a face capture nobody came to (recon `capture/face-response.xml`, 400). */
+const CAPTURE_TIMEOUT_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>3</statusCode>
+<statusString>Device Error</statusString>
+<subStatusCode>captureTimeout</subStatusCode>
+<errorCode>805330944</errorCode>
+<errorMsg>cancelFlag</errorMsg>
+</ResponseStatus>
+`;
+
 /** `deviceInfo` fields a test may change — a replaced terminal has another serial. */
 export type FakeIsapiIdentity = Partial<Record<'serialNumber' | 'macAddress' | 'model' | 'firmwareVersion', string>>;
 
@@ -391,6 +411,13 @@ export class FakeIsapiDevice {
   private ipAddressXml = parseXml(sample('system/network-interface1-ipAddress.xml').replace('<ipAddress>192.168.0.125</ipAddress>', '<ipAddress>127.0.0.1</ipAddress>'));
   /** See FakeNetworkMove; `rebootRequired` — answer statusCode 7 instead of 1. */
   networkMove: { mode: FakeNetworkMove; rebootRequired: boolean; delayMs: number } = { mode: 'move', rebootRequired: false, delayMs: 50 };
+  /** See FakeCapturePresence (step 124). Nobody at the terminal by default. */
+  capturePresence: FakeCapturePresence = { face: null, card: null, afterMs: 20 };
+  /** Captures the terminal is holding now; the most at once (tests: one per terminal). */
+  capturesInFlight = 0;
+  maxCapturesInFlight = 0;
+  /** Card captures nobody answers: let go by `stop()`, so a waiting handler does not outlive the test. */
+  private readonly heldCaptures = new Set<() => void>();
   private readonly realm = 'DS-FAKE0089';
   private readonly nonceTtlMs: number;
   private readonly lockAfterFailures: number;
@@ -474,6 +501,8 @@ export class FakeIsapiDevice {
     this.route('PUT', '/ISAPI/AccessControl/CardReaderCfg/1', (request) => this.putCardReaderConfig(request));
     this.route('GET', '/ISAPI/System/DeviceLanguage', () => xmlResponse(this.languageXml()));
     this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
+    this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text()));
+    this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', () => this.captureCard());
     this.accessRights.install(this);
 
     this.server = this.listen('127.0.0.1', 0);
@@ -709,6 +738,7 @@ export class FakeIsapiDevice {
   /** Stops the server and cuts every open connection, streams included. */
   async stop(): Promise<void> {
     for (const subscriber of [...this.subscribers]) this.dropSubscriber(subscriber);
+    for (const release of [...this.heldCaptures]) release();
     await this.server.stop(true);
   }
 
@@ -889,6 +919,76 @@ export class FakeIsapiDevice {
     else if (command === 'close') this.doorModeState = 'normal';
     this.addEvents({ major: 3, minor, doorNo: 1 });
     return xmlResponse(OK_XML);
+  }
+
+  /**
+   * `POST CaptureFaceData` (recon В16): held until a face shows up, then the
+   * multipart answer the terminal sends — an envelope part whose body is the
+   * XML `captureProgress=100` and the `FaceData.jpg` part (capture-face.log.md);
+   * nobody within the window — 400 `captureTimeout`. Only `dataType=binary`,
+   * the one the server asks for.
+   */
+  private async captureFace(body: string): Promise<Response> {
+    try {
+      if (parseXml(body).childText('dataType')?.trim() !== 'binary') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    return this.holdCapture(async () => {
+      await Bun.sleep(this.capturePresence.afterMs);
+      const face = this.capturePresence.face;
+      if (face === null) return xmlResponse(CAPTURE_TIMEOUT_XML, 400);
+      const xml = new TextEncoder().encode(
+        '<CaptureFaceData version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema"><captureProgress>100</captureProgress></CaptureFaceData>',
+      );
+      const inner = concatBytes([
+        new TextEncoder().encode(`--${STREAM_BOUNDARY}\r\nContent-Type: application/xml; charset="UTF-8"\r\nContent-Length: ${xml.length}\r\n\r\n`),
+        xml,
+        new TextEncoder().encode(
+          `\r\n--${STREAM_BOUNDARY}\r\nContent-Disposition: form-data; name="FaceData"; filename="FaceData.jpg"\r\nContent-Type: image/jpeg\r\nContent-Length: ${face.length}\r\n\r\n`,
+        ),
+        face,
+        new TextEncoder().encode(`\r\n--${STREAM_BOUNDARY}--\r\n`),
+      ]);
+      const answer = concatBytes([
+        new TextEncoder().encode(
+          `--${STREAM_BOUNDARY}\r\nContent-Type: multipart/form-data; boundary=${STREAM_BOUNDARY}\r\nContent-Length: ${inner.length}\r\n\r\n`,
+        ),
+        inner,
+      ]);
+      return new Response(answer, { headers: { 'Content-Type': `multipart/form-data; boundary=${STREAM_BOUNDARY}` } });
+    });
+  }
+
+  /**
+   * `GET CaptureCardInfo` (recon В9): answers when a card is presented. With
+   * nobody there it does not answer at all — the terminal's own limit was not
+   * measured (ADR-0011, п. 21), so the server's timeout is what ends it.
+   */
+  private captureCard(): Promise<Response> {
+    return this.holdCapture(async () => {
+      await Bun.sleep(this.capturePresence.afterMs);
+      const card = this.capturePresence.card;
+      if (card !== null) return jsonResponse(JSON.stringify({ CardInfo: { cardNo: card } }, null, 2));
+      await new Promise<void>((resolve) => {
+        const release = (): void => {
+          this.heldCaptures.delete(release);
+          resolve();
+        };
+        this.heldCaptures.add(release);
+      });
+      return dropConnection();
+    });
+  }
+
+  private async holdCapture(answer: () => Promise<Response>): Promise<Response> {
+    this.capturesInFlight += 1;
+    this.maxCapturesInFlight = Math.max(this.maxCapturesInFlight, this.capturesInFlight);
+    try {
+      return await answer();
+    } finally {
+      this.capturesInFlight -= 1;
+    }
   }
 
   /** `PUT /ISAPI/System/reboot`: accepted. What the terminal answers was not recorded (recon did not reboot it). */

@@ -40,6 +40,11 @@ export interface AssignableListProps {
   };
   assign: (dto: { number: string }) => Promise<unknown>;
   revoke: (id: string) => Promise<void>;
+  /**
+   * Другой способ получить номер (шаг 124: «Считать терминалом» у карт) — под
+   * полем, пока есть свободный слот; `fill` подставляет номер в поле, выдаёт оператор.
+   */
+  fillAction?: (fill: (number: string) => void) => ReactNode;
 }
 
 /**
@@ -47,7 +52,7 @@ export interface AssignableListProps {
  * у них одинаковы лимит 5, выдача по Enter, ошибка занятости под полем и
  * отзыв через подтверждение. Отличаются только тексты, схема и API.
  */
-export function AssignableList({ title, icon, items, limit, schema, texts, assign, revoke }: AssignableListProps) {
+export function AssignableList({ title, icon, items, limit, schema, texts, assign, revoke, fillAction }: AssignableListProps) {
   const queryClient = useQueryClient();
   const canUpdate = usePermission('personas.update');
   const [revoking, setRevoking] = useState<AssignableItem | null>(null);
@@ -149,6 +154,7 @@ export function AssignableList({ title, icon, items, limit, schema, texts, assig
           </Group>
           {/* Ссылка живёт, пока висит ошибка поля: правка номера её снимает (clearInputErrorOnChange). */}
           {form.errors.number && <OwnerLink error={assignMutation.error} />}
+          {fillAction?.((number) => form.setFieldValue('number', number))}
         </form>
       )}
 

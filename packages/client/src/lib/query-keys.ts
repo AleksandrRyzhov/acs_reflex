@@ -64,10 +64,15 @@ export const queryKeys = {
     // сервера и перечитывается вместе со статусом связи.
     settings: (id: string) => ['devices', 'settings', id] as const,
     sync: (id: string) => ['devices', 'sync', id] as const,
+    // Под 'devices' (шаг 124): терминалы для снятия — те, что на связи;
+    // device.statusChanged обновляет список в открытом диалоге.
+    captureSources: ['devices', 'captureSources'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.
   deviceNetwork: (id: string) => ['deviceNetwork', id] as const,
+  // Недавние неизвестные карты (шаг 124): перечитываются при каждом открытии диалога.
+  unknownCards: ['unknownCards'] as const,
   positions: {
     all: ['positions'] as const,
   },

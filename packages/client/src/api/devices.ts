@@ -13,6 +13,9 @@ import type {
   SaveDeviceConnectionDto,
   SaveDeviceDto,
   DeviceStatus,
+  DeviceCaptureSource,
+  CapturedCard,
+  UnknownCard,
   DeviceSyncOverview,
   DoorCommand,
   ServerClockStatus,
@@ -56,4 +59,9 @@ export const devicesApi = {
   // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
   inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),
   changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),
+  // Снятие терминалом (шаг 124): право personas.update; лицо — JPEG для предпросмотра, сохраняется загрузкой фото.
+  captureSources: () => api.get<DeviceCaptureSource[]>('/devices/capture/sources'),
+  captureFace: (id: string) => api.post<Blob>(`/devices/${id}/capture/face`, {}, { responseType: 'blob' }),
+  captureCard: (id: string) => api.post<CapturedCard>(`/devices/${id}/capture/card`, {}),
+  unknownCards: () => api.get<UnknownCard[]>('/devices/capture/unknown-cards'),
 };

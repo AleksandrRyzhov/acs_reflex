@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import {
   adoptDeviceSchema,
   doorCommandSchema,
@@ -15,6 +15,9 @@ import {
   setDeviceEnabledSchema,
   setPassagePhotosSchema,
   type AdoptDeviceDto,
+  type CapturedCard,
+  type DeviceCaptureSource,
+  type UnknownCard,
   type DoorCommandDto,
   type DeviceAdoptionInspection,
   type DeviceDiagnostics,
@@ -32,6 +35,7 @@ import {
   type SetDeviceEnabledDto,
   type SetPassagePhotosDto,
 } from '@reflex/shared';
+import type { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CsrfGuard } from '../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -39,6 +43,7 @@ import { SessionGuard } from '../auth/session.guard';
 import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { DeviceAdoptionService } from './adoption/device-adoption.service';
+import { DeviceCaptureService } from './capture/device-capture.service';
 import { DeviceConnectionService } from './connection/device-connection.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
@@ -64,6 +69,7 @@ export class DevicesController {
     private readonly settings: DeviceSettingsService,
     private readonly network: DeviceNetworkService,
     private readonly diagnosticsService: DeviceDiagnosticsService,
+    private readonly capture: DeviceCaptureService,
   ) {}
 
   @Get()
@@ -107,6 +113,26 @@ export class DevicesController {
   @HttpCode(HttpStatus.OK)
   confirmClock(@Req() request: AuthenticatedRequest): Promise<ServerClockStatus> {
     return this.clocks.confirm(request.user);
+  }
+
+  /**
+   * Terminals that can capture a face or a card now (step 124) — the picker
+   * of the employee card. `personas.update`: the one who edits the employee
+   * captures, without a device right. Declared before `:id`.
+   */
+  @Get('capture/sources')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.update')
+  captureSources(): Promise<DeviceCaptureSource[]> {
+    return this.capture.sources();
+  }
+
+  /** Cards refused as unknown lately (0x5/0x09) — the fallback of the card capture (step 124). */
+  @Get('capture/unknown-cards')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.update')
+  unknownCards(): Promise<UnknownCard[]> {
+    return this.capture.unknownCards();
   }
 
   @Get(':id')
@@ -352,6 +378,35 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.control.door(id, dto.command, request.user);
+  }
+
+  /**
+   * The face in front of the terminal's camera (step 124): the JPEG itself,
+   * for a preview — the browser saves it with `PUT /personas/:id/photo`, the
+   * server keeps nothing. `no-store`: a face, and a new one each time.
+   */
+  @Post(':id/capture/face')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('personas.update')
+  @HttpCode(HttpStatus.OK)
+  async captureFace(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const jpeg = await this.capture.face(id);
+    response.setHeader('Content-Type', 'image/jpeg');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(jpeg, { type: 'image/jpeg' });
+  }
+
+  /** The number of the card presented to the terminal (step 124) — for the «Выдать карту» form. */
+  @Post(':id/capture/card')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('personas.update')
+  @HttpCode(HttpStatus.OK)
+  async captureCard(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<CapturedCard> {
+    return { cardNo: await this.capture.card(id) };
   }
 
   /** Reboot the terminal (step 120). 204 — it accepted and is going down. */

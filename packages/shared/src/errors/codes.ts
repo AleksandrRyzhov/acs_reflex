@@ -380,6 +380,18 @@ export const ERROR_CATALOG = {
     template:
       'Терминал устройства «{name}» не отвечает ни по новому адресу {newHost}, ни по прежнему {oldHost}. Проверьте терминал на месте; если он на новом адресе — укажите его в параметрах подключения',
   },
+  // Шаг 124: снятие лица или карты. Одно снятие на терминал: второе сняло бы
+  // того, кто стоит перед камерой для первого.
+  'device.captureInProgress': {
+    status: ErrorStatus.conflict,
+    template: 'Терминал «{name}» уже снимает — дождитесь окончания',
+  },
+  // Лицо не появилось перед камерой за окно терминала (~15 с, captureTimeout),
+  // или карту не приложили, пока сервер ждал ответа.
+  'device.captureTimeout': {
+    status: ErrorStatus.unprocessable,
+    template: 'Терминал «{name}» не дождался лица или карты — повторите снятие',
+  },
   // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
   'device.clockTrustForced': {
     status: ErrorStatus.conflict,

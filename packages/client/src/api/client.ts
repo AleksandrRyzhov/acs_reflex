@@ -41,6 +41,8 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   /** Параметры строки запроса; undefined-значения отбрасываются. */
   query?: Record<string, string | number | boolean | undefined>;
+  /** `blob` — ответ-файл (снимок терминала, шаг 124); ошибка — всё равно JSON нашего формата. */
+  responseType?: 'json' | 'blob';
 }
 
 /**
@@ -54,7 +56,7 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
  * Компоненты не вызывают её напрямую — только через TanStack Query.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, query, headers, ...rest } = options;
+  const { body, query, headers, responseType, ...rest } = options;
 
   const url = buildUrl(path, query);
   const method = (rest.method ?? 'GET').toUpperCase();
@@ -89,6 +91,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (response.status === 204) {
     return undefined as T;
+  }
+
+  if (responseType === 'blob' && response.ok) {
+    return (await response.blob()) as T;
   }
 
   const payload: unknown = await response.json().catch(() => undefined);

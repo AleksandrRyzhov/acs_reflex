@@ -8,6 +8,9 @@ import { DEVICE_ADDRESS_POLICY, DeviceAddressPolicy } from './connection/device-
 import { DEVICE_SECRET_CIPHER, DeviceSecretCipher } from './credentials/device-secret-cipher';
 import { DeviceSecretKeyCheckService } from './credentials/device-secret-key-check.service';
 import { DeviceAdoptionService } from './adoption/device-adoption.service';
+import { DeviceCaptureService } from './capture/device-capture.service';
+import { DeviceCaptures } from './capture/device-captures';
+import { PersonaCardsRepository } from '../personas/cards/persona-cards.repository';
 import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
@@ -179,6 +182,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // Health и диагностика (шаг 125): DeviceExchangeLog — время ответа и последние ошибки
 // обмена в памяти (его кормят клиенты DeviceClients); DeviceDiagnosticsService —
 // GET /devices/:id/diagnostics и агрегаты устройств для health (экспортируется).
+// Снятие терминалом (шаг 124): DeviceCaptureService — снятие лица и карты и «недавние неизвестные
+// карты»; DeviceCaptures — снятия в полёте (одно на терминал; SyncTrigger не начинает раунд, пока
+// терминал снимает). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
   controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
@@ -190,6 +196,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceClients,
     DeviceExchangeLog,
     DeviceDiagnosticsService,
+    DeviceCaptureService,
+    DeviceCaptures,
+    PersonaCardsRepository,
     DeviceConnections,
     { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },
     ClockTrust,

@@ -16,6 +16,7 @@ import { GatedButton } from '../../common/GatedButton';
 import { SectionCard } from '../../common/SectionCard';
 import { IconCamera } from '../../icons';
 import { PhotoVerdictBadge, PhotoVerdictDetails } from '../card/PhotoVerdict';
+import { CaptureFaceModal } from './TerminalCapture';
 
 const T = UI_MESSAGES.personaIdentifiers;
 const PREVIEW_SIZE = 96;
@@ -37,13 +38,14 @@ function validatePhoto(file: File): string | null {
   return null;
 }
 
-/** Фото сотрудника (шаг 69): превью или инициалы, загрузка, замена, удаление, просмотр. */
+/** Фото сотрудника (шаг 69): превью или инициалы, загрузка, замена, удаление, просмотр; снятие терминалом (шаг 124). */
 export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
   const queryClient = useQueryClient();
   const resetFileRef = useRef<() => void>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const photo = persona.photo;
 
   const upload = useMutation({
@@ -109,6 +111,9 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
               </GatedButton>
             )}
           </FileButton>
+          <GatedButton permission="personas.update" variant="default" size="xs" onClick={() => setCapturing(true)}>
+            {UI_MESSAGES.terminalCapture.faceAction}
+          </GatedButton>
           {photo && (
             <GatedButton permission="personas.update" variant="subtle" color="red" size="xs" onClick={() => setDeleting(true)}>
               {T.photoDelete}
@@ -126,6 +131,8 @@ export function PhotoBlock({ persona }: { persona: PersonaDetail }) {
       <Modal opened={viewing && photo !== null} onClose={() => setViewing(false)} size="auto" title={persona.fio}>
         {photo && <Image src={photo.url} alt={T.photoAlt(persona.fio)} maw="80vw" mah="80vh" fit="contain" />}
       </Modal>
+
+      <CaptureFaceModal persona={persona} opened={capturing} onClose={() => setCapturing(false)} />
 
       <ConfirmModal
         opened={deleting}

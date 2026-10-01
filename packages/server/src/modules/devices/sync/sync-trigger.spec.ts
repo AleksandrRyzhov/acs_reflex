@@ -7,6 +7,7 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { TransientEventsPublisher, TransientSignal } from '../../sse/transient-events.publisher';
 import type { DeviceSyncRunner, SyncOutcome, SyncRequest } from './sync-runner';
 import type { DeepReconcileAsk, DeepReconcileOutcome, DeviceDeepReconciler } from './deep-reconcile';
+import { DeviceCaptures } from '../capture/device-captures';
 import { nextDeepAt, SyncTrigger, type SyncTriggerSettings } from './sync-trigger';
 
 /**
@@ -88,6 +89,7 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
     },
   };
   const signals: TransientSignal[] = [];
+  const captures = new DeviceCaptures();
   const trigger = new SyncTrigger(
     events,
     { onlineSince: (id: string) => online.get(id) ?? null } as unknown as DeviceConnections,
@@ -105,11 +107,12 @@ function makeTrigger(settings: Partial<SyncTriggerSettings> = {}) {
       ...settings,
     },
     { publish: (signal: TransientSignal) => signals.push(signal) } as unknown as TransientEventsPublisher,
+    captures,
   );
   trigger.onModuleInit();
   triggers.push(trigger);
   const commit = (...entries: AuditCommittedEntry[]) => events.emit('audit.committed', { entries });
-  return { trigger, online, calls, control, commit, deep, deepCalls, signals };
+  return { trigger, online, calls, control, commit, deep, deepCalls, signals, captures };
 }
 
 /** Connects the devices and lets their connection rounds pass. */
@@ -281,6 +284,28 @@ describe('SyncTrigger', () => {
       { kind: 'personas', personaIds: ['p1'] },
       { kind: 'personas', personaIds: ['p2', 'p3'] },
     ]);
+  });
+
+  it('снятие на терминале (шаг 124) держит раунды этого устройства; запрошенное идёт после снятия', async () => {
+    const harness = makeTrigger();
+    await connected(harness, [device('a'), device('b')]);
+
+    const end = harness.captures.begin('a');
+    expect(end).not.toBeNull();
+    harness.commit(entry('persona.updated', { personaId: 'p1' }));
+    harness.commit(entry('device.updated', { deviceId: 'a' }));
+    await sleep(150);
+    // Другое устройство снятие не держит.
+    expect(harness.calls.map((call) => call.deviceId)).toEqual(['b']);
+
+    end!();
+    await sleep(150);
+    await harness.trigger.whenIdle();
+    expect(harness.calls.map((call) => [call.deviceId, call.request.scope.kind])).toEqual([
+      ['b', 'personas'],
+      ['a', 'all'],
+    ]);
+    expect(harness.calls[1]!.request.hot).toEqual(['p1']);
   });
 
   it('страховка — полный раунд, когда полного не было дольше интервала', async () => {

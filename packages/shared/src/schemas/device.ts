@@ -94,6 +94,44 @@ export const doorCommandSchema = z.object({
 export type DoorCommandDto = z.infer<typeof doorCommandSchema>;
 
 /**
+ * Терминал, которым можно снять лицо или считать карту прямо сейчас (шаг 124):
+ * включён, на связи, не в карантине и умеет хотя бы одно из двух. Список —
+ * для карточки сотрудника, под правом `personas.update`, а не `devices.view`:
+ * снимает тот, кто правит сотрудника.
+ */
+export interface DeviceCaptureSource {
+  id: string;
+  name: string;
+  /** `CaptureFaceData` в capabilities терминала. */
+  face: boolean;
+  /** `CaptureCardInfo` в capabilities терминала. */
+  card: boolean;
+}
+
+/**
+ * Номер карты, считанный терминалом (шаг 124) — строкой, как его отдал
+ * терминал: ведущие нули значимы (recon В9). Проверку формата делает
+ * обычная выдача карты.
+ */
+export interface CapturedCard {
+  cardNo: string;
+}
+
+/**
+ * Карта, которой недавно отказали как незарегистрированной (0x5/0x09) —
+ * запасной путь, когда считать карту терминалом не вышло (шаг 124). Уже
+ * выданные карты в список не попадают.
+ */
+export interface UnknownCard {
+  cardNo: string;
+  deviceId: string;
+  /** Имя устройства на момент прохода (`device_name_snapshot`). */
+  deviceName: string;
+  /** Последний отказ этой карте, ISO. */
+  occurredAt: string;
+}
+
+/**
  * Смена IP-адреса терминала (шаг 123, ADR-0022). Только адрес: маска, шлюз и
  * DNS остаются, как на терминале. Что это IPv4 из разрешённых сетей, решает
  * сервер — как у формы подключения.

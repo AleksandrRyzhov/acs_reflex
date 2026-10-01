@@ -3,6 +3,7 @@ import type { AuditCommittedEntry } from '../../../common/events/audit-committed
 import { DomainEventsService, type Unsubscribe } from '../../../common/events/domain-events.service';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
+import { DeviceCaptures } from '../capture/device-captures';
 import { DeviceConnections } from '../connection/device-connections';
 import type { RuntimeDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
@@ -128,6 +129,8 @@ type Ask = {
  * One round in flight per device; what comes during it is merged and starts
  * after it. A round cut by its budget asks for the next at once (`more`), a
  * transient failure — for the same after the device's pause (`retry`, step 112).
+ * While the terminal captures a face or a card (step 124, DeviceCaptures), no
+ * round of it starts; what is asked meanwhile waits for the capture to end.
  *
  * Only devices that can be synced as of the last tick: adopted, enabled,
  * online (the conditions of event ingestion — the same terminal we read). A
@@ -139,6 +142,7 @@ export class SyncTrigger implements OnModuleInit {
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
   private unsubscribe: Unsubscribe | undefined;
+  private unsubscribeCaptures: (() => void) | undefined;
 
   constructor(
     private readonly domainEvents: DomainEventsService,
@@ -147,10 +151,16 @@ export class SyncTrigger implements OnModuleInit {
     private readonly deep: DeviceDeepReconciler,
     @Inject(DEVICE_SYNC_TRIGGER_SETTINGS) private readonly settings: SyncTriggerSettings,
     private readonly transient: TransientEventsPublisher,
+    private readonly captures: DeviceCaptures,
   ) {}
 
   onModuleInit(): void {
     this.unsubscribe = this.domainEvents.on('audit.committed', ({ entries }) => this.committed(entries));
+    // A round held by a capture (see start) goes when it ends, on the usual debounce.
+    this.unsubscribeCaptures = this.captures.onEnded((deviceId) => {
+      const entry = this.entries.get(deviceId);
+      if (entry && !entry.running) this.afterRound(entry);
+    });
   }
 
   /**
@@ -250,6 +260,7 @@ export class SyncTrigger implements OnModuleInit {
   /** Drops the rounds due later and waits for those in flight, at most `deadlineMs` (DeviceSupervisor shutdown). */
   shutdown(deadlineMs: number): Promise<boolean> {
     this.unsubscribe?.();
+    this.unsubscribeCaptures?.();
     const stopped = this.work.stop({ deadlineMs });
     for (const entry of this.entries.values()) this.cancelTimer(entry);
     return stopped;
@@ -330,6 +341,9 @@ export class SyncTrigger implements OnModuleInit {
   private start(entry: Entry): void {
     const { device, pending } = entry;
     if (entry.running || device === null || pending === null) return;
+    // The terminal waits for a face or a card (step 124): the round is held,
+    // what is pending stays and starts when the capture ends (onModuleInit).
+    if (this.captures.isCapturing(device.id)) return;
     entry.pending = null;
     const request: SyncRequest = {
       reason: pending.reason,

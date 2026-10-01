@@ -45,6 +45,13 @@ export class PersonaCardsRepository {
     });
   }
 
+  /** Какие из номеров уже выданы — «недавние неизвестные карты» их не показывают (шаг 124). */
+  async findTakenNumbers(db: PrismaLike, numbers: readonly string[]): Promise<Set<string>> {
+    if (numbers.length === 0) return new Set();
+    const cards = await db.personaCard.findMany({ where: { number: { in: [...numbers] } }, select: { number: true } });
+    return new Set(cards.map((card) => card.number));
+  }
+
   async deleteAllForPersonas(db: PrismaLike, personaIds: readonly string[]): Promise<void> {
     await db.personaCard.deleteMany({ where: { personaId: { in: [...personaIds] } } });
   }
