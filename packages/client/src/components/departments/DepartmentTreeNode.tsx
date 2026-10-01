@@ -100,19 +100,6 @@ export function DepartmentTreeNode({
         onPointerUp={edit?.onPointerUp}
         onPointerCancel={edit?.onPointerCancel}
       >
-        {edit && (
-          <button
-            type="button"
-            className="rx-tree-handle"
-            data-dept-handle={item.id}
-            aria-label={UI_MESSAGES.departments.dragHandle(item.name)}
-            aria-describedby={edit.keyboardHintId}
-            onKeyDown={(event) => edit.onHandleKeyDown(event, item)}
-          >
-            <IconGripVertical size={16} />
-          </button>
-        )}
-
         {hasChildren ? (
           <ActionIcon
             size="sm"
@@ -159,6 +146,20 @@ export function DepartmentTreeNode({
             </Tooltip>
           )}
         </Group>
+
+        {/* Ручка — на месте меню «⋯» (в режиме редактирования его нет): ширина та же, строка не сдвигается. */}
+        {edit && (
+          <button
+            type="button"
+            className="rx-tree-handle"
+            data-dept-handle={item.id}
+            aria-label={UI_MESSAGES.departments.dragHandle(item.name)}
+            aria-describedby={edit.keyboardHintId}
+            onKeyDown={(event) => edit.onHandleKeyDown(event, item)}
+          >
+            <IconGripVertical size={16} />
+          </button>
+        )}
 
         {view && canManage && (
           <Menu position="bottom-end" withinPortal>

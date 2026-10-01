@@ -90,41 +90,42 @@ function DepartmentsPage() {
       <PageHeader
         title={UI_MESSAGES.departments.title}
         actions={
-          !restructure.active && (
-            <>
-              <GatedButton
-                permission="departments.manage"
-                variant="default"
-                leftSection={<IconArrowsMove size={16} />}
-                disabled={!departments.isSuccess || departments.data.length < 2}
-                onClick={restructure.start}
-              >
-                {UI_MESSAGES.departments.restructure}
-              </GatedButton>
-              <GatedButton
-                permission="departments.manage"
-                leftSection={<IconPlus size={16} />}
-                onClick={() => setEditing({ mode: 'create', parentId: null })}
-              >
-                {UI_MESSAGES.departments.create}
-              </GatedButton>
-            </>
-          )
+          // Кнопки не исчезают в режиме редактирования: заголовок не меняет
+          // высоту, и дерево под ним не прыгает (управление — в плавающей панели).
+          <>
+            <GatedButton
+              permission="departments.manage"
+              variant={restructure.active ? 'light' : 'default'}
+              aria-pressed={restructure.active}
+              leftSection={<IconArrowsMove size={16} />}
+              disabled={!departments.isSuccess || departments.data.length < 2 || restructure.saving}
+              onClick={restructure.active ? cancelRestructure : restructure.start}
+            >
+              {UI_MESSAGES.departments.restructure}
+            </GatedButton>
+            <GatedButton
+              permission="departments.manage"
+              leftSection={<IconPlus size={16} />}
+              disabled={restructure.active}
+              onClick={() => setEditing({ mode: 'create', parentId: null })}
+            >
+              {UI_MESSAGES.departments.create}
+            </GatedButton>
+          </>
         }
       />
 
-      {restructure.active && (
-        <RestructureBar
-          changes={restructure.changes}
-          stale={restructure.stale}
-          saving={restructure.saving}
-          progress={restructure.progress}
-          onUndo={restructure.undo}
-          onCancel={cancelRestructure}
-          onSave={restructure.save}
-          onRestart={restructure.restart}
-        />
-      )}
+      <RestructureBar
+        opened={restructure.active}
+        changes={restructure.changes}
+        stale={restructure.stale}
+        saving={restructure.saving}
+        progress={restructure.progress}
+        onUndo={restructure.undo}
+        onCancel={cancelRestructure}
+        onSave={restructure.save}
+        onRestart={restructure.restart}
+      />
 
       {departments.isPending && (
         <Center py="xl">
@@ -177,6 +178,8 @@ function DepartmentsPage() {
           />
         </Card>
       )}
+
+      {restructure.active && <div className="rx-floating-bar-spacer" />}
 
       <Modal
         opened={editing !== null}

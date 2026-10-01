@@ -543,19 +543,24 @@ export const UI_MESSAGES = {
     restructure: 'Массовое редактирование',
     restructureTitle: 'Редактирование структуры',
     restructureHint:
-      'Перетаскивайте подразделения за ручку слева: на строку — чтобы вложить, между строками — чтобы поставить рядом. ' +
+      'Перетаскивайте подразделения мышью за строку или пальцем за ручку справа: на строку — чтобы вложить, ' +
+      'между строками — чтобы поставить рядом. ' +
       'Изменения применятся после сохранения.',
     restructureKeyboardHint: 'С клавиатуры: фокус на ручке, ↑ ↓ — порядок, → — вложить в соседа сверху, ← — вынести на уровень выше.',
     restructureChanges: (count: number) =>
       count === 0 ? 'Изменений нет' : `${count} ${pluralizeMoves(count)}`,
     restructureUndo: 'Отменить шаг',
     restructureSave: 'Сохранить структуру',
+    /** Та же кнопка на узком экране. */
+    restructureSaveShort: 'Сохранить',
     restructureSaving: (done: number, total: number) => `Сохранение… ${done} из ${total}`,
     restructureSaved: 'Структура подразделений сохранена',
     restructurePartial: (applied: number, total: number) =>
       `Применено ${applied} из ${total} — остальные перемещения не сохранены. Дерево обновлено с сервера.`,
     restructureStaleTitle: 'Структуру изменил другой пользователь',
     restructureStale: 'Пока вы редактировали, подразделения изменились. Начните заново, чтобы не затереть чужие изменения.',
+    restructureStaleShort: 'Начните заново, чтобы не затереть чужие изменения',
+    restructureHelp: 'Как перемещать',
     restructureRestart: 'Начать заново',
     restructureLeaveTitle: 'Несохранённые изменения',
     restructureLeaveMessage: 'Перемещения подразделений не сохранены и будут потеряны.',

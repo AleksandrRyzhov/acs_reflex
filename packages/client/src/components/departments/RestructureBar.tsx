@@ -1,8 +1,9 @@
-import { Alert, Button, Card, Group, Loader, Stack, Text, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Button, Group, Loader, Popover, Portal, Stack, Text, ThemeIcon, Transition } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
-import { IconArrowBackUp, IconArrowsMove, IconCheck } from '../icons';
+import { IconArrowBackUp, IconArrowsMove, IconCheck, IconInfoCircle } from '../icons';
 
 export interface RestructureBarProps {
+  opened: boolean;
   changes: number;
   stale: boolean;
   saving: boolean;
@@ -13,8 +14,15 @@ export interface RestructureBarProps {
   onRestart: () => void;
 }
 
-/** Панель режима массового редактирования подразделений — прилипает под шапкой. */
+/**
+ * Плавающая панель режима массового редактирования подразделений.
+ *
+ * Прибита к низу окна (`position: fixed`), а не вставлена над деревом:
+ *  - вход в режим ничего не сдвигает на странице;
+ *  - кнопки видны при любой прокрутке длинного дерева.
+ */
 export function RestructureBar({
+  opened,
   changes,
   stale,
   saving,
@@ -27,62 +35,86 @@ export function RestructureBar({
   const T = UI_MESSAGES.departments;
 
   return (
-    <Stack gap="sm">
-      <Card className="rx-restructure-bar" padding="sm">
-        <Group justify="space-between" wrap="wrap" gap="sm">
-          <Group gap="sm" wrap="nowrap">
-            <ThemeIcon variant="light" size={36} radius="md">
-              <IconArrowsMove size={18} />
-            </ThemeIcon>
-            <div>
-              <Text fw={600} size="sm">
-                {T.restructureTitle}
-              </Text>
-              <Text size="xs" c="dimmed" aria-live="polite">
-                {T.restructureChanges(changes)}
-              </Text>
+    <Portal>
+      <Transition mounted={opened} transition="slide-up" duration={180} timingFunction="ease">
+        {(style) => (
+          <div className="rx-floating-bar-dock" style={style}>
+            <div
+              className="rx-floating-bar"
+              data-stale={stale || undefined}
+              role="region"
+              aria-label={T.restructureTitle}
+            >
+              <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+                <ThemeIcon variant="light" color={stale ? 'orange' : 'brand'} size={36} radius="md">
+                  <IconArrowsMove size={18} />
+                </ThemeIcon>
+                <div style={{ minWidth: 0 }}>
+                  <Text fw={600} size="sm" truncate>
+                    {stale ? T.restructureStaleTitle : T.restructureTitle}
+                  </Text>
+                  <Text size="xs" c={stale ? 'orange' : 'dimmed'} aria-live="polite" truncate>
+                    {stale ? T.restructureStaleShort : T.restructureChanges(changes)}
+                  </Text>
+                </div>
+                <Popover width={340} position="top" withArrow>
+                  <Popover.Target>
+                    <ActionIcon aria-label={T.restructureHelp} title={T.restructureHelp}>
+                      <IconInfoCircle size={18} />
+                    </ActionIcon>
+                  </Popover.Target>
+                  <Popover.Dropdown>
+                    <Stack gap="xs">
+                      <Text size="sm">{stale ? T.restructureStale : T.restructureHint}</Text>
+                      <Text size="xs" c="dimmed">
+                        {T.restructureKeyboardHint}
+                      </Text>
+                    </Stack>
+                  </Popover.Dropdown>
+                </Popover>
+              </Group>
+
+              <Group gap="xs" wrap="nowrap" className="rx-floating-bar-actions">
+                {stale ? (
+                  <Button variant="default" onClick={onRestart}>
+                    {T.restructureRestart}
+                  </Button>
+                ) : (
+                  <ActionIcon
+                    size="lg"
+                    variant="default"
+                    aria-label={T.restructureUndo}
+                    title={T.restructureUndo}
+                    disabled={changes === 0 || saving}
+                    onClick={onUndo}
+                  >
+                    <IconArrowBackUp size={18} />
+                  </ActionIcon>
+                )}
+                <Button variant="default" disabled={saving} onClick={onCancel}>
+                  {UI_MESSAGES.common.cancel}
+                </Button>
+                <Button
+                  className="rx-floating-bar-primary"
+                  // Не loading: он прячет подпись, а здесь в ней ход сохранения «3 из 7».
+                  leftSection={saving ? <Loader size={14} color="currentColor" /> : <IconCheck size={16} />}
+                  disabled={changes === 0 || stale || saving}
+                  onClick={onSave}
+                >
+                  {saving ? (
+                    T.restructureSaving(progress, changes)
+                  ) : (
+                    <>
+                      <span className="rx-label-wide">{T.restructureSave}</span>
+                      <span className="rx-label-narrow">{T.restructureSaveShort}</span>
+                    </>
+                  )}
+                </Button>
+              </Group>
             </div>
-          </Group>
-
-          <Group gap="xs" wrap="wrap">
-            <Button
-              variant="subtle"
-              color="gray"
-              leftSection={<IconArrowBackUp size={16} />}
-              disabled={changes === 0 || saving}
-              onClick={onUndo}
-            >
-              {T.restructureUndo}
-            </Button>
-            <Button variant="default" disabled={saving} onClick={onCancel}>
-              {UI_MESSAGES.common.cancel}
-            </Button>
-            <Button
-              // Не loading: он прячет подпись, а здесь в ней ход сохранения «3 из 7».
-              leftSection={saving ? <Loader size={14} color="currentColor" /> : <IconCheck size={16} />}
-              disabled={changes === 0 || stale || saving}
-              onClick={onSave}
-            >
-              {saving ? T.restructureSaving(progress, changes) : T.restructureSave}
-            </Button>
-          </Group>
-        </Group>
-      </Card>
-
-      {stale ? (
-        <Alert color="orange" title={T.restructureStaleTitle}>
-          <Stack gap="xs" align="flex-start">
-            <Text size="sm">{T.restructureStale}</Text>
-            <Button size="xs" variant="default" onClick={onRestart}>
-              {T.restructureRestart}
-            </Button>
-          </Stack>
-        </Alert>
-      ) : (
-        <Text size="sm" c="dimmed">
-          {T.restructureHint}
-        </Text>
-      )}
-    </Stack>
+          </div>
+        )}
+      </Transition>
+    </Portal>
   );
 }

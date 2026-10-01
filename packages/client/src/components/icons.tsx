@@ -304,3 +304,11 @@ export const IconTrash = createIcon(
     <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
   </>,
 );
+
+export const IconInfoCircle = createIcon(
+  <>
+    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    <path d="M12 9h.01" />
+    <path d="M11 12h1v4h1" />
+  </>,
+);

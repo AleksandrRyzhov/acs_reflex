@@ -431,8 +431,8 @@ table.rx-table:not(:has(thead)) {
 .rx-tree-handle {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border: 0;
   padding: 0;
@@ -481,13 +481,69 @@ table.rx-table:not(:has(thead)) {
   }
 }
 
-/* Панель режима массового редактирования — прилипает под шапкой. */
-.rx-restructure-bar {
-  position: sticky;
-  top: calc(var(--rx-header-height) + 8px);
-  z-index: 5;
-  border-color: color-mix(in srgb, var(--mantine-color-brand-filled) 35%, var(--rx-border));
-  box-shadow:
-    var(--mantine-shadow-md),
-    inset 3px 0 0 var(--mantine-color-brand-filled);
+/*
+ * Плавающая панель действий режима (массовое редактирование): прибита к низу
+ * окна над областью контента, в раскладку страницы не входит — ничего не сдвигает.
+ */
+.rx-floating-bar-dock {
+  position: fixed;
+  left: var(--app-shell-navbar-offset, 0px);
+  right: 0;
+  bottom: 16px;
+  z-index: 150;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.rx-floating-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 880px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--mantine-radius-lg);
+  background: color-mix(in srgb, var(--rx-surface) 92%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-brand-filled) 35%, var(--rx-border));
+  box-shadow: var(--mantine-shadow-xl);
+
+  &:where([data-stale]) {
+    border-color: color-mix(in srgb, var(--mantine-color-orange-filled) 55%, var(--rx-border));
+  }
+}
+
+.rx-label-narrow {
+  display: none;
+}
+
+/* Узкий экран: кнопки уходят на вторую строку панели, главная растягивается, подпись короче. */
+@media (max-width: 640px) {
+  .rx-floating-bar {
+    flex-wrap: wrap;
+  }
+
+  .rx-floating-bar-actions {
+    width: 100%;
+  }
+
+  .rx-floating-bar-primary {
+    flex: 1;
+  }
+
+  .rx-label-wide {
+    display: none;
+  }
+
+  .rx-label-narrow {
+    display: inline;
+  }
+}
+
+/* Место под плавающей панелью в конце страницы — чтобы она не закрывала последние строки. */
+.rx-floating-bar-spacer {
+  height: 96px;
 }
