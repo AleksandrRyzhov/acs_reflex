@@ -13,6 +13,14 @@ export const envSchema = z.object({
 
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 
+  /**
+   * Адрес, на котором слушает сервер. По умолчанию только loopback: снаружи
+   * к серверу ходят через nginx (единственный открытый порт), а прямой доступ
+   * мимо него обошёл бы и TLS, и ограничения прокси. `ufw` порт 3000 тоже
+   * закрывает, но это вторая линия, а не первая.
+   */
+  HOST: z.string().trim().min(1).default('127.0.0.1'),
+
   DATABASE_URL: z
     .string()
     .min(1, 'DATABASE_URL обязателен')

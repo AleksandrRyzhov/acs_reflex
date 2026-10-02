@@ -34,6 +34,7 @@ export function createTestAppConfig(
     isTest: true,
     isProduction: false,
     port: 0,
+    host: '127.0.0.1',
     devHwidFile: process.env.DEV_HWID_FILE ?? '.hwid.dev.json',
     allowedOrigins: ['http://localhost:5173'],
     eventsRetentionDays: 365,

@@ -15,6 +15,11 @@ describe('parseEnv', () => {
     expect(env.PORT).toBe(3000);
   });
 
+  it('HOST по умолчанию — только loopback: снаружи сервер доступен лишь через nginx', () => {
+    expect(parseEnv(valid).HOST).toBe('127.0.0.1');
+    expect(parseEnv({ ...valid, HOST: '0.0.0.0' }).HOST).toBe('0.0.0.0');
+  });
+
   it('приводит PORT из строки к числу', () => {
     // Переменные окружения всегда строки, а в коде нужен number.
     const env = parseEnv({ ...valid, PORT: '8080' });

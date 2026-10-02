@@ -23,9 +23,9 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   const config = app.get(AppConfigService);
-  await app.listen(config.port);
+  await app.listen(config.port, config.host);
 
-  logger.log(`Сервер запущен на порту ${config.port} (${config.nodeEnv})`);
+  logger.log(`Сервер запущен на ${config.host}:${config.port} (${config.nodeEnv})`);
 }
 
 void bootstrap();

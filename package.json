@@ -11,7 +11,7 @@
     "dev:client": "bun run --filter @reflex/client dev",
     "dev:setup:generate": "cd packages/server && bunx --bun prisma generate",
     "dev:setup": "bun run dev:setup:generate && bun packages/server/src/modules/license/cli/dev-activate.ts --login admin --password admin123",
-    "build": "bun run --filter @reflex/client build",
+    "build": "bun run --filter @reflex/client build && bun scripts/precompress-client.ts",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun run test:unit && bun run test:load",
     "test:unit": "bun test --parallel=4 --path-ignore-patterns='**/*.load.spec.ts'",

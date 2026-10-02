@@ -39,7 +39,7 @@ export class CsrfGuard implements CanActivate {
     if (!request.user) return true;
 
     const origin = request.headers.origin;
-    if (typeof origin !== 'string' || !this.config.allowedOrigins.includes(origin)) {
+    if (typeof origin !== 'string' || !(this.config.allowedOrigins.includes(origin) || origin === ownOriginOf(request))) {
       throw new AppException('auth.csrfTokenInvalid');
     }
 
@@ -61,6 +61,22 @@ export class CsrfGuard implements CanActivate {
 
     return true;
   }
+}
+
+/**
+ * Origin самого сервера — так, как его видит браузер: схема (за nginx — из
+ * X-Forwarded-Proto, которому верим только от loopback, см. app.setup.ts) и
+ * Host запроса. Запрос со своей же страницы проходит без настройки
+ * ALLOWED_ORIGINS — адрес устройства у заказчика при сборке образа не известен
+ * и может смениться. Чужая страница сюда не попадает: Origin ставит браузер,
+ * а Host — адрес, на который браузер шлёт запрос, т. е. наш. Host берётся
+ * из заголовка, а не `request.hostname`: тот читает X-Forwarded-Host, а nginx
+ * передаёт адрес в самом Host ($http_host, вместе с портом).
+ */
+function ownOriginOf(request: AuthenticatedRequest): string | null {
+  const host = request.headers.host;
+  if (typeof host !== 'string' || host.length === 0) return null;
+  return `${request.protocol}://${host}`;
 }
 
 /** Хэш токена сессии — как в SessionGuard: сессия ищется по хэшу, не по самому токену. */

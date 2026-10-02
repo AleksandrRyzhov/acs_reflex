@@ -23,6 +23,10 @@ export class AppConfigService {
     return this.config.get('PORT', { infer: true });
   }
 
+  get host(): string {
+    return this.config.get('HOST', { infer: true });
+  }
+
   get databaseUrl(): string {
     return this.config.get('DATABASE_URL', { infer: true });
   }

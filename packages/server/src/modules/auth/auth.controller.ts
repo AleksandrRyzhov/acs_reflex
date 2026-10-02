@@ -55,7 +55,7 @@ export class AuthController {
       ipAddress: request.ip,
     });
 
-    setSessionCookie(response, result.sessionId);
+    setSessionCookie(request, response, result.sessionId);
 
     // sessionId уходит только в httpOnly cookie: телу отдаём лишь
     // csrfToken, который клиенту нужно читать и подставлять в заголовок.
@@ -117,10 +117,14 @@ export class AuthController {
   }
 }
 
-function setSessionCookie(response: Response, sessionId: string): void {
+function setSessionCookie(request: Request, response: Response, sessionId: string): void {
   response.cookie(SESSION_COOKIE, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
+    // За HTTPS (nginx, X-Forwarded-Proto) — только по защищённому соединению:
+    // браузер не отправит сессию открытым текстом, даже если оператора
+    // увели на http://. В разработке соединение — http, флаг снят.
+    secure: request.secure,
     maxAge: SESSION_TTL_MS,
   });
 }

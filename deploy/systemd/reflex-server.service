@@ -1,6 +1,8 @@
 [Unit]
 Description=СКУД «Рефлекс» — сервер
 Documentation=https://github.com/
+# Снаружи сервер доступен только через nginx (deploy/nginx/nginx.conf):
+# сам он слушает 127.0.0.1:3000 (HOST в .env).
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
@@ -26,7 +28,8 @@ StandardError=journal
 SyslogIdentifier=reflex
 
 # Время на завершение: при остановке нужно дописать события
-# и закрыть соединения с базой.
+# и закрыть соединения с базой. Работа с устройствами укладывается в 8 с
+# (дедлайн BackgroundWork), проверено шагом 126.
 TimeoutStopSec=30
 KillSignal=SIGTERM
 
@@ -35,13 +38,28 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-# Каталоги, куда приложению нужно писать: фотографии сотрудников.
-ReadWritePaths=/opt/reflex/data /opt/reflex/photos
+# Единственный каталог, куда приложению нужно писать, — data/:
+#   data/photos          — фото сотрудников (PHOTO_STORAGE_DIR) и рядом с
+#                          ними производные JPEG для терминалов (шаг 114);
+#   data/passage-photos  — кадры проходов (PASSAGE_PHOTOS_DIR, шаг 102).
+# Каталог в ReadWritePaths обязан существовать, иначе systemd не запустит
+# сервис (status=226/NAMESPACE): data/ создаёт build-image.sh.
+ReadWritePaths=/opt/reflex/data
+# Кэш транспилятора Bun: без записываемого каталога (ProtectHome закрывает
+# домашний) каждый запуск заново разбирал бы исходники — секунды на Pi.
+CacheDirectory=reflex
+Environment=BUN_RUNTIME_TRANSPILER_CACHE_PATH=/var/cache/reflex/bun
 # /proc и /sys остаются доступными для чтения — из них берётся
 # отпечаток оборудования при проверке лицензии.
 ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+# MemoryDenyWriteExecute не ставится: JIT JavaScriptCore (Bun) пишет
+# исполняемый код в память, с этим флагом сервер не запустится.
 
 [Install]
 WantedBy=multi-user.target

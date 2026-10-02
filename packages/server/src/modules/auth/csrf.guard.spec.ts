@@ -155,6 +155,44 @@ describe('CsrfGuard', () => {
     }
   });
 
+  // За nginx адрес устройства у заказчика в ALLOWED_ORIGINS не прописан:
+  // запрос со своей страницы опознаётся по совпадению Origin с Host и схемой.
+  it('Origin совпадает с адресом самого сервера — guard пропускает без ALLOWED_ORIGINS', async () => {
+    const user = await createUser();
+    const { sessionToken, csrfToken } = await createSession(user.id);
+
+    const context = contextWithRequest({
+      user,
+      protocol: 'https',
+      cookies: { Authorization: sessionToken },
+      headers: { host: '192.168.10.5', origin: 'https://192.168.10.5', 'x-csrf-token': csrfToken },
+    });
+
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it('чужая страница, запрос на наш адрес (Origin ≠ Host) — guard отклоняет', async () => {
+    const user = await createUser();
+    const { sessionToken, csrfToken } = await createSession(user.id);
+
+    for (const origin of ['https://evil.example', 'http://192.168.10.5', 'https://192.168.10.5:8443']) {
+      const context = contextWithRequest({
+        user,
+        protocol: 'https',
+        cookies: { Authorization: sessionToken },
+        headers: { host: '192.168.10.5', origin, 'x-csrf-token': csrfToken },
+      });
+
+      try {
+        await guard.canActivate(context);
+        throw new Error(`ожидалось исключение для ${origin}`);
+      } catch (error) {
+        expect(isAppException(error)).toBe(true);
+        if (isAppException(error)) expect(error.code).toBe('auth.csrfTokenInvalid');
+      }
+    }
+  });
+
   it('нет request.user (SessionGuard не запускался) — guard пропускает', async () => {
     const context = contextWithRequest({
       cookies: {},

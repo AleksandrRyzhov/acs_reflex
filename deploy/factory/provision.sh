@@ -3,24 +3,39 @@
 # Фабричная активация устройства.
 #
 # Запускается НА УСТРОЙСТВЕ после записи эталонного образа на карту.
-# Читает отпечаток оборудования, запрашивает ключ у машины вендора
-# и записывает лицензию в базу — заказчик получает готовое устройство
-# и сразу видит форму создания администратора.
+# Создаёт секреты устройства и базу, читает отпечаток оборудования,
+# запрашивает ключ у машины вендора и записывает лицензию в базу —
+# заказчик получает готовое устройство и сразу видит форму создания
+# администратора.
 #
-#   ./provision.sh --vendor-host 192.168.1.10:9000 --customer "ООО Ромашка"
+#   sudo ./provision.sh --vendor-host 192.168.1.10:9000 --timezone Europe/Moscow \
+#     --customer "ООО Ромашка"
+#
+# Повторный запуск безопасен: существующие секреты, сертификат и база не
+# пересоздаются — новый PIN_MASTER_KEY сделал бы сохранённые пин-коды
+# нерасшифровываемыми.
 #
 set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Запустите через sudo" >&2
+  exit 1
+fi
 
 VENDOR_HOST=""
 CUSTOMER=""
 NOTE=""
+TIMEZONE=""
 APP_DIR="${REFLEX_DIR:-/opt/reflex}"
+APP_USER="${REFLEX_USER:-reflex}"
+TLS_DIR=/etc/reflex/tls
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --vendor-host) VENDOR_HOST="$2"; shift 2 ;;
     --customer)    CUSTOMER="$2";    shift 2 ;;
     --note)        NOTE="$2";        shift 2 ;;
+    --timezone)    TIMEZONE="$2";    shift 2 ;;
     --dir)         APP_DIR="$2";     shift 2 ;;
     *) echo "Неизвестный аргумент: $1" >&2; exit 1 ;;
   esac
@@ -31,6 +46,89 @@ if [[ -z "$VENDOR_HOST" ]]; then
   exit 1
 fi
 
+# Пояс объекта обязателен, а не «по умолчанию»: от него зависит «сегодня»
+# в сроках доступа сотрудников (шаг 57) и время журнала проходов.
+if [[ -z "$TIMEZONE" ]]; then
+  echo "Укажите --timezone — часовой пояс объекта, например Europe/Moscow" >&2
+  exit 1
+fi
+if ! timedatectl list-timezones | grep -qxF "$TIMEZONE"; then
+  echo "Неизвестный часовой пояс: $TIMEZONE (список: timedatectl list-timezones)" >&2
+  exit 1
+fi
+
+cd "$APP_DIR"
+
+if [[ ! -f .env ]]; then
+  echo "ОШИБКА: нет $APP_DIR/.env — устройство собрано не из эталонного образа (build-image.sh)." >&2
+  exit 1
+fi
+
+env_get() { grep -E "^$1=" .env | head -n 1 | cut -d= -f2- || true; }
+env_set() {
+  if grep -qE "^$1=" .env; then
+    sed -i "s|^$1=.*|$1=$2|" .env
+  else
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
+
+echo "== Часовой пояс =="
+timedatectl set-timezone "$TIMEZONE"
+echo "  $TIMEZONE"
+
+echo
+echo "== Секреты устройства =="
+# Свои на каждом устройстве: в эталонном образе их нет. Существующие не
+# трогаются — см. шапку.
+if [[ -z "$(env_get PIN_MASTER_KEY)" ]]; then
+  env_set PIN_MASTER_KEY "$(openssl rand -base64 32)"
+  echo "  ключ пин-кодов создан"
+else
+  echo "  ключ пин-кодов уже есть — не меняется"
+fi
+if [[ -z "$(env_get POSTGRES_PASSWORD)" ]]; then
+  # hex: в DATABASE_URL без экранирования.
+  DB_PASSWORD=$(openssl rand -hex 24)
+  env_set POSTGRES_PASSWORD "$DB_PASSWORD"
+  env_set DATABASE_URL "postgresql://$(env_get POSTGRES_USER):$DB_PASSWORD@127.0.0.1:$(env_get POSTGRES_PORT)/$(env_get POSTGRES_DB)?schema=public"
+  echo "  пароль базы создан"
+else
+  echo "  пароль базы уже есть — не меняется"
+fi
+chown "$APP_USER:$APP_USER" .env
+chmod 600 .env
+
+echo
+echo "== Сертификат HTTPS =="
+# Самоподписанный, свой на устройстве: закрытый ключ из эталонного образа
+# был бы общим для всей партии. ECDSA P-256 — рукопожатие дешевле RSA на ARM.
+# Заказчик может заменить пару файлов своим сертификатом.
+if [[ ! -f "$TLS_DIR/cert.pem" ]]; then
+  install -d -m 755 "$TLS_DIR"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -days 3650 -subj "/CN=$(hostname)" -addext "subjectAltName=DNS:$(hostname)" \
+    -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" 2>/dev/null
+  chmod 600 "$TLS_DIR/key.pem"
+  echo "  создан"
+else
+  echo "  уже есть — не меняется"
+fi
+
+echo
+echo "== База данных =="
+docker compose up -d
+for _ in $(seq 1 60); do
+  if docker compose exec -T postgres pg_isready -q -U "$(env_get POSTGRES_USER)" 2>/dev/null; then break; fi
+  sleep 1
+done
+docker compose exec -T postgres pg_isready -q -U "$(env_get POSTGRES_USER)" || {
+  echo "ОШИБКА: база не поднялась за 60 с (docker compose logs postgres)." >&2
+  exit 1
+}
+(cd packages/server && sudo -u "$APP_USER" /usr/local/bin/bunx --bun prisma migrate deploy)
+
+echo
 echo "== Чтение отпечатка оборудования =="
 
 # Возвращает содержимое первого доступного файла из списка.
@@ -127,8 +225,16 @@ echo "  Ключ получен"
 echo
 echo "== Запись лицензии =="
 
-cd "$APP_DIR"
-bun packages/server/src/modules/license/cli/install-license.ts --key "$LICENSE_KEY"
+/usr/local/bin/bun packages/server/src/modules/license/cli/install-license.ts --key "$LICENSE_KEY"
+
+echo
+echo "== Запуск =="
+nginx -t
+systemctl enable --now nginx reflex-server
 
 echo
 echo "Готово. При включении заказчик увидит форму создания администратора."
+echo
+echo "Адрес интерфейса: https://<IP-адрес устройства>/ (порт 80 закрыт)."
+echo "Браузер предупредит о самоподписанном сертификате. Отпечаток для сверки:"
+openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256

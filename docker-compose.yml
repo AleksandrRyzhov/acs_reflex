@@ -16,7 +16,10 @@ services:
       # а сортировка русских имён делается на стороне приложения.
       POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C.UTF-8'
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      # Только loopback: Docker публикует порты в обход ufw, и запись
+      # '5432:5432' открыла бы базу всей сети объекта, какой бы фаервол ни стоял.
+      # Сервер приложения ходит по 127.0.0.1 (DATABASE_URL).
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       # ВАЖНО: в Postgres 18+ монтируется /var/lib/postgresql, а НЕ .../data,
       # как было в 17 и раньше. Образ сам создаёт внутри подкаталог с номером
@@ -25,6 +28,12 @@ services:
       # Монтирование в /var/lib/postgresql/data приводит к циклическому
       # перезапуску контейнера. См. docs/adr/0004-postgres-18-volume-layout.md
       - ./data/postgres:/var/lib/postgresql
+    # Журнал контейнера — в файл Docker; ограничен, чтобы не расти на SD.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '2'
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-reflex} -d ${POSTGRES_DB:-reflex}']
       interval: 10s
