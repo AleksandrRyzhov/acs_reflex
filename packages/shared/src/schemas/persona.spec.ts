@@ -120,4 +120,36 @@ describe('savePersonaSchema', () => {
     const result = savePersonaSchema.safeParse(baseInput({ phone: '+375 (29) 123-45-67' }));
     expect(result.success).toBe(true);
   });
+
+  it('e-mail и Telegram не обязательны: пустая строка — null', () => {
+    const result = savePersonaSchema.safeParse(baseInput({ email: '  ', telegram: '' }));
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.email).toBeNull();
+      expect(result.data.telegram).toBeNull();
+    }
+  });
+
+  it('e-mail без «@» или домена — ошибка', () => {
+    expect(savePersonaSchema.safeParse(baseInput({ email: 'ivanov' })).success).toBe(false);
+    expect(savePersonaSchema.safeParse(baseInput({ email: 'ivanov@mail' })).success).toBe(false);
+  });
+
+  it('e-mail обрезается по краям', () => {
+    const result = savePersonaSchema.safeParse(baseInput({ email: ' ivanov@mail.ru ' }));
+    expect(result.success && result.data.email).toBe('ivanov@mail.ru');
+  });
+
+  it('Telegram: «@ник», ник и ссылка t.me хранятся одинаково — без «@»', () => {
+    for (const input of ['@ivan_petrov', 'ivan_petrov', 'https://t.me/ivan_petrov', 't.me/ivan_petrov']) {
+      const result = savePersonaSchema.safeParse(baseInput({ telegram: input }));
+      expect(result.success && result.data.telegram).toBe('ivan_petrov');
+    }
+  });
+
+  it('Telegram: короче 5 символов, кириллица или цифра в начале — ошибка', () => {
+    for (const input of ['@ivan', 'иванов', '1ivanov', 'ivan-petrov']) {
+      expect(savePersonaSchema.safeParse(baseInput({ telegram: input })).success).toBe(false);
+    }
+  });
 });

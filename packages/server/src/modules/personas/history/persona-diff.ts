@@ -16,6 +16,8 @@ const FIELD_SOURCES = {
   position: { key: 'positionId', label: (labels, id) => labels.position(id) },
   accessGroup: { key: 'accessGroupId', label: (labels, id) => labels.accessGroup(id) },
   phone: { key: 'phone' },
+  email: { key: 'email' },
+  telegram: { key: 'telegram' },
   note: { key: 'note' },
   validFrom: { key: 'validFrom' },
   validUntil: { key: 'validUntil' },

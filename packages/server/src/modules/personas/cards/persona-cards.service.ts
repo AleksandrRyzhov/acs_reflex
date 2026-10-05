@@ -6,6 +6,7 @@ import {
   personaFullName,
   type AssignCardDto,
   type PersonaCardInfo,
+  type PersonaCardOwner,
 } from '@reflex/shared';
 import type { PersonaCard, User } from '../../../../generated/prisma/client';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -112,6 +113,20 @@ export class PersonaCardsService {
 
       return { result: undefined };
     });
+  }
+
+  /**
+   * Владелец карты — для поиска по карте над списком сотрудников. Номер
+   * сравнивается целиком, по уникальному индексу: «карта 123» не должна
+   * находить «0012345». У удалённого сотрудника карт нет (их отзывает
+   * удаление), но владельца всё равно читаем через репозиторий — он
+   * фильтрует удалённых.
+   */
+  async findOwner(cardNo: string): Promise<PersonaCardOwner> {
+    const card = await this.cards.findByNumber(this.prisma, cardNo);
+    const owner = card ? await this.personas.findById(this.prisma, card.personaId) : null;
+    if (!owner) throw new AppException('persona.cardNotFound', { cardNo });
+    return { personaId: owner.id, fio: personaFullName(owner) };
   }
 
   /**

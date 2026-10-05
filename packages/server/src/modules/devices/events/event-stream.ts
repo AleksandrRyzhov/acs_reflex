@@ -32,7 +32,11 @@ export function subscribeEventBody(heartbeatSeconds: number): string {
 }
 
 /**
- * - `heartbeat` — the terminal is alive, nothing new;
+ * - `heartbeat` — the terminal is alive, nothing new. `time` is its clock when
+ *                 it sent the heartbeat (`dateTime`, whole seconds with an
+ *                 offset; recon `stream/subscribe-part-041/042`: heartbeats
+ *                 10 s apart carry times 10 s apart): DeviceClocks notices a
+ *                 drifting clock by it between the hourly checks;
  * - `event`     — an access controller event: search the log. `serialNo` is
  *                 the number it got in the log (`null` — unreadable): a
  *                 search that ends below it means the log is written late.
@@ -47,7 +51,7 @@ export function subscribeEventBody(heartbeatSeconds: number): string {
  *                 kept, anything unreadable. Still data for the watchdog.
  */
 export type StreamMessage =
-  | { kind: 'heartbeat' }
+  | { kind: 'heartbeat'; time: string | null }
   | { kind: 'event'; serialNo: bigint | null; major: number | null; minor: number | null; time: string | null }
   | { kind: 'picture'; jpeg: Uint8Array }
   | { kind: 'other' };
@@ -69,7 +73,7 @@ export function parseStreamPart(part: MultipartPart): StreamMessage {
   }
   if (!isRecord(body) || typeof body.eventType !== 'string') return { kind: 'other' };
   const type = body.eventType.toLowerCase();
-  if (type === 'heartbeat') return { kind: 'heartbeat' };
+  if (type === 'heartbeat') return { kind: 'heartbeat', time: typeof body.dateTime === 'string' ? body.dateTime : null };
   if (type !== 'accesscontrollerevent') return { kind: 'other' };
   const event = isRecord(body.AccessControllerEvent) ? body.AccessControllerEvent : {};
   const serial = integerOf(event.serialNo);

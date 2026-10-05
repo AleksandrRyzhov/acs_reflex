@@ -16,6 +16,7 @@
 import type { FilterMode, PhotoFilterStatus } from '../personas/filter';
 import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../schemas/persona-bulk';
 import type { PersonaHistoryField } from '../schemas/persona-history';
+import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
@@ -27,6 +28,42 @@ const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
   holdOpen: 'дверь оставлена открытой',
   holdClosed: 'дверь заблокирована закрытой',
   normal: 'дверь возвращена в обычный режим',
+};
+
+/**
+ * Заголовки колонок списка сотрудников — они же пункты меню «Колонки» и
+ * выбора поля поиска: одно название колонки во всех трёх местах.
+ */
+const PERSONA_COLUMN_LABELS = {
+  fio: 'ФИО',
+  personnelNumber: 'Таб. номер',
+  department: 'Подразделение',
+  position: 'Должность',
+  accessGroup: 'Группа доступа',
+  validity: 'Срок доступа',
+  phone: 'Телефон',
+  createdAt: 'Добавлен',
+  cards: 'Карты',
+  plates: 'Автономера',
+  photo: 'Фото',
+} satisfies Record<PersonaColumnId, string>;
+
+/** Пункты выбора поля поиска: части ФИО вместо колонки ФИО, остальное — названия колонок. */
+const PERSONA_SEARCH_FIELD_LABELS: Record<PersonaSearchField, string> = {
+  lastName: 'Фамилия',
+  firstName: 'Имя',
+  middleName: 'Отчество',
+  personnelNumber: PERSONA_COLUMN_LABELS.personnelNumber,
+  department: PERSONA_COLUMN_LABELS.department,
+  position: PERSONA_COLUMN_LABELS.position,
+  accessGroup: PERSONA_COLUMN_LABELS.accessGroup,
+  validity: PERSONA_COLUMN_LABELS.validity,
+  phone: PERSONA_COLUMN_LABELS.phone,
+  createdAt: PERSONA_COLUMN_LABELS.createdAt,
+  cards: PERSONA_COLUMN_LABELS.cards,
+  plates: PERSONA_COLUMN_LABELS.plates,
+  photo: PERSONA_COLUMN_LABELS.photo,
+  any: 'Везде',
 };
 
 export const UI_MESSAGES = {
@@ -805,22 +842,43 @@ export const UI_MESSAGES = {
   /** Список сотрудников (шаг 60) — поиск, сортировка и постраничный вывод, состояние в URL. */
   personas: {
     title: 'Сотрудники',
-    searchPlaceholder: 'ФИО или табельный номер',
+    /** Подсказка в строке поиска — под выбранное поле (у статусных полей — в выпадающем списке). */
+    searchFieldPlaceholder: {
+      lastName: 'Начало фамилии',
+      firstName: 'Начало имени',
+      middleName: 'Начало отчества',
+      personnelNumber: 'Табельный номер',
+      department: 'Название подразделения',
+      position: 'Название должности',
+      accessGroup: 'Название группы доступа',
+      validity: 'Выберите срок доступа',
+      phone: 'Цифры телефона',
+      createdAt: 'ДД.ММ.ГГГГ, ММ.ГГГГ или ГГГГ',
+      cards: 'Номер карты или его часть',
+      plates: 'Автономер или его часть',
+      photo: 'Выберите состояние фото',
+      any: 'ФИО, табельный, карта или автономер',
+    } satisfies Record<PersonaSearchField, string>,
+    /** Пункты выбора поля поиска справа в строке поиска. */
+    searchField: PERSONA_SEARCH_FIELD_LABELS,
+    searchFieldLabel: 'Искать по',
+    /** Значения статусных полей поиска: срок доступа и фото. */
+    searchValidity: {
+      active: 'Действует',
+      pending: 'Ещё не начался',
+      expired: 'Истёк',
+    } satisfies Record<ValidityStatus, string>,
+    searchPhoto: {
+      none: 'Нет фото',
+      unchecked: 'Не проверено терминалом',
+      accepted: 'Подходит терминалу',
+      rejected: 'Не подходит терминалу',
+    } satisfies Record<PhotoFilterStatus, string>,
     found: (n: number) => `Найдено: ${n} ${pluralizeEmployees(n)}`,
     empty: 'Сотрудников пока нет',
     emptySearch: 'Никого не найдено',
-    columnFio: 'ФИО',
-    columnPersonnelNumber: 'Таб. номер',
-    columnDepartment: 'Подразделение',
-    columnPosition: 'Должность',
-    columnAccessGroup: 'Группа доступа',
-    columnValidity: 'Срок доступа',
-    columnPhone: 'Телефон',
-    columnCreatedAt: 'Добавлен',
-    /** Колонки идентификаторов (шаг 69). */
-    columnCards: 'Карты',
-    columnPlates: 'Автономера',
-    columnPhoto: 'Фото',
+    /** Заголовки колонок (шаги 60, 69) — они же пункты меню «Колонки». */
+    columns: PERSONA_COLUMN_LABELS,
     /**
      * Текст диапазона срока доступа. `from`/`until` — уже отформатированные
      * строки 'ДД.ММ.ГГГГ' (см. formatDateOnly в client/lib/format.ts) или
@@ -856,9 +914,18 @@ export const UI_MESSAGES = {
   /** Форма сотрудника — Drawer на экране списка, одна на создание и изменение (шаг 62). */
   personaForm: {
     createTitle: 'Новый сотрудник',
-    editTitle: 'Изменение сотрудника',
-    /** Подзаголовок формы создания: идентификаторы выдаются в карточке. */
-    createSubtitle: 'Карты, автономера, пин-код и фото — в карточке сотрудника после сохранения.',
+    /** Блок данных в профиле сотрудника — один на создание и изменение. */
+    sectionTitle: 'Данные сотрудника',
+    /** Вместо блоков идентификаторов, пока сотрудник не создан. */
+    identifiersTitle: 'Идентификаторы',
+    identifiersAfterSave: 'Карты, автономера, пин-код и фото можно будет добавить сразу после сохранения.',
+    create: 'Создать сотрудника',
+    /** Полоса сохранения в профиле. */
+    unsavedChanges: 'Есть несохранённые изменения',
+    saveHotkey: 'Ctrl + S',
+    leaveTitle: 'Уйти без сохранения?',
+    leaveMessage: 'Изменения данных сотрудника не сохранены и будут потеряны.',
+    leaveConfirm: 'Уйти без сохранения',
     /** Разделы формы. */
     sectionPerson: 'Личные данные',
     sectionWork: 'Место работы',
@@ -881,6 +948,14 @@ export const UI_MESSAGES = {
     validUntil: 'Доступ по',
     validityHint: 'Пустое поле — без ограничения',
     phone: 'Телефон',
+    email: 'E-mail',
+    emailPlaceholder: 'name@company.ru',
+    telegram: 'Telegram',
+    telegramPlaceholder: '@username',
+    /** Подсказки кнопок в полях контактов. */
+    callPhone: 'Позвонить',
+    writeEmail: 'Написать письмо',
+    openTelegram: 'Открыть чат в Telegram',
     note: 'Примечание',
     /** Диалог однофамильца — persona.fioExists (шаг 58), confirmable. */
     duplicateTitle: 'Это другой человек?',
@@ -896,8 +971,6 @@ export const UI_MESSAGES = {
    */
   personaIdentifiers: {
     notFound: 'Сотрудник не найден или удалён',
-    /** Ссылка на владельца занятой карты или автономера — под полем (шаг 70). */
-    openOwner: 'Открыть карточку владельца',
     backToList: 'К списку',
     sectionTitle: 'Идентификаторы',
     counter: (count: number, max: number) => `${count} из ${max}`,
@@ -946,8 +1019,10 @@ export const UI_MESSAGES = {
     pinCleared: 'Пин-код сброшен',
 
     photoTitle: 'Фото',
-    photoUpload: 'Загрузить',
-    photoReplace: 'Заменить',
+    photoUpload: 'Загрузить файл',
+    photoReplace: 'Заменить файлом',
+    photoActions: 'Действия с фото',
+    photoDropHint: 'Файл можно перетащить на фото',
     photoDelete: 'Удалить фото',
     photoAlt: (fio: string) => `Фото: ${fio}`,
     confirmDeletePhotoTitle: 'Удалить фото?',
@@ -980,6 +1055,19 @@ export const UI_MESSAGES = {
     unknownCardsEmpty: 'За сутки терминалы не встречали незнакомых карт.',
     unknownCardSeen: (deviceName: string, time: string) => `${deviceName}, ${time}`,
     unknownCardPick: 'Подставить',
+  },
+
+  /** «Поиск по карте» над списком сотрудников: чья карта — по номеру или считанная терминалом. */
+  cardSearch: {
+    openButton: 'Поиск по карте',
+    title: 'Поиск по карте',
+    numberLabel: 'Номер карты',
+    numberPlaceholder: 'Например, 0012345678',
+    find: 'Найти',
+    readFromDevice: 'Считать с устройства',
+    pickDevice: 'С какого терминала считать',
+    noDevices: 'Нет терминалов на связи, которые умеют считывать карты',
+    waiting: (deviceName: string) => `Приложите карту к считывателю терминала «${deviceName}»`,
   },
 
   /**
@@ -1040,41 +1128,12 @@ export const UI_MESSAGES = {
   /** Шапка и сведения карточки сотрудника (шаг 70). */
   personaCard: {
     noPosition: 'Без должности',
-    /** Полоса ключевых фактов под ФИО. */
-    personnelNumber: 'Табельный номер',
-    accessGroup: 'Группа доступа',
-    validity: 'Срок доступа',
-    phone: 'Телефон',
-    note: 'Примечание',
-    noteEmpty: 'Примечания нет',
-    noteShowMore: 'Показать полностью',
-    noteShowLess: 'Свернуть',
     /** Кнопки шапки. */
     history: 'История',
     moreActions: 'Ещё действия',
     openPhoto: 'Открыть фото',
-    /** Строка под фактами: когда карточку создали и меняли. */
+    /** Строка под шапкой: когда карточку создали и меняли. */
     meta: (createdAt: string, updatedAt: string) => `Создан ${createdAt} · изменён ${updatedAt}`,
-  },
-
-  /** Раздел «На устройствах» в карточке сотрудника (шаг 118). */
-  personaDevices: {
-    title: 'На устройствах',
-    empty: 'В группе доступа сотрудника нет устройств.',
-    device: 'Устройство',
-    state: 'Состояние',
-    states: {
-      synced: 'Записан',
-      pending: 'Ожидает',
-      failed: 'Отказ терминала',
-      inactive: 'Не синхронизируется',
-    },
-    pending: {
-      add: 'будет записан',
-      change: 'будет изменён',
-      delete: 'будет удалён',
-    },
-    inactiveHint: 'Устройство не принято или не сообщило лимиты',
   },
 
   /** Лента «История изменений» в карточке сотрудника (шаг 74). */
@@ -1092,6 +1151,8 @@ export const UI_MESSAGES = {
       position: 'Должность',
       accessGroup: 'Группа доступа',
       phone: 'Телефон',
+      email: 'E-mail',
+      telegram: 'Telegram',
       note: 'Примечание',
       validFrom: 'Доступ с',
       validUntil: 'Доступ по',
@@ -1107,31 +1168,8 @@ export const UI_MESSAGES = {
     openPersona: 'Открыть карточку сотрудника',
   },
 
-  /** Панель фильтров списка сотрудников и плашки-сводка (шаг 64). */
+  /** Плашки активного фильтра над списком сотрудников (шаг 64). */
   personaFilters: {
-    toggle: (activeCount: number) => (activeCount > 0 ? `Фильтры (${activeCount})` : 'Фильтры'),
-    modeInclude: 'Только',
-    modeExclude: 'Кроме',
-    departments: 'Подразделение',
-    positions: 'Должность',
-    accessGroups: 'Группа доступа',
-    validity: 'Срок доступа',
-    withDescendants: 'С вложенными',
-    noPosition: 'Без должности',
-    anyValue: 'Любые',
-    validityStatus: {
-      active: 'Действует',
-      pending: 'Ещё не начался',
-      expired: 'Истёк',
-    } satisfies Record<ValidityStatus, string>,
-    photo: 'Фото',
-    photoStatus: {
-      none: 'Нет фото',
-      unchecked: 'Не проверено',
-      accepted: 'Подходит',
-      rejected: 'Не подходит',
-    } satisfies Record<PhotoFilterStatus, string>,
-    reset: 'Сбросить фильтры',
     removeDimension: 'Снять фильтр',
     /** Имя записи, которой уже нет в справочнике (удалили, пока ссылка лежала в закладках). */
     unknownItem: '(удалено)',

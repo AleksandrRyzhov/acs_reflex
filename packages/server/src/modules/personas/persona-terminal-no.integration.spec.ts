@@ -28,6 +28,8 @@ describe('personas.terminal_no', () => {
       accessGroupId: accessGroup.id,
       positionId: null,
       phone: null,
+      email: null,
+      telegram: null,
       note: null,
       validFrom: null,
       validUntil: null,

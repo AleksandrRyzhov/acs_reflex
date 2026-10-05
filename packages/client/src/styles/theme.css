@@ -222,6 +222,24 @@ table.rx-table:not(:has(thead)) {
   animation: rx-row-fresh 2.4s ease-out;
 }
 
+/*
+ * Таблица, у которой число строк подобрано под высоту окна (список
+ * сотрудников): строка всегда в одну линию, иначе перенос длинного
+ * значения сделал бы её выше и последняя строка ушла бы под край экрана.
+ */
+table.rx-table-oneline td {
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Выбор поля поиска справа в строке поиска — отделён чертой от текста. */
+.rx-search-field {
+  border-left: 1px solid var(--rx-border);
+  padding-left: 4px;
+}
+
 /* Сортируемый заголовок колонки. */
 .rx-sort {
   display: inline-flex;
@@ -592,6 +610,44 @@ table.rx-table:not(:has(thead)) {
     var(--mantine-shadow-sm);
 }
 
+/* Фото в шапке профиля: наведение показывает, что по нему есть действия; файл можно бросить на фото. */
+.rx-photo {
+  position: relative;
+  display: block;
+  border-radius: var(--mantine-radius-lg);
+  overflow: hidden;
+}
+
+.rx-photo-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mantine-color-white);
+  background: rgb(0 0 0 / 45%);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.rx-profile-photo:hover .rx-photo-overlay,
+.rx-profile-photo:focus-visible .rx-photo-overlay,
+.rx-profile-photo[aria-expanded='true'] .rx-photo-overlay,
+.rx-photo[data-drag-over] .rx-photo-overlay {
+  opacity: 1;
+}
+
+.rx-photo[data-drag-over] {
+  outline: 2px dashed var(--mantine-color-brand-5);
+  outline-offset: -2px;
+}
+
+/* Отказ терминала по фото — плашкой на всю ширину шапки, под ней. */
+.rx-profile-alert {
+  padding: 0 20px 20px;
+  background: var(--rx-surface);
+}
+
 .rx-profile-identity {
   min-width: 0;
   padding-top: 4px;
@@ -607,34 +663,6 @@ table.rx-table:not(:has(thead)) {
     grid-column: 1 / -1;
     flex-wrap: wrap;
   }
-}
-
-/* Факты — ячейки одной высоты: длина значения не двигает раскладку. */
-.rx-profile-facts {
-  border-top: 1px solid var(--rx-border);
-  background: var(--rx-surface-muted);
-}
-
-.rx-profile-fact {
-  min-width: 0;
-  min-height: 64px;
-  padding: 12px 20px;
-  border-right: 1px solid var(--rx-border);
-
-  &:last-child {
-    border-right: 0;
-  }
-}
-
-@media (max-width: 1199px) {
-  .rx-profile-fact {
-    border-bottom: 1px solid var(--rx-border);
-  }
-}
-
-.rx-profile-meta {
-  padding: 8px 20px;
-  border-top: 1px solid var(--rx-border);
 }
 
 /* Список идентификаторов / устройств внутри блока карточки. */
@@ -673,16 +701,19 @@ table.rx-table:not(:has(thead)) {
   padding-top: 20px;
 }
 
-.rx-drawer-footer {
+/* Полоса «Сохранить» формы в блоке карточки: прилипает к низу экрана, края — до краёв блока. */
+.rx-savebar {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: 24px calc(-1 * var(--mb-padding, 16px)) calc(-1 * var(--mb-padding, 16px));
-  padding: 12px var(--mb-padding, 16px);
+  margin: 20px calc(-1 * var(--mantine-spacing-md)) calc(-1 * var(--mantine-spacing-md));
+  padding: 12px var(--mantine-spacing-md);
   background: color-mix(in srgb, var(--rx-surface) 94%, transparent);
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--rx-border);
+  border-radius: 0 0 var(--mantine-radius-md) var(--mantine-radius-md);
 }
+
 
 /* «Показать полностью» — размером с текст, который раскрывает, а не крупнее. */
 .rx-spoiler-control {
@@ -691,8 +722,67 @@ table.rx-table:not(:has(thead)) {
   margin-top: 4px;
 }
 
-@media (max-width: 575px) {
-  .rx-profile-fact {
-    border-right: 0;
-  }
+/*
+ * Дерево подразделений в выпадающем списке (department-options.tsx):
+ * отступ и направляющая на каждый уровень, папка у узлов с вложенными,
+ * верхний уровень жирнее. Линии заходят за край строки — соседние
+ * строки сливаются в сплошные вертикали.
+ */
+.rx-tree-option {
+  --rx-tree-step: 18px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding-left: calc(var(--rx-tree-level, 0) * var(--rx-tree-step));
+  font-size: var(--mantine-font-size-sm);
+}
+
+.rx-tree-option::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: 0;
+  width: calc(var(--rx-tree-level, 0) * var(--rx-tree-step));
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 7px,
+    var(--rx-border-strong) 7px 8px,
+    transparent 8px var(--rx-tree-step)
+  );
+  pointer-events: none;
+}
+
+.rx-tree-option[data-root] {
+  font-weight: 600;
+}
+
+.rx-tree-icon {
+  flex: none;
+  color: var(--mantine-color-brand-5);
+}
+
+.rx-tree-leaf {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 5px;
+  border-radius: 50%;
+  background: var(--rx-border-strong);
+}
+
+.rx-tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rx-tree-check {
+  flex: none;
+  color: var(--mantine-color-brand-5);
 }

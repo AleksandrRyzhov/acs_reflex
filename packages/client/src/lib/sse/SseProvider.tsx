@@ -20,6 +20,10 @@ export function useSseStatus(): SseStatus {
 /** Как часто watchdog проверяет, не затянулась ли тишина — с запасом от таймаута, не на каждый тик. */
 const WATCHDOG_CHECK_INTERVAL_MS = 5_000;
 
+/** Пауза перед пересозданием закрытого браузером потока: удваивается до потолка, сбрасывается при открытии. */
+const RECREATE_DELAY_MIN_MS = 1_000;
+const RECREATE_DELAY_MAX_MS = 30_000;
+
 /**
  * Подключает интерфейс к общему потоку событий (`GET /api/sse`, шаги 38–40).
  *
@@ -37,10 +41,16 @@ const WATCHDOG_CHECK_INTERVAL_MS = 5_000;
  * обрыва TCP-соединения — `readyState` остаётся OPEN, `onerror` не
  * срабатывает часами. Поэтому статус `reconnecting` строится не только на
  * `onerror`, но и на отсутствии кадров (включая heartbeat) дольше порога.
- * `EventSource` при этом не закрывается и не пересоздаётся — это не своя
- * логика реконнекта (её задание писать не просит), а только логика
- * индикации: восстановление связи по-прежнему целиком на встроенном
- * реконнекте браузера.
+ * Watchdog `EventSource` не закрывает и не пересоздаёт — это только
+ * индикация.
+ *
+ * Пересоздание потока — только когда браузер сам сдался: на ответ не-200
+ * (сервер лежит, прокси Vite/nginx отвечает 502) `EventSource` по
+ * спецификации переходит в CLOSED и больше не переподключается. Без
+ * пересоздания вкладка, открытая во время перезапуска сервера, глохла до
+ * перезагрузки страницы. Новый `EventSource` не шлёт `Last-Event-ID`, поэтому
+ * после такого переподключения перечитывается весь кэш, как на
+ * `sse.resyncRequired`.
  */
 export function SseProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -66,67 +76,90 @@ export function SseProvider({ children }: { children: ReactNode }) {
     // отправил бы cookie сессии и без withCredentials, но credentials: 'include'
     // используется во всех остальных запросах к API (см. api/client.ts), и
     // withCredentials здесь делает это явным, а не полагается на умолчание.
-    const source = new EventSource('/api/sse', { withCredentials: true });
+    let source: EventSource;
+    let recreateTimer: ReturnType<typeof setTimeout> | null = null;
+    let recreateDelayMs = RECREATE_DELAY_MIN_MS;
 
     const markAlive = () => {
       lastFrameAtRef.current = Date.now();
     };
 
-    source.onopen = () => {
-      const wasReconnecting = everConnectedRef.current;
-      everConnectedRef.current = true;
-      markAlive();
-      setStatus('open');
-      if (wasReconnecting) {
-        // Журнальные события догонит Last-Event-ID, транзитные — нет (шаг 95):
-        // пропущенный за время обрыва сигнал не придёт никогда.
-        for (const queryKey of TRANSIENT_INVALIDATION_KEYS) {
-          void queryClient.invalidateQueries({ queryKey });
-        }
-        notify.info(UI_MESSAGES.sse.resynced);
-      }
-    };
+    const connect = (recreated: boolean) => {
+      source = new EventSource('/api/sse', { withCredentials: true });
 
-    source.onerror = () => {
-      // readyState CONNECTING означает, что EventSource уже сам
-      // переподключается — именно это состояние показываем оператору.
-      // При жёсткой остановке сервера этот колбэк может не сработать
-      // вовсе (см. ADR-0007) — тогда индикатор берёт на себя watchdog ниже.
-      if (everConnectedRef.current) {
-        setStatus('reconnecting');
-      }
-    };
-
-    source.addEventListener('sse.heartbeat', markAlive);
-
-    source.addEventListener('sse.resyncRequired', () => {
-      markAlive();
-      void queryClient.invalidateQueries();
-      notify.info(UI_MESSAGES.sse.resynced);
-    });
-
-    for (const type of ALL_EVENT_TYPES) {
-      if (type === 'sse.resyncRequired' || type === 'sse.heartbeat') continue;
-
-      source.addEventListener(type, () => {
+      source.onopen = () => {
+        const wasReconnecting = everConnectedRef.current;
+        everConnectedRef.current = true;
+        recreateDelayMs = RECREATE_DELAY_MIN_MS;
         markAlive();
-        for (const queryKey of invalidationKeysFor(type)) {
-          void queryClient.invalidateQueries({ queryKey });
+        setStatus('open');
+        if (recreated) {
+          // Новый EventSource пришёл без Last-Event-ID: пропущенное за обрыв
+          // не догонится ни журнальными событиями, ни транзитными.
+          recreated = false;
+          void queryClient.invalidateQueries();
+          notify.info(UI_MESSAGES.sse.resynced);
+        } else if (wasReconnecting) {
+          // Журнальные события догонит Last-Event-ID, транзитные — нет (шаг 95):
+          // пропущенный за время обрыва сигнал не придёт никогда.
+          for (const queryKey of TRANSIENT_INVALIDATION_KEYS) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+          notify.info(UI_MESSAGES.sse.resynced);
         }
+      };
 
-        // Журнал помечается устаревшим на любое видимое в нём событие, но
-        // refetchType: 'none' — не рефетчим открытую страницу тут же: при
-        // прокрутке вниз это выглядело бы как назойливая автоподмена ленты
-        // (задание шага 43). Кнопку «показать новые» строит сама страница
-        // журнала отдельной подпиской на те же типы, см. routes/journal.tsx.
-        if (JOURNAL_TRIGGER_TYPES.includes(type)) {
-          void queryClient.invalidateQueries({
-            queryKey: queryKeys.journal.firstPage,
-            refetchType: 'none',
-          });
+      source.onerror = () => {
+        // readyState CONNECTING означает, что EventSource уже сам
+        // переподключается — именно это состояние показываем оператору.
+        // При жёсткой остановке сервера этот колбэк может не сработать
+        // вовсе (см. ADR-0007) — тогда индикатор берёт на себя watchdog ниже.
+        if (everConnectedRef.current) {
+          setStatus('reconnecting');
         }
+        // CLOSED — браузер сдался (ответ не-200) и сам больше не попробует.
+        if (source.readyState === EventSource.CLOSED && recreateTimer === null) {
+          recreateTimer = setTimeout(() => {
+            recreateTimer = null;
+            connect(true);
+          }, recreateDelayMs);
+          recreateDelayMs = Math.min(recreateDelayMs * 2, RECREATE_DELAY_MAX_MS);
+        }
+      };
+
+      source.addEventListener('sse.heartbeat', markAlive);
+
+      source.addEventListener('sse.resyncRequired', () => {
+        markAlive();
+        void queryClient.invalidateQueries();
+        notify.info(UI_MESSAGES.sse.resynced);
       });
-    }
+
+      for (const type of ALL_EVENT_TYPES) {
+        if (type === 'sse.resyncRequired' || type === 'sse.heartbeat') continue;
+
+        source.addEventListener(type, () => {
+          markAlive();
+          for (const queryKey of invalidationKeysFor(type)) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+
+          // Журнал помечается устаревшим на любое видимое в нём событие, но
+          // refetchType: 'none' — не рефетчим открытую страницу тут же: при
+          // прокрутке вниз это выглядело бы как назойливая автоподмена ленты
+          // (задание шага 43). Кнопку «показать новые» строит сама страница
+          // журнала отдельной подпиской на те же типы, см. routes/journal.tsx.
+          if (JOURNAL_TRIGGER_TYPES.includes(type)) {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.journal.firstPage,
+              refetchType: 'none',
+            });
+          }
+        });
+      }
+    };
+
+    connect(false);
 
     const watchdog = setInterval(() => {
       if (!everConnectedRef.current) return;
@@ -137,6 +170,7 @@ export function SseProvider({ children }: { children: ReactNode }) {
 
     return () => {
       clearInterval(watchdog);
+      if (recreateTimer !== null) clearTimeout(recreateTimer);
       source.close();
     };
   }, [shouldConnect, queryClient]);

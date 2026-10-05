@@ -18,6 +18,8 @@ const base: PersonaState = {
   positionId: 'p1',
   accessGroupId: 'g1',
   phone: '+79990000000',
+  email: null,
+  telegram: null,
   note: 'Заметка',
   validFrom: '2026-01-01',
   validUntil: '2026-12-31',

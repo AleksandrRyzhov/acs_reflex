@@ -11,6 +11,8 @@ export const PERSONA_HISTORY_FIELDS = [
   'position',
   'accessGroup',
   'phone',
+  'email',
+  'telegram',
   'note',
   'validFrom',
   'validUntil',

@@ -5,6 +5,8 @@ import type { DeviceItem, DeviceProbeResult, DeviceStatus, ErrorResponse, SaveDe
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { SseHub } from '../../sse/sse.hub';
+import { DeviceExchangeLog } from '../diagnostics/device-exchange-log';
+import { IsapiError } from '../isapi/isapi-errors';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
 import { DeviceConnections } from './device-connections';
@@ -31,6 +33,7 @@ describe('Связь с устройством (e2e)', () => {
     backoffMaxMs: 0,
     lostAuditDelayMs: 60_000,
     livenessIntervalMs: 0,
+    offlineGraceMs: 0,
   };
 
   beforeAll(async () => {
@@ -56,6 +59,8 @@ describe('Связь с устройством (e2e)', () => {
     fake.clearFaults();
     fake.unlock();
     settings.lostAuditDelayMs = 60_000;
+    settings.livenessIntervalMs = 0;
+    settings.offlineGraceMs = 0;
     persons = 3;
     // The fake is one terminal: devices of earlier tests leave the runtime,
     // and each test connects it afresh as its own device.
@@ -215,6 +220,89 @@ describe('Связь с устройством (e2e)', () => {
     expect(restored[0]!.actorUserId).toBeNull();
     const back = await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } });
     expect(back.connectionLostAt).toBeNull();
+  });
+
+  it('пропуск проверки в пределах окна — не обрыв: на связи, то же подключение, без кадра статуса', async () => {
+    settings.offlineGraceMs = 60_000;
+    const item = await device();
+    await tick();
+    const connections = e2e.get(DeviceConnections);
+    const connectedAt = connections.onlineSince(item.id);
+    expect(connectedAt).not.toBeNull();
+
+    const hub = e2e.get(SseHub);
+    const signals: string[] = [];
+    const original = hub.broadcastTransient.bind(hub);
+    hub.broadcastTransient = (type, data) => {
+      if (data.deviceId === item.id) signals.push(type);
+      original(type, data);
+    };
+    try {
+      // The socket drops twice in a row — a switch blinking.
+      fake.inject({ kind: 'drop' });
+      await tick();
+      await tick();
+      expect((await status(item.id)).state).toBe('online');
+
+      fake.clearFaults();
+      fake.clearJournal();
+      await tick();
+
+      const state = await status(item.id);
+      expect(state).toMatchObject({ state: 'online', error: null });
+      // The same connection: no reconnect work (counters are read only on a connect).
+      expect(connections.onlineSince(item.id)).toBe(connectedAt);
+      expect(paths()).not.toContain('/ISAPI/AccessControl/UserInfo/Count');
+      expect(signals).toHaveLength(0);
+      expect(await events(item.id, 'device.connectionLost')).toHaveLength(0);
+    } finally {
+      hub.broadcastTransient = original;
+    }
+  });
+
+  it('пропуски дольше окна — «нет связи», отсчёт простоя от первого пропуска', async () => {
+    settings.offlineGraceMs = 50;
+    const item = await device();
+    await tick();
+
+    fake.inject({ kind: 'drop' });
+    const firstMissFrom = Date.now();
+    await tick();
+    const firstMissTo = Date.now();
+    expect((await status(item.id)).state).toBe('online');
+
+    await Bun.sleep(80);
+    await tick();
+
+    const offline = await status(item.id);
+    expect(offline.state).toBe('offline');
+    const since = Date.parse(offline.since!);
+    expect(since).toBeGreaterThanOrEqual(firstMissFrom);
+    expect(since).toBeLessThanOrEqual(firstMissTo);
+  });
+
+  it('обрыв на другом канале сразу запускает проверку связи, ответ — откладывает её', async () => {
+    settings.livenessIntervalMs = 60 * 60_000;
+    const item = await device();
+    await tick();
+    fake.clearJournal();
+
+    // Online, the interval far away: a tick sends nothing.
+    await tick();
+    expect(paths()).toEqual([]);
+
+    // A request of another channel (sync, events) lost the line.
+    const lost = new IsapiError({ kind: 'timeout', errorClass: 'unknownOutcome', method: 'PUT', path: '/ISAPI/AccessControl/UserInfo/SetUp' });
+    e2e.get(DeviceExchangeLog).record(item.id, { method: 'PUT', path: '/ISAPI/AccessControl/UserInfo/SetUp', ms: 10_000, error: lost });
+    await tick();
+    expect(paths()).toContain('/ISAPI/System/deviceInfo');
+    expect((await status(item.id)).state).toBe('online');
+
+    // An answer on another channel is a sign of life: the check stays put.
+    fake.clearJournal();
+    e2e.get(DeviceExchangeLog).record(item.id, { method: 'GET', path: '/ISAPI/AccessControl/AcsEvent', ms: 30, error: null });
+    await tick();
+    expect(paths()).toEqual([]);
   });
 
   it('простой, записанный до перезапуска, продолжается: без второй «потеряна», длительность — от его начала', async () => {

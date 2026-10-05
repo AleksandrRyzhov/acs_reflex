@@ -94,7 +94,7 @@ describe('Синхронизация под нагрузкой (e2e, load)', () 
       override: (builder) =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
-          .useValue({ backoffInitialMs: 0, backoffMaxMs: 0, lostAuditDelayMs: 60 * MINUTE, livenessIntervalMs: 60 * MINUTE })
+          .useValue({ backoffInitialMs: 0, backoffMaxMs: 0, lostAuditDelayMs: 60 * MINUTE, livenessIntervalMs: 60 * MINUTE, offlineGraceMs: 0 })
           .overrideProvider(TERMINAL_FACE_DERIVER)
           .useValue(paddingDeriver),
     });

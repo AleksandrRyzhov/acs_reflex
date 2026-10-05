@@ -1,72 +1,61 @@
 import {
   ActionIcon,
-  Avatar,
   Button,
   Card,
   Drawer,
   Group,
-  Image,
   Menu,
-  Modal,
-  SimpleGrid,
   Stack,
   Text,
   Title,
   Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
 import { UI_MESSAGES, departmentPathNames, type PersonaDetail } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { personasApi } from '../../../api/personas';
 import { usePermission } from '../../../hooks/usePermission';
-import { formatDateOnly, formatDateTime } from '../../../lib/format';
+import { formatDateTime } from '../../../lib/format';
 import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
-import { GatedButton } from '../../common/GatedButton';
 import { PermissionGate } from '../../PermissionGate';
 import {
   IconBriefcase,
-  IconCalendar,
+  IconDoor,
   IconDots,
   IconHistory,
-  IconIdBadge,
-  IconPencil,
-  IconPhone,
-  IconShieldCheck,
   IconSitemap,
   IconTrash,
 } from '../../icons';
 import { ValidityBadge } from '../columns';
+import { RecentAccessEvents } from '../../access-events/RecentAccessEvents';
 import { PersonaHistoryFeed } from '../history/PersonaHistoryFeed';
-import { PersonaFormDrawer } from '../PersonaFormDrawer';
-import { PhotoVerdictBadge, PhotoVerdictCorner } from './PhotoVerdict';
+import { PersonaPhoto } from './PersonaPhoto';
+import { PhotoVerdictBadge, PhotoVerdictDetails } from './PhotoVerdict';
 
-const PHOTO_SIZE = 112;
 const T = UI_MESSAGES.personaCard;
 
 /**
- * Шапка карточки сотрудника (шаг 70): фото, ФИО, где работает, статусы,
- * полоса ключевых фактов и действия.
+ * Шапка профиля сотрудника (шаг 70): фото с его действиями, ФИО, где работает, статусы
+ * и действия. Сами данные редактируются ниже, в блоке «Данные сотрудника».
  *
- *  - «Изменить» — главное действие; «Удалить» — в меню «⋯», чтобы опасная
- *    кнопка не стояла рядом с частой. Без прав кнопка остаётся на месте
- *    неактивной (GatedButton, сценарий приёмки №4), пункт меню — неактивным.
+ *  - «Последние проходы» и «Удалить» — в меню «⋯»: проходы нужны не каждый
+ *    раз и грузятся только в шторке, опасная кнопка не на виду. Без права
+ *    на проходы пункта нет, без права удаления пункт неактивен.
  *  - История изменений (шаг 74) — по кнопке, в шторке: лента нужна редко,
  *    а запрос `/history` уходит только при открытии.
- *  - Факты — в ячейках одной высоты с обрезкой длинного текста: длина
- *    значения не двигает раскладку.
  */
 export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canDelete = usePermission('personas.delete');
-  const [viewingPhoto, setViewingPhoto] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // Проходы — отдельное право (шаг 105): без него пункта в меню нет.
+  const canViewEvents = usePermission('accessEvents.view');
   const [deleting, setDeleting] = useState(false);
   const [historyOpened, setHistoryOpened] = useState(false);
+  const [eventsOpened, setEventsOpened] = useState(false);
 
   // Тот же ключ, что у формы и фильтров списка: справочник уже, скорее всего, в кэше.
   const reference = useQuery({
@@ -79,9 +68,6 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
     ? departmentPathNames(reference.data.departments, persona.department.id).join(' / ')
     : persona.department.name;
 
-  const from = persona.validFrom !== null ? formatDateOnly(persona.validFrom) : null;
-  const until = persona.validUntil !== null ? formatDateOnly(persona.validUntil) : null;
-
   const remove = useMutation({
     mutationFn: () => personasApi.remove(persona.id),
     onSuccess: async () => {
@@ -89,7 +75,8 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
       setDeleting(false);
       // Сначала уходим со страницы, потом инвалидируем: иначе открытая карточка
       // успеет перечитаться и мигнуть «не найден или удалён».
-      await navigate({ to: '/personas' });
+      // ignoreBlocker: несохранённые правки удалённого сотрудника беречь незачем.
+      await navigate({ to: '/personas', ignoreBlocker: true });
       queryClient.invalidateQueries({ queryKey: queryKeys.personas.all });
     },
   });
@@ -99,23 +86,7 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
   return (
     <Card padding={0} className="rx-profile">
       <div className="rx-profile-main">
-        {photo ? (
-          // Подошло ли фото терминалу — значком в углу; подробности — в блоке «Фото».
-          <PhotoVerdictCorner verdict={photo.terminalCheck.verdict} size={24}>
-            <UnstyledButton onClick={() => setViewingPhoto(true)} aria-label={T.openPhoto} className="rx-profile-photo">
-              <Image
-                src={photo.thumbUrl}
-                alt={UI_MESSAGES.personaIdentifiers.photoAlt(persona.fio)}
-                w={PHOTO_SIZE}
-                h={PHOTO_SIZE}
-                fit="cover"
-                radius="lg"
-              />
-            </UnstyledButton>
-          </PhotoVerdictCorner>
-        ) : (
-          <Avatar name={persona.fio} color="initials" size={PHOTO_SIZE} radius="lg" className="rx-profile-photo" />
-        )}
+        <PersonaPhoto persona={persona} />
 
         <Stack gap={8} className="rx-profile-identity">
           <Title order={2} lineClamp={2}>
@@ -144,6 +115,12 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
               <PhotoVerdictBadge verdict="rejected" label={UI_MESSAGES.photoCheck.headerBadge} />
             )}
           </Group>
+
+          {/* Что сказал терминал о фото; отказ — заметной плашкой под шапкой. */}
+          {photo && photo.terminalCheck.verdict !== 'rejected' && <PhotoVerdictDetails check={photo.terminalCheck} />}
+          <Text size="xs" c="dimmed">
+            {T.meta(formatDateTime(persona.createdAt), formatDateTime(persona.updatedAt))}
+          </Text>
         </Stack>
 
         <Group gap="xs" wrap="nowrap" className="rx-profile-actions">
@@ -153,20 +130,21 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
               {T.history}
             </Button>
           </PermissionGate>
-          <GatedButton
-            permission="personas.update"
-            leftSection={<IconPencil size={16} />}
-            onClick={() => setEditing(true)}
-          >
-            {UI_MESSAGES.common.edit}
-          </GatedButton>
-          <Menu position="bottom-end" width={200}>
+          <Menu position="bottom-end" width={230}>
             <Menu.Target>
               <ActionIcon variant="default" size={36} aria-label={T.moreActions} title={T.moreActions}>
                 <IconDots size={18} />
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
+              {canViewEvents && (
+                <>
+                  <Menu.Item leftSection={<IconDoor size={16} />} onClick={() => setEventsOpened(true)}>
+                    {UI_MESSAGES.accessEvents.recentTitle}
+                  </Menu.Item>
+                  <Menu.Divider />
+                </>
+              )}
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash size={16} />}
@@ -180,37 +158,22 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
         </Group>
       </div>
 
-      <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }} spacing={0} className="rx-profile-facts">
-        <Fact icon={<IconIdBadge size={16} />} label={T.personnelNumber}>
-          {persona.personnelNumber ?? UI_MESSAGES.common.emptyValue}
-        </Fact>
-        <Fact icon={<IconShieldCheck size={16} />} label={T.accessGroup}>
-          {persona.accessGroup.name}
-        </Fact>
-        <Fact icon={<IconCalendar size={16} />} label={T.validity}>
-          {UI_MESSAGES.personas.validityRange(from, until)}
-        </Fact>
-        <Fact icon={<IconPhone size={16} />} label={T.phone}>
-          {persona.phone ?? UI_MESSAGES.common.emptyValue}
-        </Fact>
-      </SimpleGrid>
+      {photo?.terminalCheck.verdict === 'rejected' && (
+        <div className="rx-profile-alert">
+          <PhotoVerdictDetails check={photo.terminalCheck} />
+        </div>
+      )}
 
-      <Text size="xs" c="dimmed" className="rx-profile-meta">
-        {T.meta(formatDateTime(persona.createdAt), formatDateTime(persona.updatedAt))}
-      </Text>
-
-      <Modal opened={viewingPhoto && photo !== null} onClose={() => setViewingPhoto(false)} size="auto" title={persona.fio}>
-        {photo && (
-          <Image
-            src={photo.url}
-            alt={UI_MESSAGES.personaIdentifiers.photoAlt(persona.fio)}
-            maw="80vw"
-            mah="80vh"
-            fit="contain"
-            radius="md"
-          />
-        )}
-      </Modal>
+      <Drawer
+        opened={eventsOpened}
+        onClose={() => setEventsOpened(false)}
+        title={UI_MESSAGES.accessEvents.recentTitle}
+        position="right"
+        size="xl"
+      >
+        {/* Проходы грузятся только в открытой шторке — профиль открывается без выборки журнала. */}
+        {eventsOpened && <RecentAccessEvents subject={{ personaId: persona.id }} bare />}
+      </Drawer>
 
       <Drawer
         opened={historyOpened}
@@ -223,15 +186,6 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
         {historyOpened && <PersonaHistoryFeed personaId={persona.id} />}
       </Drawer>
 
-      <PersonaFormDrawer
-        // key пересоздаёт форму при каждом открытии: initialValues useForm
-        // захватываются один раз и иначе не подхватят изменения, пришедшие по SSE.
-        key={editing ? 'open' : 'closed'}
-        opened={editing}
-        persona={persona}
-        onClose={() => setEditing(false)}
-      />
-
       <ConfirmModal
         opened={deleting}
         title={UI_MESSAGES.personas.confirmDeleteTitle}
@@ -243,24 +197,5 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
         onClose={() => setDeleting(false)}
       />
     </Card>
-  );
-}
-
-/** Ячейка полосы фактов: подпись сверху, значение в одну строку с обрезкой и подсказкой. */
-function Fact({ icon, label, children }: { icon: ReactNode; label: string; children: string }) {
-  return (
-    <div className="rx-profile-fact">
-      <Group gap={6} wrap="nowrap" c="dimmed">
-        {icon}
-        <Text size="xs" fw={500}>
-          {label}
-        </Text>
-      </Group>
-      <Tooltip label={children} openDelay={500} multiline maw={360}>
-        <Text size="sm" fw={500} truncate mt={4}>
-          {children}
-        </Text>
-      </Tooltip>
-    </div>
   );
 }

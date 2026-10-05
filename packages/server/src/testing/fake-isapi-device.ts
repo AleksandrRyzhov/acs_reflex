@@ -186,6 +186,15 @@ export function notSupportResponse(): Response {
 }
 
 /**
+ * 400 `deployExceedMax`: a second subscription from an address that already
+ * holds one (stream/subscribe-second-same-ip.xml; ADR-0011, п. 8).
+ */
+export function deployExceedMaxResponse(): Response {
+  const body = readFileSync(join(SAMPLES_DIR, 'stream/subscribe-second-same-ip.xml'), 'utf8');
+  return new Response(body, { status: 400, headers: { 'Content-Type': 'application/xml' } });
+}
+
+/**
  * The terminal's `Content-Type` does not follow the body (ADR-0011, п. 2):
  * an XML resource asked with `?format=json` comes as `application/json`.
  * Reproduced so the client's "format by the first byte" is exercised.

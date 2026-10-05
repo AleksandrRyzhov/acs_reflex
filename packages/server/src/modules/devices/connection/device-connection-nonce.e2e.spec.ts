@@ -19,6 +19,7 @@ describe('Связь с устройством: просроченный nonce (
     backoffMaxMs: 0,
     lostAuditDelayMs: 60_000,
     livenessIntervalMs: 0,
+    offlineGraceMs: 0,
   };
 
   beforeAll(async () => {

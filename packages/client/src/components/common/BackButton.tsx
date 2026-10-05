@@ -7,18 +7,16 @@ export interface BackButtonProps extends ButtonProps {
 }
 
 /**
- * «← Назад» над заголовком экрана: тихая серая кнопка со стрелкой.
+ * «← Назад» над заголовком экрана: кнопка с обводкой и стрелкой — заметна, но не спорит с главной.
  * Одна на все карточки — стрелку в текст словаря не пиши.
  */
 export function BackButton(props: BackButtonProps) {
   return (
     <Button
-      variant="subtle"
-      color="gray"
-      size="compact-sm"
+      variant="default"
+      size="xs"
       leftSection={<IconArrowLeft size={15} />}
       w="fit-content"
-      ml={-8}
       {...props}
     />
   );

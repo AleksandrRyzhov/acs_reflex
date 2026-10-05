@@ -35,8 +35,8 @@ describe('поток событий терминала: смысл части', 
     expect(parseStreamPart(part(new TextEncoder().encode('not a picture'), 'image/jpeg'))).toEqual({ kind: 'other' });
   });
 
-  test('heartbeat терминала', () => {
-    expect(parseStreamPart(recorded('subscribe-part-041.json'))).toEqual({ kind: 'heartbeat' });
+  test('heartbeat терминала — с временем его часов', () => {
+    expect(parseStreamPart(recorded('subscribe-part-041.json'))).toEqual({ kind: 'heartbeat', time: '2026-09-28T00:25:38+03:00' });
   });
 
   test('каждая записанная часть потока разбирается: события — с номером, остальное — heartbeat или прочее', () => {

@@ -16,6 +16,9 @@ import {
   type PhotoRejectionNotice,
   type RestorePersonaDto,
   type SavePersonaDto,
+  type PersonaSearchField,
+  PHOTO_FILTER_STATUSES,
+  VALIDITY_STATUSES,
 } from '@reflex/shared';
 import type { Prisma, User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation, violatedConstraint } from '../../common/database/prisma-errors';
@@ -129,8 +132,11 @@ export class PersonasService {
    * объединяются по И; `deletedAt: null` по-прежнему ставит репозиторий.
    */
   async list(query: PersonaListQueryDto): Promise<PersonaListPage> {
-    const filterWhere = await this.filters.toWhere(this.prisma, query.filter);
-    const where: Prisma.PersonaWhereInput = { AND: [filterWhere, buildSearchWhere(query.q)] };
+    const [filterWhere, searchWhere] = await Promise.all([
+      this.filters.toWhere(this.prisma, query.filter),
+      this.searchWhere(query.q, query.field),
+    ]);
+    const where: Prisma.PersonaWhereInput = { AND: [filterWhere, searchWhere] };
     const orderBy = buildOrderBy(query.sort, query.order);
     const skip = (query.page - 1) * query.pageSize;
 
@@ -145,6 +151,25 @@ export class PersonasService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /**
+   * Поиск по выбранному полю. Срок доступа и фото — не текст, а статус:
+   * их условие строит фильтр (шаг 64), тот же, что у `?val=` и `?photo=`,
+   * чтобы «Истёк» в поиске и в фильтре значило одно и то же.
+   * Неизвестный статус — пустая выдача, а не «все».
+   */
+  private async searchWhere(q: string | undefined, field: PersonaSearchField): Promise<Prisma.PersonaWhereInput> {
+    if (!q) return {};
+    if (field === 'validity') {
+      const status = VALIDITY_STATUSES.find((value) => value === q);
+      return status ? this.filters.toWhere(this.prisma, { validity: [status] }) : { id: { in: [] } };
+    }
+    if (field === 'photo') {
+      const status = PHOTO_FILTER_STATUSES.find((value) => value === q);
+      return status ? this.filters.toWhere(this.prisma, { photo: [status] }) : { id: { in: [] } };
+    }
+    return buildSearchWhere(q, field);
   }
 
   /**
@@ -567,6 +592,8 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
     position: persona.position,
     accessGroup: persona.accessGroup,
     phone: persona.phone,
+    email: persona.email,
+    telegram: persona.telegram,
     note: persona.note,
     validFrom: validity.validFrom,
     validUntil: validity.validUntil,

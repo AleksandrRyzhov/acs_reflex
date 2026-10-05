@@ -38,7 +38,7 @@ describe('40 устройств с потоками событий (e2e, load)',
       override: (builder) =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
-          .useValue({ backoffInitialMs: 0, backoffMaxMs: 0, lostAuditDelayMs: 60 * MINUTE, livenessIntervalMs: 60 * MINUTE }),
+          .useValue({ backoffInitialMs: 0, backoffMaxMs: 0, lostAuditDelayMs: 60 * MINUTE, livenessIntervalMs: 60 * MINUTE, offlineGraceMs: 0 }),
     });
     manager = await e2e.operator(['devices.manage', 'devices.view']);
     for (let i = 0; i < DEVICES; i += 1) {

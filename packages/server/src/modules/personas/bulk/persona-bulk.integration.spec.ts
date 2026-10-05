@@ -255,7 +255,7 @@ describe('Массовые операции: отбор и предпросмо�
     );
 
     for (const { condition, filter } of cases) {
-      const page = await personas.list({ q: undefined, page: 1, pageSize: 100, sort: 'fio', order: 'asc', filter });
+      const page = await personas.list({ q: undefined, field: 'any', page: 1, pageSize: 100, sort: 'fio', order: 'asc', filter });
       expect(page.total).toBeLessThan(100);
       const fromList = new Set(page.items.map((item) => item.id));
       expect({ condition, ids: await selected([condition]) }).toEqual({ condition, ids: fromList });

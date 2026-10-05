@@ -11,6 +11,7 @@ import {
 } from '@reflex/shared';
 import type { Device } from '../../../../generated/prisma/client';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
@@ -20,10 +21,11 @@ import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import { DeviceEventsRepository } from '../events/device-events.repository';
-import type { IsapiClient } from '../isapi/isapi-client';
+import type { IsapiClient, IsapiExchange } from '../isapi/isapi-client';
 import { ISAPI_TRANSPORT_SETTINGS, type IsapiTransportSettings } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { certificateFingerprint, fetchPeerCertificate } from '../isapi/peer-certificate';
+import { DeviceExchangeLog } from '../diagnostics/device-exchange-log';
 import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSemaphores } from '../runtime/semaphore';
@@ -64,6 +66,12 @@ type Entry = {
   lostAudited: boolean;
   /** «связь потеряна» is not journaled before this moment: the downtime is ours (expectDowntime). */
   quietUntil: number;
+  /**
+   * Online, but the last check failed: the first miss of the streak. The
+   * device stays online and is rechecked on the backoff for
+   * `offlineGraceMs`; `null` — it answers.
+   */
+  suspectSince: number | null;
   counts: DeviceRecordCounts | null;
   countsChanged: boolean;
 };
@@ -83,7 +91,11 @@ type Blocked = { state: DeviceConnectionState; error: StatusError | null };
  * On every connect: `deviceInfo` (identity), the full capabilities when the
  * firmware changed or the row is missing, the record counters. An online
  * device is checked every `livenessIntervalMs` with one `deviceInfo`, unless
- * its event stream (step 101) brought data meanwhile (`noteAlive`); the later steps hang their
+ * its event stream (step 101) or any other exchange brought an answer meanwhile
+ * (`noteAlive`); a lost line on any channel brings the check forward
+ * (`noteTrouble`). A failed check of an online device is not offline yet: it
+ * is rechecked on the backoff for `offlineGraceMs` and stays online (and the
+ * same connection) if it answers within it. The later steps hang their
  * own "on connect" work (events, sync) on the same transition. The clock
  * (step 97, DeviceClocks) is checked on connect and hourly within the attempts.
  *
@@ -96,6 +108,8 @@ type Blocked = { state: DeviceConnectionState; error: StatusError | null };
 @Injectable()
 export class DeviceConnections {
   private readonly logger = new Logger(DeviceConnections.name);
+  /** A missed check that did not (yet) make the device offline: per device, rate-limited. */
+  private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
   private readonly inFlight = new Set<Promise<void>>();
@@ -116,7 +130,10 @@ export class DeviceConnections {
     private readonly clocks: DeviceClocks,
     private readonly eventCursors: DeviceEventsRepository,
     private readonly networkChanges: DeviceNetworkChanges,
-  ) {}
+    exchanges: DeviceExchangeLog,
+  ) {
+    exchanges.listen((deviceId, exchange, at) => this.observe(deviceId, exchange, at));
+  }
 
   /**
    * One supervisor tick over the runtime devices: starts what is due and
@@ -171,7 +188,34 @@ export class DeviceConnections {
     const entry = this.entries.get(deviceId);
     if (entry?.state !== 'online') return;
     entry.lastSeenAt = at;
+    if (entry.suspectSince !== null) this.recovered(entry);
     entry.nextAt = Math.max(entry.nextAt, at + this.settings.livenessIntervalMs);
+  }
+
+  /**
+   * Another channel of an online device lost the line — a request timed out
+   * or the connection dropped, the event stream broke or went silent. Not a
+   * verdict (a capture may time out waiting for a face): the liveness check
+   * is brought forward to the next tick instead of waiting out its interval,
+   * so a terminal unplugged while nothing happens at it is found in seconds,
+   * not after the next heartbeat-less half-minute. A device already being
+   * rechecked keeps its backoff.
+   */
+  noteTrouble(deviceId: string, at: number = Date.now()): void {
+    const entry = this.entries.get(deviceId);
+    if (entry?.state !== 'online' || entry.suspectSince !== null) return;
+    entry.nextAt = Math.min(entry.nextAt, at);
+  }
+
+  /**
+   * Every exchange of the device's clients (DeviceExchangeLog): an answer is
+   * a sign of life, a lost line — a reason to check now. An answer that is a
+   * refusal (busy, a bad status) proves nothing either way: the check decides.
+   */
+  private observe(deviceId: string, exchange: IsapiExchange, at: number): void {
+    const kind = exchange.error?.kind;
+    if (kind === undefined) this.noteAlive(deviceId, at);
+    else if (kind === 'network' || kind === 'timeout') this.noteTrouble(deviceId, at);
   }
 
   /**
@@ -398,7 +442,7 @@ export class DeviceConnections {
         await this.clocks.check(device, client, lane);
       }
 
-      entry.failures = 0;
+      this.recovered(entry);
       entry.nextAt = Date.now() + this.settings.livenessIntervalMs;
       this.setState(entry, 'online', null);
     } catch (error) {
@@ -446,9 +490,31 @@ export class DeviceConnections {
     const now = Date.now();
     entry.failures += 1;
     entry.nextAt = now + backoffDelayMs(entry.failures, this.settings);
-    entry.offlineSince ??= now;
     const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });
-    this.setState(entry, 'offline', { code: reason.code, params: stringParams(reason.params) }, now);
+
+    if (entry.state === 'online') {
+      // A miss of an online device: rechecked on the backoff for the grace,
+      // still online — no status blink, no new connection (offlineGraceMs).
+      entry.suspectSince ??= now;
+      const offlineAt = entry.suspectSince + this.settings.offlineGraceMs;
+      if (now < offlineAt) {
+        // The last recheck lands on the end of the grace, not past it.
+        entry.nextAt = Math.min(entry.nextAt, offlineAt);
+        this.throttled.warn(`miss:${device.id}`, `Device ${device.id} missed a check (${reason.code}); rechecking before declaring it offline`);
+        return;
+      }
+    }
+    // The downtime began with the first miss, not with the verdict: the status,
+    // «связь потеряна» and the downtime of «восстановлена» count from there.
+    const downSince = entry.suspectSince ?? now;
+    entry.offlineSince ??= downSince;
+    this.setState(entry, 'offline', { code: reason.code, params: stringParams(reason.params) }, downSince);
+  }
+
+  /** The suspected device answered within the grace: nothing happened, as far as anyone can tell. */
+  private recovered(entry: Entry): void {
+    entry.suspectSince = null;
+    entry.failures = 0;
   }
 
   /**
@@ -627,6 +693,7 @@ export class DeviceConnections {
         offlineSince: lostAt?.getTime() ?? null,
         lostAudited: lostAt !== null,
         quietUntil: 0,
+        suspectSince: null,
         counts: null,
         countsChanged: false,
       };
@@ -638,6 +705,8 @@ export class DeviceConnections {
   private setState(entry: Entry, state: DeviceConnectionState, error: StatusError | null, now = Date.now()): void {
     const changed = entry.state !== state || entry.error?.code !== error?.code;
     if (entry.state !== state) entry.since = now;
+    // Suspicion is about an online device only; whatever replaced it says more.
+    if (state !== 'online') entry.suspectSince = null;
     entry.state = state;
     entry.error = error;
     if (!changed) return;

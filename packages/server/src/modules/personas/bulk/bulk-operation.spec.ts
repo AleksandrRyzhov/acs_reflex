@@ -15,6 +15,8 @@ const state: PersonaState = {
   positionId: 'pos-before',
   accessGroupId: 'group-before',
   phone: null,
+  email: null,
+  telegram: null,
   note: null,
   validFrom: '2026-01-01',
   validUntil: '2026-12-31',

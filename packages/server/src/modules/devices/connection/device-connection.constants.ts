@@ -25,6 +25,17 @@ export type DeviceConnectionSettings = {
    * not push passages out of its journal.
    */
   livenessIntervalMs: number;
+  /**
+   * An online device that stops answering stays online this long while it is
+   * rechecked on the backoff; only then is it offline, counted from its first
+   * miss. One lost check is not an outage: a keep-alive socket gone stale
+   * after a switch blink, a terminal busy with a face — and every flip to
+   * offline and back is a new connection (counters, clock, event reset probe,
+   * a full sync round, a new stream; the operator sees the status blink).
+   * Kept short: a revocation must not wait on a device that is really gone.
+   * Not applied to the first connect — nothing is known about the device yet.
+   */
+  offlineGraceMs: number;
 };
 
 export const DEFAULT_DEVICE_CONNECTION_SETTINGS: DeviceConnectionSettings = {
@@ -32,6 +43,8 @@ export const DEFAULT_DEVICE_CONNECTION_SETTINGS: DeviceConnectionSettings = {
   backoffMaxMs: 60_000,
   lostAuditDelayMs: 2 * 60_000,
   livenessIntervalMs: 30_000,
+  // Backoff 1 + 2 + 4 + 8 s: four rechecks fit before the device is declared offline.
+  offlineGraceMs: 20_000,
 };
 
 /**

@@ -51,6 +51,7 @@ describe('Часы устройств (e2e)', () => {
     lostAuditDelayMs: 60 * MINUTE,
     // Liveness far away: a tick of an online device does only what the clock asks.
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
 
   beforeAll(async () => {

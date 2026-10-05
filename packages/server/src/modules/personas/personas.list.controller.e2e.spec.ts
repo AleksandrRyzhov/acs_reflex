@@ -91,9 +91,22 @@ describe('PersonasController — список (e2e)', () => {
     expect(res.status).toBe(400);
   });
 
-  it('pageSize=7 — 400', async () => {
+  it('pageSize=101 и pageSize=4 — 400', async () => {
     const viewer = await e2e.operator(['personas.view']);
-    const res = await viewer.get<ErrorResponse>('/personas', { pageSize: '7' });
+    expect((await viewer.get<ErrorResponse>('/personas', { pageSize: '101' })).status).toBe(400);
+    expect((await viewer.get<ErrorResponse>('/personas', { pageSize: '4' })).status).toBe(400);
+  });
+
+  it('pageSize=17 — страница под высоту экрана принимается', async () => {
+    const viewer = await e2e.operator(['personas.view']);
+    const res = await viewer.get<PersonaListPage>('/personas', { pageSize: '17' });
+    expect(res.status).toBe(200);
+    expect(res.body.pageSize).toBe(17);
+  });
+
+  it('field=email — 400', async () => {
+    const viewer = await e2e.operator(['personas.view']);
+    const res = await viewer.get<ErrorResponse>('/personas', { q: 'x', field: 'email' });
     expect(res.status).toBe(400);
   });
 
@@ -232,6 +245,131 @@ describe('PersonasController — список (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.items).toEqual([]);
       expect(res.body.total).toBe(0);
+    });
+  });
+
+  describe('поиск по выбранному полю', () => {
+    async function idsFound(field: string, q: string): Promise<string[]> {
+      const viewer = await e2e.operator(['personas.view']);
+      const res = await viewer.get<PersonaListPage>('/personas', { q, field, pageSize: '100' });
+      expect(res.status).toBe(200);
+      return res.body.items.map((item) => item.id);
+    }
+
+    async function createNamed(lastName: string, firstName: string, middleName: string | null): Promise<PersonaDetail> {
+      const department = await createDepartment(`Поиск-Отдел-${Date.now()}-${lastName}`);
+      const accessGroup = await createAccessGroup(`Группа-${Date.now()}-${lastName}`);
+      return createPersona({ departmentId: department.id, accessGroupId: accessGroup.id, lastName, firstName, middleName });
+    }
+
+    it('lastName — по началу фамилии, имя не подходит', async () => {
+      const persona = await createNamed('Полевой', 'Захар', 'Тимурович');
+      expect(await idsFound('lastName', 'полев')).toContain(persona.id);
+      expect(await idsFound('lastName', 'Захар')).not.toContain(persona.id);
+      // Середина фамилии — не начало.
+      expect(await idsFound('lastName', 'левой')).not.toContain(persona.id);
+    });
+
+    it('lastName — «Семенов» находит «Сёменова» (е и ё равны)', async () => {
+      const persona = await createNamed('Сёменова', 'Ада', null);
+      expect(await idsFound('lastName', 'Семенов')).toContain(persona.id);
+    });
+
+    it('firstName и middleName — каждое по своему полю', async () => {
+      const persona = await createNamed('Гранатов', 'Святополк', 'Ярославич');
+      expect(await idsFound('firstName', 'святоп')).toContain(persona.id);
+      expect(await idsFound('firstName', 'Ярослав')).not.toContain(persona.id);
+      expect(await idsFound('middleName', 'Ярослав')).toContain(persona.id);
+      expect(await idsFound('middleName', 'Гранатов')).not.toContain(persona.id);
+    });
+
+    it('lastName — % и _ ищутся буквально', async () => {
+      await createNamed('Процентов', 'Ян', null);
+      expect(await idsFound('lastName', '%')).toEqual([]);
+      expect(await idsFound('lastName', '_')).toEqual([]);
+    });
+
+    it('personnelNumber — не находит по фамилии', async () => {
+      const department = await createDepartment(`Поиск-Отдел-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Группа-${Date.now()}`);
+      const personnelNumber = `PNF-${Date.now()}`;
+      const persona = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Табельнов',
+        personnelNumber,
+      });
+      expect(await idsFound('personnelNumber', personnelNumber)).toContain(persona.id);
+      expect(await idsFound('personnelNumber', 'Табельнов')).not.toContain(persona.id);
+    });
+
+    it('cards и plates — строка не похожа на номер → пустая выдача', async () => {
+      await createNamed('Карточкин', 'Лев', null);
+      expect(await idsFound('cards', 'Карточкин')).toEqual([]);
+      expect(await idsFound('plates', 'Карточкин')).toEqual([]);
+    });
+
+    it('department, position, accessGroup — по части названия, е = ё', async () => {
+      const department = await createDepartment(`Поиск-Склад Тёплый-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Ночные Сторожа-${Date.now()}`);
+      const position = await createPosition(`Кладовщик-${Date.now()}`);
+      const persona = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        positionId: position.id,
+        lastName: 'Складской',
+      });
+      expect(await idsFound('department', 'теплый')).toContain(persona.id);
+      expect(await idsFound('position', 'кладовщ')).toContain(persona.id);
+      expect(await idsFound('accessGroup', 'сторожа')).toContain(persona.id);
+      expect(await idsFound('department', 'Складской')).not.toContain(persona.id);
+    });
+
+    it('phone — по цифрам, без учёта скобок и дефисов', async () => {
+      const department = await createDepartment(`Поиск-Отдел-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Группа-${Date.now()}`);
+      const persona = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        phone: '+7 (916) 555-01-23',
+      });
+      expect(await idsFound('phone', '9165550123')).toContain(persona.id);
+      expect(await idsFound('phone', '555-01')).toContain(persona.id);
+      expect(await idsFound('phone', 'abc')).toEqual([]);
+    });
+
+    it('createdAt — день, месяц и год создания; недописанная дата — пусто', async () => {
+      const persona = await createNamed('Сегодняшний', 'День', null);
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      expect(await idsFound('createdAt', `${dd}.${mm}.${now.getFullYear()}`)).toContain(persona.id);
+      expect(await idsFound('createdAt', `${mm}.${now.getFullYear()}`)).toContain(persona.id);
+      expect(await idsFound('createdAt', String(now.getFullYear()))).toContain(persona.id);
+      expect(await idsFound('createdAt', String(now.getFullYear() - 1))).not.toContain(persona.id);
+      expect(await idsFound('createdAt', `${dd}.1`)).toEqual([]);
+    });
+
+    it('validity и photo — по статусу, как фильтр; неизвестный статус — пусто', async () => {
+      const department = await createDepartment(`Поиск-Отдел-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Группа-${Date.now()}`);
+      const expired = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Истекший',
+        validUntil: '2020-01-01',
+      });
+      expect(await idsFound('validity', 'expired')).toContain(expired.id);
+      expect(await idsFound('validity', 'active')).not.toContain(expired.id);
+      expect(await idsFound('photo', 'none')).toContain(expired.id);
+      expect(await idsFound('validity', 'soon')).toEqual([]);
+    });
+
+    it('без field — по всем полям, как раньше', async () => {
+      const persona = await createNamed('Всеполев', 'Остап', null);
+      const viewer = await e2e.operator(['personas.view']);
+      const res = await viewer.get<PersonaListPage>('/personas', { q: 'Остап Всеполев' });
+      expect(res.body.items.map((item) => item.id)).toContain(persona.id);
     });
   });
 

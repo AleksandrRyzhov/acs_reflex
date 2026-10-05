@@ -37,6 +37,7 @@ describe('Приём событий по курсору (e2e)', () => {
     backoffMaxMs: 0,
     lostAuditDelayMs: 60 * MINUTE,
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
   // Poll far away: a tick fetches only on a new connection; the tests call fetchOnce.
   // Holes are judged by the next search at once: here the searches are the

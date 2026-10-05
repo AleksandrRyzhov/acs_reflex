@@ -11,7 +11,6 @@ import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
 import { SectionCard } from '../../common/SectionCard';
-import { OwnerLink } from './OwnerLink';
 
 export interface AssignableItem {
   id: string;
@@ -152,8 +151,6 @@ export function AssignableList({ title, icon, items, limit, schema, texts, assig
               {UI_MESSAGES.personaIdentifiers.assign}
             </GatedButton>
           </Group>
-          {/* Ссылка живёт, пока висит ошибка поля: правка номера её снимает (clearInputErrorOnChange). */}
-          {form.errors.number && <OwnerLink error={assignMutation.error} />}
           {fillAction?.((number) => form.setFieldValue('number', number))}
         </form>
       )}

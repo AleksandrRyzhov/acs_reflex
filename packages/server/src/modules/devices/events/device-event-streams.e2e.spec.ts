@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
-import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
+import type { DeviceItem, DeviceStatus, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import {
+  deployExceedMaxResponse,
   notSupportResponse,
   startFakeIsapiDevice,
   type FakeAcsEventInput,
@@ -10,6 +11,7 @@ import {
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
+import { DEFAULT_DEVICE_CLOCK_SETTINGS, DEVICE_CLOCK_SETTINGS, type DeviceClockSettings } from '../runtime/device-clocks';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import {
   DEFAULT_DEVICE_EVENT_STREAM_SETTINGS,
@@ -24,6 +26,7 @@ const SERIAL = 'DS-STREAM-0101';
 const ACS_EVENT = '/ISAPI/AccessControl/AcsEvent';
 const SUBSCRIBE = '/ISAPI/Event/notification/subscribeEvent';
 const DEVICE_INFO = '/ISAPI/System/deviceInfo';
+const TIME = '/ISAPI/System/time';
 
 // 0x5/0x4b — проход по лицу.
 const PASS: FakeAcsEventInput = { major: 5, minor: 0x4b, doorNo: 1, currentVerifyMode: 'cardOrFace' };
@@ -53,6 +56,7 @@ describe('Поток событий терминала как сигнал (e2e)
     backoffMaxMs: 0,
     lostAuditDelayMs: 60 * MINUTE,
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
   const eventDefaults: DeviceEventSettings = { ...DEFAULT_DEVICE_EVENT_SETTINGS, signalDebounceMs: 20, lateLogRetryMs: [100, 200, 300] };
   const eventSettings: DeviceEventSettings = { ...eventDefaults };
@@ -63,6 +67,9 @@ describe('Поток событий терминала как сигнал (e2e)
     unavailableRetryMs: 60 * MINUTE,
   };
   const streamSettings: DeviceEventStreamSettings = { ...streamDefaults };
+  // Heartbeat checks right after the connect's: the tests do not wait a minute.
+  const clockDefaults: DeviceClockSettings = { ...DEFAULT_DEVICE_CLOCK_SETTINGS, heartbeatRecheckMinMs: 0 };
+  const clockSettings: DeviceClockSettings = { ...clockDefaults };
 
   beforeAll(async () => {
     fake = startFakeIsapiDevice({ identity: { serialNumber: SERIAL }, streamHeartbeatMs: 100 });
@@ -74,7 +81,9 @@ describe('Поток событий терминала как сигнал (e2e)
           .overrideProvider(DEVICE_EVENT_SETTINGS)
           .useValue(eventSettings)
           .overrideProvider(DEVICE_EVENT_STREAM_SETTINGS)
-          .useValue(streamSettings),
+          .useValue(streamSettings)
+          .overrideProvider(DEVICE_CLOCK_SETTINGS)
+          .useValue(clockSettings),
     });
     manager = await e2e.operator(['devices.manage', 'devices.view']);
   });
@@ -88,6 +97,8 @@ describe('Поток событий терминала как сигнал (e2e)
   beforeEach(async () => {
     Object.assign(eventSettings, eventDefaults);
     Object.assign(streamSettings, streamDefaults);
+    Object.assign(clockSettings, clockDefaults);
+    fake.setClock({ skewMs: 0 });
     connectionSettings.livenessIntervalMs = 60 * MINUTE;
     fake.silenceStreams(false);
     fake.clearFaults();
@@ -365,6 +376,30 @@ describe('Поток событий терминала как сигнал (e2e)
     }
   });
 
+  it('терминал ещё держит прежнюю подписку (deployExceedMax) — переподключение с backoff, не «только опрос»', async () => {
+    const original = fake.routeOf('POST', SUBSCRIBE)!;
+    // The old subscription lets go after two refusals.
+    let refusals = 2;
+    fake.route('POST', SUBSCRIBE, (request) => (refusals-- > 0 ? deployExceedMaxResponse() : original(request)));
+    try {
+      const item = await device({ adopted: false });
+      await e2e.prisma.device.update({ where: { id: item.id }, data: { adoptionState: 'adopted' } });
+      await tick();
+      await until(() => streams().statusOf(item.id).error?.code === 'device.subscriptionsTaken');
+      expect(streams().statusOf(item.id).state).toBe('connecting');
+
+      // Backoff 0 in this file: the next ticks ask again, long before unavailableRetryMs.
+      await until(async () => {
+        await tick();
+        return streams().statusOf(item.id).state === 'live';
+      });
+      expect(subscribes()).toHaveLength(3);
+      expect(streams().statusOf(item.id).error).toBeNull();
+    } finally {
+      fake.route('POST', SUBSCRIBE, original);
+    }
+  });
+
   it('heartbeat потока — признак «на связи»: пока он идёт, deviceInfo для проверки связи не запрашивается', async () => {
     // Before connecting: the interval is laid out at the connection.
     connectionSettings.livenessIntervalMs = 150;
@@ -387,6 +422,22 @@ describe('Поток событий терминала как сигнал (e2e)
     expect(fake.journal.filter((r) => r.path === DEVICE_INFO).length).toBeGreaterThan(0);
   });
 
+  it('поток замолчал (полуоткрытое соединение) — связь проверяется сразу, не дожидаясь интервала', async () => {
+    // The interval far away: only the stream's trouble can bring the check.
+    const item = await device();
+
+    fake.silenceStreams();
+    // Past three heartbeats of silence: the watchdog cuts the stream.
+    streams().maintain(await runtimeDevices(), Date.now() + 31_000);
+    await until(() => streams().statusOf(item.id).state === 'connecting');
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
+
+    await tick();
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO).length).toBeGreaterThan(0);
+    // The terminal itself answers: one silent stream is not an outage.
+    expect((await manager.get<{ state: string }>(`/devices/${item.id}/status`)).body.state).toBe('online');
+  });
+
   it('устройство выключено — поток закрыт, состояние «нет потока»', async () => {
     const item = await device();
 
@@ -395,5 +446,48 @@ describe('Поток событий терминала как сигнал (e2e)
 
     await until(() => fake.subscriptions === 0);
     await until(() => streams().statusOf(item.id).state === 'off');
+  });
+
+  const timeReads = () => fake.journal.filter((r) => r.method === 'GET' && r.path === TIME);
+  const timeWrites = () => fake.journal.filter((r) => r.method === 'PUT' && r.path === TIME);
+
+  it('часы терминала ушли больше чем на 3 с — время выставляется по heartbeat сразу, не через час', async () => {
+    const item = await device();
+    fake.setClock({ skewMs: -10_000 });
+
+    // Heartbeats every 100 ms carry the drifted clock; the next tick checks and sets it.
+    await until(async () => {
+      await tick();
+      return timeWrites().length === 1;
+    });
+    const clock = (await manager.get<DeviceStatus>(`/devices/${item.id}/status`)).body.clock;
+    expect(clock).toMatchObject({ outcome: 'corrected' });
+    expect(Math.abs(clock!.skewMs! + 10_000)).toBeLessThan(1_500);
+
+    // Set: the heartbeats agree with the server again — no more checks.
+    fake.clearJournal();
+    await Bun.sleep(300);
+    await tick();
+    expect(timeReads()).toHaveLength(0);
+  });
+
+  it('heartbeat в пределах 3 с — проверки часов нет', async () => {
+    await device();
+    fake.setClock({ skewMs: 2_000 });
+
+    await Bun.sleep(300);
+    await tick();
+    expect(timeReads()).toHaveLength(0);
+  });
+
+  it('проверка по heartbeat — не чаще раза в heartbeatRecheckMinMs после предыдущей', async () => {
+    await device();
+    clockSettings.heartbeatRecheckMinMs = 60 * MINUTE;
+    fake.setClock({ skewMs: 10_000 });
+
+    // The connect has just checked: an hour has not passed since.
+    await Bun.sleep(300);
+    await tick();
+    expect(timeReads()).toHaveLength(0);
   });
 });

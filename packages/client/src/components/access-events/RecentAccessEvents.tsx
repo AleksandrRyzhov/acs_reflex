@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Center, Group, Loader, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Group, Loader, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type AccessEventEntry, type AccessEventSeverity } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -40,8 +40,11 @@ type Subject = { personaId: string } | { deviceId: string };
  * Первая страница журнала (50 строк) с нужным фильтром — отдельного API нет:
  * страница журнала фиксирована и без параметра limit (шаг 103), лишние
  * строки просто не показываются.
+ *
+ * `bare` — без своей карточки, для шторки (профиль сотрудника, шаг 70):
+ * заголовок там уже даёт сама шторка.
  */
-export function RecentAccessEvents({ subject }: { subject: Subject }) {
+export function RecentAccessEvents({ subject, bare = false }: { subject: Subject; bare?: boolean }) {
   // Начало периода — один раз на монтирование: вычисленное на каждом рендере,
   // оно меняло бы ключ запроса и перезапрашивало бы блок бесконечно.
   const [from] = useState(() => new Date(Date.now() - RECENT_DAYS * 24 * 3_600_000).toISOString());
@@ -57,25 +60,23 @@ export function RecentAccessEvents({ subject }: { subject: Subject }) {
   // В карточке сотрудника другая сторона прохода — устройство, в карточке устройства — сотрудник.
   const showsDevice = 'personaId' in subject;
 
-  return (
-    <SectionCard
-      title={MESSAGES.recentTitle}
-      icon={<IconDoor size={16} />}
-      aside={
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/access-events"
-              search={'personaId' in subject ? { persona: subject.personaId } : { device: subject.deviceId }}
-            />
-          )}
-        >
-          {MESSAGES.recentAll}
-        </Anchor>
-      }
+  const allLink = (
+    <Anchor
+      size="sm"
+      renderRoot={(props) => (
+        <Link
+          {...props}
+          to="/access-events"
+          search={'personaId' in subject ? { persona: subject.personaId } : { device: subject.deviceId }}
+        />
+      )}
     >
+      {MESSAGES.recentAll}
+    </Anchor>
+  );
+
+  const content = (
+    <>
       {query.isPending && (
         <Center py="md">
           <Loader size="sm" />
@@ -133,6 +134,21 @@ export function RecentAccessEvents({ subject }: { subject: Subject }) {
           </Table.Tbody>
         </Table>
       )}
+    </>
+  );
+
+  if (bare) {
+    return (
+      <Stack gap="sm">
+        <Group justify="flex-end">{allLink}</Group>
+        {content}
+      </Stack>
+    );
+  }
+
+  return (
+    <SectionCard title={MESSAGES.recentTitle} icon={<IconDoor size={16} />} aside={allLink}>
+      {content}
     </SectionCard>
   );
 }

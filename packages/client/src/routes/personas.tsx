@@ -7,21 +7,21 @@ import {
   Loader,
   Menu,
   Pagination,
-  Select,
   Stack,
   Table,
   Text,
-  TextInput,
   UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
-  PERSONA_PAGE_SIZES,
+  PERSONA_PAGE_SIZE_MAX,
+  PERSONA_PAGE_SIZE_MIN,
   UI_MESSAGES,
   encodePersonaFilter,
   personaFilterQuerySchema,
   type PersonaFilter,
   type PersonaListItem,
+  type PersonaSearchField,
   type PersonaSort,
 } from '@reflex/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,63 +35,74 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { ColumnsMenu } from '../components/personas/ColumnsMenu';
 import { PERSONA_COLUMNS } from '../components/personas/columns';
-import {
-  PersonaFilterPanel,
-  PersonaFilterSummary,
-  countActiveDimensions,
-} from '../components/personas/PersonaFilterPanel';
-import { PersonaFormDrawer } from '../components/personas/PersonaFormDrawer';
+import { PersonaFilterSummary, countActiveDimensions } from '../components/personas/PersonaFilterSummary';
+import { PersonaSearchBar } from '../components/personas/PersonaSearchBar';
+import { CardSearchModal } from '../components/personas/CardSearchModal';
 import { IconChevronDown, IconChevronUp, IconDots, IconSearch, IconUsers } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { useColumnVisibility } from '../hooks/useColumnVisibility';
+import { useFitPageSize } from '../hooks/useFitPageSize';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 import { personaSearchSchema, type PersonaSearch } from './personas.search';
 
 const DEFAULT_PAGE = 1;
-const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_SORT: PersonaSort = 'fio';
 const DEFAULT_ORDER: 'asc' | 'desc' = 'asc';
-const SEARCH_DEBOUNCE_MS = 300;
+const DEFAULT_SEARCH_FIELD: PersonaSearchField = 'lastName';
+
+/** Пауза перед сменой размера страницы, пока окно тянут мышью: один запрос в конце, а не на каждый пиксель. */
+const RESIZE_DEBOUNCE_MS = 250;
+
+/** Под таблицей: пагинация (32) + отступ Stack (16) + нижнее поле страницы (до 32 на широком экране). */
+const BELOW_TABLE_RESERVE = 80;
 
 /**
  * Список сотрудников (шаг 60) — главный рабочий экран кадровика и охраны.
  *
- * Состояние (поиск, страница, размер страницы, сортировка) хранится
- * только в URL (`useSearch`/`navigate`), а не в useState: ссылку можно
- * переслать, «Назад» возвращает прежний поиск. См. «Примечание» в задании
- * шага — на шагах 63–64 сюда же легли фильтры. Массовое изменение (шаг 77)
- * на фильтр и поиск не опирается: отбор задаётся условиями на своей
- * странице /personas/bulk, сюда вынесена только кнопка перехода.
+ * Состояние (поиск и его поле, страница, сортировка) хранится только в URL
+ * (`useSearch`/`navigate`), а не в useState: ссылку можно переслать, «Назад»
+ * возвращает прежний поиск. Размера страницы в URL нет: столько строк,
+ * сколько помещается в окно, — список не прокручивается, листают пагинацией.
+ * Массовое изменение (шаг 77) на поиск не опирается: отбор задаётся
+ * условиями на своей странице /personas/bulk, сюда вынесена только кнопка перехода.
  */
 function PersonasPage() {
   const navigate = useNavigate({ from: '/personas' });
   const search = personasRoute.useSearch();
 
   const page = search.page ?? DEFAULT_PAGE;
-  const pageSize = search.pageSize ?? DEFAULT_PAGE_SIZE;
   const sort = search.sort ?? DEFAULT_SORT;
   const order = search.order ?? DEFAULT_ORDER;
+  const searchField = search.field ?? DEFAULT_SEARCH_FIELD;
 
-  // Поле ввода — своё состояние с debounce; в URL уходит только отложенное
-  // значение (задание шага 60, «Над таблицей»). Держим поле в синхроне
-  // с URL, чтобы «Назад» браузера подставил обратно прежний текст поиска.
-  const [inputValue, setInputValue] = useState(search.q ?? '');
-  const [debounced] = useDebouncedValue(inputValue, SEARCH_DEBOUNCE_MS);
+  const fit = useFitPageSize<HTMLDivElement>({
+    reserve: BELOW_TABLE_RESERVE,
+    min: PERSONA_PAGE_SIZE_MIN,
+    max: PERSONA_PAGE_SIZE_MAX,
+  });
+  // leading: первый замер уходит в запрос сразу, ждём только при последующих.
+  const [pageSize] = useDebouncedValue(fit.pageSize, RESIZE_DEBOUNCE_MS, { leading: true });
 
-  useEffect(() => {
-    setInputValue(search.q ?? '');
-  }, [search.q]);
-
-  useEffect(() => {
-    if (debounced === (search.q ?? '')) return;
+  function applySearch(q: string) {
     void navigate({
-      search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }),
+      search: (prev) => ({ ...prev, q: q || undefined, page: undefined }),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced]);
+  }
+
+  function updateSearchField(field: PersonaSearchField, q: string) {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        field: field === DEFAULT_SEARCH_FIELD ? undefined : field,
+        q: q || undefined,
+        // Поиск не менялся (пустой до и после) — страница остаётся.
+        page: q || prev.q ? undefined : prev.page,
+      }),
+    });
+  }
 
   // Фильтр (шаг 64) — производная от URL, а не отдельное состояние:
   // разбирается той же функцией из shared, что и на сервере.
@@ -101,7 +112,6 @@ function PersonasPage() {
     [search.dep, search.depSub, search.pos, search.grp, search.val, search.photo],
   );
   const activeDimensions = countActiveDimensions(filter);
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   function updateFilter(next: PersonaFilter) {
     const params = encodePersonaFilter(next);
@@ -119,19 +129,33 @@ function PersonasPage() {
     });
   }
 
-  // Справочник — для опций панели и имён в плашках; тот же ключ, что у формы (шаг 62).
+  // Справочник — для имён в плашках фильтра; тот же ключ, что у формы (шаг 62).
   const reference = useQuery({
     queryKey: queryKeys.personas.reference,
     queryFn: () => personasApi.reference(),
   });
 
+  // Поле поиска без текста ни на что не влияет — его смена при пустой
+  // строке не меняет ключ и не шлёт запрос.
+  const listParams = {
+    q: search.q,
+    field: search.q ? searchField : undefined,
+    page,
+    pageSize: pageSize ?? undefined,
+    sort,
+    order,
+    filter,
+  };
   const personas = useQuery({
-    queryKey: queryKeys.personas.list({ q: search.q, page, pageSize, sort, order, filter }),
-    queryFn: () => personasApi.list({ q: search.q, page, pageSize, sort, order, filter }),
+    queryKey: queryKeys.personas.list(listParams),
+    queryFn: () => personasApi.list(listParams),
+    // Пока высота не измерена, размер страницы неизвестен — не грузим
+    // страницу, которую тут же пришлось бы перезапросить.
+    enabled: pageSize !== null,
     placeholderData: keepPreviousData,
   });
 
-  // Фильтр — ровно одно подразделение в режиме «Только»: форма создания
+  // Фильтр — ровно одно подразделение в режиме «Только»: создание сотрудника
   // открывается с ним (шаг 64, п. 4) — кадровик заводит людей пачкой в один отдел.
   const presetDepartmentId =
     filter.departments?.mode === 'include' && filter.departments.ids.length === 1
@@ -147,16 +171,8 @@ function PersonasPage() {
   const canUpdate = usePermission('personas.update');
   const canDelete = usePermission('personas.delete');
 
-  // 'new' — форма создания; id — изменение (форма открывается после загрузки
-  // PersonaDetail ниже, в строке списка нет примечания и телефона).
-  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [deleting, setDeleting] = useState<PersonaListItem | null>(null);
-
-  const editingPersona = useQuery({
-    queryKey: queryKeys.personas.detail(editingId ?? ''),
-    queryFn: () => personasApi.get(editingId as string),
-    enabled: editingId !== null && editingId !== 'new',
-  });
+  const [cardSearchOpened, setCardSearchOpened] = useState(false);
 
   const remove = useMutation({
     mutationFn: (id: string) => personasApi.remove(id),
@@ -182,12 +198,17 @@ function PersonasPage() {
     void navigate({ search: (prev) => ({ ...prev, page: nextPage }) });
   }
 
-  function updatePageSize(nextPageSize: number) {
-    void navigate({ search: (prev) => ({ ...prev, pageSize: nextPageSize, page: undefined }) });
-  }
-
-  const totalPages = personas.data ? Math.max(1, Math.ceil(personas.data.total / pageSize)) : 1;
+  const totalPages = personas.data ? Math.max(1, Math.ceil(personas.data.total / personas.data.pageSize)) : 1;
   const hasSearch = (search.q ?? '') !== '' || activeDimensions > 0;
+
+  // Окно стало выше — строк на странице больше, страниц меньше: текущая
+  // могла оказаться за концом списка. Переходим на последнюю, а не показываем пустоту.
+  useEffect(() => {
+    if (personas.data && !personas.isPlaceholderData && page > totalPages) {
+      void navigate({ search: (prev) => ({ ...prev, page: totalPages === 1 ? undefined : totalPages }), replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personas.data, personas.isPlaceholderData, page, totalPages]);
 
   return (
     <Stack gap="md">
@@ -195,6 +216,10 @@ function PersonasPage() {
         title={UI_MESSAGES.personas.title}
         actions={
           <Group gap="sm">
+            {/* Поиск по карте — под правом списка, как и корзина: страница уже за ним. */}
+            <Button variant="default" onClick={() => setCardSearchOpened(true)}>
+              {UI_MESSAGES.cardSearch.openButton}
+            </Button>
             {/* Корзина (шаг 78) — под тем же правом, что и сам список: страница уже за ним. */}
             <Button variant="default" onClick={() => void navigate({ to: '/personas/deleted' })}>
               {UI_MESSAGES.personaTrash.openButton}
@@ -202,7 +227,8 @@ function PersonasPage() {
             <GatedButton permission="personas.bulk" variant="default" onClick={() => void navigate({ to: '/personas/bulk' })}>
               {UI_MESSAGES.personaBulk.openButton}
             </GatedButton>
-            <GatedButton permission="personas.create" onClick={() => setEditingId('new')}>
+            <GatedButton permission="personas.create" onClick={() => void navigate({ to: '/personas/new', search: { departmentId: presetDepartmentId } })}
+            >
               {UI_MESSAGES.personas.addItem}
             </GatedButton>
           </Group>
@@ -210,20 +236,8 @@ function PersonasPage() {
       />
 
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <TextInput
-          placeholder={UI_MESSAGES.personas.searchPlaceholder}
-          value={inputValue}
-          onChange={(event) => setInputValue(event.currentTarget.value)}
-          leftSection={<IconSearch size={16} />}
-          w={{ base: '100%', sm: 320 }}
-        />
+        <PersonaSearchBar field={searchField} q={search.q} onSearch={applySearch} onFieldChange={updateSearchField} />
         <Group gap="sm" wrap="wrap">
-          <Button
-            variant={activeDimensions > 0 ? 'light' : 'default'}
-            onClick={() => setFiltersExpanded((value) => !value)}
-          >
-            {UI_MESSAGES.personaFilters.toggle(activeDimensions)}
-          </Button>
           {personas.isSuccess && (
             <Text c="dimmed" size="sm">
               {UI_MESSAGES.personas.found(personas.data.total)}
@@ -237,39 +251,35 @@ function PersonasPage() {
         </Group>
       </Group>
 
-      <PersonaFilterPanel
-        expanded={filtersExpanded}
-        filter={filter}
-        reference={reference.data}
-        onChange={updateFilter}
-      />
       <PersonaFilterSummary filter={filter} reference={reference.data} onChange={updateFilter} />
 
-      {personas.isPending && (
-        <Center py="xl">
-          <Loader />
-        </Center>
-      )}
+      {/* Контейнер измеряется useFitPageSize: от его верха до низа окна — место под строки. */}
+      <div ref={fit.containerRef}>
+        {personas.isPending && (
+          <Center py="xl">
+            <Loader />
+          </Center>
+        )}
 
-      {personas.isError && (
-        <Alert color="red" title={personas.error.message}>
-          <Button variant="light" onClick={() => personas.refetch()}>
-            {UI_MESSAGES.common.retry}
-          </Button>
-        </Alert>
-      )}
+        {personas.isError && (
+          <Alert color="red" title={personas.error.message}>
+            <Button variant="light" onClick={() => personas.refetch()}>
+              {UI_MESSAGES.common.retry}
+            </Button>
+          </Alert>
+        )}
 
-      {personas.isSuccess && personas.data.items.length === 0 && (
-        <EmptyBlock
-          icon={hasSearch ? <IconSearch size={22} /> : <IconUsers size={22} />}
-          title={hasSearch ? UI_MESSAGES.personas.emptySearch : UI_MESSAGES.personas.empty}
-        />
-      )}
+        {personas.isSuccess && personas.data.items.length === 0 && (
+          <EmptyBlock
+            icon={hasSearch ? <IconSearch size={22} /> : <IconUsers size={22} />}
+            title={hasSearch ? UI_MESSAGES.personas.emptySearch : UI_MESSAGES.personas.empty}
+          />
+        )}
 
-      {personas.isSuccess && personas.data.items.length > 0 && (
-        <>
+        {personas.isSuccess && personas.data.items.length > 0 && (
           <Table.ScrollContainer minWidth={960} type="native">
-            <Table striped highlightOnHover verticalSpacing="sm">
+            {/* rx-table-oneline: строка в одну линию — иначе высота строки «плавает» и подбор числа строк промахивается. */}
+            <Table striped highlightOnHover verticalSpacing="sm" className="rx-table-oneline">
               <Table.Thead>
                 <Table.Tr>
                   {visibleColumns.map((column) => (
@@ -318,7 +328,8 @@ function PersonasPage() {
                           </ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>
-                          <Menu.Item disabled={!canUpdate} onClick={() => setEditingId(item.id)}>
+                          <Menu.Item disabled={!canUpdate} onClick={() => void navigate({ to: '/personas/$personaId', params: { personaId: item.id } })}
+                          >
                             {UI_MESSAGES.personas.editItem}
                           </Menu.Item>
                           <Menu.Item disabled={!canDelete} color="red" onClick={() => setDeleting(item)}>
@@ -332,33 +343,16 @@ function PersonasPage() {
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
+        )}
+      </div>
 
-          <Group justify="space-between">
-            <Select
-              data={PERSONA_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
-              value={String(pageSize)}
-              onChange={(value) => value && updatePageSize(Number(value))}
-              w={100}
-              allowDeselect={false}
-            />
-            <Pagination total={totalPages} value={page} onChange={updatePage} />
-          </Group>
-        </>
+      {personas.isSuccess && personas.data.items.length > 0 && (
+        <Group justify="center">
+          <Pagination total={totalPages} value={page} onChange={updatePage} />
+        </Group>
       )}
 
-      <PersonaFormDrawer
-        // key пересоздаёт форму при каждом открытии — иначе initialValues
-        // useForm, захваченные один раз, не подхватят другую персону или
-        // очищенные поля создания при повторном открытии Drawer.
-        key={editingId ?? 'closed'}
-        // «Изменить» открывает форму только после загрузки PersonaDetail —
-        // до этого момента drawer не открыт, чтобы не мигнуть пустой формой
-        // создания вместо изменения (в строке списка нет примечания и телефона).
-        opened={editingId === 'new' || (editingId !== null && editingPersona.isSuccess)}
-        persona={editingId !== null && editingId !== 'new' ? editingPersona.data : undefined}
-        initialDepartmentId={presetDepartmentId}
-        onClose={() => setEditingId(null)}
-      />
+      <CardSearchModal opened={cardSearchOpened} onClose={() => setCardSearchOpened(false)} />
 
       <ConfirmModal
         opened={deleting !== null}

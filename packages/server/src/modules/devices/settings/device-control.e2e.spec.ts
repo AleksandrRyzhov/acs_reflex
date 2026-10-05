@@ -36,6 +36,7 @@ describe('Управление дверью и перезагрузка (e2e)', 
     backoffMaxMs: 0,
     lostAuditDelayMs: 60 * MINUTE,
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
 
   beforeAll(async () => {

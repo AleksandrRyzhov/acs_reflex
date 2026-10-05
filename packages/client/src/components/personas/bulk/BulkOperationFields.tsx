@@ -7,7 +7,7 @@ import {
   type PersonaReference,
 } from '@reflex/shared';
 import type { DateDraft, DateMode, OperationDraft, OperationKind } from './bulk-draft';
-import { departmentOptions, renderDepartmentOption } from './department-options';
+import { departmentOptions, renderDepartmentOption } from '../../departments/department-options';
 
 const T = UI_MESSAGES.personaBulk;
 
@@ -58,7 +58,7 @@ function OperationTarget({ operation, reference, onChange }: Omit<BulkOperationF
           label={T.targetDepartment}
           maw={360}
           searchable
-          data={departmentOptions(reference)}
+          data={departmentOptions(reference.departments)}
           renderOption={renderDepartmentOption}
           value={operation.departmentId}
           onChange={(value) => onChange({ departmentId: value })}

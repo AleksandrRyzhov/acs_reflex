@@ -21,8 +21,6 @@ import {
   ACCESS_EVENT_CATEGORIES,
   UI_MESSAGES,
   entityIdSchema,
-  buildDepartmentTree,
-  flattenDepartmentTree,
   type AccessEventCategory,
   type AccessEventEntry,
   type AccessEventSeverity,
@@ -34,6 +32,7 @@ import { memo, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { type AccessEventsListParams } from '../api/access-events';
 import { departmentsApi } from '../api/departments';
+import { departmentOptions, renderDepartmentOption } from '../components/departments/department-options';
 import { devicesApi } from '../api/devices';
 import { personasApi } from '../api/personas';
 import { PermissionGate } from '../components/PermissionGate';
@@ -456,13 +455,7 @@ function DepartmentFilter({ value, onChange }: { value: string[]; onChange: (val
   const departments = useQuery({ queryKey: queryKeys.departments.all, queryFn: departmentsApi.list, enabled: allowed });
   if (!allowed) return null;
 
-  const options = departments.data
-    ? flattenDepartmentTree(buildDepartmentTree(departments.data)).map(({ item, level }) => ({
-        value: item.id,
-        label: item.name,
-        level,
-      }))
-    : [];
+  const options = departments.data ? departmentOptions(departments.data) : [];
 
   return (
     <MultiSelect
@@ -475,11 +468,7 @@ function DepartmentFilter({ value, onChange }: { value: string[]; onChange: (val
       searchable
       clearable
       w={240}
-      // Отступ по уровню — через renderOption, как в фильтре сотрудников (шаг 64).
-      renderOption={({ option }) => {
-        const level = (option as { level?: number }).level ?? 0;
-        return <span style={{ paddingLeft: level * 16 }}>{option.label}</span>;
-      }}
+      renderOption={renderDepartmentOption}
     />
   );
 }

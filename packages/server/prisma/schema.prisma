@@ -643,8 +643,11 @@ model Persona {
   /// когда сотрудников ещё не было): значение просто обнуляется.
   position   Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
 
-  phone String?
-  note  String?
+  phone    String?
+  /// E-mail и ник Telegram (без «@») — контакты для оператора, на терминал не уходят.
+  email    String?
+  telegram String?
+  note     String?
 
   /// Срок доступа: обе даты включительно, NULL — без ограничения с этой стороны.
   /// @db.Date, а не timestamp: у срока нет часового пояса — «по 31.12» значит
@@ -849,10 +852,14 @@ model PersonaChange {
   accessGroupBefore String? @map("access_group_before")
   accessGroupAfter  String? @map("access_group_after")
 
-  phoneBefore String? @map("phone_before")
-  phoneAfter  String? @map("phone_after")
-  noteBefore  String? @map("note_before")
-  noteAfter   String? @map("note_after")
+  phoneBefore    String? @map("phone_before")
+  phoneAfter     String? @map("phone_after")
+  emailBefore    String? @map("email_before")
+  emailAfter     String? @map("email_after")
+  telegramBefore String? @map("telegram_before")
+  telegramAfter  String? @map("telegram_after")
+  noteBefore     String? @map("note_before")
+  noteAfter      String? @map("note_after")
 
   /// @db.Date — как у Persona: у срока доступа нет часового пояса.
   validFromBefore  DateTime? @map("valid_from_before") @db.Date

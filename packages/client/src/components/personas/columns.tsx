@@ -1,8 +1,10 @@
 import { Anchor, Avatar, Badge, Group, Text } from '@mantine/core';
 import {
+  PERSONA_COLUMN_IDS,
   UI_MESSAGES,
   localDateString,
   validityStatus,
+  type PersonaColumnId,
   type PersonaListItem,
   type PersonaSort,
   type ValidityRange,
@@ -12,18 +14,7 @@ import type { ReactNode } from 'react';
 import { formatDateOnly } from '../../lib/format';
 import { PhotoVerdictCorner } from './card/PhotoVerdict';
 
-export type PersonaColumnId =
-  | 'fio'
-  | 'personnelNumber'
-  | 'department'
-  | 'position'
-  | 'accessGroup'
-  | 'validity'
-  | 'phone'
-  | 'createdAt'
-  | 'cards'
-  | 'plates'
-  | 'photo';
+export type { PersonaColumnId };
 
 export interface PersonaColumn {
   id: PersonaColumnId;
@@ -57,10 +48,8 @@ export function ValidityBadge({ range }: { range: ValidityRange }) {
  * номер, подразделение, должность, группа доступа и срок доступа; телефон
  * и дата создания скрыты, пока оператор не включит их сам.
  */
-export const PERSONA_COLUMNS: PersonaColumn[] = [
-  {
-    id: 'fio',
-    label: UI_MESSAGES.personas.columnFio,
+const COLUMN_DEFINITIONS: Record<PersonaColumnId, Omit<PersonaColumn, 'id' | 'label'>> = {
+  fio: {
     sort: 'fio',
     // Ссылка, а не просто текст: карточку можно открыть в новой вкладке средней
     // кнопкой (шаг 69). Клик по всей строке обрабатывает список; здесь его
@@ -77,37 +66,27 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     defaultVisible: true,
     required: true,
   },
-  {
-    id: 'personnelNumber',
-    label: UI_MESSAGES.personas.columnPersonnelNumber,
+  personnelNumber: {
     sort: 'personnelNumber',
     render: (item) => item.personnelNumber ?? EMPTY_VALUE,
     defaultVisible: true,
   },
-  {
-    id: 'department',
-    label: UI_MESSAGES.personas.columnDepartment,
+  department: {
     sort: 'department',
     render: (item) => item.department.name,
     defaultVisible: true,
   },
-  {
-    id: 'position',
-    label: UI_MESSAGES.personas.columnPosition,
+  position: {
     sort: 'position',
     render: (item) => item.position?.name ?? EMPTY_VALUE,
     defaultVisible: true,
   },
-  {
-    id: 'accessGroup',
-    label: UI_MESSAGES.personas.columnAccessGroup,
+  accessGroup: {
     sort: 'accessGroup',
     render: (item) => item.accessGroup.name,
     defaultVisible: true,
   },
-  {
-    id: 'validity',
-    label: UI_MESSAGES.personas.columnValidity,
+  validity: {
     sort: 'validUntil',
     render: (item) => {
       const from = item.validFrom !== null ? formatDateOnly(item.validFrom) : null;
@@ -121,34 +100,24 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     },
     defaultVisible: true,
   },
-  {
-    id: 'phone',
-    label: UI_MESSAGES.personas.columnPhone,
+  phone: {
     render: (item) => item.phone ?? EMPTY_VALUE,
     defaultVisible: false,
   },
-  {
-    id: 'createdAt',
-    label: UI_MESSAGES.personas.columnCreatedAt,
+  createdAt: {
     sort: 'createdAt',
     render: (item) => new Date(item.createdAt).toLocaleDateString('ru-RU'),
     defaultVisible: false,
   },
-  {
-    id: 'cards',
-    label: UI_MESSAGES.personas.columnCards,
+  cards: {
     render: (item) => (item.cardNumbers.length > 0 ? <Text size="sm" ff="monospace">{item.cardNumbers.join(', ')}</Text> : EMPTY_VALUE),
     defaultVisible: true,
   },
-  {
-    id: 'plates',
-    label: UI_MESSAGES.personas.columnPlates,
+  plates: {
     render: (item) => (item.plateNumbers.length > 0 ? item.plateNumbers.join(', ') : EMPTY_VALUE),
     defaultVisible: true,
   },
-  {
-    id: 'photo',
-    label: UI_MESSAGES.personas.columnPhoto,
+  photo: {
     // Без фото Avatar показывает инициалы. Скрыта по умолчанию: 50 превью
     // на странице — 50 запросов к Pi на каждую смену страницы.
     // Значок в углу — подошло ли фото терминалу (не проверенное — без значка).
@@ -159,4 +128,14 @@ export const PERSONA_COLUMNS: PersonaColumn[] = [
     ),
     defaultVisible: false,
   },
-];
+};
+
+/**
+ * Колонки в порядке PERSONA_COLUMN_IDS из shared — того же перечня, из которого
+ * строится выбор поля поиска; заголовок — из словаря по id колонки.
+ */
+export const PERSONA_COLUMNS: PersonaColumn[] = PERSONA_COLUMN_IDS.map((id) => ({
+  id,
+  label: UI_MESSAGES.personas.columns[id],
+  ...COLUMN_DEFINITIONS[id],
+}));

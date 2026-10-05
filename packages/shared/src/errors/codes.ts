@@ -210,6 +210,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Устройство «{name}» занято — повторите позже',
   },
+  // Отказ подписки deployExceedMax: терминал держит одну подписку на IP-адрес (и 5 всего) —
+  // обычно это наша прежняя, которую он ещё не отпустил после обрыва. Поток переподключается сам.
+  'device.subscriptionsTaken': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Устройство «{name}» ещё держит прежнюю подписку на события — переподключение',
+  },
   'device.certificateMismatch': {
     status: ErrorStatus.badGateway,
     template: 'Сертификат устройства «{name}» не совпадает с закреплённым: возможно, терминал заменён',
@@ -469,6 +475,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     // ФИО — только в именительном падеже: склонения в проекте нет.
     template: 'Карта {cardNo} уже выдана — владелец: {fio}',
+  },
+  'persona.cardNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Карта {cardNo} в системе не найдена',
   },
   'persona.cardLimit': {
     status: ErrorStatus.conflict,

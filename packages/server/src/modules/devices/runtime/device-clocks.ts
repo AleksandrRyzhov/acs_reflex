@@ -19,6 +19,7 @@ import { toDeviceException } from '../connection/device-errors';
 import type { RuntimeDevice } from '../devices.repository';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
+import { parseIsapiDateTime, wallClockToInstant } from '../isapi/time';
 import type { DeviceLane } from './device-lane';
 import { ClockTrust } from './clock-trust';
 import { buildTimeUpdate, clockNeedsUpdate, median, readDeviceTime, serverUtcOffsetMinutes } from './device-time';
@@ -36,6 +37,12 @@ export type DeviceClockSettings = {
   auditSkewMs: number;
   /** Median of the terminals off by more — «похоже, неверно время сервера» (plan: "> 2 мин"). */
   suspectSkewMs: number;
+  /**
+   * A heartbeat off by more than `maxSkewMs` brings the check forward, but not
+   * sooner than this after the previous one: a heartbeat that lies (late,
+   * delayed on the line) costs one `GET System/time` a minute, not one per heartbeat.
+   */
+  heartbeatRecheckMinMs: number;
 };
 
 export const DEFAULT_DEVICE_CLOCK_SETTINGS: DeviceClockSettings = {
@@ -43,6 +50,7 @@ export const DEFAULT_DEVICE_CLOCK_SETTINGS: DeviceClockSettings = {
   maxSkewMs: 3_000,
   auditSkewMs: 60_000,
   suspectSkewMs: 2 * 60_000,
+  heartbeatRecheckMinMs: 60_000,
 };
 
 /** The server's clock. A DI token: tests move the offset without touching process.env.TZ. */
@@ -93,6 +101,13 @@ type Entry = {
  * and a network failure of the check is a connection failure like any other.
  * A refusal of the terminal (`status`) is not — it is shown in the time block.
  *
+ * Between the hourly checks the event stream's heartbeats (every ~10 s) carry
+ * the terminal's clock: one off by more than 3 s makes the check due at once
+ * (`noteHeartbeat`). An hour is too long for the hardware — the test terminal
+ * drifts ~12 s an hour. The heartbeat only brings the check forward: whole
+ * seconds and a delivery delay are too rough to set a clock by, the check's
+ * round trip is not.
+ *
  * State is memory only (plan, principle 3); the database gets the journal
  * entry of a large correction.
  */
@@ -131,6 +146,30 @@ export class DeviceClocks {
    */
   utcOffsetOf(deviceId: string): number | null {
     return this.entries.get(deviceId)?.utcOffsetMinutes ?? null;
+  }
+
+  /**
+   * The terminal's clock from a heartbeat of its event stream (`dateTime`).
+   * Off by more than `maxSkewMs` — the check is due on the next tick, at most
+   * once per `heartbeatRecheckMinMs`; the check itself decides whether to set.
+   * Nothing before the first check (the connect does it) and nothing while
+   * the server's clock is untrusted: the check would only record the skew.
+   */
+  noteHeartbeat(deviceId: string, time: string): void {
+    const entry = this.entries.get(deviceId);
+    if (!entry || !this.trust.state().trusted) return;
+    const parsed = parseIsapiDateTime(time);
+    let instant: number | null = null;
+    if (parsed?.kind === 'absolute') instant = parsed.instant.getTime();
+    else if (parsed?.kind === 'local' && entry.utcOffsetMinutes !== null) {
+      instant = wallClockToInstant(parsed.wall, entry.utcOffsetMinutes).getTime();
+    }
+    if (instant === null) return;
+    const now = this.clock.now();
+    // Whole seconds, as in `check`: the clock was within [shown, shown + 1 s).
+    const skewMs = instant + (instant % 1000 === 0 ? 500 : 0) - now;
+    if (Math.abs(skewMs) <= this.settings.maxSkewMs) return;
+    entry.nextAt = Math.min(entry.nextAt, Math.max(now, entry.checkedAt + this.settings.heartbeatRecheckMinMs));
   }
 
   retainOnly(deviceIds: ReadonlySet<string>): void {

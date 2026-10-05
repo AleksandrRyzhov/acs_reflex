@@ -1,13 +1,16 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
+  cardOwnerQuerySchema,
   deletedPersonaListQuerySchema,
   entityIdSchema,
   personaListQuerySchema,
   restorePersonaSchema,
   savePersonaSchema,
+  type CardOwnerQueryDto,
   type DeletedPersonaListQueryDto,
   type DeletedPersonaPage,
   type PersonaDepartmentCounts,
+  type PersonaCardOwner,
   type PersonaDetail,
   type PersonaListPage,
   type PersonaListQueryDto,
@@ -23,11 +26,15 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
+import { PersonaCardsService } from './cards/persona-cards.service';
 import { PersonasService } from './personas.service';
 
 @Controller('personas')
 export class PersonasController {
-  constructor(private readonly personas: PersonasService) {}
+  constructor(
+    private readonly personas: PersonasService,
+    private readonly cards: PersonaCardsService,
+  ) {}
 
   @Get()
   @UseGuards(SessionGuard, PermissionsGuard)
@@ -61,6 +68,18 @@ export class PersonasController {
   @RequirePermissions('personas.view')
   photoRejections(): Promise<PhotoRejectionNotice[]> {
     return this.personas.photoRejections();
+  }
+
+  /**
+   * Поиск по карте над списком: чья это карта. Под правом просмотра —
+   * то же самое видно в колонке «Карты» списка. 404 `persona.cardNotFound`,
+   * если карта никому не выдана. Выше `:id` по той же причине, что и `reference`.
+   */
+  @Get('by-card')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('personas.view')
+  byCard(@Query(new ZodValidationPipe(cardOwnerQuerySchema)) query: CardOwnerQueryDto): Promise<PersonaCardOwner> {
+    return this.cards.findOwner(query.number);
   }
 
   /**

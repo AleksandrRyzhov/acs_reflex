@@ -17,6 +17,7 @@ import {
   type PersonaPlateInfo,
   type SetPinDto,
   type PersonaDepartmentCounts,
+  type PersonaCardOwner,
   type PersonaDetail,
   type PersonaDeviceSync,
   type PersonaHistoryPage,
@@ -34,6 +35,8 @@ export const personasApi = {
     api.get<PersonaListPage>('/personas', { query: { ...params, ...(filter ? encodePersonaFilter(filter) : {}) } }),
   departmentCounts: () => api.get<PersonaDepartmentCounts>('/personas/department-counts'),
   reference: () => api.get<PersonaReference>('/personas/reference'),
+  // Поиск по карте: владелец по точному номеру, 404 persona.cardNotFound — карты нет.
+  byCard: (number: string) => api.get<PersonaCardOwner>('/personas/by-card', { query: { number } }),
   get: (id: string) => api.get<PersonaDetail>(`/personas/${id}`),
   // Сотрудник на устройствах (шаг 118): записан, ожидает, отказ терминала.
   devices: (id: string) => api.get<PersonaDeviceSync[]>(`/personas/${id}/devices`),

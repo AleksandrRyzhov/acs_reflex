@@ -17,6 +17,8 @@ export const HISTORY_COLUMNS = {
   position: ['positionBefore', 'positionAfter'],
   accessGroup: ['accessGroupBefore', 'accessGroupAfter'],
   phone: ['phoneBefore', 'phoneAfter'],
+  email: ['emailBefore', 'emailAfter'],
+  telegram: ['telegramBefore', 'telegramAfter'],
   note: ['noteBefore', 'noteAfter'],
   validFrom: ['validFromBefore', 'validFromAfter'],
   validUntil: ['validUntilBefore', 'validUntilAfter'],

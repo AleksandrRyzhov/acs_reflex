@@ -385,3 +385,20 @@ export const IconUser = createIcon(
     <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
   </>,
 );
+
+export const IconMail = createIcon(
+  <>
+    <path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" />
+    <path d="M3 7l9 6l9 -6" />
+  </>,
+);
+
+export const IconTelegram = createIcon(<path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" />);
+
+export const IconExternalLink = createIcon(
+  <>
+    <path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6" />
+    <path d="M11 13l9 -9" />
+    <path d="M15 4h5v5" />
+  </>,
+);

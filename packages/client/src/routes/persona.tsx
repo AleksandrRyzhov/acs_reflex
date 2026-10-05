@@ -1,27 +1,31 @@
-import { Alert, Anchor, Button, Center, Grid, Loader, Stack } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Grid, Loader, Stack, Text } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { Link, createRoute, useParams, useSearch } from '@tanstack/react-router';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
-import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
 import { NoAccess } from '../components/common/NoAccess';
+import { PageHeader } from '../components/common/PageHeader';
+import { SectionCard } from '../components/common/SectionCard';
+import { IconIdBadge } from '../components/icons';
 import { BackToList } from '../components/personas/BackToList';
-import { PersonaDevicesSection } from '../components/personas/card/PersonaDevicesSection';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
-import { PersonaNote } from '../components/personas/card/PersonaNote';
+import { PersonaDetailsForm } from '../components/personas/PersonaDetailsForm';
 import { CardsBlock } from '../components/personas/identifiers/CardsBlock';
-import { PhotoBlock } from '../components/personas/identifiers/PhotoBlock';
 import { PinBlock } from '../components/personas/identifiers/PinBlock';
 import { PlatesBlock } from '../components/personas/identifiers/PlatesBlock';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
 import { rootRoute } from './root';
 
+/** Колонки профиля: слева данные и проходы, справа идентификаторы и устройства. */
+const MAIN_SPAN = { base: 12, md: 7, xl: 8 };
+const SIDE_SPAN = { base: 12, md: 5, xl: 4 };
+
 /**
- * Карточка сотрудника (шаги 69–70): шапка-профиль с фактами и действиями,
- * под ней две колонки — слева то, с чем работают чаще (карты, автономера,
- * проходы), справа — фото, пин-код, устройства и примечание.
+ * Профиль сотрудника (шаги 69–70): шапка с фото и действиями, под ней две
+ * колонки — слева данные сотрудника (редактируются на месте) и проходы,
+ * справа пин-код, карты, автономера и устройства. Фото — в шапке.
  *
  * История изменений (шаг 74) — по кнопке в шапке, в шторке. Разделы под
  * своими правами (устройства, проходы) без права скрыты целиком.
@@ -75,31 +79,52 @@ function PersonaPage() {
           <PersonaHeader persona={persona.data} />
 
           <Grid gap="md" align="flex-start">
-            <Grid.Col span={{ base: 12, md: 7, xl: 8 }}>
+            <Grid.Col span={MAIN_SPAN}>
               <Stack gap="md">
-                <CardsBlock persona={persona.data} />
-                <PlatesBlock persona={persona.data} />
-                {/* Шаг 105: проходы — отдельное право, раздел без него скрыт. */}
-                <PermissionGate permission="accessEvents.view">
-                  <RecentAccessEvents subject={{ personaId: persona.data.id }} />
-                </PermissionGate>
+                {/* key — другой сотрудник в том же маршруте получает свежую форму. */}
+                <PersonaDetailsForm key={persona.data.id} persona={persona.data} />
               </Stack>
             </Grid.Col>
 
-            <Grid.Col span={{ base: 12, md: 5, xl: 4 }}>
+            <Grid.Col span={SIDE_SPAN}>
               <Stack gap="md">
-                <PhotoBlock persona={persona.data} />
                 <PinBlock persona={persona.data} />
-                {/* Шаг 118: состояние на устройствах — их право, без него раздел скрыт. */}
-                <PermissionGate permission="devices.view">
-                  <PersonaDevicesSection personaId={persona.data.id} />
-                </PermissionGate>
-                <PersonaNote persona={persona.data} />
+                <CardsBlock persona={persona.data} />
+                <PlatesBlock persona={persona.data} />
               </Stack>
             </Grid.Col>
           </Grid>
         </>
       )}
+    </Stack>
+  );
+}
+
+/**
+ * Создание сотрудника — тот же профиль с пустыми полями. Идентификаторы
+ * привязываются к сотруднику, поэтому появляются после сохранения: форма
+ * сама переводит в профиль созданного.
+ */
+function NewPersonaPage() {
+  const { departmentId } = useSearch({ from: '/personas/new' });
+
+  return (
+    <Stack gap="md">
+      <PageHeader above={<BackToList />} title={UI_MESSAGES.personaForm.createTitle} />
+
+      <Grid gap="md" align="flex-start">
+        <Grid.Col span={MAIN_SPAN}>
+          <PersonaDetailsForm initialDepartmentId={departmentId} />
+        </Grid.Col>
+
+        <Grid.Col span={SIDE_SPAN}>
+          <SectionCard title={UI_MESSAGES.personaForm.identifiersTitle} icon={<IconIdBadge size={16} />}>
+            <Text size="sm" c="dimmed">
+              {UI_MESSAGES.personaForm.identifiersAfterSave}
+            </Text>
+          </SectionCard>
+        </Grid.Col>
+      </Grid>
     </Stack>
   );
 }
@@ -110,6 +135,24 @@ export const personaRoute = createRoute({
   component: () => (
     <PermissionGate permission="personas.view" fallback={<NoAccess />}>
       <PersonaPage />
+    </PermissionGate>
+  ),
+});
+
+interface NewPersonaSearch {
+  /** Подразделение, подставляемое в форму (список был отфильтрован по нему, шаг 64). */
+  departmentId?: string;
+}
+
+export const personaNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/personas/new',
+  validateSearch: (search): NewPersonaSearch => ({
+    departmentId: typeof search.departmentId === 'string' ? search.departmentId : undefined,
+  }),
+  component: () => (
+    <PermissionGate permission="personas.create" fallback={<NoAccess />}>
+      <NewPersonaPage />
     </PermissionGate>
   ),
 });

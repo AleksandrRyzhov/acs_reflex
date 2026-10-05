@@ -22,6 +22,16 @@ export const assignCardSchema = z.object({ number: cardNumberSchema });
 
 export type AssignCardDto = z.infer<typeof assignCardSchema>;
 
+/** Query `GET /personas/by-card` — поиск владельца по номеру карты. */
+export const cardOwnerQuerySchema = z.object({ number: cardNumberSchema });
+export type CardOwnerQueryDto = z.infer<typeof cardOwnerQuerySchema>;
+
+/** Владелец карты: id — чтобы открыть карточку, ФИО — для подписи. */
+export interface PersonaCardOwner {
+  personaId: string;
+  fio: string;
+}
+
 export interface PersonaCardInfo {
   id: string;
   number: string;

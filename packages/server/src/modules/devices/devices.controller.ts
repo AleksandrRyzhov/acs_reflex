@@ -117,12 +117,13 @@ export class DevicesController {
 
   /**
    * Terminals that can capture a face or a card now (step 124) — the picker
-   * of the employee card. `personas.update`: the one who edits the employee
-   * captures, without a device right. Declared before `:id`.
+   * of the employee card and of the search by card. `personas.view`: the
+   * card capture is open to viewers (see `captureCard`); the face capture
+   * itself stays under `personas.update`. Declared before `:id`.
    */
   @Get('capture/sources')
   @UseGuards(SessionGuard, PermissionsGuard)
-  @RequirePermissions('personas.update')
+  @RequirePermissions('personas.view')
   captureSources(): Promise<DeviceCaptureSource[]> {
     return this.capture.sources();
   }
@@ -400,10 +401,15 @@ export class DevicesController {
     return new StreamableFile(jpeg, { type: 'image/jpeg' });
   }
 
-  /** The number of the card presented to the terminal (step 124) — for the «Выдать карту» form. */
+  /**
+   * The number of the card presented to the terminal (step 124) — for the
+   * «Выдать карту» form and the search by card above the employee list.
+   * `personas.view`: reading a card changes nothing, and the guard who only
+   * views employees must be able to find the owner of a card in hand.
+   */
   @Post(':id/capture/card')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
-  @RequirePermissions('personas.update')
+  @RequirePermissions('personas.view')
   @HttpCode(HttpStatus.OK)
   async captureCard(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<CapturedCard> {
     return { cardNo: await this.capture.card(id) };

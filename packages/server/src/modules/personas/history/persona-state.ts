@@ -11,6 +11,8 @@ export interface PersonaState {
   positionId: string | null;
   accessGroupId: string;
   phone: string | null;
+  email: string | null;
+  telegram: string | null;
   note: string | null;
   validFrom: string | null;
   validUntil: string | null;
@@ -28,6 +30,8 @@ export function personaState(persona: PersonaWithReferences): PersonaState {
     positionId: persona.positionId,
     accessGroupId: persona.accessGroupId,
     phone: persona.phone,
+    email: persona.email,
+    telegram: persona.telegram,
     note: persona.note,
     validFrom: validity.validFrom,
     validUntil: validity.validUntil,
@@ -45,6 +49,8 @@ export function stateFromDto(dto: SavePersonaDto): PersonaState {
     positionId: dto.positionId,
     accessGroupId: dto.accessGroupId,
     phone: dto.phone,
+    email: dto.email,
+    telegram: dto.telegram,
     note: dto.note,
     validFrom: dto.validFrom,
     validUntil: dto.validUntil,

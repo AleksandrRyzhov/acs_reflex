@@ -167,6 +167,24 @@ describe('PersonaHistoryController (e2e)', () => {
       expect(entries[1]!.changes).toEqual([{ field: 'accessGroup', before: 'Общая', after: 'Ночная смена' }]);
     });
 
+    it('e-mail и Telegram сохраняются (Telegram — без «@») и попадают в историю', async () => {
+      const id = await create({ lastName: 'Контактов' });
+
+      const res = await admin.put<PersonaDetail>(
+        `/personas/${id}`,
+        payload({ lastName: 'Контактов', email: 'kontaktov@mail.ru', telegram: 'https://t.me/kontaktov' }),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.email).toBe('kontaktov@mail.ru');
+      expect(res.body.telegram).toBe('kontaktov');
+
+      const entries = await history(id);
+      expect(entries[1]!.changes).toEqual([
+        { field: 'email', before: null, after: 'kontaktov@mail.ru' },
+        { field: 'telegram', before: null, after: 'kontaktov' },
+      ]);
+    });
+
     it('сохранение без изменений не пишет ни события, ни истории', async () => {
       const id = await create({ lastName: 'Неизменнов' });
       const eventsBefore = await e2e.prisma.event.count({ where: { personaId: id } });

@@ -67,6 +67,8 @@ export interface CreatePersonaInput {
   accessGroupId: string;
   positionId: string | null;
   phone: string | null;
+  email: string | null;
+  telegram: string | null;
   note: string | null;
   validFrom: string | null;
   validUntil: string | null;
@@ -374,6 +376,8 @@ export class PersonasRepository {
         accessGroupId: data.accessGroupId,
         positionId: data.positionId,
         phone: data.phone,
+        email: data.email,
+        telegram: data.telegram,
         note: data.note,
         validFrom: toDbDate(data.validFrom),
         validUntil: toDbDate(data.validUntil),
@@ -400,6 +404,8 @@ export class PersonasRepository {
         accessGroupId: data.accessGroupId,
         positionId: data.positionId,
         phone: data.phone,
+        email: data.email,
+        telegram: data.telegram,
         note: data.note,
         validFrom: toDbDate(data.validFrom),
         validUntil: toDbDate(data.validUntil),

@@ -277,7 +277,7 @@ describe('Фильтр сотрудников — на реальной БД', (
       departments: { mode: 'include', ids: [depA.id], withDescendants: false },
       positions: { mode: 'exclude', ids: [guard.id] },
     };
-    const page = await personas.list({ q: 'Петров', page: 1, pageSize: 25, sort: 'position', order: 'desc', filter });
+    const page = await personas.list({ q: 'Петров', field: 'any', page: 1, pageSize: 25, sort: 'position', order: 'desc', filter });
 
     const where = await filters.toWhere(prisma as never, filter);
     const direct = await repository.findPage(prisma as never, {
@@ -291,7 +291,7 @@ describe('Фильтр сотрудников — на реальной БД', (
     expect(page.total).toBe(direct.length);
     expect(new Set(page.items.map((item) => item.id))).toEqual(new Set(direct.map((row) => row.id)));
 
-    const secondPage = await personas.list({ q: 'Петров', page: 2, pageSize: 25, sort: 'fio', order: 'asc', filter });
+    const secondPage = await personas.list({ q: 'Петров', field: 'any', page: 2, pageSize: 25, sort: 'fio', order: 'asc', filter });
     expect(secondPage.total).toBe(direct.length);
     expect(secondPage.items).toEqual([]);
   });

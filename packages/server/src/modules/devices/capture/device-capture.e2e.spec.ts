@@ -32,6 +32,7 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     backoffMaxMs: 0,
     lostAuditDelayMs: 60 * MINUTE,
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
 
   beforeAll(async () => {
@@ -132,14 +133,20 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     expect(fake.maxCapturesInFlight).toBe(held + 1);
   });
 
-  it('без personas.update — 403, на терминал ничего не уходит', async () => {
+  it('лицо без personas.update — 403, на терминал ничего не уходит', async () => {
     const viewer = await e2e.operator(['personas.view', 'devices.view', 'devices.manage']);
     fake.clearJournal();
     expect((await captureFace(viewer)).status).toBe(403);
-    expect((await viewer.post(`/devices/${deviceId}/capture/card`)).status).toBe(403);
-    expect((await viewer.get('/devices/capture/sources')).status).toBe(403);
     expect((await viewer.get('/devices/capture/unknown-cards')).status).toBe(403);
     expect(fake.journal.filter((record) => record.path.startsWith(FACE_PATH))).toHaveLength(0);
+  });
+
+  it('карта и список терминалов — под personas.view (поиск по карте), без него — 403', async () => {
+    const viewer = await e2e.operator(['personas.view']);
+    expect((await viewer.get('/devices/capture/sources')).status).toBe(200);
+    const nobody = await e2e.operator([]);
+    expect((await nobody.get('/devices/capture/sources')).status).toBe(403);
+    expect((await nobody.post(`/devices/${deviceId}/capture/card`)).status).toBe(403);
   });
 
   it('терминал не умеет снимать лицо (по capabilities) — device.notSupported, запроса нет', async () => {

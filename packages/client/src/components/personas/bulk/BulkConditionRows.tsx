@@ -7,7 +7,7 @@ import {
   type PersonaReference,
 } from '@reflex/shared';
 import type { ConditionField, ConditionRow } from './bulk-draft';
-import { departmentOptions, renderDepartmentOption } from './department-options';
+import { departmentOptions, renderDepartmentOption } from '../../departments/department-options';
 
 const T = UI_MESSAGES.personaBulk;
 
@@ -123,7 +123,7 @@ function valueOptions(field: ConditionField, reference: PersonaReference) {
     case 'accessGroup':
       return reference.accessGroups.map((group) => ({ value: group.id, label: group.name }));
     case 'department':
-      return departmentOptions(reference);
+      return departmentOptions(reference.departments);
     case 'position':
       return [
         { value: NO_POSITION, label: T.noPosition },

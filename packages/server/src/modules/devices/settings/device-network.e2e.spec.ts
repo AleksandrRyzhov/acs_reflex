@@ -33,6 +33,7 @@ describe('Смена IP-адреса (e2e)', () => {
     backoffMaxMs: 0,
     lostAuditDelayMs: 0,
     livenessIntervalMs: 60 * MINUTE,
+    offlineGraceMs: 0,
   };
   const network: DeviceNetworkSettings = {
     conflictCheckMs: 500,

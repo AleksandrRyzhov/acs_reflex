@@ -40,6 +40,28 @@ const optionalPhone = z
   .nullish()
   .transform((value) => value || null);
 
+/** E-mail: одна «@» и точка в домене — без претензий на RFC 5322, только от опечаток. */
+const optionalEmail = z
+  .string()
+  .trim()
+  .max(254, 'Не длиннее 254 символов')
+  .regex(/^$|^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Некорректный e-mail')
+  .nullish()
+  .transform((value) => value || null);
+
+/**
+ * Ник Telegram. Принимает «@ivanov», «ivanov» и ссылку «t.me/ivanov» —
+ * хранится без «@» и ссылки. Правила Telegram: 5–32 символа, латиница,
+ * цифры и «_», начинается с буквы.
+ */
+const optionalTelegram = z
+  .string()
+  .trim()
+  .transform((value) => value.replace(/^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\//i, '').replace(/^@/, ''))
+  .pipe(z.string().regex(/^$|^[A-Za-z][A-Za-z0-9_]{4,31}$/, 'Ник Telegram: 5–32 символа, латиница, цифры и «_»'))
+  .nullish()
+  .transform((value) => value || null);
+
 /**
  * Дата срока доступа 'ГГГГ-ММ-ДД' в диапазоне терминалов. Одно правило
  * на форму сотрудника и массовое изменение срока (шаг 75).
@@ -68,6 +90,8 @@ export const savePersonaSchema = z
     accessGroupId: entityIdSchema,
     positionId: entityIdSchema.nullish().transform((value) => value ?? null),
     phone: optionalPhone,
+    email: optionalEmail,
+    telegram: optionalTelegram,
     note: optionalText(1000),
     validFrom: optionalValidityDate,
     validUntil: optionalValidityDate,
@@ -100,6 +124,9 @@ export interface PersonaDetail {
   position: { id: string; name: string } | null;
   accessGroup: { id: string; name: string };
   phone: string | null;
+  email: string | null;
+  /** Ник Telegram без «@». */
+  telegram: string | null;
   note: string | null;
   validFrom: string | null;
   validUntil: string | null;
@@ -125,8 +152,62 @@ export interface PersonaReference {
 /** Число активных (неудалённых) сотрудников по подразделению — только прямые, без учёта поддерева. */
 export type PersonaDepartmentCounts = Record<string, number>;
 
-/** Размеры страницы списка сотрудников — фиксированный набор, а не произвольное число от клиента. */
+/** Размеры страницы в выпадающем списке корзины удалённых. */
 export const PERSONA_PAGE_SIZES = [25, 50, 100] as const;
+
+/**
+ * Границы размера страницы. Список сотрудников подбирает размер под высоту
+ * экрана, поэтому сервер принимает любое число в диапазоне, а не только
+ * PERSONA_PAGE_SIZES; верхняя граница не даёт выгрузить всю базу одним запросом.
+ */
+export const PERSONA_PAGE_SIZE_MIN = 5;
+export const PERSONA_PAGE_SIZE_MAX = 100;
+
+/**
+ * Колонки списка сотрудников в порядке показа — единственный перечень.
+ * Из него строятся и меню «Колонки», и выбор поля поиска: новая колонка
+ * без поиска по ней не скомпилируется (см. PersonaSearchField и подписи в ui.ts).
+ */
+export const PERSONA_COLUMN_IDS = [
+  'fio',
+  'personnelNumber',
+  'department',
+  'position',
+  'accessGroup',
+  'validity',
+  'phone',
+  'createdAt',
+  'cards',
+  'plates',
+  'photo',
+] as const;
+export type PersonaColumnId = (typeof PERSONA_COLUMN_IDS)[number];
+
+/** ФИО ищется по частям: «Иван» в имени и «Иван» в начале фамилии «Иванов» — разные запросы. */
+export const PERSONA_NAME_PARTS = ['lastName', 'firstName', 'middleName'] as const;
+
+/**
+ * Поле поиска: часть ФИО или любая другая колонка, плюс `any` — по ФИО,
+ * табельному, карте и автономеру сразу, как было до выбора поля.
+ */
+export type PersonaSearchField =
+  | (typeof PERSONA_NAME_PARTS)[number]
+  | Exclude<PersonaColumnId, 'fio'>
+  | 'any';
+
+/** Поля поиска в порядке меню: части ФИО на месте колонки ФИО, дальше — колонки по порядку. */
+export const PERSONA_SEARCH_FIELDS: readonly PersonaSearchField[] = [
+  ...PERSONA_NAME_PARTS,
+  ...PERSONA_COLUMN_IDS.filter((id): id is Exclude<PersonaColumnId, 'fio'> => id !== 'fio'),
+  'any',
+];
+export const personaSearchFieldSchema = z.enum(PERSONA_SEARCH_FIELDS as [PersonaSearchField, ...PersonaSearchField[]]);
+
+/**
+ * Поля, где вместо текста выбирается статус: срок доступа и фото. `q` для
+ * них — значение из VALIDITY_STATUSES / PHOTO_FILTER_STATUSES.
+ */
+export const PERSONA_STATUS_SEARCH_FIELDS = ['validity', 'photo'] as const satisfies readonly PersonaSearchField[];
 
 /** Белый список полей сортировки — клиент не может передать произвольное имя колонки. */
 export const personaSortSchema = z.enum([
@@ -152,11 +233,7 @@ const personaPageQueryShape = {
     .optional()
     .transform((value) => value || undefined),
   page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce
-    .number()
-    .int()
-    .refine((value) => (PERSONA_PAGE_SIZES as readonly number[]).includes(value), 'Недопустимый размер страницы')
-    .default(50),
+  pageSize: z.coerce.number().int().min(PERSONA_PAGE_SIZE_MIN).max(PERSONA_PAGE_SIZE_MAX).default(50),
 };
 
 /**
@@ -164,10 +241,13 @@ const personaPageQueryShape = {
  * (`dep`, `depSub`, `pos`, `grp`, `val` — шаг 63), собранные в `filter`.
  * `q` ищет и по части номера карты (шаг 65), если состоит только из цифр,
  * и по части автономера (шаг 66), если нормализуется как номер.
+ * `field` сужает поиск до одного поля; по умолчанию `any` — внешнее API
+ * ведёт себя как до появления выбора поля.
  */
 export const personaListQuerySchema = z
   .object({
     ...personaPageQueryShape,
+    field: personaSearchFieldSchema.default('any'),
     sort: personaSortSchema.default('fio'),
     order: z.enum(['asc', 'desc']).default('asc'),
     ...personaFilterQueryShape,

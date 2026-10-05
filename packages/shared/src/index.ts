@@ -20,6 +20,7 @@ export * from './personas/name';
 export * from './personas/validity';
 export * from './personas/filter';
 export * from './personas/plate';
+export * from './personas/search-date';
 export * from './schemas/access-event';
 export * from './schemas/access-group';
 export * from './schemas/activation';

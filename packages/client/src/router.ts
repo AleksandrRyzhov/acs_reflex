@@ -8,7 +8,7 @@ import { devicesRoute } from './routes/devices';
 import { indexRoute } from './routes/index';
 import { journalRoute } from './routes/journal';
 import { loginRoute } from './routes/login';
-import { personaRoute } from './routes/persona';
+import { personaNewRoute, personaRoute } from './routes/persona';
 import { personasRoute } from './routes/personas';
 import { personasBulkRoute } from './routes/personasBulk';
 import { personasDeletedRoute } from './routes/personasDeleted';
@@ -30,6 +30,7 @@ const routeTree = rootRoute.addChildren([
   personasRoute,
   personasBulkRoute,
   personasDeletedRoute,
+  personaNewRoute,
   personaRoute,
   journalRoute,
   accessEventsRoute,

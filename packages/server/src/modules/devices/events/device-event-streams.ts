@@ -10,6 +10,7 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { IsapiClient, IsapiStream } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { DEFAULT_MULTIPART_LIMITS, isTextualPart, readMultipart, type MultipartPartHead } from '../isapi/multipart';
+import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceEvents, fetchable } from './device-events';
 import { DevicePassagePhotos, type StreamEvent } from './device-passage-photos';
 import { isPicturePart, parseStreamPart, subscribeEventBody, SUBSCRIBE_EVENT_PATH } from './event-stream';
@@ -32,10 +33,10 @@ export type DeviceEventStreamSettings = {
   /** A stream that lived this long before it broke was fine: the pauses start over. */
   stableAfterMs: number;
   /**
-   * The terminal refused the subscription — not supported, no free slot (5 on
-   * F-KD-3323PMC, taken by other software), anything that is not a busy or a
-   * network failure. The device stays on "poll only" and the subscription is
-   * asked again this much later.
+   * The terminal refused the subscription — not supported, anything that is
+   * not a busy, a network failure or no free slot (`deployExceedMax` is
+   * reopened on the backoff). The device stays on "poll only" and the
+   * subscription is asked again this much later.
    */
   unavailableRetryMs: number;
 };
@@ -98,7 +99,8 @@ type Entry = {
  * stage2 plan, «События устройств»; ADR-0011, п. 8; ADR-0016): `subscribeEvent`
  * with a 10 s heartbeat. No event row comes from it — an event in it makes
  * DeviceEvents search the log by cursor, the one writer of `access_events`;
- * its heartbeats tell DeviceConnections that the terminal is on the line. The
+ * its heartbeats tell DeviceConnections that the terminal is on the line, and
+ * DeviceClocks what its clock shows (a drift is set at once, not in an hour). The
  * pictures after the events go to DevicePassagePhotos (step 102): the
  * terminal gives them out nowhere else.
  *
@@ -109,9 +111,9 @@ type Entry = {
  * - Read only where events are read: adopted, online (DeviceEvents' rule).
  * - Watchdog: no data for 3 heartbeat intervals — cut and reopened.
  * - Reopened with backoff; a refusal of the subscription puts the device on
- *   "poll only" and asks again in 5 min. How the terminal refuses when all
- *   its slots are taken was not recorded (recon В5), so no answer is
- *   singled out: any refusal that is not "busy" or a network failure counts.
+ *   "poll only" and asks again in 5 min — except "no free slot"
+ *   (`deployExceedMax`, one subscription per IP address): that is usually our
+ *   own previous one not yet let go of, reopened on the backoff.
  */
 @Injectable()
 export class DeviceEventStreams {
@@ -126,6 +128,7 @@ export class DeviceEventStreams {
     private readonly connections: DeviceConnections,
     private readonly events: DeviceEvents,
     private readonly photos: DevicePassagePhotos,
+    private readonly clocks: DeviceClocks,
     @Inject(DEVICE_EVENT_STREAM_SETTINGS) private readonly settings: DeviceEventStreamSettings,
   ) {}
 
@@ -265,6 +268,7 @@ export class DeviceEventStreams {
         this.connections.noteAlive(device.id, stream.lastDataAt);
         const message = parseStreamPart(part);
         if (message.kind === 'event') this.events.signal(device.id, message.serialNo);
+        if (message.kind === 'heartbeat' && message.time !== null) this.clocks.noteHeartbeat(device.id, message.time);
         if (message.kind === 'picture' && lastEvent !== null) await this.photos.accept(device.id, lastEvent, message.jpeg);
         lastEvent = message.kind === 'event' ? message : null;
       }
@@ -283,7 +287,11 @@ export class DeviceEventStreams {
       this.unavailable(device, entry, { code: 'device.badResponse', params: paramsOf(device) });
       return;
     }
-    // Ended by the terminal, broke, or went silent: reopened after a pause.
+    // Ended by the terminal, broke, or went silent: the line itself may be
+    // gone (a terminal unplugged leaves a half-open socket that just stays
+    // quiet) — the connection checks it now, not in half a minute.
+    this.connections.noteTrouble(device.id);
+    // Reopened after a pause.
     if (Date.now() - stream.openedAt >= this.settings.stableAfterMs) entry.failures = 0;
     this.retryLater(entry);
   }
@@ -312,6 +320,17 @@ export class DeviceEventStreams {
       // The lane's client got the refusal; the device leaves the runtime on the next tick.
       this.setState(entry, 'off', null);
       entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+      return;
+    }
+    if (error.subStatusCode === 'deployExceedMax') {
+      // No free subscription — one per IP address on F-KD-3323PMC, not just five
+      // in all (ADR-0011, п. 8). Mostly our own previous subscription the
+      // terminal has not let go of yet: the server restarted or the line broke
+      // without a FIN, and the terminal frees it when its heartbeat fails. Not
+      // a refusal for good — reopened on the backoff, not after
+      // unavailableRetryMs: a stream lost for minutes is minutes without photos.
+      entry.error = { code: 'device.subscriptionsTaken', params: paramsOf(device) };
+      this.retryLater(entry);
       return;
     }
     const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });

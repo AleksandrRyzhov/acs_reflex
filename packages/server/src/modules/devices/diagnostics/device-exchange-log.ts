@@ -21,7 +21,10 @@ const NOT_THE_TERMINAL: ReadonlySet<IsapiErrorKind> = new Set(['aborted', 'authS
  * a body we could not take. Their time is a response time; a timeout or a
  * dropped connection has none.
  */
-const ANSWERED: ReadonlySet<IsapiErrorKind> = new Set(['status', 'authFailed', 'authExpired', 'authProtocol', 'tooLarge', 'badResponse', 'taskFailed']);
+export const ANSWERED: ReadonlySet<IsapiErrorKind> = new Set(['status', 'authFailed', 'authExpired', 'authProtocol', 'tooLarge', 'badResponse', 'taskFailed']);
+
+/** Told of every exchange of a device's clients, before the log filters it. */
+export type DeviceExchangeListener = (deviceId: string, exchange: IsapiExchange, at: number) => void;
 
 type Entry = {
   answered: number;
@@ -51,12 +54,23 @@ type Entry = {
 @Injectable()
 export class DeviceExchangeLog {
   private readonly entries = new Map<string, Entry>();
+  private readonly listeners: DeviceExchangeListener[] = [];
+
+  /**
+   * Every exchange of the device's clients is also a sign of life or of
+   * trouble — DeviceConnections listens, so a failure on any channel brings
+   * the liveness check forward and an answer on any channel puts it off.
+   */
+  listen(listener: DeviceExchangeListener): void {
+    this.listeners.push(listener);
+  }
 
   observerOf(deviceId: string): (exchange: IsapiExchange) => void {
     return (exchange) => this.record(deviceId, exchange);
   }
 
   record(deviceId: string, exchange: IsapiExchange, now: number = Date.now()): void {
+    for (const listener of this.listeners) listener(deviceId, exchange, now);
     const error = exchange.error;
     if (error && NOT_THE_TERMINAL.has(error.kind)) return;
     const entry = this.entryOf(deviceId);
