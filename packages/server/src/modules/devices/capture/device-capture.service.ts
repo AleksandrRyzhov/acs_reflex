@@ -6,7 +6,7 @@ import { addressOf, connectionGap, DeviceClients } from '../connection/device-cl
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
-import { AccessEventsRepository } from '../events/access-events.repository';
+import { DeviceEventsRepository } from '../events/device-events.repository';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { DeviceLanes } from '../runtime/device-lanes';
@@ -62,7 +62,7 @@ export class DeviceCaptureService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: DevicesRepository,
-    private readonly accessEvents: AccessEventsRepository,
+    private readonly events: DeviceEventsRepository,
     private readonly cards: PersonaCardsRepository,
     private readonly lanes: DeviceLanes,
     private readonly clients: DeviceClients,
@@ -114,13 +114,13 @@ export class DeviceCaptureService {
    * more, and assigning one would only get `persona.cardTaken`.
    */
   async unknownCards(now: Date = new Date()): Promise<UnknownCard[]> {
-    const rows = await this.accessEvents.findRecentUnknownCards(this.prisma, {
+    const rows = await this.events.findRecentUnknownCards(this.prisma, {
       occurredSince: new Date(now.getTime() - UNKNOWN_CARDS_WINDOW_MS),
       limit: UNKNOWN_CARDS_SCANNED,
     });
     const newest = new Map<string, UnknownCard>();
     for (const row of rows) {
-      if (row.cardNo === null || newest.has(row.cardNo)) continue;
+      if (newest.has(row.cardNo)) continue;
       newest.set(row.cardNo, {
         cardNo: row.cardNo,
         deviceId: row.deviceId,

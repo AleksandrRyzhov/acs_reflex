@@ -20,7 +20,6 @@ export const PERMISSION_GROUPS = {
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
   devices: 'Устройства',
-  accessEvents: 'Проходы',
   users: 'Пользователи системы',
   journal: 'Журнал событий',
 } as const;
@@ -92,10 +91,6 @@ export const PERMISSION_CATALOG = {
   // Отдельно от devices.manage: открыть дверь опаснее, чем переименовать устройство (stage2-devices.md).
   'devices.control': { group: 'devices', title: 'Управление дверями', implies: ['devices.view'] },
 
-  // --- Проходы ---
-  // Журнал проходов — персональные данные: кто и когда был у двери. Не входит в journal.view.
-  'accessEvents.view': { group: 'accessEvents', title: 'Просмотр проходов' },
-
   // --- Пользователи системы ---
   'users.view': { group: 'users', title: 'Просмотр пользователей' },
   'users.create': { group: 'users', title: 'Создание пользователей', implies: ['users.view'] },
@@ -103,6 +98,9 @@ export const PERMISSION_CATALOG = {
   'users.delete': { group: 'users', title: 'Удаление пользователей', implies: ['users.view'] },
 
   // --- Журнал событий ---
+  // Весь журнал: проходы и события терминалов, кадры проходов и действия операторов
+  // (ADR-0023, п. 8). Записи аудита дополнительно видны по праву своего типа
+  // (requiredPermission в каталоге событий): попытки входа — только с users.view.
   'journal.view': { group: 'journal', title: 'Просмотр журнала событий' },
 } as const satisfies Record<string, PermissionDefinition>;
 

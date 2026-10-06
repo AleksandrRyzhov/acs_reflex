@@ -38,7 +38,7 @@ describe('Модели Event и EventOutbox', () => {
     expect(event.personaNameSnapshot).toBe(personaNameSnapshot);
   });
 
-  it('удаление пользователя обнуляет actorUserId, но не удаляет событие и не стирает actorNameSnapshot', async () => {
+  it('удаление пользователя не трогает событие: FK нет (ADR-0023, п. 6), снимки и actorUserId остаются', async () => {
     const login = `event-actor-${Date.now()}`;
     const user = await prisma.user.create({
       data: {
@@ -61,10 +61,11 @@ describe('Модели Event и EventOutbox', () => {
     await prisma.user.delete({ where: { id: user.id } });
 
     const reloaded = await prisma.event.findUniqueOrThrow({
-      where: { id_occurredAt: { id: event.id, occurredAt: event.occurredAt } },
+      where: { occurredAt_id: { occurredAt: event.occurredAt, id: event.id } },
     });
 
-    expect(reloaded.actorUserId).toBeNull();
+    // Фильтр «действия оператора» работает и после его удаления.
+    expect(reloaded.actorUserId).toBe(user.id);
     expect(reloaded.actorNameSnapshot).toBe('Тестовый оператор');
     expect(reloaded.actorLoginSnapshot).toBe(login);
   });
@@ -79,13 +80,13 @@ describe('Модели Event и EventOutbox', () => {
     // взяться неоткуда на практике, хотя формально БД его не запрещает.
     const outboxEntry = await prisma.eventOutbox.create({
       data: {
-        eventId: 'nonexistent-event-id',
+        eventId: 999_999_999_999n,
         occurredAt: new Date(),
         type: 'user.created',
       },
     });
 
-    expect(outboxEntry.eventId).toBe('nonexistent-event-id');
+    expect(outboxEntry.eventId).toBe(999_999_999_999n);
 
     await prisma.eventOutbox.delete({ where: { id: outboxEntry.id } });
   });
@@ -102,7 +103,7 @@ describe('Модели Event и EventOutbox', () => {
       data: {
         eventId: event.id,
         occurredAt: event.occurredAt,
-        type: event.type,
+        type: 'user.created',
       },
     });
 

@@ -150,8 +150,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» уже есть',
   },
+  // Удалить можно повтором с флагом `detachAccessGroups`: устройство уберётся
+  // из этих групп в той же транзакции (механизм «можно, но уточните», шаг 62).
   'device.inUse': {
     status: ErrorStatus.conflict,
+    confirmable: true,
     template: 'Устройство «{name}» используется в группах доступа: {accessGroups}',
   },
 

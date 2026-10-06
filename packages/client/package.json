@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@mantine/core": "9.6.1",
+    "@mantine/dates": "9.6.1",
     "@mantine/form": "9.6.1",
     "@mantine/hooks": "9.6.1",
     "@mantine/notifications": "9.6.1",
     "@reflex/shared": "workspace:*",
     "@tanstack/react-query": "5.103.1",
     "@tanstack/react-router": "1.170.38",
+    "dayjs": "1.11.23",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zod": "4.6.5"

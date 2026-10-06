@@ -4,6 +4,7 @@ import {
   ALL_EVENT_TYPES,
   EVENT_CATALOG,
   EVENT_GROUPS,
+  eventSeverity,
   formatEventSummary,
   isEventType,
   isTransientEventType,
@@ -102,13 +103,13 @@ describe('каталог событий', () => {
 });
 
 describe('транзитные события', () => {
-  it('служебные кадры SSE и сигналы устройств и проходов помечены transient', () => {
+  it('служебные кадры SSE и сигналы устройств и журнала помечены transient', () => {
     expect(new Set<string>(TRANSIENT_EVENT_TYPES)).toEqual(
       new Set([
-        'accessEvents.appended',
-        'accessEvents.doorAlarm',
         'device.statusChanged',
         'device.syncProgress',
+        'journal.appended',
+        'journal.doorAlarm',
         'sse.heartbeat',
         'sse.resyncRequired',
       ]),
@@ -129,10 +130,19 @@ describe('транзитные события', () => {
   });
 
   it('права транзитного сигнала — как у данных, о которых он сообщает', () => {
-    expect(EVENT_CATALOG['accessEvents.appended'].requiredPermission).toBe('accessEvents.view');
-    expect(EVENT_CATALOG['accessEvents.doorAlarm'].requiredPermission).toBe('accessEvents.view');
+    expect(EVENT_CATALOG['journal.appended'].requiredPermission).toBe('journal.view');
+    expect(EVENT_CATALOG['journal.doorAlarm'].requiredPermission).toBe('journal.view');
     expect(EVENT_CATALOG['device.statusChanged'].requiredPermission).toBe('devices.view');
     expect(EVENT_CATALOG['device.syncProgress'].requiredPermission).toBe('devices.view');
+  });
+});
+
+describe('важность (ADR-0023, п. 10)', () => {
+  it('по умолчанию info, сбои и подмена терминала выделены', () => {
+    expect(eventSeverity('persona.created')).toBe('info');
+    expect(eventSeverity('auth.loginFailed')).toBe('warning');
+    expect(eventSeverity('device.connectionLost')).toBe('warning');
+    expect(eventSeverity('device.identityMismatch')).toBe('alarm');
   });
 });
 

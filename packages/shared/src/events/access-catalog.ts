@@ -3,7 +3,7 @@
  * (шаг 99; stage2-devices.md, «События устройств»; таблица кодов —
  * docs/iflow/event-codes.md).
  *
- * В `access_events` хранятся только числа `major`/`minor`: категория,
+ * В журнале (`events`, ADR-0023) хранятся только числа `major`/`minor`: категория,
  * важность и название вычисляются отсюда при чтении (ADR-0015, п. 9), поэтому
  * каталог правится без миграций — и без переписывания миллионов строк.
  *
@@ -22,6 +22,7 @@
  */
 
 import { formatTemplate } from '../text/template';
+import type { EventSeverity } from './severity';
 
 export const ACCESS_EVENT_CATEGORIES = {
   passage: 'Проход',
@@ -30,7 +31,9 @@ export const ACCESS_EVENT_CATEGORIES = {
   door: 'Дверь',
   remote: 'Удалённое управление',
   alarm: 'Тревога',
-  device: 'Устройство',
+  // «Терминал», а не «Устройство»: в общем фильтре журнала рядом стоит группа
+  // «Устройства» — управление ими и связь (ADR-0023, п. 9).
+  device: 'Терминал',
 } as const;
 
 export type AccessEventCategory = keyof typeof ACCESS_EVENT_CATEGORIES;
@@ -38,14 +41,15 @@ export type AccessEventCategory = keyof typeof ACCESS_EVENT_CATEGORIES;
 /**
  * `alarm` — требует внимания оператора сейчас (взлом двери, принуждение, потеря
  * событий на устройстве); `warning` — отказ или неисправность; `info` — остальное.
+ * Шкала общая с записями аудита (ADR-0023, п. 10).
  */
-export type AccessEventSeverity = 'info' | 'warning' | 'alarm';
+export type AccessEventSeverity = EventSeverity;
 
 export interface AccessEventDefinition {
   readonly category: AccessEventCategory;
   readonly severity: AccessEventSeverity;
   /**
-   * Писать ли в `access_events` по умолчанию. `false` — шум: событие
+   * Писать ли в журнал по умолчанию. `false` — шум: событие
    * дублирует другое или порождено самим сервером. Курсор приёма проходит
    * и через такие события — решает приём (шаг 100), а не каталог.
    */

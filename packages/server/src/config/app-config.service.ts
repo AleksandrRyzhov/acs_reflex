@@ -46,10 +46,6 @@ export class AppConfigService {
     return this.config.get('ALLOWED_ORIGINS', { infer: true });
   }
 
-  get eventsRetentionDays(): number {
-    return this.config.get('EVENTS_RETENTION_DAYS', { infer: true });
-  }
-
   get pinMasterKey(): string {
     return this.config.get('PIN_MASTER_KEY', { infer: true });
   }
@@ -79,11 +75,6 @@ export class AppConfigService {
   /** CIDR-строки, уже проверенные схемой. */
   get deviceAllowedNetworks(): string[] {
     return this.config.get('DEVICE_ALLOWED_NETWORKS', { infer: true });
-  }
-
-  /** 0 — бессрочно. */
-  get accessEventsRetentionDays(): number {
-    return this.config.get('ACCESS_EVENTS_RETENTION_DAYS', { infer: true });
   }
 
   /** Абсолютный путь — по той же причине, что у photoStorageDir. */

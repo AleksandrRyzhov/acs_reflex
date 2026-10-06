@@ -3,7 +3,7 @@
  * «События устройств»; ADR-0011, п. 8). Pure: the subscription body and what
  * one part of the stream means. For events the stream is a SIGNAL only — no
  * row comes from it; the search by cursor (DeviceEvents) stays the one writer
- * of `access_events`. The one thing kept from it is the passage photo (step
+ * of the journal `events`. The one thing kept from it is the passage photo (step
  * 102): the terminal sends it nowhere else.
  *
  * What the terminal sends (recon `stream-subscribe.log.md`, samples in
@@ -91,7 +91,7 @@ function integerOf(value: unknown): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-// major/minor are smallint in access_events; anything else is no code.
+// major/minor are smallint in events; anything else is no code.
 function codeOf(value: unknown): number | null {
   const number = integerOf(value);
   return number !== null && number >= 0 && number <= 32767 ? number : null;

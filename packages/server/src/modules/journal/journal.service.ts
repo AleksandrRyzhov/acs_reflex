@@ -1,0 +1,275 @@
+import { Injectable } from '@nestjs/common';
+import {
+  EVENT_CATALOG,
+  JOURNAL_DEFAULT_RANGE_HOURS,
+  JOURNAL_PAGE_SIZE,
+  acsCategoryOf,
+  acsJournalType,
+  describeAccessEvent,
+  eventSeverity,
+  formatAccessEventCode,
+  isAcsJournalType,
+  isEventType,
+  journalEventTypes,
+  personaFullName,
+  type AccessEventCategory,
+  type AccessJournalEntry,
+  type AuditJournalEntry,
+  type EventSeverity,
+  type JournalEntry,
+  type JournalEventType,
+  type JournalPage,
+  type JournalQueryDto,
+  type Permission,
+} from '@reflex/shared';
+import type { Event } from '../../../generated/prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { DepartmentsRepository } from '../departments/departments.repository';
+import { DevicesRepository } from '../devices/devices.repository';
+import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
+import { PersonasRepository } from '../personas/personas.repository';
+import { JournalRepository, type AuditSelection, type JournalFilter } from './journal.repository';
+
+const DIRECTIONS = { in: 1, out: 2 } as const;
+const DIRECTION_NAMES = { 1: 'in', 2: 'out' } as const;
+
+/** Door alarms received within this are "fresh" (step 105, `getDoorAlarms`). */
+export const DOOR_ALARMS_FRESH_MS = 10 * 60_000;
+/** A door flapping for ten minutes is not twenty notifications worth reading one by one. */
+const DOOR_ALARMS_LIMIT = 20;
+
+/** An event of the terminal's log: `type IS NULL` (ADR-0023, п. 1). */
+type AccessRow = Event & { deviceId: string; serialNo: bigint; major: number; minor: number; receivedAt: Date };
+
+function isAccessRow(row: Event): row is AccessRow {
+  return row.type === null;
+}
+
+/**
+ * The single journal (ADR-0023): operators' actions and the terminals' logs
+ * in one feed. Read only — `events` is written by `AuditWriter` and by
+ * ingestion, INSERT alone.
+ *
+ * What a row does not keep is resolved on reading, one query per kind for
+ * the whole page: names of personas (deleted ones too — ADR-0015, п. 8),
+ * departments and devices as they are now, falling back to the row's
+ * snapshot when the entity is gone; titles, categories and severities from
+ * the catalogs; the photo of a passage if its file is there.
+ */
+@Injectable()
+export class JournalService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly repository: JournalRepository,
+    private readonly personas: PersonasRepository,
+    private readonly departments: DepartmentsRepository,
+    private readonly devices: DevicesRepository,
+    private readonly photos: PassagePhotoStorage,
+  ) {}
+
+  async getPage(query: JournalQueryDto, operatorPermissions: ReadonlySet<Permission>): Promise<JournalPage> {
+    const departmentIds = query.departments
+      ? await this.departments.findSubtreeIdsMany(this.prisma, query.departments)
+      : undefined;
+
+    const filter: JournalFilter = {
+      from: query.from ? new Date(query.from) : defaultFrom(query),
+      to: query.to ? new Date(query.to) : undefined,
+      ...selectKinds(query, operatorPermissions),
+      personaIds: query.personas,
+      deviceIds: query.devices,
+      departmentIds,
+      actorIds: query.actors,
+      direction: query.direction ? DIRECTIONS[query.direction] : undefined,
+      search: query.search,
+      cursor: query.cursor,
+      after: query.after,
+    };
+
+    const rows = await this.repository.findPage(this.prisma, filter);
+    const hasMore = rows.length > JOURNAL_PAGE_SIZE;
+    const page = hasMore ? rows.slice(0, JOURNAL_PAGE_SIZE) : rows;
+    const last = page.at(-1);
+
+    return {
+      items: await this.toEntries(page),
+      nextCursor: hasMore && last ? { occurredAt: last.occurredAt.toISOString(), id: last.id.toString() } : null,
+    };
+  }
+
+  /**
+   * Fresh door alarms for the notification (step 105), newest first.
+   *
+   * "Fresh" is by the time the server received the alarm, not by when it
+   * happened: an alarm fetched on catching up after the device was offline
+   * is news to the operator too — the notification shows when it happened.
+   * The window is long enough to cover an SSE reconnect (the client rereads
+   * this after one, TRANSIENT_INVALIDATION_KEYS) and short enough that
+   * opening the app does not replay the day. Older alarms are in the journal.
+   */
+  async getDoorAlarms(): Promise<AccessJournalEntry[]> {
+    const now = Date.now();
+    const rows = await this.repository.findRecentDoorAlarms(this.prisma, {
+      receivedSince: new Date(now - DOOR_ALARMS_FRESH_MS),
+      // A catch-up older than a day is history, not an alarm to act on.
+      occurredSince: new Date(now - JOURNAL_DEFAULT_RANGE_HOURS * 3_600_000),
+      limit: DOOR_ALARMS_LIMIT,
+    });
+    const entries = await this.toEntries(rows);
+    return entries.filter((entry): entry is AccessJournalEntry => entry.kind === 'access');
+  }
+
+  private async toEntries(rows: readonly Event[]): Promise<JournalEntry[]> {
+    const ids = (pick: (row: Event) => string | null) => rows.flatMap((row) => pick(row) ?? []);
+    const [personas, departments, devices, photos] = await Promise.all([
+      this.personas.findNamesByIdsIncludingDeleted(this.prisma, ids((row) => row.personaId)),
+      this.departments.findNamesByIds(this.prisma, ids((row) => row.departmentId)),
+      this.devices.findNamesByIds(this.prisma, ids((row) => row.deviceId)),
+      // A file check per passage: up to 50 `access` calls on a local disk, no database.
+      Promise.all(rows.map((row) => (isAccessRow(row) ? this.photos.find(passagePhotoKeyOfRow(row)) : null))),
+    ]);
+
+    return rows.map((row, index) => {
+      const persona = row.personaId === null ? undefined : personas.get(row.personaId);
+      const deviceName = row.deviceId === null ? undefined : devices.get(row.deviceId);
+      const common = {
+        id: row.id.toString(),
+        occurredAt: row.occurredAt.toISOString(),
+        personaId: row.personaId,
+        personaName: persona ? personaFullName(persona) : row.personaNameSnapshot,
+        personaDeleted: persona?.deleted ?? false,
+        departmentId: row.departmentId,
+        departmentName: (row.departmentId === null ? undefined : departments.get(row.departmentId)) ?? row.departmentNameSnapshot,
+        deviceId: row.deviceId,
+        deviceName: deviceName ?? row.deviceNameSnapshot,
+        deviceDeleted: row.deviceId !== null && deviceName === undefined,
+      };
+
+      if (!isAccessRow(row)) return toAuditEntry(row, common);
+
+      const definition = describeAccessEvent(row.major, row.minor);
+      const key = passagePhotoKeyOfRow(row);
+      const entry: AccessJournalEntry = {
+        ...common,
+        kind: 'access',
+        type: acsJournalType(definition.category),
+        title: definition.title,
+        severity: definition.severity,
+        deviceId: row.deviceId,
+        // The constraint events_kind keeps the snapshot on every terminal row.
+        deviceName: deviceName ?? row.deviceNameSnapshot!,
+        serialNo: row.serialNo.toString(),
+        code: formatAccessEventCode(row.major, row.minor),
+        category: definition.category,
+        deviceReportedAt: row.deviceReportedAt?.toISOString() ?? null,
+        receivedAt: row.receivedAt.toISOString(),
+        employeeNo: row.employeeNo,
+        deviceUserName: row.deviceUserName,
+        cardNo: row.cardNo,
+        verifyMode: row.verifyMode,
+        attendanceStatus: row.attendanceStatus,
+        doorNo: row.doorNo,
+        readerNo: row.readerNo,
+        // CHECK events_direction keeps the column to 1, 2 or NULL.
+        direction: row.direction === null ? null : DIRECTION_NAMES[row.direction as 1 | 2],
+        photoUrl: photos[index] ? journalPhotoUrl(key) : null,
+        photoExpired: !photos[index] && this.photos.isPastRetention(key),
+      };
+      return entry;
+    });
+  }
+}
+
+type CommonFields = Omit<AuditJournalEntry, 'kind' | 'type' | 'title' | 'severity' | 'summary' | AuditOnly>;
+type AuditOnly =
+  | 'actorUserId'
+  | 'actorName'
+  | 'actorLogin'
+  | 'userId'
+  | 'userLogin'
+  | 'accessGroupId'
+  | 'accessGroupName'
+  | 'scheduleId'
+  | 'scheduleName'
+  | 'affectedCount';
+
+/** A type the catalog no longer has is shown as written, with no severity of its own. */
+function toAuditEntry(row: Event, common: CommonFields): AuditJournalEntry {
+  const type = row.type!;
+  const known = isEventType(type);
+  return {
+    ...common,
+    kind: 'audit',
+    type,
+    title: known ? EVENT_CATALOG[type].title : type,
+    severity: known ? eventSeverity(type) : 'info',
+    // The constraint events_kind keeps the summary on every audit row.
+    summary: row.summary!,
+    actorUserId: row.actorUserId,
+    actorName: row.actorNameSnapshot,
+    actorLogin: row.actorLoginSnapshot,
+    userId: row.userId,
+    userLogin: row.userLoginSnapshot,
+    accessGroupId: row.accessGroupId,
+    accessGroupName: row.accessGroupNameSnapshot,
+    scheduleId: row.scheduleId,
+    scheduleName: row.scheduleNameSnapshot,
+    affectedCount: row.affectedCount,
+  };
+}
+
+/**
+ * Which rows the query may return. Audit types are what the operator may see
+ * (`requiredPermission` of each type — sign-in attempts only with
+ * `users.view`, ADR-0023, п. 8) narrowed by the types and severities asked
+ * for; terminal events — by category and severity from the codes' catalog.
+ * The visibility is decided here, on the server, even for types the client
+ * names explicitly.
+ */
+function selectKinds(
+  query: JournalQueryDto,
+  permissions: ReadonlySet<Permission>,
+): Pick<JournalFilter, 'audit' | 'access'> {
+  const severities = query.severities ? new Set<EventSeverity>(query.severities) : null;
+  const sources = query.sources ? new Set(query.sources) : null;
+
+  const requestedAudit = query.types?.filter((type): type is JournalEventType => !isAcsJournalType(type));
+  const requestedCategories = query.types?.filter(isAcsJournalType).map(acsCategoryOf);
+
+  let audit: AuditSelection | null = null;
+  const operator = !sources || sources.has('operator');
+  const system = !sources || sources.has('system');
+  if (operator || system) {
+    let types = journalEventTypes(permissions);
+    if (requestedAudit) types = types.filter((type) => requestedAudit.includes(type));
+    if (severities) types = types.filter((type) => severities.has(eventSeverity(type)));
+    audit = { types, actor: operator && system ? 'any' : operator ? 'operator' : 'system' };
+  }
+
+  let access: JournalFilter['access'] = null;
+  if (!sources || sources.has('access')) {
+    const categories = requestedCategories ? new Set<AccessEventCategory>(requestedCategories) : null;
+    // A types filter of audit types alone asks for no terminal events.
+    if (!query.types || categories!.size > 0) {
+      access = (definition) =>
+        (!categories || categories.has(definition.category)) && (!severities || severities.has(definition.severity));
+    }
+  }
+
+  return { audit, access };
+}
+
+/**
+ * Without `from`: the last day — or, for the live tail (`after`), from the
+ * key itself. A page left open longer than a day still gets every row above
+ * its top one, and the bound keeps the scan on the newest partitions.
+ */
+function defaultFrom(query: JournalQueryDto): Date {
+  if (query.after) return new Date(query.after.occurredAt);
+  return new Date(Date.now() - JOURNAL_DEFAULT_RANGE_HOURS * 3_600_000);
+}
+
+/** The photo route of JournalController (step 102). */
+export function journalPhotoUrl(key: PassagePhotoKey): string {
+  return `/api/events/${key.deviceId}/${key.serialNo}/${Math.floor(key.deviceTime.getTime() / 1000)}/photo`;
+}

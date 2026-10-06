@@ -335,7 +335,7 @@ describe('AccessGroupsController (e2e)', () => {
     expect(updated.body.items[0]?.deviceId).toBe(deviceB.id);
   });
 
-  it('устройство из группы доступа нельзя удалить через API устройств', async () => {
+  it('устройство из группы доступа удаляется через API устройств только с подтверждением', async () => {
     const device = await createDevice(`В-группе-устройство-${Date.now()}`);
     const schedule = await createSchedule(`В-группе-расписание-${Date.now()}`);
     const manager = await e2e.operator(['accessGroups.manage', 'devices.manage']);
@@ -350,6 +350,10 @@ describe('AccessGroupsController (e2e)', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('device.inUse');
+    expect(res.body.confirmable).toBe(true);
+
+    const confirmed = await manager.delete(`/devices/${device.id}?detachAccessGroups=true`);
+    expect(confirmed.status).toBe(204);
   });
 
   it('расписание из группы доступа нельзя удалить через API расписаний', async () => {

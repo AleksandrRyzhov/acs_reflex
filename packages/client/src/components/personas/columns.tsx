@@ -118,11 +118,12 @@ const COLUMN_DEFINITIONS: Record<PersonaColumnId, Omit<PersonaColumn, 'id' | 'la
     defaultVisible: true,
   },
   photo: {
+    sort: 'photo',
     // Без фото Avatar показывает инициалы. Скрыта по умолчанию: 50 превью
     // на странице — 50 запросов к Pi на каждую смену страницы.
     // Значок в углу — подошло ли фото терминалу (не проверенное — без значка).
     render: (item) => (
-      <PhotoVerdictCorner verdict={item.photoVerdict} size={14}>
+      <PhotoVerdictCorner verdict={item.photoVerdict} removed={item.photoThumbUrl === null} size={14}>
         <Avatar src={item.photoThumbUrl} name={item.fio} color="initials" size="md" />
       </PhotoVerdictCorner>
     ),

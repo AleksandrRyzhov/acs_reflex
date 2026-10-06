@@ -42,6 +42,20 @@ export const FACE_REJECT_REASONS = ['noFace', 'poorQuality', 'unreadable', 'tooL
 export type FaceRejectReason = (typeof FACE_REJECT_REASONS)[number];
 
 /**
+ * Отказы, после которых фото удаляется (CHECK `persona_photo_discards_reason`):
+ * терминал разобрал картинку и сказал, что лицо на ней не годится. Остальные
+ * только помечают фото: «не читается» и «слишком большой» — о файле, который
+ * мы сами готовим и шлём (виновата может быть наша сборка запроса), «other» —
+ * код не распознан. Удаление необратимо — только когда вина фото несомненна.
+ */
+export const FACE_DISCARD_REASONS = ['noFace', 'poorQuality'] as const satisfies readonly FaceRejectReason[];
+export type FaceDiscardReason = (typeof FACE_DISCARD_REASONS)[number];
+
+export function isFaceDiscardReason(reason: FaceRejectReason): reason is FaceDiscardReason {
+  return (FACE_DISCARD_REASONS as readonly string[]).includes(reason);
+}
+
+/**
  * Коды отказа терминала по фото (subStatusCode ISAPI) → категория. Источник
  * кодов — таблица ошибок iFlow/Hikvision и разведка шага 85 (В10:
  * `SubpicAnalysisModelingError` — «на фото нет лица»).
@@ -98,8 +112,22 @@ export interface PersonaPhotoInfo {
 }
 
 /**
+ * Фото удалено после явного отказа терминала (`FACE_DISCARD_REASONS`) — почему
+ * у сотрудника нет фото. Есть, пока оператор не загрузил новое.
+ */
+export interface PhotoDiscardInfo {
+  discardedAt: string;
+  reason: FaceDiscardReason;
+  /** Код терминала как есть; `null` — терминал кода не дал. */
+  code: string | null;
+  /** `null` — устройство с тех пор удалено; имя — снимок на момент отказа. */
+  deviceId: string | null;
+  deviceName: string;
+}
+
+/**
  * Свежий отказ терминала (`GET /personas/photo-rejections`) — для уведомления
- * на любом экране. Только фото, которое и сейчас у сотрудника: заменённое
+ * на любом экране. Только отказ, который и сейчас в силе: заменённое фото
  * уведомлять уже не о чем.
  */
 export interface PhotoRejectionNotice {
@@ -109,4 +137,6 @@ export interface PhotoRejectionNotice {
   deviceId: string | null;
   deviceName: string;
   checkedAt: string;
+  /** Фото удалено (явный отказ), а не только помечено «не подходит». */
+  photoRemoved: boolean;
 }

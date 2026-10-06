@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useActivationStatus } from '../../hooks/useActivationStatus';
 import { queryKeys } from '../query-keys';
 import { notify } from '../notify';
-import { invalidationKeysFor, JOURNAL_TRIGGER_TYPES, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
+import { invalidationKeysFor, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
 
 /** Состояние соединения потока, видимое индикатору в шапке. */
 export type SseStatus = 'connecting' | 'open' | 'reconnecting';
@@ -142,18 +142,6 @@ export function SseProvider({ children }: { children: ReactNode }) {
           markAlive();
           for (const queryKey of invalidationKeysFor(type)) {
             void queryClient.invalidateQueries({ queryKey });
-          }
-
-          // Журнал помечается устаревшим на любое видимое в нём событие, но
-          // refetchType: 'none' — не рефетчим открытую страницу тут же: при
-          // прокрутке вниз это выглядело бы как назойливая автоподмена ленты
-          // (задание шага 43). Кнопку «показать новые» строит сама страница
-          // журнала отдельной подпиской на те же типы, см. routes/journal.tsx.
-          if (JOURNAL_TRIGGER_TYPES.includes(type)) {
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.journal.firstPage,
-              refetchType: 'none',
-            });
           }
         });
       }

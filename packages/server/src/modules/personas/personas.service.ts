@@ -40,7 +40,7 @@ import { personaState, stateFromDto } from './history/persona-state';
 import { PersonaFilterService } from './persona-filter.service';
 import { buildSearchWhere } from './persona-search.where';
 import { PersonasRepository, personaValidity, type PersonaWithReferences } from './personas.repository';
-import { photoThumbUrl, photoVerdict, toPersonaPhotoInfo, toRejectReason } from './photo/photo-info';
+import { photoThumbUrl, photoVerdict, toPersonaPhotoInfo, toPhotoDiscardInfo, toRejectReason } from './photo/photo-info';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
 import { PersonaPlatesRepository } from './plates/persona-plates.repository';
 
@@ -103,20 +103,15 @@ export class PersonasService {
   async photoRejections(): Promise<PhotoRejectionNotice[]> {
     const since = new Date(Date.now() - PHOTO_REJECTION_WINDOW_MS);
     const rows = await this.repository.findRecentPhotoRejections(this.prisma, since, PHOTO_REJECTION_LIMIT);
-    return rows.flatMap((row) =>
-      row.photo?.terminalCheckedAt
-        ? [
-            {
-              personaId: row.id,
-              fio: personaFullName(row),
-              reason: toRejectReason(row.photo.rejectReason),
-              deviceId: row.photo.rejectedByDeviceId,
-              deviceName: row.photo.rejectedByDeviceName ?? '',
-              checkedAt: row.photo.terminalCheckedAt.toISOString(),
-            },
-          ]
-        : [],
-    );
+    return rows.map((row) => ({
+      personaId: row.id,
+      fio: personaFullName(row),
+      reason: toRejectReason(row.reason),
+      deviceId: row.deviceId,
+      deviceName: row.deviceName,
+      checkedAt: row.at.toISOString(),
+      photoRemoved: row.photoRemoved,
+    }));
   }
 
   /** Число активных сотрудников по подразделению — только прямые, сумму по поддереву считает клиент. */
@@ -554,6 +549,12 @@ function buildOrderBy(sort: PersonaSort, order: 'asc' | 'desc'): Prisma.PersonaO
       return [{ validUntil: { sort: order, nulls: 'last' } }, ...tail];
     case 'createdAt':
       return [{ createdAt: order }, { id: 'asc' }];
+    case 'photo':
+      // LEFT JOIN на фото: у персоны без фото колонка NULL, а Postgres ставит
+      // NULL последним при ASC и первым при DESC — asc даёт «сначала с фото».
+      // Внутри группы с фото — по дате загрузки (Prisma не сортирует по
+      // «есть/нет» связи), без фото — по ФИО из хвоста.
+      return [{ photo: { uploadedAt: order } }, ...tail];
   }
 }
 
@@ -573,7 +574,7 @@ function toListItem(persona: PersonaWithReferences): PersonaListPage['items'][nu
     plateNumbers: persona.plates.map((plate) => plate.number),
     hasPin: persona.pins.length > 0,
     photoThumbUrl: photoThumbUrl(persona.id, persona.photo),
-    photoVerdict: photoVerdict(persona.photo),
+    photoVerdict: photoVerdict(persona.photo, persona.photoDiscard),
     createdAt: persona.createdAt.toISOString(),
   };
 }
@@ -610,6 +611,7 @@ function toPersonaDetail(persona: PersonaWithReferences): PersonaDetail {
     })),
     hasPin: persona.pins.length > 0,
     photo: toPersonaPhotoInfo(persona.id, persona.photo),
+    photoDiscard: toPhotoDiscardInfo(persona.photoDiscard),
     createdAt: persona.createdAt.toISOString(),
     updatedAt: persona.updatedAt.toISOString(),
   };

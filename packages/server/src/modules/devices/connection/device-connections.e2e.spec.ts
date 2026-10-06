@@ -350,7 +350,8 @@ describe('Связь с устройством (e2e)', () => {
     expect((await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } })).authFailedAt).not.toBeNull();
     const audit = await events(item.id, 'device.authFailed');
     expect(audit).toHaveLength(1);
-    expect(JSON.stringify(audit)).not.toContain('wrong-password');
+    // Номер строки журнала — BIGINT (ADR-0023, п. 3): JSON.stringify без замены на нём падает.
+    expect(JSON.stringify(audit, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))).not.toContain('wrong-password');
 
     fake.clearJournal();
     await tick();

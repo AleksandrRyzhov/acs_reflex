@@ -62,7 +62,7 @@ export function parseIsapiDateTime(value: string, timeDiff?: string | null): Isa
     hour: Number(h),
     minute: Number(mi),
     second: Number(s),
-    // Millisecond precision: `access_events.occurred_at` is timestamp(3).
+    // Millisecond precision: `events.occurred_at` is timestamp(3).
     millisecond: fraction ? Number(fraction.slice(0, 3).padEnd(3, '0')) : 0,
   };
   if (!isValidWallClock(wall)) return null;

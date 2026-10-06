@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PrismaClient } from '../../../../generated/prisma/client';
+import type { AppConfigService } from '../../../config/app-config.service';
 import type { PrismaService } from '../../../database/prisma.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { AuditWriter } from '../../audit/audit.writer';
 import { PersonaHistoryWriter } from '../../personas/history/persona-history.writer';
 import { PersonaPhotosRepository } from '../../personas/photo/persona-photos.repository';
+import { PhotoFiles } from '../../personas/photo/photo-files';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { PersonaPinsRepository } from '../../personas/pin/persona-pins.repository';
 import { PinCipher } from '../../personas/pin/pin-cipher';
@@ -42,6 +46,8 @@ import { TerminalPins } from './terminal-pins';
 
 const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
 const ALL: SyncRequest = { reason: 'signal', scope: { kind: 'all' }, hot: [] };
+/** Photos here are rows only, with no files: releasing one finds nothing to remove. */
+const NO_PHOTO_FILES = join(tmpdir(), 'reflex-sync-executor-no-photos');
 
 function isapiError(errorClass: IsapiErrorClass, subStatusCode = 'badJsonContent'): IsapiError {
   return new IsapiError({ kind: 'status', errorClass, method: 'PUT', path: '/ISAPI/AccessControl/UserInfo/SetUp', httpStatus: 400, subStatusCode });
@@ -201,6 +207,7 @@ describe('Исполнитель синхронизации', () => {
         new PhotoVerdicts(
           db,
           new PersonaPhotosRepository(),
+          new PhotoFiles(db, new PersonaPhotosRepository(), { photoStorageDir: NO_PHOTO_FILES } as AppConfigService),
           personas,
           new AuditWriter(),
           new PersonaHistoryWriter(),
@@ -713,13 +720,13 @@ describe('Исполнитель синхронизации', () => {
       }
     });
 
-    it('терминал не нашёл лица (класс a): ФИО и карты на терминале, ошибка у сотрудника; тот же вход не повторяется, новое фото — повторяется', async () => {
+    it('терминал отказал фото неясно (класс a): ФИО и карты на терминале, ошибка у сотрудника; тот же вход не повторяется, новое фото — повторяется', async () => {
       const device = await createDevice();
       const persona = await createPersona((await createGroup('Офис', device.id)).id);
       const employeeNo = String(persona.terminalNo);
       await prisma.personaCard.create({ data: { personaId: persona.id, number: '0000000123', slot: 1 } });
       await setPhoto(persona.id);
-      driver.refuseFace.set(employeeNo, isapiError('data', 'SubpicAnalysisModelingError'));
+      driver.refuseFace.set(employeeNo, isapiError('data', 'someNewFaceError'));
 
       await converge(device);
 
@@ -736,7 +743,7 @@ describe('Исполнитель синхронизации', () => {
         retryAt: null,
       });
       // The reason in words, the terminal's code for support.
-      expect(row.errorText).toBe('Устройство «Проходная» не приняло фото: на фото не найдено лицо (код SubpicAnalysisModelingError)');
+      expect(row.errorText).toBe('Устройство «Проходная» не приняло фото: причина не расшифрована (код someNewFaceError)');
 
       // The same photo would be refused the same way: the person does not take a round.
       driver.calls.length = 0;
@@ -754,7 +761,7 @@ describe('Исполнитель синхронизации', () => {
       const device = await createDevice();
       const persona = await createPersona((await createGroup('Офис', device.id)).id);
       await setPhoto(persona.id);
-      driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+      driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'someNewFaceError'));
       await converge(device);
       expect((await rowOf(device.id, persona.id)).errorClass).toBe('data');
 
@@ -775,7 +782,7 @@ describe('Исполнитель синхронизации', () => {
       const failing = await createPersona(group.id, 'Отказной');
       const other = await createPersona(group.id, 'Другой');
       await setPhoto(failing.id);
-      driver.refuseFace.set(String(failing.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+      driver.refuseFace.set(String(failing.terminalNo), isapiError('data', 'someNewFaceError'));
       await converge(device);
 
       await executor.run(device, { reason: 'signal', scope: { kind: 'personas', personaIds: [other.id] }, hot: [other.id] });
@@ -802,6 +809,10 @@ describe('Исполнитель синхронизации', () => {
       const photoOf = (personaId: string) => prisma.personaPhoto.findUniqueOrThrow({ where: { personaId } });
       const rejectedEntries = (personaId: string) =>
         prisma.event.findMany({ where: { personaId, type: 'persona.photoRejected' }, orderBy: { occurredAt: 'asc' } });
+      const discardedEntries = (personaId: string) =>
+        prisma.event.findMany({ where: { personaId, type: 'persona.photoDiscarded' }, orderBy: { occurredAt: 'asc' } });
+      /** A code the terminal may answer that says nothing certain about the photo — it is only marked. */
+      const UNCLEAR = 'someNewFaceError';
 
       it('терминал записал лицо — фото «подходит», с моментом проверки; событий о нём нет', async () => {
         const device = await createDevice();
@@ -815,11 +826,51 @@ describe('Исполнитель синхронизации', () => {
         expect(await rejectedEntries(persona.id)).toEqual([]);
       });
 
-      it('терминал отказал фото — фото остаётся, помечено «не подходит» с причиной и терминалом; событие в журнале и запись в истории', async () => {
+      it('терминал явно отказал (нет лица) — фото удалено, причина и терминал сохранены; событие в журнале и запись в истории', async () => {
         const device = await createDevice();
         const persona = await createPersona((await createGroup('Офис', device.id)).id, 'Корзинкин');
-        const sha = await setPhoto(persona.id);
+        await setPhoto(persona.id);
         driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+
+        await converge(device);
+
+        expect(await prisma.personaPhoto.count({ where: { personaId: persona.id } })).toBe(0);
+        expect(await prisma.personaPhotoDiscard.findUniqueOrThrow({ where: { personaId: persona.id } })).toMatchObject({
+          reason: 'noFace',
+          code: 'SubpicAnalysisModelingError',
+          deviceId: device.id,
+          deviceName: 'Проходная',
+          discardedAt: expect.any(Date),
+        });
+        expect(await rejectedEntries(persona.id)).toEqual([]);
+        const entries = await discardedEntries(persona.id);
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({
+          actorUserId: null,
+          deviceId: device.id,
+          deviceNameSnapshot: 'Проходная',
+          personaNameSnapshot: 'Корзинкин Иван',
+          summary: 'Корзинкин Иван: устройство «Проходная» не приняло фото — на фото не найдено лицо. Фото удалено',
+        });
+        // The journal entry reaches the clients over SSE as any other.
+        expect(await prisma.eventOutbox.count({ where: { eventId: entries[0]!.id } })).toBe(1);
+        expect(
+          await prisma.personaChange.findMany({ where: { personaId: persona.id }, select: { type: true, actorUserId: true } }),
+        ).toEqual([{ type: 'persona.photoDiscarded', actorUserId: null }]);
+
+        // Nothing is left to send: the next round converges the person without a face.
+        driver.refuseFace.clear();
+        driver.faceAttempts.length = 0;
+        await converge(device);
+        expect(driver.faceAttempts).toEqual([]);
+        expect(driver.users.has(String(persona.terminalNo))).toBe(true);
+      });
+
+      it('нераспознанный отказ — фото остаётся, помечено «не подходит» с причиной и терминалом; событие photoRejected', async () => {
+        const device = await createDevice();
+        const persona = await createPersona((await createGroup('Офис', device.id)).id, 'Неясноотказов');
+        const sha = await setPhoto(persona.id);
+        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', UNCLEAR));
 
         await converge(device);
 
@@ -827,22 +878,15 @@ describe('Исполнитель синхронизации', () => {
           sha256: sha,
           terminalVerdict: 'rejected',
           terminalCheckedAt: expect.any(Date),
-          rejectReason: 'noFace',
-          rejectCode: 'SubpicAnalysisModelingError',
+          rejectReason: 'other',
+          rejectCode: UNCLEAR,
           rejectedByDeviceId: device.id,
           rejectedByDeviceName: 'Проходная',
         });
+        expect(await prisma.personaPhotoDiscard.count({ where: { personaId: persona.id } })).toBe(0);
         const entries = await rejectedEntries(persona.id);
         expect(entries).toHaveLength(1);
-        expect(entries[0]).toMatchObject({
-          actorUserId: null,
-          deviceId: device.id,
-          deviceNameSnapshot: 'Проходная',
-          personaNameSnapshot: 'Корзинкин Иван',
-          summary: 'Корзинкин Иван: устройство «Проходная» не приняло фото — на фото не найдено лицо',
-        });
-        // The journal entry reaches the clients over SSE as any other.
-        expect(await prisma.eventOutbox.count({ where: { eventId: entries[0]!.id } })).toBe(1);
+        expect(entries[0]!.summary).toBe('Неясноотказов Иван: устройство «Проходная» не приняло фото — причина не расшифрована');
         expect(
           await prisma.personaChange.findMany({ where: { personaId: persona.id }, select: { type: true, actorUserId: true } }),
         ).toEqual([{ type: 'persona.photoRejected', actorUserId: null }]);
@@ -852,7 +896,7 @@ describe('Исполнитель синхронизации', () => {
         const device = await createDevice();
         const persona = await createPersona((await createGroup('Офис', device.id)).id);
         await setPhoto(persona.id);
-        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', UNCLEAR));
         await converge(device);
 
         await prisma.persona.update({ where: { id: persona.id }, data: { lastName: 'Петров', searchName: 'петров иван' } });
@@ -864,7 +908,7 @@ describe('Исполнитель синхронизации', () => {
         expect(await rejectedEntries(persona.id)).toHaveLength(1);
       });
 
-      it('один терминал отказал, другой принял — фото остаётся «не подходит»: для прохода по лицу оно не годится', async () => {
+      it('один терминал отказал неясно, другой принял — фото остаётся «не подходит»: для прохода по лицу оно не годится', async () => {
         const refusing = await createDevice();
         const accepting = await createDevice(true, 'Проходная 2');
         const group = await createGroup('Офис', refusing.id);
@@ -872,7 +916,7 @@ describe('Исполнитель синхронизации', () => {
         const persona = await createPersona(group.id);
         await setPhoto(persona.id);
 
-        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'poorFaceQuality'));
+        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', UNCLEAR));
         await converge(refusing);
         driver = new FaultyDriver(LIMITS);
         await converge(accepting);
@@ -880,16 +924,39 @@ describe('Исполнитель синхронизации', () => {
         expect(driver.faces.has(String(persona.terminalNo))).toBe(true);
         expect(await photoOf(persona.id)).toMatchObject({
           terminalVerdict: 'rejected',
-          rejectReason: 'poorQuality',
+          rejectReason: 'other',
           rejectedByDeviceId: refusing.id,
         });
+      });
+
+      it('терминал принял, другой явно отказал — фото удалено, и лицо уходит с принявшего терминала', async () => {
+        const accepting = await createDevice(true, 'Проходная 2');
+        const refusing = await createDevice();
+        const group = await createGroup('Офис', accepting.id);
+        await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId: refusing.id, scheduleId } });
+        const persona = await createPersona(group.id);
+        await setPhoto(persona.id);
+
+        const acceptingDriver = driver;
+        await converge(accepting);
+        expect(acceptingDriver.faces.has(String(persona.terminalNo))).toBe(true);
+
+        driver = new FaultyDriver(LIMITS);
+        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'poorFaceQuality'));
+        await converge(refusing);
+        expect(await prisma.personaPhoto.count({ where: { personaId: persona.id } })).toBe(0);
+
+        driver = acceptingDriver;
+        await converge(accepting);
+        expect(acceptingDriver.faces.has(String(persona.terminalNo))).toBe(false);
+        expect(acceptingDriver.users.has(String(persona.terminalNo))).toBe(true);
       });
 
       it('новое фото после отказа — снова «не проверено», а принятое терминалом — «подходит»', async () => {
         const device = await createDevice();
         const persona = await createPersona((await createGroup('Офис', device.id)).id);
         await setPhoto(persona.id);
-        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+        driver.refuseFace.set(String(persona.terminalNo), isapiError('data', UNCLEAR));
         await converge(device);
         expect((await photoOf(persona.id)).terminalVerdict).toBe('rejected');
 

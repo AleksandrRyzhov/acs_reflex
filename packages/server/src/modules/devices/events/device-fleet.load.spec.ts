@@ -83,7 +83,7 @@ describe('40 устройств с потоками событий (e2e, load)',
       peakHeap = Math.max(peakHeap, memory.heapUsed);
     }, 250);
 
-    const before = await e2e.prisma.accessEvent.count();
+    const before = await e2e.prisma.event.count({ where: { type: null } });
     let sent = 0;
     const started = performance.now();
     while (performance.now() - started < DURATION_MS) {
@@ -94,7 +94,7 @@ describe('40 устройств с потоками событий (e2e, load)',
     const lastSentAt = performance.now() - BATCH_EVERY_MS;
     let stored = 0;
     for (;;) {
-      stored = (await e2e.prisma.accessEvent.count()) - before;
+      stored = (await e2e.prisma.event.count({ where: { type: null } })) - before;
       if (stored >= sent || performance.now() - lastSentAt > 10_000) break;
       await Bun.sleep(20);
     }

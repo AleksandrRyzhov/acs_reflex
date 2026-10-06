@@ -11,12 +11,12 @@ import { SseHub } from './sse.hub';
  */
 export type TransientSignal =
   /** Один ключ на все устройства: проходов много, экрану хватает «есть новое». */
-  | { readonly type: 'accessEvents.appended' }
+  | { readonly type: 'journal.appended' }
   /**
    * Ключ — устройство (шаг 105): тревоги редки, и тревога одной двери не
    * должна ждать окна, открытого тревогой другой.
    */
-  | { readonly type: 'accessEvents.doorAlarm'; readonly deviceId: string }
+  | { readonly type: 'journal.doorAlarm'; readonly deviceId: string }
   | { readonly type: 'device.statusChanged'; readonly deviceId: string }
   | { readonly type: 'device.syncProgress'; readonly deviceId: string };
 

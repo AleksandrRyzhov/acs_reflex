@@ -148,7 +148,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
 
     if (entries.length === 0) return;
 
-    const events = await this.loadEvents(entries.map((entry) => entry.eventId));
+    const events = await this.loadEvents(entries);
 
     // Рассылаем, даже если подключений сейчас нет: broadcast() на пустом
     // реестре — no-op (см. SseHub). Запись не удаляется сразу — она нужна
@@ -160,7 +160,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       this.hub.broadcast({
         id: entry.id.toString(),
         type: entry.type as EventType,
-        entityIds: this.extractEntityIds(events.get(entry.eventId)),
+        entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
       });
     }
 
@@ -171,10 +171,19 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
    * event_outbox ссылается на events без физического FK (шаг 42,
    * см. комментарий у модели EventOutbox в schema.prisma) — партия
    * подгружается отдельным запросом вместо Prisma `include`.
+   *
+   * По паре (время, id), а не по одному id: PK журнала — (occurred_at, id)
+   * (ADR-0023, п. 4), и только с временем запрос идёт по индексу своей
+   * партиции, а не перебирает весь бессрочный журнал.
    */
-  private async loadEvents(eventIds: readonly string[]): Promise<Map<string, Record<string, unknown>>> {
-    const rows = await this.prisma.event.findMany({ where: { id: { in: [...eventIds] } } });
-    return new Map(rows.map((row) => [row.id, row]));
+  private async loadEvents(
+    entries: ReadonlyArray<{ eventId: bigint; occurredAt: Date }>,
+  ): Promise<Map<string, Record<string, unknown>>> {
+    if (entries.length === 0) return new Map();
+    const rows = await this.prisma.event.findMany({
+      where: { OR: entries.map((entry) => ({ occurredAt: entry.occurredAt, id: entry.eventId })) },
+    });
+    return new Map(rows.map((row) => [row.id.toString(), row]));
   }
 
   /**
@@ -275,14 +284,14 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       return { kind: 'resyncRequired' };
     }
 
-    const events = await this.loadEvents(entries.map((entry) => entry.eventId));
+    const events = await this.loadEvents(entries);
     const visible = visibleEventTypes(permissions);
     const messages = entries
       .filter((entry) => isEventType(entry.type) && visible.includes(entry.type))
       .map((entry) => ({
         id: entry.id.toString(),
         type: entry.type as EventType,
-        entityIds: this.extractEntityIds(events.get(entry.eventId)),
+        entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
       }));
 
     return { kind: 'ok', messages };

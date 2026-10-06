@@ -72,10 +72,6 @@ model User {
   permissions UserPermission[]
   sessions    Session[]
 
-  /// События, где этот пользователь — актор (совершил действие).
-  eventsAsActor  Event[]         @relation
-  /// События, где этот пользователь — цель операции (например, кому изменили права).
-  eventsAsTarget Event[]         @relation("EventTargetUser")
   /// Записи истории сотрудников, где этот пользователь — автор изменения.
   personaChanges PersonaChange[] @relation("PersonaChangeActor")
 
@@ -183,7 +179,6 @@ model Department {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  events   Event[]
   personas Persona[]
 
   // Уникальность имени среди соседей обеспечивается частичными
@@ -203,7 +198,6 @@ model Schedule {
 
   intervals        ScheduleInterval[]
   accessGroupItems AccessGroupItem[]
-  events           Event[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -305,8 +299,8 @@ model Device {
   templates        DeviceTemplate[]
   personas         DevicePersona[]
   accessGroupItems AccessGroupItem[]
-  events           Event[]
   rejectedPhotos   PersonaPhoto[]
+  discardedPhotos  PersonaPhotoDiscard[]
 
   @@map("devices")
 }
@@ -453,15 +447,15 @@ model DeviceDoorSettings {
 /// переписывает строку целиком — короткую, а не широкую строку устройства
 /// (износ SD). Нет строки — события устройства ещё не читались.
 ///
-/// Двигается в той же транзакции, что и вставка страницы в access_events
+/// Двигается в той же транзакции, что и вставка страницы в events
 /// (шаг 100): после kill -9 курсор и события не расходятся.
 model DeviceEventCursor {
   deviceId String @id @map("device_id") @db.Uuid
   device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   /// Номер эпохи журнала устройства: растёт, когда журнал сброшен (serial на
-  /// устройстве меньше курсора) или терминал заменён. serial_no в access_events
-  /// в разных эпохах повторяется — дубли различает occurred_at в PK.
+  /// устройстве меньше курсора) или терминал заменён. serial_no в events
+  /// в разных эпохах повторяется — дубли различает occurred_at в уникальном ключе.
   epoch        Int       @default(1)
   /// Наибольший serialNo непрерывного префикса прочитанного (ADR-0011: выдача
   /// AcsEvent упорядочена по времени, а не по номеру). BIGINT: у терминала
@@ -568,7 +562,6 @@ model AccessGroup {
   slot Int @unique
 
   items           AccessGroupItem[]
-  events          Event[]
   personas        Persona[]
   /// Номера шаблонов этой группы на терминалах (шаг 106).
   deviceTemplates DeviceTemplate[]
@@ -662,11 +655,12 @@ model Persona {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  events  Event[]
   cards   PersonaCard[]
   plates  PersonaPlate[]
   pins    PersonaPin[]
   photo   PersonaPhoto?
+  /// Фото удалено после отказа терминала — почему, пока не загружено новое.
+  photoDiscard PersonaPhotoDiscard?
   /// История изменений (шаг 71).
   changes PersonaChange[]
   /// Что записано на терминалы (шаг 106).
@@ -788,6 +782,35 @@ model PersonaPhoto {
   @@map("persona_photos")
 }
 
+/// Фото, удалённое после явного отказа терминала (нет лица; лицо мелкое или
+/// нечёткое): почему у сотрудника теперь нет фото. Одна строка на сотрудника —
+/// последний такой отказ; удаляется, когда оператор загружает новое фото (в той
+/// же транзакции).
+///
+/// Не колонки persona_photos: строки фото больше нет, а «строка фото есть» — это
+/// «фото есть» для синхронизации, фильтров и подсчёта ссылок на файл.
+/// Отказ без явной причины (код не распознан, файл не читается, слишком большой)
+/// фото не удаляет — остаётся пометка `terminal_verdict = 'rejected'`: виноват
+/// может быть наш запрос, а удаление необратимо (ADR-0019, п. 71).
+model PersonaPhotoDiscard {
+  personaId String  @id @map("persona_id") @db.Uuid
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  /// Категория из FACE_DISCARD_REASONS (shared), CHECK в миграции.
+  reason      String
+  /// Код терминала как есть (subStatusCode) — для разбора с поставщиком.
+  code        String?
+  /// Какой терминал отказал: FK для ссылки + снимок имени, как у событий.
+  deviceId    String?  @map("device_id") @db.Uuid
+  device      Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceName  String   @map("device_name")
+  discardedAt DateTime @map("discarded_at")
+
+  /// Свежие удаления — для уведомления на любом экране.
+  @@index([discardedAt])
+  @@map("persona_photo_discards")
+}
+
 /// История изменений сотрудника: кто, когда и что изменил (фаза H).
 ///
 /// Отдельно от журнала events: там только готовая строка summary; массовая
@@ -872,75 +895,84 @@ model PersonaChange {
   @@map("persona_changes")
 }
 
-/// Журнал аудита — неизменяемая история действий в системе.
+/// Единый журнал событий (ADR-0023): записи аудита — кто что изменил в
+/// системе — и события журнала терминала — что было у дверей. Строка —
+/// либо одно, либо другое: `type` задан у записи аудита (пишет AuditWriter),
+/// `type IS NULL` у события терминала (пишет приём по курсору, шаг 100).
+/// Инвариант — CHECK events_kind в миграции.
 ///
-/// Широкая таблица с nullable FK и текстовыми снапшотами рядом,
-/// а не EAV (event_detail(key, value)): EAV — тот же JSON, переодетый,
-/// и он в 2–4 раза увеличивает запись на SD. NULL-колонка в Postgres
-/// стоит 1 бит. Обоснование — docs/plan/README.md#события.
+/// Широкая таблица с nullable-колонками, а не EAV (event_detail(key, value)):
+/// EAV — тот же JSON, переодетый, и он в 2–4 раза увеличивает запись на SD.
+/// NULL-колонка в Postgres стоит 1 бит. Обоснование — docs/plan/README.md#события.
+///
+/// Партиционирована по месяцам occurred_at ручным SQL (ADR-0008); партиции
+/// ведёт EventsPartitionService, хранение бессрочное (ADR-0023, п. 7).
+///
+/// **Без FK** (ADR-0023, п. 6): SetNull при удалении устройства переписал бы
+/// все его проходы, а FK на партиционированную таблицу несовместим с DROP
+/// партиции. Имена читаются текущие, а снимок — когда сущности уже нет.
 ///
 /// UPDATE/DELETE по этой таблице из кода приложения запрещены
-/// (CLAUDE.md, запрет №4). Ротация (шаг 42) — DROP PARTITION.
+/// (CLAUDE.md, запрет №4): только INSERT.
 model Event {
-  /// Композитный PK (id, occurredAt), а не просто id: таблица будет
-  /// партиционирована по occurredAt (шаг 42), а первичный ключ
-  /// партиционированной таблицы Postgres обязан включать ключ
-  /// партиционирования. Закладывается сейчас, чтобы шаг 42 не потребовал
-  /// пересоздания таблицы. id — cuid: сортировка по времени не нужна
-  /// (для неё есть occurredAt), нужна только уникальность без обращения к БД.
-  id String @default(cuid())
+  /// Порядковый номер строки — второй ключ сортировки ленты после времени
+  /// (ADR-0023, п. 3). BIGINT, а не cuid: у событий терминала суррогатного
+  /// ключа не было, 8 байт на строку вместо ~25.
+  id BigInt @default(autoincrement())
 
-  /// Время события — ключ партиционирования (шаг 42).
+  /// Время события — ключ партиционирования (шаг 42). UTC. У события терминала —
+  /// время устройства, если оно правдоподобно; иначе received_at, а время
+  /// устройства — в device_reported_at.
   occurredAt DateTime @default(now()) @map("occurred_at")
 
-  /// Тип события строкой из каталога shared/src/events/catalog.ts (шаг 34).
-  /// Не enum Prisma: каталог пополняется без миграции.
-  type String
+  /// Тип записи аудита строкой из каталога shared/src/events/catalog.ts (шаг 34).
+  /// Не enum Prisma: каталог пополняется без миграции. NULL — событие терминала.
+  type String?
 
-  /// Кто совершил действие. Nullable: события бывают системные
-  /// (запуск, ротация) и от неаутентифицированных запросов (неудачный вход).
-  /// SetNull, не Cascade: удаление оператора не должно стирать историю
-  /// его действий.
+  // --- О ком и где: общее для обоих видов ---
+
+  /// Сотрудник: о ком запись аудита / кто прошёл (по employeeNo = personas.terminal_no,
+  /// включая мягко удалённых). ФИО у события терминала не хранится — разрешается
+  /// при чтении (ADR-0015, п. 8).
+  personaId           String? @map("persona_id") @db.Uuid
+  personaNameSnapshot String? @map("persona_name_snapshot")
+
+  /// Устройство: о каком запись аудита / чей журнал. Имя — снимок: строка
+  /// читается и после удаления устройства.
+  deviceId           String? @map("device_id") @db.Uuid
+  deviceNameSnapshot String? @map("device_name_snapshot")
+
+  /// У записи аудита — подразделение, о котором она; у события терминала —
+  /// подразделение сотрудника на момент прохода (отчёты верны задним числом).
+  departmentId           String? @map("department_id") @db.Uuid
+  departmentNameSnapshot String? @map("department_name_snapshot")
+
+  // --- Запись аудита ---
+
+  /// Кто совершил действие. NULL — системное событие (запуск, связь
+  /// устройств) или неаутентифицированный запрос (неудачный вход).
   actorUserId        String? @map("actor_user_id") @db.Uuid
-  actor              User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
   actorNameSnapshot  String? @map("actor_name_snapshot")
   actorLoginSnapshot String? @map("actor_login_snapshot")
 
   ipAddress String? @map("ip_address")
   userAgent String? @map("user_agent")
 
-  /// Предметные поля — везде nullable FK + текстовый снапшот рядом:
-  /// событие должно читаться через годы после удаления самой сущности,
-  /// а FK нужен, только пока запись жива (по нему строится ссылка в UI).
-  personaId           String?  @map("persona_id") @db.Uuid
-  persona             Persona? @relation(fields: [personaId], references: [id], onDelete: SetNull)
-  personaNameSnapshot String?  @map("persona_name_snapshot")
-
-  deviceId           String? @map("device_id") @db.Uuid
-  device             Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
-  deviceNameSnapshot String? @map("device_name_snapshot")
-
   /// Целевой пользователь операции (например, «кому изменили права») —
   /// не путать с actorUserId, тем, кто это сделал.
   userId            String? @map("user_id") @db.Uuid
-  targetUser        User?   @relation("EventTargetUser", fields: [userId], references: [id], onDelete: SetNull)
   userLoginSnapshot String? @map("user_login_snapshot")
 
-  departmentId           String?     @map("department_id") @db.Uuid
-  department             Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  departmentNameSnapshot String?     @map("department_name_snapshot")
+  accessGroupId           String? @map("access_group_id") @db.Uuid
+  accessGroupNameSnapshot String? @map("access_group_name_snapshot")
 
-  accessGroupId           String?      @map("access_group_id") @db.Uuid
-  accessGroup             AccessGroup? @relation(fields: [accessGroupId], references: [id], onDelete: SetNull)
-  accessGroupNameSnapshot String?      @map("access_group_name_snapshot")
-
-  scheduleId           String?   @map("schedule_id") @db.Uuid
-  schedule             Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
-  scheduleNameSnapshot String?   @map("schedule_name_snapshot")
+  scheduleId           String? @map("schedule_id") @db.Uuid
+  scheduleNameSnapshot String? @map("schedule_name_snapshot")
 
   /// Короткое человекочитаемое описание для журнала (уже готовая строка,
   /// не собирается на клиенте из params — независимость от каталога сообщений).
-  summary String
+  /// Есть у каждой записи аудита; у события терминала — NULL (название из каталога кодов).
+  summary String?
 
   /// Численная деталь массовых операций («изменено N персон» и т.п.) —
   /// отдельной nullable-колонкой, а не строкой с разбором. Если колонок
@@ -953,14 +985,55 @@ model Event {
   entityId   String? @map("entity_id")
   entityType String? @map("entity_type")
 
-  // Обратной relation на EventOutbox нет: связь стала "мягкой" ссылкой
-  // (eventId/occurredAt без FK) на шаге 42 — см. комментарий у EventOutbox.
+  // --- Событие терминала (шаг 98, ADR-0015) ---
 
-  @@id([id, occurredAt])
-  @@index([occurredAt(sort: Desc)])
-  @@index([type])
-  @@index([personaId])
-  @@index([actorUserId])
+  /// Номер события в журнале терминала. BIGINT: терминал принимает
+  /// endSerialNo до 3 000 000 000, за пределами integer.
+  serialNo BigInt? @map("serial_no")
+
+  /// Код события ISAPI (docs/iflow/event-codes.md). Вид, категория и название
+  /// не хранятся — из каталога по major:minor при чтении (каталог меняется
+  /// без миграций).
+  major Int? @db.SmallInt
+  minor Int? @db.SmallInt
+
+  /// employeeNo как пришёл с устройства — и когда сотрудник не найден.
+  employeeNo     String? @map("employee_no")
+  /// Имя с устройства — только если сотрудник не найден (чужой человек на терминале).
+  deviceUserName String? @map("device_user_name")
+
+  cardNo           String? @map("card_no")
+  /// Способ прохода (currentVerifyMode терминала, например `cardOrfaceOrPw`).
+  verifyMode       String? @map("verify_mode")
+  attendanceStatus String? @map("attendance_status")
+  doorNo           Int?    @map("door_no") @db.SmallInt
+  readerNo         Int?    @map("reader_no") @db.SmallInt
+  /// Из настройки устройства на момент приёма: 1 — вход, 2 — выход, NULL — не
+  /// задано (CHECK в миграции). Число, а не строка `in`/`out`: строк миллионы.
+  direction        Int?    @db.SmallInt
+
+  /// Когда сервер принял событие терминала.
+  receivedAt       DateTime? @map("received_at")
+  /// Время устройства — только когда оно неправдоподобно и в occurred_at
+  /// записано received_at. Обычно NULL.
+  deviceReportedAt DateTime? @map("device_reported_at")
+
+  // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
+  // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.
+  // Файл находится по (device_id, serial_no, время устройства).
+
+  // (occurred_at, id) — в таком порядке (ADR-0023, п. 4): PK партиционированной
+  // таблицы обязан включать ключ партиций, и он же индекс ленты — ORDER BY
+  // occurred_at DESC, id DESC идёт обратным проходом по нему.
+  @@id([occurredAt, id])
+  // Дедупликация повторно прочитанной страницы терминала (createMany с
+  // skipDuplicates) и выборка «события устройства за период». У записей
+  // аудита serial_no IS NULL — уникальность их не касается.
+  @@unique([deviceId, occurredAt, serialNo])
+  // Частичные индексы — только в миграции (Prisma их не описывает):
+  // (persona_id, occurred_at DESC, id DESC) WHERE persona_id IS NOT NULL,
+  // (type, occurred_at DESC) WHERE type IS NOT NULL,
+  // (actor_user_id, occurred_at DESC) WHERE actor_user_id IS NOT NULL.
   @@map("events")
 }
 
@@ -988,7 +1061,8 @@ model EventOutbox {
   /// Ссылочная целостность здесь не теряется на практике: обе строки
   /// пишет одна и та же транзакция (AuditWriter.write, шаг 35) —
   /// осиротевшего eventId в event_outbox взяться неоткуда.
-  eventId    String   @map("event_id")
+  /// BIGINT — id единого журнала (ADR-0023, п. 3).
+  eventId    BigInt   @map("event_id")
   occurredAt DateTime @map("event_occurred_at")
 
   /// Тип события — денормализован из Event, чтобы диспетчер (шаг 39)
@@ -1034,72 +1108,3 @@ model ServerClockConfirmation {
   @@map("server_clock_confirmations")
 }
 
-/// Журнал проходов и событий устройств (шаг 98, ADR-0015). Не путать с events:
-/// тот отвечает «кто что изменил в системе», этот — «что было у дверей»; объём
-/// в сотни раз больше, срок и права другие.
-///
-/// Партиционирована по месяцам occurred_at ручным SQL (как events, ADR-0008);
-/// партиции ведёт EventsPartitionService. DEFAULT-партиции нет.
-///
-/// **Без FK** — ни на devices, ни на personas, ни на departments: SetNull при
-/// удалении устройства переписал бы миллионы строк, а проверка FK на каждую
-/// вставку может уронить приём событий. Ссылки «мягкие», как у event_outbox.
-///
-/// Неизменяема (как events, запрет №4): из кода — только INSERT.
-/// Вид, категория и название события не хранятся — берутся из каталога по
-/// major:minor при чтении (каталог меняется без миграций).
-model AccessEvent {
-  /// PK (device_id, serial_no, occurred_at) — он же дедупликация повторно
-  /// прочитанного (createMany с skipDuplicates). occurred_at в нём потому, что
-  /// уникальный ключ партиционированной таблицы обязан включать ключ партиций.
-  deviceId   String   @map("device_id") @db.Uuid
-  serialNo   BigInt   @map("serial_no")
-  /// UTC, как events. Время устройства, если оно правдоподобно; иначе —
-  /// received_at, а время устройства — в device_reported_at.
-  occurredAt DateTime @map("occurred_at")
-
-  /// Имя устройства на момент приёма: строка читается и после удаления устройства.
-  deviceNameSnapshot String @map("device_name_snapshot")
-
-  /// Код события ISAPI (docs/iflow/event-codes.md).
-  major Int @db.SmallInt
-  minor Int @db.SmallInt
-
-  /// Сотрудник по employeeNo (= personas.terminal_no), включая мягко удалённых.
-  /// ФИО не хранится — разрешается при чтении через PersonasRepository.
-  personaId      String? @map("persona_id") @db.Uuid
-  /// Подразделение сотрудника на момент прохода: отчёты по подразделениям
-  /// верны задним числом и не требуют JOIN personas.
-  departmentId   String? @map("department_id") @db.Uuid
-  /// employeeNo как пришёл с устройства — и когда сотрудник не найден.
-  employeeNo     String? @map("employee_no")
-  /// Имя с устройства — только если сотрудник не найден (чужой человек на терминале).
-  deviceUserName String? @map("device_user_name")
-
-  cardNo           String? @map("card_no")
-  /// Способ прохода (currentVerifyMode терминала, например `cardOrfaceOrPw`).
-  verifyMode       String? @map("verify_mode")
-  attendanceStatus String? @map("attendance_status")
-  doorNo           Int?    @map("door_no") @db.SmallInt
-  readerNo         Int?    @map("reader_no") @db.SmallInt
-  /// Из настройки устройства на момент приёма: 1 — вход, 2 — выход, NULL — не
-  /// задано (CHECK в миграции). Число, а не строка `in`/`out`: строк миллионы.
-  direction        Int?    @db.SmallInt
-
-  /// Когда сервер принял событие.
-  receivedAt       DateTime  @map("received_at")
-  /// Время устройства — только когда оно неправдоподобно и в occurred_at
-  /// записано received_at. Обычно NULL.
-  deviceReportedAt DateTime? @map("device_reported_at")
-
-  // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
-  // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.
-  // Файл находится по (device_id, serial_no, время устройства).
-
-  // Второй индекс — (persona_id, occurred_at DESC) WHERE persona_id IS NOT NULL —
-  // частичный, он только в миграции: Prisma частичные индексы не описывает
-  // (так же, как devices_serial_number_key).
-  @@id([deviceId, serialNo, occurredAt])
-  @@index([occurredAt(sort: Desc)])
-  @@map("access_events")
-}

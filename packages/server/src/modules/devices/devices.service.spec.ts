@@ -102,7 +102,7 @@ describe('DevicesService', () => {
     expect(await prisma.event.count({ where: { type: 'device.updated' } })).toBe(1);
   });
 
-  it('удаление неиспользуемого устройства: строки нет, deviceId в событии null, снапшот имени сохранён', async () => {
+  it('удаление неиспользуемого устройства: строки нет, событие ссылается на него и хранит снапшот имени', async () => {
     const name = `Удаляемое-${Date.now()}`;
     const device = await devicesService.create({ name }, actor);
 
@@ -110,7 +110,8 @@ describe('DevicesService', () => {
 
     expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
     const event = await prisma.event.findFirstOrThrow({ where: { type: 'device.deleted' } });
-    expect(event.deviceId).toBeNull();
+    // FK у журнала нет (ADR-0023, п. 6): журнал покажет имя по снимку, без ссылки.
+    expect(event.deviceId).toBe(device.id);
     expect(event.deviceNameSnapshot).toBe(name);
   });
 
@@ -125,6 +126,23 @@ describe('DevicesService', () => {
     await expectAppException(devicesService.remove(device.id, actor), 'device.inUse');
 
     expect(await prisma.device.findUnique({ where: { id: device.id } })).not.toBeNull();
+  });
+
+  it('устройство из группы доступа удаляется с подтверждением: группа остаётся без него, в журнале — её изменение', async () => {
+    const device = await devicesService.create({ name: `Из группы-${Date.now()}` }, actor);
+    const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
+    await prisma.accessGroupItem.create({
+      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
+    });
+
+    await devicesService.remove(device.id, actor, { detachAccessGroups: true });
+
+    expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
+    expect(await prisma.accessGroup.findUnique({ where: { id: accessGroup.id } })).not.toBeNull();
+    expect(await prisma.accessGroupItem.count({ where: { accessGroupId: accessGroup.id } })).toBe(0);
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'accessGroup.updated' } });
+    expect(event.accessGroupId).toBe(accessGroup.id);
   });
 
   // Шаг 116: удаление устройства ничего не отзывает на терминале.

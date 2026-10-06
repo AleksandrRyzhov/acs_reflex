@@ -107,10 +107,10 @@ describe('История для идентификаторов (e2e, шаг 73)'
     expect(res.status).toBe(200);
   }
 
-  async function rejectPhoto(personaId: string): Promise<void> {
+  async function rejectPhoto(personaId: string, code = 'faceQualityLow'): Promise<void> {
     const { sha256 } = await e2e.prisma.personaPhoto.findUniqueOrThrow({ where: { personaId } });
     rejectingDevice ??= await e2e.prisma.device.create({ data: { name: 'Терминал истории' } });
-    await e2e.get(PhotoVerdicts).reject(rejectingDevice, [{ personaId, sha256, code: 'faceQualityLow' }]);
+    await e2e.get(PhotoVerdicts).reject(rejectingDevice, [{ personaId, sha256, code }]);
   }
 
   async function deletePersona(personaId: string): Promise<void> {
@@ -126,8 +126,8 @@ describe('История для идентификаторов (e2e, шаг 73)'
       e2e.prisma.event.groupBy({ by: ['type'], where: { personaId }, _count: { _all: true } }),
       e2e.prisma.personaChange.groupBy({ by: ['type'], where: { personaId }, _count: { _all: true } }),
     ]);
-    const toRecord = (rows: { type: string; _count: { _all: number } }[]) =>
-      Object.fromEntries(rows.filter((row) => row.type.startsWith('persona.')).map((row) => [row.type, row._count._all]));
+    const toRecord = (rows: { type: string | null; _count: { _all: number } }[]) =>
+      Object.fromEntries(rows.filter((row) => row.type?.startsWith('persona.')).map((row) => [row.type, row._count._all]));
     return { events: toRecord(events), history: toRecord(history) };
   }
 
@@ -152,6 +152,9 @@ describe('История для идентификаторов (e2e, шаг 73)'
     await rejectPhoto(id);
     await rejectPhoto(id); // тот же файл — ни события, ни истории
     expect((await admin.delete(`/personas/${id}/photo`)).status).toBe(204);
+    // Явный отказ (нет лица) удаляет фото — persona.photoDiscarded.
+    await uploadPhoto(id, buildJpeg(200, 200, { seed: 74 }));
+    await rejectPhoto(id, 'SubpicAnalysisModelingError');
     await clearPin(id);
     await setPin(id, '905731');
 
@@ -164,10 +167,11 @@ describe('История для идентификаторов (e2e, шаг 73)'
     const { events, history } = await countsByType(id);
     expect(history).toEqual(events);
 
-    // Повторы не дали записей: пин — установка, смена и повторная установка; фото — загрузка и удаление.
+    // Повторы не дали записей: пин — установка, смена и повторная установка; фото — две загрузки и удаление.
     expect(history['persona.pinSet']).toBe(3);
-    expect(history['persona.photoChanged']).toBe(2);
+    expect(history['persona.photoChanged']).toBe(3);
     expect(history['persona.photoRejected']).toBe(1);
+    expect(history['persona.photoDiscarded']).toBe(1);
 
     // Новый тип события сотрудника, не покрытый сценарием, роняет тест своим именем.
     const uncovered = PERSONA_EVENT_TYPES.filter((type) => !events[type]);

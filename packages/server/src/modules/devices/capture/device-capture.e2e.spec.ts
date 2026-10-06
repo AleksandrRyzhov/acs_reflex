@@ -178,7 +178,7 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
   it('недавние неизвестные карты: отказы 0x5/0x09, по карте — последний, без выданных и старше суток', async () => {
     let serial = 1_000;
     const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * MINUTE);
-    const row = (data: Partial<Prisma.AccessEventCreateManyInput> & { occurredAt: Date }): Prisma.AccessEventCreateManyInput => ({
+    const row = (data: Partial<Prisma.EventCreateManyInput> & { occurredAt: Date }): Prisma.EventCreateManyInput => ({
       deviceId,
       serialNo: BigInt((serial += 1)),
       deviceNameSnapshot: 'Проходная снятия',
@@ -199,8 +199,8 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
       row({ cardNo: '555', occurredAt: at(2), minor: 0x4b }),
       row({ cardNo: null, occurredAt: at(3) }),
     ];
-    await e2e.get(EventsPartitionService).ensurePartitionsFor('access_events', rows.map((r) => r.occurredAt as Date));
-    await e2e.prisma.accessEvent.createMany({ data: rows });
+    await e2e.get(EventsPartitionService).ensurePartitionsFor(rows.map((r) => r.occurredAt as Date));
+    await e2e.prisma.event.createMany({ data: rows });
 
     const department = await e2e.prisma.department.create({ data: { name: 'Отдел снятия', parentId: null, depth: 0 } });
     const group = await e2e.prisma.accessGroup.create({ data: { name: 'Группа снятия', slot: 7 } });

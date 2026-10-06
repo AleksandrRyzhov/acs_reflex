@@ -136,6 +136,7 @@ export class FakeAccessRights {
   private readonly faces = new Map<string, Uint8Array>();
   /** sha256 of pictures the terminal finds no face in. */
   private readonly notFaces = new Set<string>();
+  private readonly unclearFaces = new Set<string>();
   private deleteTask: DeleteTask | null = null;
   private deletePolls = 1;
   private failDeletes = 0;
@@ -182,6 +183,15 @@ export class FakeAccessRights {
   /** The terminal will find no face in this picture (recon `face-not-a-face`). */
   markNotAFace(jpeg: Uint8Array): void {
     this.notFaces.add(sha256(jpeg));
+  }
+
+  /**
+   * The terminal will answer this picture with its bare `badJsonContent` — the
+   * answer to any value it does not take (recon В10), saying nothing about the
+   * face: the photo is only marked, not deleted (ADR-0019, п. 71).
+   */
+  markRefusedUnclearly(jpeg: Uint8Array): void {
+    this.unclearFaces.add(sha256(jpeg));
   }
 
   /** A terminal with no face library at all — the system has to make one. */
@@ -572,6 +582,7 @@ export class FakeAccessRights {
       throw new Refused(badJsonContent);
     }
     const notAFace = () => json(sample('write/with-existing-people-face-not-a-face.json'), 400);
+    if (this.unclearFaces.has(sha256(image))) throw new Refused(badJsonContent);
     if (image[0] !== 0xff || image[1] !== 0xd8 || image[2] !== 0xff || this.notFaces.has(sha256(image))) throw new Refused(notAFace);
     for (const [holder, face] of this.faces) {
       if (holder !== fpid && Buffer.from(face).equals(Buffer.from(image))) {

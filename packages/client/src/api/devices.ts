@@ -28,9 +28,15 @@ export const devicesApi = {
   get: (id: string) => api.get<DeviceItem>(`/devices/${id}`),
   create: (dto: SaveDeviceDto) => api.post<DeviceItem>('/devices', dto),
   update: (id: string, dto: SaveDeviceDto) => api.put<DeviceItem>(`/devices/${id}`, dto),
-  // notCleared — оператор подтвердил удаление, хотя на терминале остаются люди (шаг 116).
-  remove: (id: string, options: { notCleared?: boolean } = {}) =>
-    api.delete<void>(`/devices/${id}${options.notCleared ? '?notCleared=true' : ''}`),
+  // notCleared — оператор подтвердил удаление, хотя на терминале остаются люди (шаг 116);
+  // detachAccessGroups — подтвердил, что устройство уберётся из своих групп доступа.
+  remove: (id: string, options: { notCleared?: boolean; detachAccessGroups?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (options.notCleared) query.set('notCleared', 'true');
+    if (options.detachAccessGroups) query.set('detachAccessGroups', 'true');
+    const search = query.size > 0 ? `?${query}` : '';
+    return api.delete<void>(`/devices/${id}${search}`);
+  },
   updateConnection: (id: string, dto: SaveDeviceConnectionDto) =>
     api.put<DeviceItem>(`/devices/${id}/connection`, dto),
   probe: (id: string, dto: ProbeDeviceDto = {}) => api.post<DeviceProbeResult>(`/devices/${id}/probe`, dto),

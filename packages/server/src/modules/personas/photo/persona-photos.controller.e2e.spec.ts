@@ -14,6 +14,7 @@ import {
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { expectRejects } from '../../../testing/expect-rejects';
 import { buildJpeg, buildPng } from '../../../testing/test-images';
+import { MASS_DISCARD_LIMIT, PhotoVerdicts, type RejectedFace } from '../../devices/faces/photo-verdicts';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from './photo-preview';
 
 /** Байты «превью» от поддельного генератора — чтобы отличить превью от оригинала в ответе. */
@@ -396,10 +397,171 @@ describe('PersonaPhotosController (e2e)', () => {
           deviceId: null,
           deviceName: 'Проходная',
           checkedAt: expect.any(String),
+          photoRemoved: false,
         },
       ]);
 
       expect((await (await ctx.e2e.operator([])).get('/personas/photo-rejections')).status).toBe(403);
+    });
+
+    describe('явный отказ — фото удаляется', () => {
+      let device: { id: string; name: string };
+      beforeAll(async () => {
+        device = await ctx.e2e.prisma.device.create({ data: { name: 'Строгая проходная' } });
+      });
+      const verdicts = () => ctx.e2e.get(PhotoVerdicts);
+      const refuse = (personaId: string, jpeg: Uint8Array, code: string | null = 'SubpicAnalysisModelingError') =>
+        verdicts().reject(device, [{ personaId, sha256: sha256(jpeg), code }]);
+      const filesOf = async (jpeg: Uint8Array) =>
+        (await listFiles(ctx.storageDir)).filter((name) => name.startsWith(sha256(jpeg)));
+      const typesFor = async (personaId: string) =>
+        (
+          await ctx.e2e.prisma.event.findMany({
+            where: { personaId, type: { in: ['persona.photoRejected', 'persona.photoDiscarded'] } },
+            select: { type: true },
+          })
+        ).map((event) => event.type);
+
+      it('нет лица — фото и файлы удалены, причина в карточке, «не подходит» в списке, событие photoDiscarded', async () => {
+        const id = await ctx.createPersona('Безлицев');
+        const jpeg = buildJpeg(200, 200, { seed: 60 });
+        await uploadOk(ctx.admin, id, jpeg);
+
+        expect(await refuse(id, jpeg)).toBe(1);
+
+        const detail = (await ctx.admin.get<PersonaDetail>(`/personas/${id}`)).body;
+        expect(detail.photo).toBeNull();
+        expect(detail.photoDiscard).toEqual({
+          discardedAt: expect.any(String),
+          reason: 'noFace',
+          code: 'SubpicAnalysisModelingError',
+          deviceId: device.id,
+          deviceName: 'Строгая проходная',
+        });
+        expect(await filesOf(jpeg)).toEqual([]);
+        expect((await ctx.admin.raw(`/personas/${id}/photo`)).status).toBe(404);
+
+        const list = await ctx.admin.get<PersonaListPage>('/personas', { q: 'Безлицев', photo: 'rejected' });
+        expect(list.body.items.map((item) => [item.id, item.photoThumbUrl, item.photoVerdict])).toEqual([
+          [id, null, 'rejected'],
+        ]);
+        expect(await typesFor(id)).toEqual(['persona.photoDiscarded']);
+        const history = await ctx.e2e.prisma.personaChange.count({ where: { personaId: id, type: 'persona.photoDiscarded' } });
+        expect(history).toBe(1);
+
+        const notices = await ctx.admin.get<PhotoRejectionNotice[]>('/personas/photo-rejections');
+        expect(notices.body.find((notice) => notice.personaId === id)).toMatchObject({ reason: 'noFace', photoRemoved: true });
+      });
+
+      it('повторный отказ того же файла другим терминалом ничего не пишет', async () => {
+        const id = await ctx.createPersona('Дваждыотказов');
+        const jpeg = buildJpeg(200, 200, { seed: 61 });
+        await uploadOk(ctx.admin, id, jpeg);
+        await refuse(id, jpeg);
+        expect(await refuse(id, jpeg)).toBe(0);
+        expect(await typesFor(id)).toEqual(['persona.photoDiscarded']);
+      });
+
+      it('новая загрузка снимает причину удаления', async () => {
+        const id = await ctx.createPersona('Исправлен');
+        const jpeg = buildJpeg(200, 200, { seed: 62 });
+        await uploadOk(ctx.admin, id, jpeg);
+        await refuse(id, jpeg);
+
+        await uploadOk(ctx.admin, id, buildJpeg(200, 200, { seed: 63 }));
+        const detail = (await ctx.admin.get<PersonaDetail>(`/personas/${id}`)).body;
+        expect(detail.photoDiscard).toBeNull();
+        expect(detail.photo?.terminalCheck).toEqual({ verdict: 'unchecked' });
+        expect(await ctx.e2e.prisma.personaPhotoDiscard.count({ where: { personaId: id } })).toBe(0);
+      });
+
+      it('нераспознанный код, «не читается», «слишком большой» — фото только помечено, файл на месте', async () => {
+        for (const [seed, code] of [[64, 'somethingNew'], [65, 'pictureDecodingFailed'], [66, 'fileSizeExceedError'], [67, null]] as const) {
+          const id = await ctx.createPersona(`Помечен${'абвг'[seed - 64]}`);
+          const jpeg = buildJpeg(200, 200, { seed });
+          await uploadOk(ctx.admin, id, jpeg);
+          expect(await refuse(id, jpeg, code)).toBe(1);
+
+          const detail = (await ctx.admin.get<PersonaDetail>(`/personas/${id}`)).body;
+          expect(detail.photo?.terminalCheck.verdict).toBe('rejected');
+          expect(detail.photoDiscard).toBeNull();
+          expect(await filesOf(jpeg)).toContain(`${sha256(jpeg)}.jpg`);
+          expect(await typesFor(id)).toEqual(['persona.photoRejected']);
+        }
+      });
+
+      it('помеченное фото удаляется, когда другой терминал отказал явно', async () => {
+        const id = await ctx.createPersona('Сначалапомечен');
+        const jpeg = buildJpeg(200, 200, { seed: 68 });
+        await uploadOk(ctx.admin, id, jpeg);
+        await refuse(id, jpeg, 'somethingNew');
+        expect(await refuse(id, jpeg, 'poorFaceQuality')).toBe(1);
+
+        const detail = (await ctx.admin.get<PersonaDetail>(`/personas/${id}`)).body;
+        expect(detail.photo).toBeNull();
+        expect(detail.photoDiscard?.reason).toBe('poorQuality');
+      });
+
+      it('фото, заменённое после отправки на терминал, не удаляется', async () => {
+        const id = await ctx.createPersona('Успелзаменить');
+        const sent = buildJpeg(200, 200, { seed: 69 });
+        const current = buildJpeg(200, 200, { seed: 70 });
+        await uploadOk(ctx.admin, id, sent);
+        await uploadOk(ctx.admin, id, current);
+
+        expect(await refuse(id, sent)).toBe(0);
+        const detail = (await ctx.admin.get<PersonaDetail>(`/personas/${id}`)).body;
+        expect(detail.photo?.url).toContain(sha256(current));
+        expect(detail.photoDiscard).toBeNull();
+      });
+
+      it('файл, который есть у другого сотрудника, остаётся на диске', async () => {
+        const refused = await ctx.createPersona('Отказанов');
+        const other = await ctx.createPersona('Соседов');
+        const jpeg = buildJpeg(200, 200, { seed: 71 });
+        await uploadOk(ctx.admin, refused, jpeg);
+        await uploadOk(ctx.admin, other, jpeg);
+
+        await refuse(refused, jpeg);
+        expect(await filesOf(jpeg)).toContain(`${sha256(jpeg)}.jpg`);
+        expect((await ctx.admin.raw(`/personas/${other}/photo`)).status).toBe(200);
+      });
+
+      it('сотрудник в корзине — фото не удаляется: он может вернуться', async () => {
+        const id = await ctx.createPersona('Вкорзинов');
+        const jpeg = buildJpeg(200, 200, { seed: 72 });
+        await uploadOk(ctx.admin, id, jpeg);
+        expect((await ctx.admin.delete(`/personas/${id}`)).status).toBe(204);
+
+        await refuse(id, jpeg);
+        const row = await ctx.e2e.prisma.personaPhoto.findUniqueOrThrow({ where: { personaId: id } });
+        expect(row.terminalVerdict).toBe('rejected');
+        expect(await ctx.e2e.prisma.personaPhotoDiscard.count({ where: { personaId: id } })).toBe(0);
+      });
+
+      it(`больше ${MASS_DISCARD_LIMIT} явных отказов за раунд — не удаляется ничего, только пометка`, async () => {
+        const faces: RejectedFace[] = [];
+        for (let i = 0; i <= MASS_DISCARD_LIMIT; i++) {
+          const id = await ctx.createPersona(`Массов${String.fromCharCode(0x430 + i)}`);
+          const jpeg = buildJpeg(200, 200, { seed: 100 + i });
+          await uploadOk(ctx.admin, id, jpeg);
+          faces.push({ personaId: id, sha256: sha256(jpeg), code: 'SubpicAnalysisModelingError' });
+        }
+
+        expect(await verdicts().reject(device, faces)).toBe(MASS_DISCARD_LIMIT + 1);
+        const ids = faces.map((face) => face.personaId);
+        expect(await ctx.e2e.prisma.personaPhoto.count({ where: { personaId: { in: ids }, terminalVerdict: 'rejected' } })).toBe(
+          ids.length,
+        );
+        expect(await ctx.e2e.prisma.personaPhotoDiscard.count({ where: { personaId: { in: ids } } })).toBe(0);
+      });
+
+      it('CHECK: причина удаления — только явный отказ', async () => {
+        const id = await ctx.createPersona('Чекотказов');
+        const data = { personaId: id, deviceName: 'X', discardedAt: new Date() };
+        await expectRejects(() => ctx.e2e.prisma.personaPhotoDiscard.create({ data: { ...data, reason: 'other' } }));
+        await ctx.e2e.prisma.personaPhotoDiscard.create({ data: { ...data, reason: 'poorQuality' } });
+      });
     });
 
     describe('целостность приговора (CHECK)', () => {

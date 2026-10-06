@@ -98,7 +98,7 @@ type Entry = {
  * The event stream of each adopted online device, as a SIGNAL (step 101;
  * stage2 plan, «События устройств»; ADR-0011, п. 8; ADR-0016): `subscribeEvent`
  * with a 10 s heartbeat. No event row comes from it — an event in it makes
- * DeviceEvents search the log by cursor, the one writer of `access_events`;
+ * DeviceEvents search the log by cursor, the one writer of terminal events into `events`;
  * its heartbeats tell DeviceConnections that the terminal is on the line, and
  * DeviceClocks what its clock shows (a drift is set at once, not in an hour). The
  * pictures after the events go to DevicePassagePhotos (step 102): the
@@ -292,8 +292,9 @@ export class DeviceEventStreams {
     // quiet) — the connection checks it now, not in half a minute.
     this.connections.noteTrouble(device.id);
     // Reopened after a pause.
-    if (Date.now() - stream.openedAt >= this.settings.stableAfterMs) entry.failures = 0;
-    this.retryLater(entry);
+    const livedMs = Date.now() - stream.openedAt;
+    if (livedMs >= this.settings.stableAfterMs) entry.failures = 0;
+    this.retryLater(entry, `${endReason(stream, failure)} after ${Math.round(livedMs / 1000)} s`);
   }
 
   /** The bytes of the stream, each chunk noted as a sign of life for the watchdog. */
@@ -358,10 +359,11 @@ export class DeviceEventStreams {
     this.setState(entry, 'pollOnly', error);
   }
 
-  private retryLater(entry: Entry): void {
+  /** `why` — how a live stream ended, for the log line of its loss. */
+  private retryLater(entry: Entry, why?: string): void {
     entry.failures += 1;
     entry.nextAt = Date.now() + backoffDelayMs(entry.failures, this.settings);
-    this.setState(entry, 'connecting', entry.error);
+    this.setState(entry, 'connecting', entry.error, why);
   }
 
   private cut(stream: Stream, why: Cut): void {
@@ -370,7 +372,7 @@ export class DeviceEventStreams {
     stream.abort.abort();
   }
 
-  private setState(entry: Entry, state: DeviceEventStreamState, error: StatusError | null): void {
+  private setState(entry: Entry, state: DeviceEventStreamState, error: StatusError | null, why?: string): void {
     const changed = entry.state !== state || entry.error?.code !== error?.code;
     const previous = entry.state;
     if (entry.state !== state) entry.since = Date.now();
@@ -381,7 +383,9 @@ export class DeviceEventStreams {
     // lost, or is refused. Not "connecting" from "off" and not "off" — those
     // follow the connection state, which DeviceConnections already logs.
     const worth = state === 'live' || state === 'pollOnly' || (state === 'connecting' && previous === 'live');
-    if (worth) this.logger.log(`Device ${entry.deviceId} event stream ${state}${error ? ` (${error.code})` : ''}`);
+    if (!worth) return;
+    const details = [error?.code, why].filter((part) => part !== undefined).join(', ');
+    this.logger.log(`Device ${entry.deviceId} event stream ${state}${details ? ` (${details})` : ''}`);
   }
 
   private entryOf(deviceId: string): Entry {
@@ -392,6 +396,18 @@ export class DeviceEventStreams {
     }
     return entry;
   }
+}
+
+/**
+ * How a live stream ended, for the log: who closed it tells the terminal's
+ * fault from the line's. F-KD-3323PMC closes it itself when its network drops
+ * for a moment after a face pass (2026-10-06: «Сеть отключена» 2/0x27 in its
+ * own log, also with no subscription open).
+ */
+function endReason(stream: Stream, failure: unknown): string {
+  if (stream.cut === 'silent') return 'silent, cut by the watchdog';
+  if (failure instanceof IsapiError) return `connection lost (${failure.kind})`;
+  return 'closed by the device';
 }
 
 function paramsOf(device: Pick<RuntimeDevice, 'id' | 'name'>): Record<string, string> {

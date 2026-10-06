@@ -104,11 +104,11 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   // Written by the sync itself about a refusal it already recorded: nothing new
   // to send — a signal here would only replay the same refusal.
   'persona.photoRejected': 'none',
+  // The photo is gone: terminals that took the face must drop it.
+  'persona.photoDiscarded': 'persona',
 
   'system.activated': 'none',
   'system.started': 'none',
-  'system.eventsRotated': 'none',
-  'system.accessEventsRotated': 'none',
   'system.clockConfirmed': 'none',
 };
 

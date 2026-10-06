@@ -15,7 +15,7 @@ import { ApiError } from '../api/client';
 import { devicesApi } from '../api/devices';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
-import { RecentAccessEvents } from '../components/access-events/RecentAccessEvents';
+import { RecentEvents } from '../components/journal/RecentEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
@@ -267,9 +267,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
       {/* Синхронизация — только принятого: непринятому система ничего не записывает (шаг 116). */}
       {device.adoptionState === 'adopted' && <DeviceSyncPanel device={device} status={status} />}
 
-      {/* Шаг 105: страница открыта под devices.view, проходы — под своим правом. */}
-      <PermissionGate permission="accessEvents.view">
-        <RecentAccessEvents subject={{ deviceId: device.id }} />
+      {/* Шаг 105: страница открыта под devices.view, журнал — под своим правом. */}
+      <PermissionGate permission="journal.view">
+        <RecentEvents subject={{ deviceId: device.id }} />
       </PermissionGate>
 
       <Modal opened={connecting} onClose={() => setConnecting(false)} title={UI_MESSAGES.devices.connectionTitle(device.name)}>

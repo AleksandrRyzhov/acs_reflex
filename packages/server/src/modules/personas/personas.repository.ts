@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { PhotoMimeType } from '@reflex/shared';
-import { Prisma, type Persona, type PersonaPhoto } from '../../../generated/prisma/client';
+import { Prisma, type Persona, type PersonaPhoto, type PersonaPhotoDiscard } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 
@@ -16,7 +16,14 @@ export interface PersonaWithReferences extends Persona {
    */
   pins: Array<{ slot: number }>;
   photo: PersonaPhotoSummary | null;
+  /** Почему фото удалено после отказа терминала; `null` — не удалялось или загружено новое. */
+  photoDiscard: PersonaPhotoDiscardSummary | null;
 }
+
+export type PersonaPhotoDiscardSummary = Pick<
+  PersonaPhotoDiscard,
+  'reason' | 'code' | 'deviceId' | 'deviceName' | 'discardedAt'
+>;
 
 /** Поля фото для карточки и списка: URL, размеры и приговор терминала. */
 export type PersonaPhotoSummary = Pick<
@@ -56,6 +63,7 @@ const referenceInclude = {
       rejectedByDeviceName: true,
     },
   },
+  photoDiscard: { select: { reason: true, code: true, deviceId: true, deviceName: true, discardedAt: true } },
 } as const satisfies Prisma.PersonaInclude;
 
 export interface CreatePersonaInput {
@@ -82,7 +90,12 @@ export interface RecentPhotoRejection {
   lastName: string;
   firstName: string;
   middleName: string | null;
-  photo: Pick<PersonaPhoto, 'rejectReason' | 'rejectedByDeviceId' | 'rejectedByDeviceName' | 'terminalCheckedAt'> | null;
+  reason: string | null;
+  deviceId: string | null;
+  deviceName: string;
+  at: Date;
+  /** Фото удалено (`persona_photo_discards`), а не только помечено. */
+  photoRemoved: boolean;
 }
 
 /** Parameters of `desiredTerminalStateSql` (step 108). */
@@ -196,7 +209,7 @@ export class PersonasRepository {
    * (человек заведён на терминале другой программой).
    *
    * С id — текущее подразделение (шаг 100): приём проходов пишет его в
-   * access_events как подразделение на момент прохода.
+   * журнал как подразделение на момент прохода.
    */
   async findIdsByTerminalNosIncludingDeleted(
     db: PrismaLike,
@@ -517,23 +530,62 @@ export class PersonasRepository {
    * `id` — уникальный хвост, чтобы строки с равным `deletedAt` не менялись местами.
    */
   /**
-   * Фото, которые терминал отклонил не раньше `since`, — у активных сотрудников
-   * и только текущие (заменённое фото приговор сбросило). Новые сверху; для
+   * Отказы терминалов по фото не раньше `since` — у активных сотрудников:
+   * помеченные текущие фото (заменённое приговор сбросило) и удалённые (новое
+   * фото снимает и эту запись). Новые сверху; для
    * уведомления на любом экране, поэтому не больше `take`.
    */
   async findRecentPhotoRejections(db: PrismaLike, since: Date, take: number): Promise<RecentPhotoRejection[]> {
-    return db.persona.findMany({
-      where: { deletedAt: null, photo: { is: { terminalVerdict: 'rejected', terminalCheckedAt: { gte: since } } } },
-      select: {
-        id: true,
-        lastName: true,
-        firstName: true,
-        middleName: true,
-        photo: { select: { rejectReason: true, rejectedByDeviceId: true, rejectedByDeviceName: true, terminalCheckedAt: true } },
-      },
-      orderBy: { photo: { terminalCheckedAt: 'desc' } },
-      take,
-    });
+    const name = { id: true, lastName: true, firstName: true, middleName: true } as const;
+    // Два вида отказа — помеченное фото и удалённое — две выборки по `take`, слияние по времени.
+    const [marked, discarded] = await Promise.all([
+      db.persona.findMany({
+        where: { deletedAt: null, photo: { is: { terminalVerdict: 'rejected', terminalCheckedAt: { gte: since } } } },
+        select: {
+          ...name,
+          photo: { select: { rejectReason: true, rejectedByDeviceId: true, rejectedByDeviceName: true, terminalCheckedAt: true } },
+        },
+        orderBy: { photo: { terminalCheckedAt: 'desc' } },
+        take,
+      }),
+      db.persona.findMany({
+        where: { deletedAt: null, photoDiscard: { is: { discardedAt: { gte: since } } } },
+        select: { ...name, photoDiscard: { select: { reason: true, deviceId: true, deviceName: true, discardedAt: true } } },
+        orderBy: { photoDiscard: { discardedAt: 'desc' } },
+        take,
+      }),
+    ]);
+    const rows: RecentPhotoRejection[] = [
+      ...marked.flatMap(({ photo, ...persona }) =>
+        photo?.terminalCheckedAt
+          ? [
+              {
+                ...persona,
+                reason: photo.rejectReason,
+                deviceId: photo.rejectedByDeviceId,
+                deviceName: photo.rejectedByDeviceName ?? '',
+                at: photo.terminalCheckedAt,
+                photoRemoved: false,
+              },
+            ]
+          : [],
+      ),
+      ...discarded.flatMap(({ photoDiscard, ...persona }) =>
+        photoDiscard
+          ? [
+              {
+                ...persona,
+                reason: photoDiscard.reason,
+                deviceId: photoDiscard.deviceId,
+                deviceName: photoDiscard.deviceName,
+                at: photoDiscard.discardedAt,
+                photoRemoved: true,
+              },
+            ]
+          : [],
+      ),
+    ];
+    return rows.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, take);
   }
 
   async findDeletedPage(

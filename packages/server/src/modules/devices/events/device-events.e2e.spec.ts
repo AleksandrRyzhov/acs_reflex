@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { terminalEventsOf } from '../../../testing/terminal-events';
 import {
   notSupportResponse,
   startFakeIsapiDevice,
@@ -107,8 +108,7 @@ describe('Приём событий по курсору (e2e)', () => {
 
   const fetchOnce = (deviceId: string) => events().fetchOnce(deviceId);
   const cursor = (deviceId: string) => e2e.prisma.deviceEventCursor.findUnique({ where: { deviceId } });
-  const rows = (deviceId: string) =>
-    e2e.prisma.accessEvent.findMany({ where: { deviceId }, orderBy: [{ serialNo: 'asc' }, { occurredAt: 'asc' }] });
+  const rows = (deviceId: string) => terminalEventsOf(e2e.prisma, deviceId);
   const serials = async (deviceId: string) => (await rows(deviceId)).map((row) => Number(row.serialNo));
   const audit = (deviceId: string, type: string) => e2e.prisma.event.findMany({ where: { deviceId, type } });
   const searches = () => fake.journal.filter((r) => r.method === 'POST' && r.path.startsWith(ACS_EVENT));
@@ -166,7 +166,7 @@ describe('Приём событий по курсору (e2e)', () => {
     expect(await cursor(item.id)).toMatchObject({ lastSerialNo: 3n });
   });
 
-  it('записаны проходы — транзитный сигнал accessEvents.appended после коммита; только шум — сигнала нет (шаг 103)', async () => {
+  it('записаны проходы — транзитный сигнал journal.appended после коммита; только шум — сигнала нет (шаг 103)', async () => {
     const item = await started();
     const publisher = e2e.get(TransientEventsPublisher);
     const sent: string[] = [];
@@ -178,18 +178,18 @@ describe('Приём событий по курсору (e2e)', () => {
     try {
       fake.addEvents(LOCK_OPENED);
       await fetchOnce(item.id);
-      expect(sent).not.toContain('accessEvents.appended');
+      expect(sent).not.toContain('journal.appended');
 
       fake.addEvents(PASS);
       await fetchOnce(item.id);
       expect(await serials(item.id)).toEqual([2]);
-      expect(sent.filter((type) => type === 'accessEvents.appended')).toHaveLength(1);
+      expect(sent.filter((type) => type === 'journal.appended')).toHaveLength(1);
     } finally {
       publisher.publish = original;
     }
   });
 
-  it('записана тревога двери — сигнал accessEvents.doorAlarm с устройством; проход его не даёт (шаг 105)', async () => {
+  it('записана тревога двери — сигнал journal.doorAlarm с устройством; проход его не даёт (шаг 105)', async () => {
     const item = await started();
     const publisher = e2e.get(TransientEventsPublisher);
     const sent: Array<{ type: string; deviceId?: string }> = [];
@@ -201,12 +201,12 @@ describe('Приём событий по курсору (e2e)', () => {
     try {
       fake.addEvents(PASS);
       await fetchOnce(item.id);
-      expect(sent.map((signal) => signal.type)).not.toContain('accessEvents.doorAlarm');
+      expect(sent.map((signal) => signal.type)).not.toContain('journal.doorAlarm');
 
       fake.addEvents({ major: 5, minor: 0x1b, doorNo: 1 }, PASS);
       await fetchOnce(item.id);
-      expect(sent.filter((signal) => signal.type === 'accessEvents.doorAlarm')).toEqual([
-        { type: 'accessEvents.doorAlarm', deviceId: item.id },
+      expect(sent.filter((signal) => signal.type === 'journal.doorAlarm')).toEqual([
+        { type: 'journal.doorAlarm', deviceId: item.id },
       ]);
     } finally {
       publisher.publish = original;

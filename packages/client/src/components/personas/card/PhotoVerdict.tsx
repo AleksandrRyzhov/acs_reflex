@@ -1,5 +1,11 @@
 import { Alert, Anchor, Badge, Indicator, Stack, Text, Tooltip } from '@mantine/core';
-import { UI_MESSAGES, type PhotoTerminalCheck, type PhotoTerminalVerdict } from '@reflex/shared';
+import {
+  UI_MESSAGES,
+  type FaceRejectReason,
+  type PhotoDiscardInfo,
+  type PhotoTerminalCheck,
+  type PhotoTerminalVerdict,
+} from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { usePermission } from '../../../hooks/usePermission';
@@ -44,15 +50,18 @@ export function PhotoVerdictBadge({ verdict, label }: { verdict: PhotoTerminalVe
  */
 export function PhotoVerdictCorner({
   verdict,
+  removed = false,
   size = 22,
   children,
 }: {
   verdict: PhotoTerminalVerdict | null;
+  /** Фото удалено после явного отказа терминала — значок «не подходит» на заглушке. */
+  removed?: boolean;
   size?: number;
   children: ReactNode;
 }) {
   if (verdict === null || verdict === 'unchecked') return <>{children}</>;
-  const hint = T.headerHint[verdict];
+  const hint = removed ? T.removedHint : T.headerHint[verdict];
   return (
     <Tooltip label={hint} multiline maw={260} withArrow>
       <Indicator
@@ -76,8 +85,6 @@ export function PhotoVerdictCorner({
  * плашкой: почему, что сделать, и что фото при этом не удалено.
  */
 export function PhotoVerdictDetails({ check }: { check: PhotoTerminalCheck }) {
-  const canViewDevices = usePermission('devices.view');
-
   if (check.verdict === 'unchecked') {
     return (
       <Text size="xs" c="dimmed">
@@ -94,38 +101,57 @@ export function PhotoVerdictDetails({ check }: { check: PhotoTerminalCheck }) {
     );
   }
 
+  return <RejectionAlert title={T.rejectedTitle} note={T.rejectedKept} at={check.checkedAt} rejection={check} />;
+}
+
+/** Фото удалено после явного отказа терминала — та же плашка, но «удалено», а не «осталось». */
+export function PhotoDiscardDetails({ discard }: { discard: PhotoDiscardInfo }) {
+  return <RejectionAlert title={T.removedTitle} note={T.removedNote} at={discard.discardedAt} rejection={discard} />;
+}
+
+function RejectionAlert({
+  title,
+  note,
+  at,
+  rejection,
+}: {
+  title: string;
+  note: string;
+  at: string;
+  rejection: { reason: FaceRejectReason; code: string | null; deviceId: string | null; deviceName: string };
+}) {
+  const canViewDevices = usePermission('devices.view');
+  const { deviceId } = rejection;
+
   // Ссылка на устройство — под его правом и пока оно есть (удалённое — только имя из снимка).
   const device =
-    canViewDevices && check.deviceId !== null ? (
-      <Anchor
-        size="sm"
-        renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: check.deviceId! }} />}
-      >
-        {check.deviceName}
+    canViewDevices && deviceId !== null ? (
+      <Anchor size="sm" renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId }} />}>
+        {rejection.deviceName}
       </Anchor>
     ) : (
       <Text span size="sm" fw={500}>
-        {check.deviceName}
+        {rejection.deviceName}
       </Text>
     );
 
   return (
-    <Alert color="red" icon={<IconAlertTriangle size={18} />} title={T.rejectedTitle}>
+    <Alert color="red" icon={<IconAlertTriangle size={18} />} title={title}>
       <Stack gap={6}>
         <Text size="sm">
           {T.rejectedByPrefix}
           {device}
-          {T.rejectedBySuffix(formatDateTime(check.checkedAt), T.reasons[check.reason])}
+          {T.rejectedBySuffix(formatDateTime(at), T.reasons[rejection.reason])}
         </Text>
         <Text size="sm" fw={500}>
-          {T.advice[check.reason]}
+          {T.advice[rejection.reason]}
         </Text>
         <Text size="xs" c="dimmed">
-          {T.rejectedKept}
+          {note}
         </Text>
-        {check.code !== null && (
+        {rejection.code !== null && (
           <Text size="xs" c="dimmed" ff="monospace">
-            {T.terminalCode(check.code)}
+            {T.terminalCode(rejection.code)}
           </Text>
         )}
       </Stack>

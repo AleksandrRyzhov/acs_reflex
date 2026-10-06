@@ -3,7 +3,7 @@ import { assemblePersonaFilter, personaFilterQueryShape } from '../personas/filt
 import { VALIDITY_MAX_DATE, VALIDITY_MIN_DATE } from '../personas/validity';
 import { entityIdSchema } from './common';
 import type { PersonaCardInfo } from './persona-card';
-import type { PersonaPhotoInfo, PhotoTerminalVerdict } from './persona-photo';
+import type { PersonaPhotoInfo, PhotoDiscardInfo, PhotoTerminalVerdict } from './persona-photo';
 import type { PersonaPlateInfo } from './persona-plate';
 
 const namePart = (required: string) =>
@@ -138,6 +138,8 @@ export interface PersonaDetail {
   hasPin: boolean;
   /** Фото; `null` — не загружено. */
   photo: PersonaPhotoInfo | null;
+  /** Фото удалено после явного отказа терминала; `null` — не удалялось или уже загружено новое. */
+  photoDiscard: PhotoDiscardInfo | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -218,6 +220,7 @@ export const personaSortSchema = z.enum([
   'accessGroup',
   'validUntil',
   'createdAt',
+  'photo',
 ]);
 export type PersonaSort = z.infer<typeof personaSortSchema>;
 
@@ -278,7 +281,10 @@ export interface PersonaListItem {
   hasPin: boolean;
   /** URL превью фото (`?v=<sha256>`); `null` — фото нет. */
   photoThumbUrl: string | null;
-  /** Приговор терминала фото — для пометки на аватаре; `null` — фото нет. */
+  /**
+   * Приговор терминала фото — для пометки на аватаре; `null` — фото нет.
+   * `rejected` без фото (`photoThumbUrl === null`) — терминал отказал, и фото удалено.
+   */
   photoVerdict: PhotoTerminalVerdict | null;
   createdAt: string;
 }

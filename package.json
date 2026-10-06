@@ -6,9 +6,9 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run --parallel 'dev:server' 'dev:client'",
+    "dev": "bun run --parallel dev:server dev:client",
     "dev:server": "bun --watch packages/server/src/main.ts",
-    "dev:client": "bun run --filter @reflex/client dev",
+    "dev:client": "bun run --filter @reflex/client dev -- --host",
     "dev:setup:generate": "cd packages/server && bunx --bun prisma generate",
     "dev:setup": "bun run dev:setup:generate && bun packages/server/src/modules/license/cli/dev-activate.ts --login admin --password admin123",
     "build": "bun run --filter @reflex/client build && bun scripts/precompress-client.ts",

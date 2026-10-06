@@ -60,12 +60,12 @@ export const SYSTEM_FREE_DISK_SPACE: FreeDiskSpace = async (dir) => {
  *
  * `deviceTime` — the time the terminal gave the event. After a log reset the
  * numbers start again, so the number alone is not enough; the time tells the
- * epochs apart the way the primary key of `access_events` does.
+ * epochs apart the way the unique key of terminal rows in `events` does.
  */
 export type PassagePhotoKey = { deviceId: string; serialNo: bigint; deviceTime: Date };
 
 /**
- * The key of an `access_events` row. The device's own time is `occurred_at`,
+ * The key of a terminal row in `events`. The device's own time is `occurred_at`,
  * or `device_reported_at` when it was implausible and `occurred_at` got the
  * receive time — the stream gives the device's time in both cases. A row
  * without any device time (unreadable) has no photo.
@@ -81,7 +81,7 @@ export function passagePhotoKeyOfRow(row: {
 
 /**
  * `ГГГГ/ММ/ДД/<device>_<serial>_<unix seconds>.jpg`, the day in UTC — like
- * the partitions of `access_events` (ADR-0015, п. 10): a day of the site's
+ * the partitions of `events` (ADR-0015, п. 10): a day of the site's
  * zone may straddle two folders, which only moves its removal by hours.
  * Seconds: the terminal writes whole seconds, both in the stream and the log.
  */

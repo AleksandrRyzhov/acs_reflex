@@ -134,7 +134,7 @@ describe('Health и диагностика устройств (e2e)', () => {
     expect(devices.events).toMatchObject({ failing: 0, pollOnly: 0, storageAlarms: 0 });
     expect(devices.sync).toMatchObject({ failing: 0 });
     // EVENTS_PARTITION_LOOKAHEAD_MONTHS: the next two months are there.
-    expect(devices.accessEventsPartitionsAhead).toBe(2);
+    expect(devices.eventsPartitionsAhead).toBe(2);
     expect(devices.passagePhotosLowSpace).toBe(false);
     expect(devices.credentialsKeyMismatch).toBe(false);
 

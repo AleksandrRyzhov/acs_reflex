@@ -22,6 +22,8 @@ export const NO_POSITION = 'none';
 /**
  * Фото и что о нём сказали терминалы: `none` — фото нет, остальные —
  * приговор терминала (`PHOTO_TERMINAL_VERDICTS`). Отбор «не подходит» —
+ * и помеченные фото, и удалённые после отказа терминала (у них фото нет:
+ * попадают и в `none`) —
  * список тех, кому надо загрузить другое фото.
  */
 export const PHOTO_FILTER_STATUSES = ['none', 'unchecked', 'accepted', 'rejected'] as const;

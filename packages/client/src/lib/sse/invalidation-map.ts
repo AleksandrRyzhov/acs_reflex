@@ -1,4 +1,4 @@
-import { ALL_EVENT_TYPES, isTransientEventType, TRANSIENT_EVENT_TYPES, type EventType } from '@reflex/shared';
+import { isTransientEventType, TRANSIENT_EVENT_TYPES, type EventType } from '@reflex/shared';
 import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
 
@@ -35,16 +35,13 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
   // devices.all накрывает и список, и ключи статуса и страницы под ['devices', …] (шаг 96).
   'device.statusChanged': [queryKeys.devices.all],
-  // Транзитный (шаги 95, 103): будит хвост живой ленты проходов — догрузку
-  // строк новее верхней показанной (useAccessEventsFeed), а не страницы
-  // списка: их перечитывание при каждом проходе гоняло бы по 50 строк на
-  // каждую подгруженную страницу. После переподключения тот же ключ
-  // перечитывается через TRANSIENT_INVALIDATION_KEYS — пропущенные проходы
-  // догружаются тем же запросом.
-  // Шаг 105: и последние проходы в карточках — у них кнопки нет, они живые.
-  'accessEvents.appended': [queryKeys.accessEvents.newerAll, queryKeys.accessEvents.recentAll],
+  // Транзитный (шаги 95, 103): события терминала записаны в журнал — ключи
+  // журнала добавляет invalidationKeysFor, как у любой записи аудита.
+  // После переподключения они перечитываются через TRANSIENT_INVALIDATION_KEYS —
+  // пропущенные события догружаются тем же запросом хвоста.
+  'journal.appended': [],
   // Шаг 105: перечитать свежие тревоги — нотификацию показывает DoorAlarmNotifier.
-  'accessEvents.doorAlarm': [queryKeys.accessEvents.doorAlarms],
+  'journal.doorAlarm': [queryKeys.journal.doorAlarms],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.
   'device.enabled': [queryKeys.devices.all],
   'device.disabled': [queryKeys.devices.all],
@@ -100,25 +97,31 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'persona.photoChanged': [queryKeys.personas.all],
   // Терминал отказал фото: пометка в карточке и списке, уведомление на любом экране.
   'persona.photoRejected': [queryKeys.personas.all, queryKeys.personas.photoRejections],
+  'persona.photoDiscarded': [queryKeys.personas.all, queryKeys.personas.photoRejections],
 };
+
+/**
+ * Новая строка журнала (ADR-0023): хвост живой ленты — догрузка строк новее
+ * верхней показанной (useJournalFeed), а не страницы списка: их перечитывание
+ * на каждый проход гоняло бы по 50 строк на каждую подгруженную страницу.
+ * И последние события в карточках — у них кнопки нет, они живые.
+ */
+const JOURNAL_KEYS: readonly QueryKey[] = [queryKeys.journal.newerAll, queryKeys.journal.recentAll];
+
+/**
+ * Пишет ли кадр строку в журнал: записи аудита (нетранзитные типы — их
+ * пишет AuditWriter) и сигнал journal.appended о событиях терминала. Список
+ * не ведётся отдельно — это был бы третий источник правды рядом с каталогом.
+ */
+function appendsToJournal(type: EventType): boolean {
+  return type === 'journal.appended' || !isTransientEventType(type);
+}
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */
 export function invalidationKeysFor(type: EventType): readonly QueryKey[] {
-  return SSE_INVALIDATION_MAP[type] ?? [];
+  const keys = SSE_INVALIDATION_MAP[type] ?? [];
+  return appendsToJournal(type) ? [...keys, ...JOURNAL_KEYS] : keys;
 }
-
-/**
- * Любое видимое в журнале событие помечает его первую страницу
- * устаревшей (шаг 43) — журнал не ведёт отдельный список типов-триггеров,
- * это был бы третий источник правды рядом с EVENT_CATALOG.
- *
- * Транзитные исключены по признаку каталога, а не по именам (шаг 95): они
- * не пишутся в events, и иначе каждый проход увеличивал бы счётчик
- * «Новых событий» в журнале операторов.
- */
-export const JOURNAL_TRIGGER_TYPES: readonly EventType[] = ALL_EVENT_TYPES.filter(
-  (type) => !isTransientEventType(type),
-);
 
 /**
  * Ключи, живущие на транзитных сигналах (шаг 95). Такие кадры не догоняются

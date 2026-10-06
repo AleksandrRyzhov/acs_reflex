@@ -120,32 +120,40 @@ export class PhotoStorage {
     }
   }
 
-  /**
-   * Удаляет оригинал (любого из типов), превью и лица для терминалов (step 114:
-   * every profile version, and an unfinished temp file too — the directory is
-   * listed, not guessed); отсутствующий файл — не ошибка.
-   */
+  /** Удаляет все файлы фото — см. `removePhotoFiles`. */
   async remove(sha: string): Promise<void> {
-    const paths = [
-      this.absolutePath(sha, { mime: 'image/jpeg' }),
-      this.absolutePath(sha, { mime: 'image/png' }),
-      this.absolutePath(sha, 'thumb'),
-      ...(await this.terminalFaces(sha)),
-    ];
-    // rm с force игнорирует именно ENOENT; остальные ошибки (права, занятый файл) всплывают.
-    await Promise.all(paths.map((path) => rm(path, { force: true })));
+    await removePhotoFiles(this.root, sha);
   }
+}
 
-  /** Terminal faces of photo `sha` on disk, absolute paths. A missing directory has none. */
-  private async terminalFaces(sha: string): Promise<string[]> {
-    const dir = join(this.root, sha.slice(0, 2));
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
-    }
-    return names.filter((name) => name.startsWith(`${sha}${TERMINAL_FACE_INFIX}`)).map((name) => join(dir, name));
+/**
+ * Удаляет оригинал (любого из типов), превью и лица для терминалов (step 114:
+ * every profile version, and an unfinished temp file too — the directory is
+ * listed, not guessed); отсутствующий файл — не ошибка.
+ *
+ * Отдельной функцией, без генератора превью: файл освобождает и синхронизация
+ * устройств (PhotoFiles), которой превью делать незачем.
+ */
+export async function removePhotoFiles(root: string, sha: string): Promise<void> {
+  const paths = [
+    join(root, photoRelativePath(sha, { mime: 'image/jpeg' })),
+    join(root, photoRelativePath(sha, { mime: 'image/png' })),
+    join(root, photoRelativePath(sha, 'thumb')),
+    ...(await terminalFaces(root, sha)),
+  ];
+  // rm с force игнорирует именно ENOENT; остальные ошибки (права, занятый файл) всплывают.
+  await Promise.all(paths.map((path) => rm(path, { force: true })));
+}
+
+/** Terminal faces of photo `sha` on disk, absolute paths. A missing directory has none. */
+async function terminalFaces(root: string, sha: string): Promise<string[]> {
+  const dir = join(root, sha.slice(0, 2));
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
   }
+  return names.filter((name) => name.startsWith(`${sha}${TERMINAL_FACE_INFIX}`)).map((name) => join(dir, name));
 }

@@ -4,7 +4,6 @@ import type { ComponentType } from 'react';
 import {
   IconBriefcase,
   IconCalendar,
-  IconDoor,
   IconFaceId,
   IconHistory,
   IconShieldCheck,
@@ -37,7 +36,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     items: [
       { to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view', icon: IconUsers },
-      { to: '/access-events', label: UI_MESSAGES.nav.accessEvents, permission: 'accessEvents.view', icon: IconDoor },
+      // Единый журнал (ADR-0023): проходы и события — рабочий экран поста, а не администрирование.
+      { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view', icon: IconHistory },
     ],
   },
   {
@@ -53,7 +53,6 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: UI_MESSAGES.nav.administration,
     items: [
-      { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view', icon: IconHistory },
       { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view', icon: IconUserCircle },
     ],
   },

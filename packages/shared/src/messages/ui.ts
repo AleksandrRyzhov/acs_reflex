@@ -217,60 +217,92 @@ export const UI_MESSAGES = {
     confirmDeleteConfirm: 'Удалить',
   },
 
-  /** Журнал событий (шаг 43). */
+  /**
+   * Единый журнал событий (ADR-0023): проходы и события терминалов, действия
+   * операторов и системы — одна лента.
+   */
   journal: {
     title: 'Журнал событий',
-    navLink: 'Журнал',
-    columnTime: 'Время',
-    columnType: 'Событие',
-    columnActor: 'Кто',
-    columnSummary: 'Описание',
-    /** Сотрудник, о котором событие, — ссылкой на карточку (шаг 70). */
-    columnPersona: 'Сотрудник',
-    empty: 'Событий за выбранный период нет',
-    loadMore: 'Показать ещё',
-    systemActor: 'Система',
-    /** Фильтры над таблицей. */
-    filterFrom: 'С',
-    filterTo: 'По',
-    filterTypes: 'Тип события',
-    filterTypesPlaceholder: 'Все доступные типы',
-    filterSearch: 'Поиск по описанию',
-    filterSearchPlaceholder: 'Текст в описании события',
-    /** Кнопка подгрузки новых событий, пришедших по SSE, пока открыт журнал. */
-    newEventsAvailable: (count: number) => `Новых событий: ${count} — показать`,
-  },
-
-  /** Журнал проходов (шаг 104) — что было у дверей, отдельно от журнала действий операторов. */
-  accessEvents: {
-    title: 'Проходы',
     columnTime: 'Время',
     columnEvent: 'Событие',
     columnPersona: 'Сотрудник',
-    columnDepartment: 'Подразделение',
-    columnDevice: 'Устройство',
-    columnDirection: 'Направление',
+    columnSource: 'Устройство, оператор',
     columnPhoto: 'Кадр',
-    empty: 'Проходов за выбранный период нет',
-    loadError: 'Не удалось загрузить проходы',
+    empty: 'Событий за выбранный период нет',
+    emptyFiltered: 'Под выбранные фильтры событий нет',
+    loadError: 'Не удалось загрузить журнал',
     /** Конец бесконечной прокрутки: страниц за период больше нет. */
-    endOfList: 'Это все проходы за выбранный период',
-    filterFrom: 'С',
-    filterTo: 'По',
-    /** Подпись под полем, а не placeholder: у datetime-local браузер его не показывает. */
-    filterFromHint: 'Пусто — последние сутки',
-    filterDevices: 'Устройства',
+    endOfList: 'Это все события за выбранный период',
+    /** Запись аудита без оператора: связь устройств, запуск сервера (шаг 43). */
+    systemActor: 'Система',
+
+    /** Откуда событие (ADR-0023, п. 11) — короткие подписи: переключатель помещается на телефоне. */
+    sourceAll: 'Всё',
+    sourceAccess: 'Проходы',
+    sourceOperator: 'Операторы',
+    sourceSystem: 'Система',
+    /** Кнопка страницы фильтра над лентой; число — сколько условий задано. */
+    filterButton: (count: number) => (count > 0 ? `Фильтр · ${count}` : 'Фильтр'),
+    resetFilters: 'Сбросить фильтр',
+    /** Плашка условия над лентой: «Сотрудники: Иванов Иван Иванович и ещё 2». */
+    filterChip: (label: string, value: string) => `${label}: ${value}`,
+    filterChipMore: (value: string, more: number) => (more > 0 ? `${value} и ещё ${more}` : value),
+    filterChipQuoted: (text: string) => `«${text}»`,
+    filterChipRemove: 'Убрать условие',
+
+    /** Страница фильтра журнала. */
+    filterTitle: 'Фильтр журнала',
+    filterDescription: 'Журнал покажет только события, подходящие под все заданные условия',
+    filterBack: 'К журналу',
+    filterApply: 'Применить',
+    filterClear: 'Очистить',
+    sectionPeriod: 'Период',
+    sectionWho: 'Кто',
+    sectionWhere: 'Где',
+    sectionWhat: 'Что произошло',
+
+    periodLabel: 'Период',
+    periodDay: 'Последние сутки',
+    periodToday: 'Сегодня',
+    periodYesterday: 'Вчера',
+    periodWeek: 'Последние 7 дней',
+    periodMonth: 'Последние 30 дней',
+    periodCustom: 'Свой период',
+    /** Подписи своего периода на плашке над лентой. */
+    periodRange: (from: string, to: string) => `${from} — ${to}`,
+    periodSince: (from: string) => `с ${from}`,
+    periodUntil: (to: string) => `по ${to}`,
+    filterDates: 'Даты',
+    filterDatesPlaceholder: 'Первый и последний день',
+    filterDatesHint: 'Один день — нажмите на него дважды',
+    filterTimeFrom: 'Время начала',
+    filterTimeTo: 'Время окончания',
+    search: 'Текст или номер карты',
+    searchPlaceholder: 'Описание, номер карты, имя с терминала',
+    filterTypes: 'Тип события',
+    filterTypesPlaceholder: 'Все типы',
+    /** Группа категорий событий терминала в выборе типа. */
+    typeGroupAccess: 'Проходы и двери',
     filterPersonas: 'Сотрудники',
-    filterPersonasPlaceholder: 'Начните вводить ФИО',
+    filterPersonasPlaceholder: 'Начните вводить ФИО или табельный номер',
     filterDepartments: 'Подразделения',
     filterDepartmentsHint: 'Вместе с вложенными',
-    filterCategories: 'Категории',
+    filterDevices: 'Двери и терминалы',
+    filterActors: 'Операторы',
+    filterActorsHint: 'Пользователи системы, совершившие действие',
     filterAny: 'Все',
+    filterDirection: 'Направление',
     directionAll: 'Все',
     directionIn: 'Вход',
     directionOut: 'Выход',
-    /** Сотрудник удалён после прохода — ФИО остаётся, ссылка ведёт в карточку «удалён». */
+
+    /** Важность — не только цветом (DESIGN.md, «Тексты и доступность»). */
+    severityWarning: 'Внимание',
+    severityAlarm: 'Тревога',
+    /** Сотрудник удалён — ФИО остаётся, ссылка ведёт в карточку «удалён». */
     personaDeleted: 'удалён',
+    /** Устройство удалено — имя на момент события, ссылки нет. */
+    deviceDeleted: 'удалено',
     /** Человек есть на терминале, но не в системе. */
     unknownPerson: 'нет в системе',
     employeeNo: (employeeNo: string) => `№ ${employeeNo} на терминале`,
@@ -285,10 +317,12 @@ export const UI_MESSAGES = {
      * удалён», а «срок истёк».
      */
     photoExpired: 'Срок хранения истёк',
-    /** Блок последних проходов в карточках сотрудника и устройства (шаг 105). */
-    recentTitle: 'Последние проходы',
-    recentEmpty: 'За последние 30 дней проходов нет',
-    recentAll: 'Все проходы',
+
+    /** Блок последних событий в карточках сотрудника и устройства (шаг 105, ADR-0023). */
+    recentPersonaTitle: 'События сотрудника',
+    recentDeviceTitle: 'События устройства',
+    recentEmpty: 'За последние 30 дней событий нет',
+    recentAll: 'Открыть в журнале',
   },
 
   /** Нотификация о тревоге двери (шаг 105): заголовок — название события из каталога. */
@@ -309,7 +343,6 @@ export const UI_MESSAGES = {
     journal: 'Журнал',
     users: 'Пользователи',
     personas: 'Сотрудники',
-    accessEvents: 'Проходы',
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
@@ -328,6 +361,11 @@ export const UI_MESSAGES = {
     updated: 'Устройство изменено',
     deleted: 'Устройство удалено',
     confirmDeleteMessage: (name: string) => `Устройство «${name}» будет удалено`,
+    // Устройство в группах доступа: удаление уберёт его и из них.
+    confirmDeleteInGroupsMessage: (name: string, groups: number) =>
+      `Устройство «${name}» входит в группы доступа (${groups}). Оно будет убрано из них и удалено.`,
+    inUseQuestion: 'Убрать устройство из этих групп и удалить?',
+    deleteFromAccessGroups: 'Убрать из групп и удалить',
 
     // Подключение и проверка связи (шаг 92).
     columnConnection: 'Подключение',
@@ -1105,6 +1143,8 @@ export const UI_MESSAGES = {
       accepted: 'Терминал принял фото — сотрудник может проходить по лицу',
       rejected: 'Фото не подошло терминалу — подробности в блоке «Фото»',
     },
+    /** Подсказка к значку, когда фото удалено после отказа терминала. */
+    removedHint: 'Фото не подошло терминалу и удалено — загрузите другое',
     uncheckedHint: 'Фото проверит терминал, когда сотрудника запишут на устройство.',
     acceptedHint: (date: string) => `Терминал принял фото ${date}. Сотрудник может проходить по лицу.`,
     rejectedTitle: 'Фото не подошло для прохода по лицу',
@@ -1113,11 +1153,17 @@ export const UI_MESSAGES = {
     rejectedBySuffix: (date: string, reason: string) => `» не приняло фото ${date}: ${reason}.`,
     rejectedKept:
       'Фото осталось в карточке, но на терминал не записано. Карты и пин-код сотрудника на терминале действуют как обычно.',
+    removedTitle: 'Фото не подошло для прохода по лицу и удалено',
+    removedNote:
+      'Фото удалено из карточки и со всех терминалов. Карты и пин-код сотрудника на терминале действуют как обычно.',
     terminalCode: (code: string) => `Код терминала: ${code}`,
     /** Уведомление на любом экране. */
     noticeTitle: 'Фото не подошло для терминала',
     noticeMessage: (fio: string, deviceName: string, reason: string) =>
       `${fio}: устройство «${deviceName}» не приняло фото — ${reason}`,
+    noticeRemovedTitle: 'Фото не подошло и удалено',
+    noticeRemovedMessage: (fio: string, deviceName: string, reason: string) =>
+      `${fio}: устройство «${deviceName}» не приняло фото — ${reason}. Фото удалено, загрузите другое.`,
     /** Отказов сразу много (первая заливка терминала) — одно уведомление вместо десятков. */
     noticeManyTitle: 'Терминалы не приняли фото',
     noticeManyMessage: (count: number) =>

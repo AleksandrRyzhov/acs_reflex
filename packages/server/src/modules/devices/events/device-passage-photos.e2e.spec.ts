@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { terminalEventsOf } from '../../../testing/terminal-events';
 import { startFakeIsapiDevice, type FakeAcsEventInput, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
@@ -47,7 +48,7 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 5_
  * terminal's picture upload follows the device's switch, the pictures come in
  * the event stream after their events, with the switch on every one is kept, the
  * journal's rows find them, and they are given out only with
- * `accessEvents.view`. One fake terminal for the file, heartbeats every 100 ms.
+ * `journal.view`. One fake terminal for the file, heartbeats every 100 ms.
  */
 describe('Кадры проходов (e2e)', () => {
   let e2e: E2eApp;
@@ -145,7 +146,7 @@ describe('Кадры проходов (e2e)', () => {
     return res.body;
   }
 
-  const rows = (deviceId: string) => e2e.prisma.accessEvent.findMany({ where: { deviceId }, orderBy: { serialNo: 'asc' } });
+  const rows = (deviceId: string) => terminalEventsOf(e2e.prisma, deviceId);
   // The object itself, not `AcsCfg/capabilities` read on connect (step 121).
   const isAcsCfg = (path: string) => path.split('?')[0] === ACS_CFG;
   const acsCfgWrites = () => fake.journal.filter((r) => r.method === 'PUT' && isAcsCfg(r.path) && r.auth === 'ok');
@@ -160,7 +161,7 @@ describe('Кадры проходов (e2e)', () => {
 
   function photoUrl(row: { deviceId: string; serialNo: bigint; occurredAt: Date; deviceReportedAt: Date | null }): string {
     const key = passagePhotoKeyOfRow(row);
-    return `/access-events/${key.deviceId}/${key.serialNo}/${Math.floor(key.deviceTime.getTime() / 1000)}/photo`;
+    return `/events/${key.deviceId}/${key.serialNo}/${Math.floor(key.deviceTime.getTime() / 1000)}/photo`;
   }
 
   describe('выгрузка кадров на терминале', () => {
@@ -298,13 +299,13 @@ describe('Кадры проходов (e2e)', () => {
   });
 
   describe('отдача кадра', () => {
-    it('с правом accessEvents.view — JPEG; без права — 403; кадра нет — 404; кривой адрес — 400', async () => {
+    it('с правом journal.view — JPEG; без права — 403; кадра нет — 404; кривой адрес — 400', async () => {
       const item = await device({ photos: true });
       fake.addEvents({ ...FACE_PASS, picture: jpeg(5) }, CARD_PASS);
       const [passed, card] = await rowsWithPhotos(item.id, 2);
       await until(async () => (await storage().find(passagePhotoKeyOfRow(passed!.row))) !== null);
 
-      const viewer = await e2e.operator(['accessEvents.view']);
+      const viewer = await e2e.operator(['journal.view']);
       const res = await viewer.raw(photoUrl(passed!.row));
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toBe('image/jpeg');
@@ -316,8 +317,8 @@ describe('Кадры проходов (e2e)', () => {
       expect((await e2e.anonymous().raw(photoUrl(passed!.row))).status).toBe(401);
 
       expect((await viewer.get(photoUrl(card!.row))).status).toBe(404);
-      expect((await viewer.get(`/access-events/${item.id}/0/1/photo`)).status).toBe(400);
-      expect((await viewer.get(`/access-events/not-a-uuid/1/1/photo`)).status).toBe(400);
+      expect((await viewer.get(`/events/${item.id}/0/1/photo`)).status).toBe(400);
+      expect((await viewer.get(`/events/not-a-uuid/1/1/photo`)).status).toBe(400);
     });
   });
 });

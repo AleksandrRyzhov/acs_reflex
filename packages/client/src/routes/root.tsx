@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { authApi } from '../api/auth';
 import { csrfStorage } from '../api/csrf';
-import { DoorAlarmNotifier } from '../components/access-events/DoorAlarmNotifier';
+import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
@@ -164,7 +164,7 @@ function RootLayout() {
           <DegradedBanner />
           {isAuthenticated && <ServerClockBanner />}
           {isAuthenticated && (
-            <PermissionGate permission="accessEvents.view">
+            <PermissionGate permission="journal.view">
               <DoorAlarmNotifier />
             </PermissionGate>
           )}

@@ -30,10 +30,10 @@ import {
   IconTrash,
 } from '../../icons';
 import { ValidityBadge } from '../columns';
-import { RecentAccessEvents } from '../../access-events/RecentAccessEvents';
+import { RecentEvents } from '../../journal/RecentEvents';
 import { PersonaHistoryFeed } from '../history/PersonaHistoryFeed';
 import { PersonaPhoto } from './PersonaPhoto';
-import { PhotoVerdictBadge, PhotoVerdictDetails } from './PhotoVerdict';
+import { PhotoDiscardDetails, PhotoVerdictBadge, PhotoVerdictDetails } from './PhotoVerdict';
 
 const T = UI_MESSAGES.personaCard;
 
@@ -41,9 +41,10 @@ const T = UI_MESSAGES.personaCard;
  * Шапка профиля сотрудника (шаг 70): фото с его действиями, ФИО, где работает, статусы
  * и действия. Сами данные редактируются ниже, в блоке «Данные сотрудника».
  *
- *  - «Последние проходы» и «Удалить» — в меню «⋯»: проходы нужны не каждый
- *    раз и грузятся только в шторке, опасная кнопка не на виду. Без права
- *    на проходы пункта нет, без права удаления пункт неактивен.
+ *  - «События сотрудника» и «Удалить» — в меню «⋯»: его проходы и действия с
+ *    карточкой одной лентой (ADR-0023) нужны не каждый раз и грузятся только
+ *    в шторке, опасная кнопка не на виду. Без права на журнал пункта нет, без
+ *    права удаления пункт неактивен.
  *  - История изменений (шаг 74) — по кнопке, в шторке: лента нужна редко,
  *    а запрос `/history` уходит только при открытии.
  */
@@ -51,8 +52,8 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canDelete = usePermission('personas.delete');
-  // Проходы — отдельное право (шаг 105): без него пункта в меню нет.
-  const canViewEvents = usePermission('accessEvents.view');
+  // Журнал — своё право (шаг 105, ADR-0023): без него пункта в меню нет.
+  const canViewEvents = usePermission('journal.view');
   const [deleting, setDeleting] = useState(false);
   const [historyOpened, setHistoryOpened] = useState(false);
   const [eventsOpened, setEventsOpened] = useState(false);
@@ -82,6 +83,8 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
   });
 
   const photo = persona.photo;
+  // Отказ — помеченное фото или удалённое после явного отказа терминала: и то и другое надо заменить.
+  const photoRejected = photo?.terminalCheck.verdict === 'rejected' || persona.photoDiscard !== null;
 
   return (
     <Card padding={0} className="rx-profile">
@@ -111,7 +114,7 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
           <Group gap={6} wrap="wrap">
             <ValidityBadge range={persona} />
             {/* Только отказ: его надо заметить с порога, «подходит» видно по значку на фото. */}
-            {photo?.terminalCheck.verdict === 'rejected' && (
+            {photoRejected && (
               <PhotoVerdictBadge verdict="rejected" label={UI_MESSAGES.photoCheck.headerBadge} />
             )}
           </Group>
@@ -140,7 +143,7 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
               {canViewEvents && (
                 <>
                   <Menu.Item leftSection={<IconDoor size={16} />} onClick={() => setEventsOpened(true)}>
-                    {UI_MESSAGES.accessEvents.recentTitle}
+                    {UI_MESSAGES.journal.recentPersonaTitle}
                   </Menu.Item>
                   <Menu.Divider />
                 </>
@@ -163,16 +166,21 @@ export function PersonaHeader({ persona }: { persona: PersonaDetail }) {
           <PhotoVerdictDetails check={photo.terminalCheck} />
         </div>
       )}
+      {!photo && persona.photoDiscard && (
+        <div className="rx-profile-alert">
+          <PhotoDiscardDetails discard={persona.photoDiscard} />
+        </div>
+      )}
 
       <Drawer
         opened={eventsOpened}
         onClose={() => setEventsOpened(false)}
-        title={UI_MESSAGES.accessEvents.recentTitle}
+        title={UI_MESSAGES.journal.recentPersonaTitle}
         position="right"
         size="xl"
       >
-        {/* Проходы грузятся только в открытой шторке — профиль открывается без выборки журнала. */}
-        {eventsOpened && <RecentAccessEvents subject={{ personaId: persona.id }} bare />}
+        {/* События грузятся только в открытой шторке — профиль открывается без выборки журнала. */}
+        {eventsOpened && <RecentEvents subject={{ personaId: persona.id }} bare />}
       </Drawer>
 
       <Drawer

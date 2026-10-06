@@ -96,8 +96,15 @@ function validityCondition(status: ValidityStatus, today: Date): Prisma.PersonaW
   }
 }
 
-/** Фото и приговор терминала: `none` — строки фото нет вовсе, иначе — её `terminal_verdict`. */
+/**
+ * Фото и приговор терминала: `none` — строки фото нет вовсе, иначе — её
+ * `terminal_verdict`. «Не подходит» — ещё и фото, удалённое после отказа
+ * терминала: новое загрузить надо и этим.
+ */
 function photoCondition(status: PhotoFilterStatus): Prisma.PersonaWhereInput {
   if (status === 'none') return { photo: { is: null } };
+  if (status === 'rejected') {
+    return { OR: [{ photo: { is: { terminalVerdict: 'rejected' } } }, { photoDiscard: { isNot: null } }] };
+  }
   return { photo: { is: { terminalVerdict: status } } };
 }

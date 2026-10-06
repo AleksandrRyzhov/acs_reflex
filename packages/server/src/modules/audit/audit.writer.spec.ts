@@ -105,8 +105,8 @@ describe('AuditWriter', () => {
     expect(event.userLoginSnapshot).toBe(target.login);
     expect(event.actorNameSnapshot).toBe(actor.displayName);
     expect(event.actorLoginSnapshot).toBe(actor.login);
-    // FK обнулился каскадом (SetNull) — снапшот остался читаемым и без записи.
-    expect(event.userId).toBeNull();
+    // FK у журнала нет (ADR-0023, п. 6): ссылка остаётся, снапшот читаем и без записи.
+    expect(event.userId).toBe(target.id);
   });
 
   it('системное событие без актора записывается со снапшотами актора пустыми', async () => {

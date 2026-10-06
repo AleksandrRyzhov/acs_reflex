@@ -6,8 +6,9 @@ import { createIsolatedPrisma, type IsolatedPrisma } from './e2e-database';
  * Снимок тестовой схемы (шаг 98): схема файла должна совпадать со схемой
  * public, которую держит prisma migrate, — таблицы, партиции, ограничения,
  * индексы. Снимок собирается запросом к каталогу и не знает про особые
- * случаи: вторая партиционированная таблица (access_events) с частичным
- * индексом и CHECK-ами на родителе — ровно то, что он мог бы молча потерять.
+ * случаи: партиционированный журнал events (ADR-0023) с частичными
+ * индексами, уникальным ключом, CHECK-ами на родителе и номером строки из
+ * последовательности — ровно то, что он мог бы молча потерять.
  */
 describe('createIsolatedPrisma: снимок схемы', () => {
   let database: IsolatedPrisma;
@@ -71,23 +72,29 @@ describe('createIsolatedPrisma: снимок схемы', () => {
   it('таблицы и партиции — как в public', async () => {
     const copied = await tables(schema);
     expect(copied).toEqual(await tables('public'));
-    // Обе партиционированные таблицы остались партиционированными, а не обычными.
+    // Журнал остался партиционированным, а не обычной таблицей.
     expect(copied).toContain('events p');
-    expect(copied).toContain('access_events p');
-    expect(copied.some((entry) => entry.startsWith('access_events_') && entry.includes(' access_events FOR VALUES'))).toBe(true);
+    expect(copied.some((entry) => entry.startsWith('events_') && entry.includes(' events FOR VALUES'))).toBe(true);
   });
 
   it('ограничения — как в public, включая унаследованные партициями', async () => {
     const copied = await constraints(schema);
     expect(copied).toEqual(await constraints('public'));
-    expect(copied).toContain('access_events access_events_direction CHECK direction = ANY ARRAY[1, 2]');
+    expect(copied).toContain('events events_direction CHECK direction = ANY ARRAY[1, 2]');
+    expect(copied.some((entry) => entry.startsWith('events events_kind CHECK'))).toBe(true);
   });
 
-  it('индексы — как в public, включая частичный индекс проходов сотрудника', async () => {
+  it('индексы — как в public, включая частичный индекс истории сотрудника', async () => {
     const copied = await indexes(schema);
     expect(copied).toEqual(await indexes('public'));
     expect(copied).toContain(
-      'CREATE INDEX access_events_persona_id_occurred_at_idx ON ONLY access_events USING btree (persona_id, occurred_at DESC) WHERE (persona_id IS NOT NULL)',
+      'CREATE INDEX events_persona_id_occurred_at_id_idx ON ONLY events USING btree (persona_id, occurred_at DESC, id DESC) WHERE (persona_id IS NOT NULL)',
     );
+  });
+
+  it('номер строки журнала — из своей последовательности тестовой схемы', async () => {
+    const first = await prisma.event.create({ data: { type: 'system.started', summary: 'тест' } });
+    const second = await prisma.event.create({ data: { type: 'system.started', summary: 'тест' } });
+    expect(second.id).toBe(first.id + 1n);
   });
 });

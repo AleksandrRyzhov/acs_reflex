@@ -62,7 +62,8 @@ export interface AuditWriteInput {
 }
 
 /**
- * Единственный способ записать событие в журнал аудита.
+ * Единственный способ записать в журнал `events` запись аудита (события
+ * терминала пишет приём по курсору — ADR-0023).
  *
  * Пишет `Event` и `EventOutbox` одной операцией внутри переданной
  * транзакции — так «операция выполнена, событие не записалось» становится
@@ -122,7 +123,7 @@ export class AuditWriter {
       data: {
         eventId: event.id,
         occurredAt: event.occurredAt,
-        type: event.type,
+        type,
       },
     });
 

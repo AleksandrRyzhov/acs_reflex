@@ -224,7 +224,7 @@ describe('Синхронизация на терминал (e2e)', () => {
     expect(fake.accessRights.cardHolder('0012345678')).toBeUndefined();
   });
 
-  it('фото: загрузили — лицо на терминале; заменили — новое; «не лицо» — ошибка у сотрудника, он на терминале; удалили фото — лицо снято', async () => {
+  it('фото: загрузили — лицо на терминале; заменили — новое; «не лицо» — фото удалено, он на терминале без лица; новое фото — снова на терминале', async () => {
     const group = await createGroup();
     const persona = await createPersona(group, 'Лицов');
     await settled();
@@ -254,12 +254,12 @@ describe('Синхронизация на терминал (e2e)', () => {
     await settled();
     expect(onTerminal(persona.terminalNo)).toBeDefined();
     expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
-    expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: 'data', errorCode: 'device.faceRejected' });
-    // The photo stays, marked unfit — in the card, in the list filter, as a fresh notice; one journal entry.
-    const rejected = await operator.get<PersonaDetail>(`/personas/${persona.id}`);
-    expect(rejected.body.photo?.terminalCheck).toEqual({
-      verdict: 'rejected',
-      checkedAt: expect.any(String),
+    // A plain refusal deletes the photo (ADR-0019, п. 71): the card says why, the list filter and a
+    // fresh notice find the person; one journal entry. Nothing left to write — the error is gone.
+    const discarded = await operator.get<PersonaDetail>(`/personas/${persona.id}`);
+    expect(discarded.body.photo).toBeNull();
+    expect(discarded.body.photoDiscard).toEqual({
+      discardedAt: expect.any(String),
       reason: 'noFace',
       code: 'SubpicAnalysisModelingError',
       deviceId,
@@ -267,16 +267,20 @@ describe('Синхронизация на терминал (e2e)', () => {
     });
     const unfit = await operator.get<PersonaListPage>('/personas', { photo: 'rejected' });
     expect(unfit.body.items.map((item) => item.id)).toEqual([persona.id]);
-    expect(unfit.body.items[0]!.photoVerdict).toBe('rejected');
+    expect(unfit.body.items[0]).toMatchObject({ photoVerdict: 'rejected', photoThumbUrl: null });
     const notices = await operator.get<PhotoRejectionNotice[]>('/personas/photo-rejections');
-    expect(notices.body).toEqual([expect.objectContaining({ personaId: persona.id, fio: expect.stringMatching(/^Лицов/), reason: 'noFace', deviceId })]);
-    const entries = await e2e.prisma.event.findMany({ where: { personaId: persona.id, type: 'persona.photoRejected' } });
+    expect(notices.body).toEqual([
+      expect.objectContaining({ personaId: persona.id, fio: expect.stringMatching(/^Лицов/), reason: 'noFace', deviceId, photoRemoved: true }),
+    ]);
+    const entries = await e2e.prisma.event.findMany({ where: { personaId: persona.id, type: 'persona.photoDiscarded' } });
     expect(entries).toHaveLength(1);
-
-    expect((await operator.delete(`/personas/${persona.id}/photo`)).status).toBe(204);
-    await settled();
-    expect(fake.accessRights.faceOf(employeeNo)).toBeUndefined();
     expect(await row()).toMatchObject({ appliedFaceKey: null, errorClass: null });
+
+    // A new photo clears the reason and goes to the terminal.
+    expect((await upload(first)).status).toBe(200);
+    await settled();
+    expect(fake.accessRights.faceOf(employeeNo)).toEqual(first);
+    expect((await operator.get<PersonaDetail>(`/personas/${persona.id}`)).body.photoDiscard).toBeNull();
   });
 
   it('пин: назначили — на терминале; терминал был занят — пин ни в логах, ни в консоли; сбросили — снят', async () => {

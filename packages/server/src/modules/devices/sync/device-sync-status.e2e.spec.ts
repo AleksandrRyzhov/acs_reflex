@@ -200,7 +200,8 @@ describe('Статус синхронизации (e2e)', () => {
     const persona = await createPersona('Безлицев');
     await settled();
     const noFace = buildJpeg(480, 640, { seed: 118 });
-    fake.accessRights.markNotAFace(noFace);
+    // Неясный отказ: фото остаётся с пометкой, ошибка — у сотрудника (явный удалил бы фото, ADR-0019, п. 71).
+    fake.accessRights.markRefusedUnclearly(noFace);
     const uploaded = await operator.raw(`/personas/${persona.id}/photo`, {
       method: 'PUT',
       headers: { 'content-type': 'image/jpeg' },

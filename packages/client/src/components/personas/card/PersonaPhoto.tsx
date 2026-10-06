@@ -120,7 +120,11 @@ export function PersonaPhoto({ persona }: { persona: PersonaDetail }) {
   return (
     <div>
       {/* Подошло ли фото терминалу — значком в углу; подробности — под ФИО. */}
-      <PhotoVerdictCorner verdict={photo?.terminalCheck.verdict ?? null} size={24}>
+      <PhotoVerdictCorner
+        verdict={photo?.terminalCheck.verdict ?? (persona.photoDiscard ? 'rejected' : null)}
+        removed={!photo && persona.photoDiscard !== null}
+        size={24}
+      >
         {canEdit ? (
           <Menu position="bottom-start" width={250} withinPortal>
             <Menu.Target>

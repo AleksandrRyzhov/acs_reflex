@@ -102,7 +102,7 @@ export class DeviceDiagnosticsService {
       byState,
       events,
       sync,
-      accessEventsPartitionsAhead: this.partitions.monthsAhead('access_events', new Date(now)),
+      eventsPartitionsAhead: this.partitions.monthsAhead(new Date(now)),
       passagePhotosLowSpace: this.passagePhotoStorage.lowSpace() !== null,
       credentialsKeyMismatch: this.secretKeyCheck.mismatch,
     };

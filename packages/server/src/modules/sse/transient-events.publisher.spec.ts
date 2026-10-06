@@ -84,11 +84,11 @@ describe('TransientEventsPublisher', () => {
     ]);
   });
 
-  it('accessEvents.appended — один ключ на всё: поток проходов даёт кадр раз в окно', async () => {
+  it('journal.appended — один ключ на всё: поток проходов даёт кадр раз в окно', async () => {
     const { publisher, frames } = createPublisher();
 
-    for (let i = 0; i < 50; i += 1) publisher.publish({ type: 'accessEvents.appended' });
-    expect(frames).toEqual([{ type: 'accessEvents.appended', data: {} }]);
+    for (let i = 0; i < 50; i += 1) publisher.publish({ type: 'journal.appended' });
+    expect(frames).toEqual([{ type: 'journal.appended', data: {} }]);
 
     await Bun.sleep(WINDOW_MS * 2);
     expect(frames).toHaveLength(2);

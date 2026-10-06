@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { describeAccessEvent, formatErrorMessage, isDoorAlarm, type DeviceDirection, type ErrorCode } from '@reflex/shared';
-import type { Prisma } from '../../../../generated/prisma/client';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
@@ -36,7 +35,7 @@ import {
   type AcsEventPage,
 } from './acs-event-search';
 import { ContiguousWindow } from './contiguous-window';
-import { DeviceEventsRepository, type CursorPosition } from './device-events.repository';
+import { DeviceEventsRepository, type CursorPosition, type TerminalEventRow } from './device-events.repository';
 import { normalizeAcsEvent, type AcsEventContext, type NormalizedAcsEvent } from './normalize-acs-event';
 
 /** DI token of the ingestion's intervals and limits (plan, «Эксплуатация»: constants with DI tokens). */
@@ -168,7 +167,8 @@ class CursorMovedError extends Error {
 
 /**
  * Event ingestion by cursor (step 100; stage2 plan, «События устройств»;
- * ADR-0016). The ONLY writer of `access_events`: the terminal's log is
+ * ADR-0016). The ONLY writer of terminal events into the journal `events`
+ * (ADR-0023): the terminal's log is
  * searched with `beginSerialNo = cursor + 1`, a page is one lane task and one
  * transaction (rows + cursor), so a stop at any point loses nothing and a
  * page read twice adds nothing.
@@ -528,7 +528,7 @@ export class DeviceEvents {
     const searchId = randomUUID();
     let offset = 0;
     // Asked once per search: a partition added by the catch-up is newer, not older.
-    const oldestPartitionStart = (await this.partitions.oldestPartitionStart('access_events')) ?? new Date(0);
+    const oldestPartitionStart = (await this.partitions.oldestPartitionStart()) ?? new Date(0);
 
     for (;;) {
       const page = await this.searchPage(search, searchId, offset, cond);
@@ -613,7 +613,7 @@ export class DeviceEvents {
     // Noise (our stream's arm/disarm, «lock opened» next to the passage) moves
     // the cursor but is not kept — the catalog decides (step 99).
     const stored = events.filter((event) => describeAccessEvent(event.major, event.minor).storedByDefault);
-    await this.partitions.ensurePartitionsFor('access_events', stored.map((event) => event.occurredAt));
+    await this.partitions.ensurePartitionsFor(stored.map((event) => event.occurredAt));
 
     let lastEventAt = position.lastEventAt;
     for (const event of events) if (lastEventAt === null || event.occurredAt > lastEventAt) lastEventAt = event.occurredAt;
@@ -639,13 +639,13 @@ export class DeviceEvents {
     position.lastEventAt = lastEventAt;
     this.noteStorageAlarms(device, entry, events);
     // After the commit, and only for stored rows (step 103, ADR-0013): the
-    // journal of passages rereads; noise and moves of the cursor alone say
+    // journal's live tail rereads; noise and moves of the cursor alone say
     // nothing new to it. Throttled to one frame a second for all devices.
-    if (stored.length > 0) this.transientEvents.publish({ type: 'accessEvents.appended' });
+    if (stored.length > 0) this.transientEvents.publish({ type: 'journal.appended' });
     // Step 105: operators with the right get a notification — the signal
-    // wakes their reread of fresh door alarms (AccessEventsService).
+    // wakes their reread of fresh door alarms (JournalService).
     if (stored.some((event) => isDoorAlarm(event.major, event.minor))) {
-      this.transientEvents.publish({ type: 'accessEvents.doorAlarm', deviceId: device.id });
+      this.transientEvents.publish({ type: 'journal.doorAlarm', deviceId: device.id });
     }
   }
 
@@ -689,7 +689,7 @@ export class DeviceEvents {
     tx: TransactionClient,
     device: RuntimeDevice,
     events: readonly NormalizedAcsEvent[],
-  ): Promise<Prisma.AccessEventCreateManyInput[]> {
+  ): Promise<TerminalEventRow[]> {
     const terminalNos = events.flatMap((event) => {
       const no = terminalNoOf(event.employeeNo);
       return no === null ? [] : [no];

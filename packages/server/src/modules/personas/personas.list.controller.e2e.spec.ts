@@ -440,6 +440,53 @@ describe('PersonasController — список (e2e)', () => {
       }
     });
 
+    it('photo: asc — сначала с фото, desc — сначала без фото', async () => {
+      const department = await createDepartment(`Отдел-Фото-${Date.now()}`);
+      const accessGroup = await createAccessGroup(`Группа-Фото-${Date.now()}`);
+
+      // «Аааа» без фото раньше «Яяяя» с фото по ФИО — сортировка обязана это перебить.
+      const withoutPhoto = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Аабезфотов',
+        firstName: 'Работник',
+        middleName: null,
+      });
+      const withPhoto = await createPersona({
+        departmentId: department.id,
+        accessGroupId: accessGroup.id,
+        lastName: 'Яяфотов',
+        firstName: 'Работник',
+        middleName: null,
+      });
+      // Напрямую в БД: файл и превью тесту не нужны.
+      await e2e.prisma.personaPhoto.create({
+        data: {
+          personaId: withPhoto.id,
+          sha256: 'b'.repeat(64),
+          mimeType: 'image/jpeg',
+          sizeBytes: 100,
+          width: 10,
+          height: 10,
+          hasPreview: false,
+        },
+      });
+
+      const viewer = await e2e.operator(['personas.view']);
+
+      const asc = await viewer.get<PersonaListPage>('/personas', { sort: 'photo', order: 'asc', pageSize: '100' });
+      expect(asc.status).toBe(200);
+      const ascIds = asc.body.items.map((item) => item.id);
+      expect(ascIds.indexOf(withPhoto.id)).toBeGreaterThanOrEqual(0);
+      expect(ascIds.indexOf(withoutPhoto.id)).toBeGreaterThan(ascIds.indexOf(withPhoto.id));
+
+      const desc = await viewer.get<PersonaListPage>('/personas', { sort: 'photo', order: 'desc', pageSize: '100' });
+      expect(desc.status).toBe(200);
+      const descIds = desc.body.items.map((item) => item.id);
+      expect(descIds.indexOf(withoutPhoto.id)).toBeGreaterThanOrEqual(0);
+      expect(descIds.indexOf(withPhoto.id)).toBeGreaterThan(descIds.indexOf(withoutPhoto.id));
+    });
+
     it('fio в обе стороны', async () => {
       const department = await createDepartment(`Отдел-ФИО-${Date.now()}`);
       const accessGroup = await createAccessGroup(`Группа-ФИО-${Date.now()}`);

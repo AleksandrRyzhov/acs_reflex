@@ -457,7 +457,10 @@ export class DevicesController {
     return this.network.change(id, dto, request.user);
   }
 
-  /** `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116). */
+  /**
+   * `?notCleared=true` — delete although the terminal keeps people the system wrote (step 116).
+   * `?detachAccessGroups=true` — take the device out of its access groups as part of the delete.
+   */
   @Delete(':id')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
@@ -467,6 +470,9 @@ export class DevicesController {
     @Query(new ZodValidationPipe(removeDeviceQuerySchema)) query: RemoveDeviceQuery,
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
-    return this.devices.remove(id, request.user, { notCleared: query.notCleared === 'true' });
+    return this.devices.remove(id, request.user, {
+      notCleared: query.notCleared === 'true',
+      detachAccessGroups: query.detachAccessGroups === 'true',
+    });
   }
 }

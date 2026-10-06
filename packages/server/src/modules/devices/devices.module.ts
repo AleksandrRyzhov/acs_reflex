@@ -52,9 +52,6 @@ import {
   DEVICE_EVENT_STREAM_SETTINGS,
   DeviceEventStreams,
 } from './events/device-event-streams';
-import { AccessEventsController } from './events/access-events.controller';
-import { AccessEventsRepository } from './events/access-events.repository';
-import { AccessEventsService } from './events/access-events.service';
 import { DevicePassagePhotos } from './events/device-passage-photos';
 import {
   DEFAULT_PASSAGE_PHOTO_SETTINGS,
@@ -63,7 +60,6 @@ import {
   PassagePhotoStorage,
   SYSTEM_FREE_DISK_SPACE,
 } from './events/passage-photo-storage';
-import { DepartmentsModule } from '../departments/departments.module';
 import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { PersonaPinsRepository } from '../personas/pin/persona-pins.repository';
@@ -100,6 +96,7 @@ import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigge
 import { TerminalPins } from './sync/terminal-pins';
 import { PhotoVerdicts } from './faces/photo-verdicts';
 import { PersonaPhotosRepository } from '../personas/photo/persona-photos.repository';
+import { PhotoFiles } from '../personas/photo/photo-files';
 import { PersonaHistoryWriter } from '../personas/history/persona-history.writer';
 
 // AuthModule — SessionGuard, CsrfGuard.
@@ -122,9 +119,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // признаки хоста и часы сервера, тесты их подменяют. DeviceClocks экспортируется
 // для health.
 // Приём событий (шаг 100): DeviceEvents — выборка журнала терминала по курсору
-// (её зовёт тик), DeviceEventsRepository — курсор и access_events (курсор
-// сдвигает и карантин DeviceConnections); DEVICE_EVENT_SETTINGS — период
-// опроса и лимит ожидания в дыре. EventsModule — партиции access_events.
+// (её зовёт тик), DeviceEventsRepository — курсор и события терминала в журнале
+// events (курсор сдвигает и карантин DeviceConnections); DEVICE_EVENT_SETTINGS —
+// период опроса и лимит ожидания в дыре. EventsModule — партиции events.
 // Поток событий (шаг 101): DeviceEventStreams — подписка subscribeEvent как
 // сигнал для DeviceEvents и признак «на связи» для DeviceConnections;
 // DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
@@ -132,9 +129,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // по переключателю устройства и приём кадров из потока, PassagePhotoStorage — файлы
 // по дням и срок хранения; PASSAGE_PHOTO_SETTINGS — лимиты и интервалы,
 // FREE_DISK_SPACE — свободное место (тесты «заполняют диск» подменой).
-// Журнал проходов (шаг 103): AccessEventsController — список и кадр прохода,
-// AccessEventsService — имена при чтении, AccessEventsRepository — чтение
-// access_events. DepartmentsModule — имена подразделений и поддеревья для фильтра.
+// Чтение журнала — JournalModule (ADR-0023): он импортирует этот модуль ради имён
+// устройств и кадров проходов (PassagePhotoStorage экспортируется).
 // PersonasRepository — провайдером здесь, а не импортом PersonasModule:
 // тот через AccessGroupsModule уже импортирует DevicesModule, импорт замкнул
 // бы цикл; репозиторий без состояния и зависимостей, второй экземпляр ничего
@@ -164,7 +160,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // device_personas (его зовёт SyncTrigger в слоте раунда устройства: ночью, при
 // расхождении счётчиков после подключения, по кнопке); DeepReconcileService — кнопка.
 // Приговор терминала фото: PhotoVerdicts — пометка «подходит / не подходит» у фото
-// сотрудника, событие persona.photoRejected и история; PersonaPhotosRepository и
+// сотрудника или его удаление при явном отказе (persona.photoRejected / photoDiscarded)
+// и история; PersonaPhotosRepository, PhotoFiles (освобождение файла) и
 // PersonaHistoryWriter — провайдерами здесь, как PersonasRepository (цикл импорта),
 // состояния у них нет.
 // Статус синхронизации (шаг 118): DeviceSyncService — ход раунда, очередь по фазам и
@@ -186,8 +183,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // карты»; DeviceCaptures — снятия в полёте (одно на терминал; SyncTrigger не начинает раунд, пока
 // терминал снимает). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, DepartmentsModule],
-  controllers: [DevicesController, AccessEventsController, PersonaDevicesController],
+  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
+  controllers: [DevicesController, PersonaDevicesController],
   providers: [
     DevicesRepository,
     DevicesService,
@@ -213,8 +210,6 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceEventStreams,
     { provide: DEVICE_EVENT_STREAM_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_STREAM_SETTINGS },
     DevicePassagePhotos,
-    AccessEventsService,
-    AccessEventsRepository,
     PassagePhotoStorage,
     { provide: PASSAGE_PHOTO_SETTINGS, useValue: DEFAULT_PASSAGE_PHOTO_SETTINGS },
     { provide: FREE_DISK_SPACE, useValue: SYSTEM_FREE_DISK_SPACE },
@@ -244,6 +239,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     TerminalFaces,
     PhotoVerdicts,
     PersonaPhotosRepository,
+    PhotoFiles,
     PersonaHistoryWriter,
     TerminalPins,
     PersonaPinsRepository,
@@ -279,6 +275,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
   exports: [
     DevicesService,
     DevicesRepository,
+    PassagePhotoStorage,
     ISAPI_TRANSPORT_SETTINGS,
     DEVICE_SECRET_CIPHER,
     DEVICE_ADDRESS_POLICY,

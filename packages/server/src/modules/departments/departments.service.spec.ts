@@ -101,7 +101,7 @@ describe('DepartmentsService', () => {
     expect(stillThere).not.toBeNull();
   });
 
-  it('удаление листа: событие department.deleted с departmentId = null и снапшотом имени', async () => {
+  it('удаление листа: событие department.deleted со ссылкой на удалённое и снапшотом имени', async () => {
     const name = `Удаляемый-${Date.now()}`;
     const leaf = await departmentsService.create({ name, parentId: null }, actor);
 
@@ -109,9 +109,8 @@ describe('DepartmentsService', () => {
 
     expect(await prisma.department.findUnique({ where: { id: leaf.id } })).toBeNull();
     const event = await prisma.event.findFirstOrThrow({ where: { type: 'department.deleted' } });
-    // onDelete: SetNull на events.departmentId — после удаления строки
-    // подразделения ссылка сама обнуляется, снапшот имени остаётся.
-    expect(event.departmentId).toBeNull();
+    // FK у журнала нет (ADR-0023, п. 6): ссылка остаётся, журнал покажет имя по снимку.
+    expect(event.departmentId).toBe(leaf.id);
     expect(event.departmentNameSnapshot).toBe(name);
   });
 

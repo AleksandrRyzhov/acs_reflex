@@ -1,5 +1,5 @@
 import type { DeletedPersonaListQueryDto, PersonaListQueryDto } from '@reflex/shared';
-import type { AccessEventsListParams } from '../api/access-events';
+import type { JournalListParams } from '../api/journal';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
 type PersonaListParams = Partial<PersonaListQueryDto>;
@@ -20,30 +20,26 @@ export const queryKeys = {
   currentUser: ['auth', 'currentUser'] as const,
   activationStatus: ['activation', 'status'] as const,
   journal: {
-    /** Первая страница журнала — единственная, которую SSE вправе инвалидировать (см. invalidation-map.ts). */
-    firstPage: ['journal'] as const,
-  },
-  accessEvents: {
     /**
-     * Страницы журнала проходов (шаг 104) — бесконечная прокрутка вниз.
-     * SSE их не трогает: новые проходы приходят хвостом (`newer`).
+     * Страницы журнала (ADR-0023) — бесконечная прокрутка вниз. SSE их не
+     * трогает: новые события приходят хвостом (`newer`).
      */
-    list: (params: AccessEventsListParams) => ['accessEvents', 'list', params] as const,
+    list: (params: JournalListParams) => ['journal', 'list', params] as const,
     /**
-     * Хвост живой ленты — строки новее верхней показанной
-     * (`useAccessEventsFeed`). Его и будит сигнал accessEvents.appended.
+     * Хвост живой ленты — строки новее верхней показанной (`useJournalFeed`).
+     * Его будят journal.appended (события терминала) и кадр каждой записи
+     * аудита (invalidation-map.ts).
      */
-    newerAll: ['accessEvents', 'newer'] as const,
-    newer: (params: AccessEventsListParams) => ['accessEvents', 'newer', params] as const,
+    newerAll: ['journal', 'newer'] as const,
+    newer: (params: JournalListParams) => ['journal', 'newer', params] as const,
     /**
-     * Последние проходы в карточках сотрудника и устройства (шаг 105). В
-     * отличие от журнала, обновляются по accessEvents.appended сами: кнопки
-     * «показать новые» в карточке нет.
+     * Последние события в карточках сотрудника и устройства (шаг 105). Живые,
+     * как лента: будятся теми же сигналами.
      */
-    recentAll: ['accessEvents', 'recent'] as const,
-    recent: (params: AccessEventsListParams) => ['accessEvents', 'recent', params] as const,
-    /** Свежие тревоги двери для нотификации (шаг 105) — будит accessEvents.doorAlarm. */
-    doorAlarms: ['accessEvents', 'doorAlarms'] as const,
+    recentAll: ['journal', 'recent'] as const,
+    recent: (params: JournalListParams) => ['journal', 'recent', params] as const,
+    /** Свежие тревоги двери для нотификации (шаг 105) — будит journal.doorAlarm. */
+    doorAlarms: ['journal', 'doorAlarms'] as const,
   },
   devices: {
     all: ['devices'] as const,
@@ -105,7 +101,7 @@ export const queryKeys = {
     devicesAll: ['personas', 'devices'] as const,
     devices: (id: string) => ['personas', 'devices', id] as const,
     // Не под 'personas': иначе каждое изменение любого сотрудника перечитывало бы
-    // уведомитель на всех экранах; перечитывается только по persona.photoRejected.
+    // уведомитель на всех экранах; перечитывается только по persona.photoRejected и photoDiscarded.
     photoRejections: ['photoRejections'] as const,
   },
 } as const;

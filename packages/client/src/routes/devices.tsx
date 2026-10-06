@@ -62,22 +62,31 @@ function DevicesPage() {
   // device.notCleared (шаг 116) — сервер отвечает «можно, но уточните»: на
   // терминале остаются записанные системой люди (см. lib/confirmable.ts).
   const notCleared = useConfirmation<RemoveRequest>();
+  // device.inUse — устройство попало в группу после того, как список загрузился:
+  // диалог удаления не предупредил о группах, спрашиваем с их названиями.
+  const inUse = useConfirmation<RemoveRequest>();
 
   const remove = useMutation({
-    mutationFn: ({ id, notCleared }: RemoveRequest) => devicesApi.remove(id, { notCleared }),
+    mutationFn: ({ id, ...options }: RemoveRequest) => devicesApi.remove(id, options),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
       notify.success(UI_MESSAGES.devices.deleted);
       setDeleting(null);
       notCleared.clear();
+      inUse.clear();
     },
     onError: (error, request) => {
       setDeleting(null);
+      inUse.clear();
+      notCleared.clear();
+      if (isConfirmableError(error, 'device.inUse')) {
+        inUse.ask(error, request);
+        return;
+      }
       if (isConfirmableError(error, 'device.notCleared')) {
         notCleared.ask(error, request);
         return;
       }
-      notCleared.clear();
       // Свой onError отключает общий показ ошибок в mutationCache — показываем сами.
       notify.error(error);
     },
@@ -241,13 +250,36 @@ function DevicesPage() {
       <ConfirmModal
         opened={deleting !== null}
         title={UI_MESSAGES.devices.confirmDeleteTitle}
-        message={deleting ? UI_MESSAGES.devices.confirmDeleteMessage(deleting.name) : ''}
-        confirmLabel={UI_MESSAGES.common.delete}
+        message={
+          deleting === null
+            ? ''
+            : deleting.accessGroupCount > 0
+              ? UI_MESSAGES.devices.confirmDeleteInGroupsMessage(deleting.name, deleting.accessGroupCount)
+              : UI_MESSAGES.devices.confirmDeleteMessage(deleting.name)
+        }
+        confirmLabel={
+          deleting && deleting.accessGroupCount > 0 ? UI_MESSAGES.devices.deleteFromAccessGroups : UI_MESSAGES.common.delete
+        }
         cancelLabel={UI_MESSAGES.common.cancel}
         loading={remove.isPending}
-        onConfirm={() => deleting && remove.mutate({ id: deleting.id })}
+        onConfirm={() =>
+          deleting && remove.mutate({ id: deleting.id, detachAccessGroups: deleting.accessGroupCount > 0 })
+        }
         onClose={() => setDeleting(null)}
       />
+
+      <ConfirmModal
+        opened={inUse.pending !== null}
+        title={UI_MESSAGES.devices.confirmDeleteTitle}
+        message={inUse.pending?.error.message ?? ''}
+        confirmLabel={UI_MESSAGES.devices.deleteFromAccessGroups}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={remove.isPending}
+        onConfirm={() => inUse.pending && remove.mutate({ ...inUse.pending.values, detachAccessGroups: true })}
+        onClose={() => inUse.clear()}
+      >
+        <Text size="sm">{UI_MESSAGES.devices.inUseQuestion}</Text>
+      </ConfirmModal>
 
       <ConfirmModal
         opened={notCleared.pending !== null}
@@ -265,7 +297,7 @@ function DevicesPage() {
   );
 }
 
-type RemoveRequest = { id: string; notCleared?: boolean };
+type RemoveRequest = { id: string; notCleared?: boolean; detachAccessGroups?: boolean };
 
 export const devicesRoute = createRoute({
   getParentRoute: () => rootRoute,

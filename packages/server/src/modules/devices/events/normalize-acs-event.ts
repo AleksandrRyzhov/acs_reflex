@@ -1,5 +1,5 @@
 /**
- * One `AcsEvent` `InfoList` item → the columns of an `access_events` row
+ * One `AcsEvent` `InfoList` item → the columns of a terminal row in `events`
  * (step 99; stage2 plan, «События устройств»; ADR-0015). Pure: step 100
  * adds what needs the database — the persona by `employeeNo`, the department,
  * the device name snapshot — and decides what to store (`describeAccessEvent`).
@@ -35,7 +35,7 @@ export const ACS_EVENT_TEXT_LIMITS = {
   attendanceStatus: 32,
 } as const;
 
-// access_events: major, minor, door_no, reader_no are smallint.
+// events: major, minor, door_no, reader_no are smallint.
 const SMALLINT_MAX = 32767;
 // ISAPI serial range (AcsEvent capabilities, 1…3 000 000 000); bigint column.
 const SERIAL_MAX = 3_000_000_000;
@@ -51,7 +51,7 @@ export type AcsEventContext = {
    */
   deviceOffsetMinutes: number | null;
   /**
-   * Lower bound of a plausible time: the start of the oldest `access_events`
+   * Lower bound of a plausible time: the start of the oldest `events`
    * partition. Earlier than that is before the system existed on this site.
    */
   oldestPartitionStart: Date;

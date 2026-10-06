@@ -50,7 +50,7 @@ type Expected = { terminalNo: string; card: string; pin: string | null; face: bo
  * 1. SIGKILL посреди приёма и заливки.
  * 2. Перезапуск, работа продолжается; SIGTERM посреди неё — процесс выходит в
  *    пределах бюджета.
- * 3. Перезапуск: каждое событие терминала в `access_events` ровно один раз,
+ * 3. Перезапуск: каждое событие терминала в журнале `events` ровно один раз,
  *    на терминале ровно те сотрудники, карты, пины и лица, что в БД.
  *
  * `.load.spec.ts`: идёт отдельным этапом и в одиночку — сервер подпроцессом с
@@ -186,8 +186,8 @@ describe('Устойчивость к остановке и падению (се
     await waitFor('все события приняты', 120_000, async () => (await ingested()) >= produced.length);
     await waitFor('терминал сошёлся с БД', 240_000, async () => converged());
 
-    // События: каждое — ровно один раз (PK держит дубли, здесь ловятся потери и лишние).
-    const rows = await prisma.accessEvent.findMany({ where: { deviceId: eventsDeviceId }, select: { serialNo: true } });
+    // События: каждое — ровно один раз (уникальный ключ держит дубли, здесь ловятся потери и лишние).
+    const rows = await prisma.event.findMany({ where: { deviceId: eventsDeviceId, type: null }, select: { serialNo: true } });
     expect(rows.map((row) => Number(row.serialNo)).sort((a, b) => a - b)).toEqual([...produced].sort((a, b) => a - b));
 
     // Терминал: ровно наши сотрудники, с их картой, пином и лицом.
@@ -248,7 +248,7 @@ describe('Устойчивость к остановке и падению (се
   }
 
   function ingested(): Promise<number> {
-    return prisma.accessEvent.count({ where: { deviceId: eventsDeviceId } });
+    return prisma.event.count({ where: { deviceId: eventsDeviceId, type: null } });
   }
 
   /** The terminal holds exactly the people of the database, each with their card, pin and face. */

@@ -65,9 +65,12 @@ export type AdoptDeviceDto = z.infer<typeof adoptDeviceSchema>;
 /**
  * Удаление устройства (шаг 116): `notCleared=true` — оператор подтвердил, что
  * удаляет устройство, на терминале которого остаются записанные системой люди.
+ * `detachAccessGroups=true` — подтвердил, что устройство уберётся из групп
+ * доступа, в которые входит.
  */
 export const removeDeviceQuerySchema = z.object({
   notCleared: z.literal('true').optional(),
+  detachAccessGroups: z.literal('true').optional(),
 });
 
 export type RemoveDeviceQuery = z.infer<typeof removeDeviceQuerySchema>;

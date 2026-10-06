@@ -21,6 +21,7 @@
 
 import type { Permission } from '../permissions/catalog';
 import { formatTemplate } from '../text/template';
+import type { EventSeverity } from './severity';
 
 export const EVENT_GROUPS = {
   auth: 'Вход в систему',
@@ -31,7 +32,6 @@ export const EVENT_GROUPS = {
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
   devices: 'Устройства',
-  accessEvents: 'Проходы',
   system: 'Система',
 } as const;
 
@@ -44,6 +44,11 @@ interface EventDefinition {
   readonly requiredPermission: Permission;
   /** Шаблон summary на русском с плейсхолдерами `{имя}`. */
   readonly template: string;
+  /**
+   * Важность в журнале (ADR-0023, п. 10) — та же шкала, что у кодов терминала.
+   * Нет — `info`. `warning` — сбой или отказ, `alarm` — нужен оператор сейчас.
+   */
+  readonly severity?: EventSeverity;
   /**
    * Транзитный SSE-кадр (шаг 95, ADR-0013): не пишется ни в `events`, ни в
    * `event_outbox`, уходит без строки `id:` и не догоняется по Last-Event-ID.
@@ -69,6 +74,7 @@ export const EVENT_CATALOG = {
     group: 'auth',
     title: 'Неудачная попытка входа',
     requiredPermission: 'users.view',
+    severity: 'warning',
     template: 'Неудачная попытка входа под логином {login}',
   },
   'auth.logout': {
@@ -87,6 +93,7 @@ export const EVENT_CATALOG = {
     group: 'auth',
     title: 'Превышен лимит попыток входа',
     requiredPermission: 'users.view',
+    severity: 'warning',
     template: 'С адреса {ipAddress} превышен лимит попыток входа',
   },
 
@@ -254,6 +261,7 @@ export const EVENT_CATALOG = {
     group: 'devices',
     title: 'Потеря связи с устройством',
     requiredPermission: 'devices.view',
+    severity: 'warning',
     template: 'Потеряна связь с устройством {name}',
   },
   'device.connectionRestored': {
@@ -266,12 +274,14 @@ export const EVENT_CATALOG = {
     group: 'devices',
     title: 'Устройство не принимает пароль',
     requiredPermission: 'devices.view',
+    severity: 'warning',
     template: 'Устройство {name} не принимает пароль — связь остановлена',
   },
   'device.identityMismatch': {
     group: 'devices',
     title: 'Подмена устройства',
     requiredPermission: 'devices.view',
+    severity: 'alarm',
     template: 'По адресу устройства {name} отвечает другой терминал (серийный номер {serialNumber}) — устройство в карантине',
   },
   // Шаг 94: сертификат закреплённого терминала сменился. Серийного номера нет:
@@ -281,6 +291,7 @@ export const EVENT_CATALOG = {
     group: 'devices',
     title: 'Подмена устройства',
     requiredPermission: 'devices.view',
+    severity: 'alarm',
     template: 'Сертификат устройства {name} сменился — возможно, терминал заменён. Устройство в карантине',
   },
   // Без серийного номера (шаг 96): при карантине по сертификату его не
@@ -327,12 +338,14 @@ export const EVENT_CATALOG = {
     group: 'devices',
     title: 'Сброс журнала устройства',
     requiredPermission: 'devices.view',
+    severity: 'warning',
     template: 'Журнал событий устройства {name} сброшен',
   },
   'device.eventsGap': {
     group: 'devices',
     title: 'Потеря событий устройства',
     requiredPermission: 'devices.view',
+    severity: 'warning',
     template: 'Устройство {name}: потеряны события с № {from} по № {to}',
   },
   // Только большая поправка (> 1 мин); мелкие — без записи, износ SD.
@@ -391,26 +404,27 @@ export const EVENT_CATALOG = {
     transient: true,
   },
 
-  // --- Проходы ---
-  // Сигнал «в access_events появились строки» (шаги 100, 103): проход уже
-  // записан, SSE только будит экран. Один ключ троттлинга на все устройства —
-  // иначе каждый проход был бы отдельным кадром в каждой вкладке.
-  'accessEvents.appended': {
-    group: 'accessEvents',
-    title: 'Новые проходы',
-    requiredPermission: 'accessEvents.view',
-    template: 'Появились новые проходы',
+  // --- Журнал ---
+  // Сигнал «в журнал записаны события терминала» (шаги 100, 103; ADR-0023):
+  // строки уже в events, SSE только будит хвост живой ленты. Один ключ
+  // троттлинга на все устройства — иначе каждый проход был бы отдельным
+  // кадром в каждой вкладке. Записи аудита будят ленту своими кадрами.
+  'journal.appended': {
+    group: 'system',
+    title: 'Новые события',
+    requiredPermission: 'journal.view',
+    template: 'Появились новые события',
     transient: true,
   },
   // Сигнал «записана тревога двери» (шаг 105): клиенты с правом перечитывают
-  // свежие тревоги (GET /access-events/door-alarms) и показывают нотификацию.
+  // свежие тревоги (GET /events/door-alarms) и показывают нотификацию.
   // Отдельно от appended — иначе каждый проход будил бы запрос тревог во всех
   // вкладках. Троттлинг — на устройство: тревоги двух дверей не схлопываются
   // в одну секунду ожидания друг друга, а перечитывание всё равно их соберёт.
-  'accessEvents.doorAlarm': {
-    group: 'accessEvents',
+  'journal.doorAlarm': {
+    group: 'system',
     title: 'Тревога двери',
-    requiredPermission: 'accessEvents.view',
+    requiredPermission: 'journal.view',
     template: 'Тревога двери',
     transient: true,
   },
@@ -509,7 +523,17 @@ export const EVENT_CATALOG = {
     group: 'personas',
     title: 'Фото не подошло для терминала',
     requiredPermission: 'personas.view',
+    severity: 'warning',
     template: '{fio}: устройство «{name}» не приняло фото — {reason}',
+  },
+  // Системное: явный отказ (FACE_DISCARD_REASONS) — фото удалено, а не помечено.
+  // Вместо persona.photoRejected, не вместе с ним.
+  'persona.photoDiscarded': {
+    group: 'personas',
+    title: 'Фото удалено: не подошло для терминала',
+    requiredPermission: 'personas.view',
+    severity: 'warning',
+    template: '{fio}: устройство «{name}» не приняло фото — {reason}. Фото удалено',
   },
 
   // --- Система ---
@@ -524,21 +548,6 @@ export const EVENT_CATALOG = {
     title: 'Запуск сервера',
     requiredPermission: 'users.view',
     template: 'Сервер запущен',
-  },
-  'system.eventsRotated': {
-    group: 'system',
-    title: 'Ротация журнала событий',
-    requiredPermission: 'users.view',
-    template: 'Удалено партиций журнала событий: {count}',
-  },
-  // Шаг 98: пишется, только если задан ACCESS_EVENTS_RETENTION_DAYS > 0 — по
-  // умолчанию журнал проходов бессрочный (требование Т10). accessEvents.view:
-  // удалены проходы, их и касается.
-  'system.accessEventsRotated': {
-    group: 'system',
-    title: 'Ротация журнала проходов',
-    requiredPermission: 'accessEvents.view',
-    template: 'Удалено партиций журнала проходов: {count}',
   },
   // Шаг 97: после него сервер выставляет время терминалам. devices.view, а не
   // users.view: это видят те же операторы, что и баннер «время не подтверждено».
@@ -617,6 +626,11 @@ export function visibleEventTypes(permissions: ReadonlySet<Permission>): EventTy
  */
 export function journalEventTypes(permissions: ReadonlySet<Permission>): JournalEventType[] {
   return visibleEventTypes(permissions).filter((type): type is JournalEventType => !isTransientEventType(type));
+}
+
+/** Важность записи аудита в журнале (ADR-0023, п. 10). */
+export function eventSeverity(type: EventType): EventSeverity {
+  return (EVENT_CATALOG[type] as EventDefinition).severity ?? 'info';
 }
 
 /** Значения параметров, подставляемых в шаблон summary. */

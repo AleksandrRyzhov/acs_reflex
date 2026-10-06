@@ -23,7 +23,8 @@ const individualId = (key: string) => `photo-rejected-${key}`;
 /**
  * Нотификация «фото не подошло для терминала» — на любом экране. Монтируется
  * в корневом макете под `personas.view`, ничего не рисует. Устроена как
- * DoorAlarmNotifier: SSE данных не несёт, сигнал `persona.photoRejected`
+ * DoorAlarmNotifier: SSE данных не несёт, сигнал `persona.photoRejected` (или
+ * `persona.photoDiscarded` — фото удалено)
  * перечитывает свежие отказы, показываются те, которых в прошлом ответе не
  * было; первый ответ только запоминается — иначе каждая перезагрузка
  * показывала бы отказы последних десяти минут заново.
@@ -64,8 +65,12 @@ export function PhotoRejectionNotifier() {
       for (const notice of fresh) {
         notify.attention({
           id: individualId(noticeKey(notice)),
-          title: T.noticeTitle,
-          message: T.noticeMessage(notice.fio, notice.deviceName, T.reasons[notice.reason]),
+          title: notice.photoRemoved ? T.noticeRemovedTitle : T.noticeTitle,
+          message: (notice.photoRemoved ? T.noticeRemovedMessage : T.noticeMessage)(
+            notice.fio,
+            notice.deviceName,
+            T.reasons[notice.reason],
+          ),
           link: { kind: 'persona', id: notice.personaId },
         });
       }

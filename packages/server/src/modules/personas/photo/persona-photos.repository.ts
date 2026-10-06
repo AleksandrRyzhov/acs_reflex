@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { FaceRejectReason, PhotoMimeType } from '@reflex/shared';
+import type { FaceDiscardReason, FaceRejectReason, PhotoMimeType } from '@reflex/shared';
 import type { PersonaPhoto } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 
@@ -87,6 +87,36 @@ export class PersonaPhotosRepository {
       },
     });
     return count > 0;
+  }
+
+  /**
+   * Терминал явно отказал этому файлу — фото удаляется, причина остаётся в
+   * `persona_photo_discards`. По `sha256`: фото, заменённое после отправки, не
+   * трогается. `true` — удалили сейчас; `false` — фото уже нет или оно другое
+   * (повторный отказ того же файла другим терминалом ничего не пишет).
+   */
+  async discard(
+    db: PrismaLike,
+    personaId: string,
+    sha256: string,
+    rejection: PhotoRejection & { reason: FaceDiscardReason },
+  ): Promise<boolean> {
+    const { count } = await db.personaPhoto.deleteMany({ where: { personaId, sha256 } });
+    if (count === 0) return false;
+    const values = {
+      reason: rejection.reason,
+      code: rejection.code,
+      deviceId: rejection.deviceId,
+      deviceName: rejection.deviceName,
+      discardedAt: rejection.at,
+    };
+    await db.personaPhotoDiscard.upsert({ where: { personaId }, create: { personaId, ...values }, update: values });
+    return true;
+  }
+
+  /** Новое фото загружено — прежняя причина удаления больше не в силе. */
+  async deleteDiscard(db: PrismaLike, personaId: string): Promise<void> {
+    await db.personaPhotoDiscard.deleteMany({ where: { personaId } });
   }
 
   /** Удаляет фото сотрудника; `true`, если оно было. */

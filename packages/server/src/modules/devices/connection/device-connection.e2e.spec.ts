@@ -135,7 +135,8 @@ describe('Подключение устройства и проверка свя
 
     const audit = await events(device.id, 'device.connectionChanged');
     expect(audit).toHaveLength(1);
-    expect(JSON.stringify(audit)).not.toContain(fake.credentials.password);
+    // Номер строки журнала — BIGINT (ADR-0023, п. 3): JSON.stringify без замены на нём падает.
+    expect(JSON.stringify(audit, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))).not.toContain(fake.credentials.password);
     // Сохранение формы к устройству не ходит.
     expect(fake.journal).toHaveLength(0);
   });

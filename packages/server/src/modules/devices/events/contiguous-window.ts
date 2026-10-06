@@ -6,7 +6,7 @@
  * stretch does, and N may arrive a page after N + 2. So the cursor is the
  * greatest number of the CONTIGUOUS prefix of what was received, never the
  * maximum of a page. What arrived above a hole waits here, in memory, until
- * the hole fills — it is not written: every row in `access_events` has a
+ * the hole fills — it is not written: every terminal row in `events` has a
  * number at or below the committed cursor, so a page read twice never
  * produces a second row, whatever `occurred_at` it would get (ADR-0015, п. 7).
  *

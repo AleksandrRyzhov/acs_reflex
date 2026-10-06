@@ -123,12 +123,19 @@ export class DevicesService {
    * every group, the sync took everybody off — or when the operator confirmed
    * deleting it anyway (`notCleared`: the terminal is offline, broken, gone).
    * «Believes»: `device_personas`, not a request — the terminal may not answer.
+   *
+   * A device still in access groups goes only with `detachAccessGroups`: the
+   * operator confirmed it, and it leaves every group in the delete's transaction.
    */
-  async remove(id: string, actor: User, options: { notCleared?: boolean } = {}): Promise<void> {
+  async remove(
+    id: string,
+    actor: User,
+    options: { notCleared?: boolean; detachAccessGroups?: boolean } = {},
+  ): Promise<void> {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
 
-    await this.assertNotInUse(existing);
+    if (!options.detachAccessGroups) await this.assertNotInUse(existing);
 
     if (!options.notCleared) {
       const count = await this.sync.countAppliedPersonas(this.prisma, id);
@@ -147,6 +154,18 @@ export class DevicesService {
           target: { device: { id: existing.id, name: existing.name } },
           params: { name: existing.name },
         });
+
+        if (options.detachAccessGroups) {
+          // Groups read inside the transaction: one added a moment ago is detached too.
+          for (const group of await this.repository.detachFromAccessGroups(tx, id)) {
+            await this.audit.write(tx, {
+              type: 'accessGroup.updated',
+              actor,
+              target: { accessGroup: group },
+              params: { name: group.name },
+            });
+          }
+        }
 
         await this.repository.deleteById(tx, id);
 

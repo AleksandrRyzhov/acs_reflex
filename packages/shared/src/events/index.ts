@@ -2,6 +2,7 @@ export {
   ALL_EVENT_TYPES,
   EVENT_CATALOG,
   EVENT_GROUPS,
+  eventSeverity,
   formatEventSummary,
   isEventType,
   isTransientEventType,

@@ -182,13 +182,13 @@ describe('SseHub', () => {
       const allowed = mock(() => true);
       const denied = mock(() => true);
       hub.register(
-        fakeConnection({ permissions: new Set(['accessEvents.view']), response: { write: allowed } as unknown as Response }),
+        fakeConnection({ permissions: new Set(['journal.view']), response: { write: allowed } as unknown as Response }),
       );
       hub.register(
         fakeConnection({ permissions: new Set(['devices.view']), response: { write: denied } as unknown as Response }),
       );
 
-      hub.broadcastTransient('accessEvents.appended', {});
+      hub.broadcastTransient('journal.appended', {});
 
       expect(allowed).toHaveBeenCalledTimes(1);
       expect(denied).not.toHaveBeenCalled();

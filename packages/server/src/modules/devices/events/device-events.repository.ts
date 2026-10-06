@@ -6,9 +6,31 @@ import type { PrismaLike } from '../../../database/transaction.types';
 export type CursorPosition = { epoch: number; lastSerialNo: bigint };
 
 /**
- * `device_event_cursors` and `access_events` (step 100; ADR-0015, ADR-0016).
+ * A terminal event as ingestion writes it: no `type` (ADR-0023, п. 1) and
+ * the fields CHECK events_kind requires of such a row.
+ */
+export type TerminalEventRow = Prisma.EventCreateManyInput & {
+  type?: null;
+  deviceId: string;
+  serialNo: bigint;
+  deviceNameSnapshot: string;
+  major: number;
+  minor: number;
+  receivedAt: Date;
+};
+
+/**
+ * «Card not registered» (0x5/0x09): the terminal read a card it does not know —
+ * the fallback of the card capture (step 124; stage2 plan, «Снятие фото и карты
+ * терминалом»).
+ */
+const UNKNOWN_CARD = { major: 0x5, minor: 0x09 } as const;
+
+/**
+ * `device_event_cursors` and the terminal events in the journal `events`
+ * (step 100; ADR-0016, ADR-0023).
  *
- * `access_events` is written by INSERT only (CLAUDE.md, «Устройства», п. 6):
+ * The journal is written by INSERT only (CLAUDE.md, «Устройства», п. 6):
  * there is no method here that could change or delete a row.
  *
  * Cursor moves are conditional updates on the position the caller read
@@ -73,10 +95,37 @@ export class DeviceEventsRepository {
     });
   }
 
-  /** Rows already there (the same page read twice) are skipped by the primary key. */
-  async insertEvents(db: PrismaLike, rows: readonly Prisma.AccessEventCreateManyInput[]): Promise<number> {
+  /**
+   * Rows already there (the same page read twice) are skipped by the unique
+   * key (device_id, occurred_at, serial_no) — ADR-0023, п. 4.
+   */
+  async insertEvents(db: PrismaLike, rows: readonly TerminalEventRow[]): Promise<number> {
     if (rows.length === 0) return 0;
-    const { count } = await db.accessEvent.createMany({ data: [...rows], skipDuplicates: true });
+    const { count } = await db.event.createMany({ data: [...rows], skipDuplicates: true });
     return count;
+  }
+
+  /**
+   * Refusals of unknown cards since `occurredSince`, newest first (step 124).
+   * Bounded by the partition key and the primary key; one card presented many
+   * times is many rows — the caller keeps the newest.
+   */
+  async findRecentUnknownCards(
+    db: PrismaLike,
+    window: { readonly occurredSince: Date; readonly limit: number },
+  ): Promise<Array<{ cardNo: string; deviceId: string; deviceNameSnapshot: string; occurredAt: Date }>> {
+    const rows = await db.event.findMany({
+      where: { occurredAt: { gte: window.occurredSince }, type: null, ...UNKNOWN_CARD, cardNo: { not: null } },
+      select: { cardNo: true, deviceId: true, deviceNameSnapshot: true, occurredAt: true },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: window.limit,
+    });
+    // A terminal event always has its device and snapshot (CHECK events_kind); the card — by the filter.
+    return rows.map((row) => ({
+      cardNo: row.cardNo!,
+      deviceId: row.deviceId!,
+      deviceNameSnapshot: row.deviceNameSnapshot!,
+      occurredAt: row.occurredAt,
+    }));
   }
 }

@@ -37,7 +37,6 @@ export function createTestAppConfig(
     host: '127.0.0.1',
     devHwidFile: process.env.DEV_HWID_FILE ?? '.hwid.dev.json',
     allowedOrigins: ['http://localhost:5173'],
-    eventsRetentionDays: 365,
     pinMasterKey: TEST_PIN_MASTER_KEY,
     // Временный каталог, а не data/photos рабочей копии. Тест фото задаёт
     // свой через mkdtemp; остальные e2e сюда ничего не пишут.
@@ -52,7 +51,6 @@ export function createTestAppConfig(
     // Значения по умолчанию из env.schema.ts; loopback фейкового устройства
     // разрешён тем, что nodeEnv здесь не production.
     deviceAllowedNetworks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
-    accessEventsRetentionDays: 0,
     passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
     passagePhotosRetentionDays: 90,
     databaseUrl: required.databaseUrl,

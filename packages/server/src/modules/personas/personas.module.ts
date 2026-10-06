@@ -26,6 +26,7 @@ import { PersonaPhotosController } from './photo/persona-photos.controller';
 import { PersonaPhotosRepository } from './photo/persona-photos.repository';
 import { PersonaPhotosService } from './photo/persona-photos.service';
 import { PHOTO_PREVIEW_GENERATOR, VipsPreviewGenerator } from './photo/photo-preview';
+import { PhotoFiles } from './photo/photo-files';
 import { PhotoStorage } from './photo/photo-storage';
 import { PersonaPinsController } from './pin/persona-pins.controller';
 import { PersonaPinsRepository } from './pin/persona-pins.repository';
@@ -75,6 +76,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PhotoStorage,
     PersonaPhotosRepository,
     PersonaPhotosService,
+    PhotoFiles,
     {
       provide: PIN_CIPHER,
       useFactory: (config: AppConfigService) => new PinCipher(config.pinMasterKey),

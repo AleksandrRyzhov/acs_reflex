@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import type { DeviceItem, DeviceStatus, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { terminalEventsOf } from '../../../testing/terminal-events';
 import {
   deployExceedMaxResponse,
   notSupportResponse,
@@ -149,7 +150,7 @@ describe('Поток событий терминала как сигнал (e2e)
     return res.body;
   }
 
-  const rows = (deviceId: string) => e2e.prisma.accessEvent.findMany({ where: { deviceId }, orderBy: { serialNo: 'asc' } });
+  const rows = (deviceId: string) => terminalEventsOf(e2e.prisma, deviceId);
   const serials = async (deviceId: string) => (await rows(deviceId)).map((row) => Number(row.serialNo));
   const audit = (deviceId: string, type: string) => e2e.prisma.event.findMany({ where: { deviceId, type } });
   const searches = () => fake.journal.filter((r) => r.method === 'POST' && r.path.startsWith(ACS_EVENT) && r.auth === 'ok');

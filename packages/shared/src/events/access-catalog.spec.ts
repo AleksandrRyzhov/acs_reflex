@@ -25,7 +25,7 @@ const entries: Array<{ major: number; minor: number; definition: AccessEventDefi
 const code = (major: number, minor: number) => formatAccessEventCode(major, minor);
 
 describe('каталог событий доступа', () => {
-  it('коды — smallint: так они лежат в access_events', () => {
+  it('коды — smallint: так они лежат в events', () => {
     for (const { major, minor } of entries) {
       expect([0x1, 0x2, 0x3, 0x5]).toContain(major);
       expect(Number.isInteger(minor) && minor >= 0 && minor <= 32767, code(major, minor)).toBe(true);

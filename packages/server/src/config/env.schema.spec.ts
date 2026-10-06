@@ -87,14 +87,13 @@ describe('parseEnv', () => {
   });
 
   describe('устройства', () => {
-    it('значения по умолчанию: фон включён, частные сети, журнал проходов бессрочно, кадры 90 дней', () => {
+    it('значения по умолчанию: фон включён, частные сети, кадры 90 дней', () => {
       const env = parseEnv(valid);
 
       expect(env.DEVICE_WORKERS_ENABLED).toBe(true);
       expect(env.DEVICE_DEBUG).toBe(false);
       expect(env.DEVICE_CLOCK_TRUST).toBe('auto');
       expect(env.DEVICE_ALLOWED_NETWORKS).toEqual(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']);
-      expect(env.ACCESS_EVENTS_RETENTION_DAYS).toBe(0);
       expect(env.PASSAGE_PHOTOS_DIR).toBe('data/passage-photos');
       expect(env.PASSAGE_PHOTOS_RETENTION_DAYS).toBe(90);
     });
@@ -122,10 +121,15 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: ' , ' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
     });
 
-    it('сроки хранения: проходы допускают 0 (бессрочно), кадры — нет', () => {
-      expect(parseEnv({ ...valid, ACCESS_EVENTS_RETENTION_DAYS: '730' }).ACCESS_EVENTS_RETENTION_DAYS).toBe(730);
-      expect(() => parseEnv({ ...valid, ACCESS_EVENTS_RETENTION_DAYS: '-1' })).toThrow();
+    it('срок хранения кадров — не меньше дня', () => {
       expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' })).toThrow();
+    });
+
+    it('прежние сроки хранения журнала из старого .env не мешают запуску (ADR-0023, п. 7)', () => {
+      const env = parseEnv({ ...valid, EVENTS_RETENTION_DAYS: '365', ACCESS_EVENTS_RETENTION_DAYS: '0' });
+
+      expect(env).not.toHaveProperty('EVENTS_RETENTION_DAYS');
+      expect(env).not.toHaveProperty('ACCESS_EVENTS_RETENTION_DAYS');
     });
   });
 

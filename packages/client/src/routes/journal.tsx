@@ -1,236 +1,234 @@
-import {
-  Anchor,
-  Badge,
-  Button,
-  Card,
-  Group,
-  MultiSelect,
-  Stack,
-  Table,
-  TextInput,
-} from '@mantine/core';
-import {
-  EVENT_CATALOG,
-  EVENT_GROUPS,
-  UI_MESSAGES,
-  journalEventTypes,
-  type EventType,
-  type JournalEntry,
-} from '@reflex/shared';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
-import { journalApi } from '../api/journal';
+import { Alert, Button, Group, Image, Loader, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { JOURNAL_PAGE_SIZE, UI_MESSAGES, type JournalEntry, type JournalSource } from '@reflex/shared';
+import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { memo, useMemo, useState } from 'react';
 import { PermissionGate } from '../components/PermissionGate';
-import { usePermissions } from '../hooks/usePermission';
-import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
-import { IconHistory } from '../components/icons';
+import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { IconFilter, IconHistory } from '../components/icons';
+import { EventCell, PersonaCell, PhotoCell, SourceCell, TimeCell, type JournalLinks } from '../components/journal/JournalCells';
+import { JournalActiveFilters } from '../components/journal/JournalActiveFilters';
+import { clearFilters, filterCount, journalParams, journalSearchSchema, type JournalSearch } from '../components/journal/journal-search';
+import { useJournalFeed } from '../components/journal/useJournalFeed';
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { usePermission } from '../hooks/usePermission';
+import { usePrependScrollAnchor } from '../hooks/usePrependScrollAnchor';
+import { formatDateTime } from '../lib/format';
+import { journalEntryKey } from '../lib/journal-feed';
 import { rootRoute } from './root';
 
+const T = UI_MESSAGES.journal;
+
+const SOURCE_OPTIONS: { value: JournalSource | 'all'; label: string }[] = [
+  { value: 'all', label: T.sourceAll },
+  { value: 'access', label: T.sourceAccess },
+  { value: 'operator', label: T.sourceOperator },
+  { value: 'system', label: T.sourceSystem },
+];
+
 /**
- * Журнал событий (шаг 43): фильтры, бесконечная прокрутка по
- * keyset-курсору и отдельная кнопка для новых событий, пришедших по SSE.
- *
- * Список типов для фильтра — только видимые оператору (шаг 34) и без
- * транзитных (шаг 95) — `journalEventTypes`: показывать в фильтре тип,
- * для которого сервер всё равно вернёт пусто, значило бы дать оператору
- * молчаливый тупик.
+ * Единый журнал событий (ADR-0023): проходы и события терминалов, действия
+ * операторов и системы — одна живая лента. Новые события появляются сверху
+ * сами, старые подгружаются прокруткой (`useJournalFeed`). Фильтр — в URL
+ * (`journal-search.ts`), задаётся на своей странице (`journalFilter.tsx`).
  */
 function JournalPage() {
-  const queryClient = useQueryClient();
-  const permissions = usePermissions();
-  const visibleTypes = useMemo(() => journalEventTypes(permissions), [permissions]);
+  const search = journalRoute.useSearch();
+  const navigate = useNavigate({ from: journalRoute.fullPath });
+  const canViewPersonas = usePermission('personas.view');
+  const canViewDevices = usePermission('devices.view');
+  const links: JournalLinks = useMemo(() => ({ personas: canViewPersonas, devices: canViewDevices }), [canViewPersonas, canViewDevices]);
+  const [photo, setPhoto] = useState<JournalEntry | null>(null);
 
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [types, setTypes] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
+  // «Сейчас» скользящего периода — на выбор периода, а не на каждый рендер (journalParams).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const now = useMemo(() => Date.now(), [search.period]);
+  const params = useMemo(() => journalParams(search, now), [search, now]);
 
-  const queryKey = [...queryKeys.journal.firstPage, { from, to, types, search }] as const;
+  // Период, закончившийся в прошлом, не пополняется — хвост не запрашивается.
+  const live = !params.to || new Date(params.to).getTime() > Date.now();
+  const { list: query, rows, fresh } = useJournalFeed(params, live);
 
-  const query = useInfiniteQuery({
-    queryKey,
-    queryFn: ({ pageParam }) =>
-      journalApi.list({
-        from: from ? new Date(from).toISOString() : undefined,
-        to: to ? new Date(to).toISOString() : undefined,
-        types: types.length > 0 ? (types as EventType[]) : undefined,
-        search: search || undefined,
-        cursor: pageParam ?? undefined,
-      }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.nextCursor ? `${lastPage.nextCursor.occurredAt}|${lastPage.nextCursor.id}` : undefined,
-  });
+  const shown = useMemo(() => new Set(rows.map(journalEntryKey)), [rows]);
+  usePrependScrollAnchor(rows[0] && journalEntryKey(rows[0]), (key) => shown.has(key));
 
-  // Кнопка «показать новые» — не автоподстановка: SseProvider помечает
-  // queryKeys.journal.firstPage устаревшим на каждое видимое событие
-  // (refetchType: 'none'), а этот компонент замечает пометку сам и лишь
-  // считает такие моменты, не трогая уже отрисованный список.
-  const [newEventsCount, setNewEventsCount] = useState(0);
-  const currentQueryKey = JSON.stringify(queryKey);
+  const canLoadMore = query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError;
+  const sentinelRef = useInfiniteScroll<HTMLDivElement>(canLoadMore, () => void query.fetchNextPage({ cancelRefetch: false }));
 
-  useEffect(() => {
-    setNewEventsCount(0);
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated' || event.action.type !== 'invalidate') return;
-      if (JSON.stringify(event.query.queryKey) !== currentQueryKey) return;
-      setNewEventsCount((count) => count + 1);
-    });
-  }, [currentQueryKey, queryClient]);
-
-  const showNewEvents = () => {
-    setNewEventsCount(0);
-    void queryClient.refetchQueries({ queryKey, exact: false });
-  };
-
-  const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+  // replace: каждое касание фильтра — не отдельный шаг истории «Назад».
+  const change = (patch: Partial<JournalSearch>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+  const filters = filterCount(search);
+  const reset = () => void navigate({ search: clearFilters(search), replace: true });
 
   return (
     <Stack gap="md">
-      <PageHeader title={UI_MESSAGES.journal.title} />
+      <PageHeader title={T.title} />
 
-      <Card padding="md">
-        <Group align="flex-end" gap="sm">
-          <TextInput
-            label={UI_MESSAGES.journal.filterFrom}
-            type="datetime-local"
-            value={from}
-            onChange={(event) => setFrom(event.currentTarget.value)}
-          />
-          <TextInput
-            label={UI_MESSAGES.journal.filterTo}
-            type="datetime-local"
-            value={to}
-            onChange={(event) => setTo(event.currentTarget.value)}
-          />
-          <MultiSelect
-            label={UI_MESSAGES.journal.filterTypes}
-            placeholder={UI_MESSAGES.journal.filterTypesPlaceholder}
-            data={groupedTypeOptions(visibleTypes)}
-            value={types}
-            onChange={setTypes}
-            searchable
-            clearable
-            w={280}
-          />
-          <TextInput
-            label={UI_MESSAGES.journal.filterSearch}
-            placeholder={UI_MESSAGES.journal.filterSearchPlaceholder}
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            w={240}
-          />
+      <Group justify="space-between" gap="sm">
+        <SegmentedControl
+          data={SOURCE_OPTIONS}
+          value={search.src ?? 'all'}
+          onChange={(value) => change({ src: value === 'all' ? undefined : (value as JournalSource) })}
+        />
+        <Group gap="xs">
+          {filters > 0 && (
+            <Button variant="subtle" color="gray" onClick={reset}>
+              {T.resetFilters}
+            </Button>
+          )}
+          <Button
+            variant={filters > 0 ? 'light' : 'default'}
+            leftSection={<IconFilter size={16} />}
+            renderRoot={(props) => <Link {...props} to="/journal/filter" search={search} />}
+          >
+            {T.filterButton(filters)}
+          </Button>
         </Group>
-      </Card>
+      </Group>
 
-      {newEventsCount > 0 && (
-        <Button variant="light" onClick={showNewEvents}>
-          {UI_MESSAGES.journal.newEventsAvailable(newEventsCount)}
-        </Button>
+      <JournalActiveFilters search={search} onChange={change} />
+
+      {query.isError && !query.isFetchNextPageError && (
+        <Alert color="red" title={T.loadError}>
+          <Button variant="default" size="xs" onClick={() => void query.refetch()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Alert>
       )}
 
       {rows.length > 0 && (
-        <Table.ScrollContainer minWidth={860} type="native">
+        <Table.ScrollContainer minWidth={920} type="native">
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>{UI_MESSAGES.journal.columnTime}</Table.Th>
-                <Table.Th>{UI_MESSAGES.journal.columnType}</Table.Th>
-                <Table.Th>{UI_MESSAGES.journal.columnActor}</Table.Th>
-                <Table.Th>{UI_MESSAGES.journal.columnPersona}</Table.Th>
-                <Table.Th>{UI_MESSAGES.journal.columnSummary}</Table.Th>
+                <Table.Th w={170}>{T.columnTime}</Table.Th>
+                <Table.Th>{T.columnEvent}</Table.Th>
+                <Table.Th>{T.columnPersona}</Table.Th>
+                <Table.Th>{T.columnSource}</Table.Th>
+                <Table.Th w={120}>{T.columnPhoto}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {rows.map((entry) => (
-                <JournalRow key={entry.id} entry={entry} />
+                <JournalRow
+                  key={journalEntryKey(entry)}
+                  entry={entry}
+                  fresh={fresh.has(journalEntryKey(entry))}
+                  links={links}
+                  onPhoto={setPhoto}
+                />
               ))}
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>
       )}
 
-      {rows.length === 0 && !query.isPending && (
-        <EmptyBlock icon={<IconHistory size={22} />} title={UI_MESSAGES.journal.empty} />
+      {query.isPending && (
+        <Group justify="center">
+          <Loader />
+        </Group>
       )}
 
-      {query.hasNextPage && (
-        <Button
-          variant="default"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {UI_MESSAGES.journal.loadMore}
-        </Button>
+      {rows.length === 0 && query.isSuccess && (
+        <EmptyBlock
+          icon={<IconHistory size={22} />}
+          title={filters > 0 ? T.emptyFiltered : T.empty}
+          action={
+            filters > 0 ? (
+              <Button variant="default" onClick={reset}>
+                {T.resetFilters}
+              </Button>
+            ) : undefined
+          }
+        />
       )}
+
+      {/* Метка бесконечной прокрутки: подходит к экрану — грузится следующая страница. */}
+      <div ref={sentinelRef} />
+
+      {query.isFetchingNextPage && (
+        <Group justify="center">
+          <Loader size="sm" />
+        </Group>
+      )}
+
+      {query.isFetchNextPageError && (
+        <Group justify="center" gap="sm">
+          <Text size="sm" c="red.8">
+            {T.loadError}
+          </Text>
+          <Button variant="default" size="xs" onClick={() => void query.fetchNextPage()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Group>
+      )}
+
+      {query.isSuccess && !query.hasNextPage && rows.length > JOURNAL_PAGE_SIZE && (
+        <Text size="sm" c="dimmed" ta="center">
+          {T.endOfList}
+        </Text>
+      )}
+
+      <Modal opened={photo !== null} onClose={() => setPhoto(null)} title={T.photoTitle} size="lg" centered>
+        {photo?.kind === 'access' && photo.photoUrl && (
+          <Stack gap="xs">
+            <Image src={photo.photoUrl} alt={T.photoTitle} radius="sm" mah="70vh" fit="contain" />
+            <Text size="sm" c="dimmed">
+              {formatDateTime(photo.occurredAt)} · {photo.deviceName}
+              {photo.personaName ? ` · ${photo.personaName}` : ''}
+            </Text>
+          </Stack>
+        )}
+      </Modal>
     </Stack>
   );
 }
 
-function JournalRow({ entry }: { entry: JournalEntry }) {
+/**
+ * `memo`: новое событие перерисовывает ленту, а не каждую из сотен строк —
+ * `entry` из кэша запроса не меняет ссылку, `links` и `onPhoto` стабильны.
+ */
+const JournalRow = memo(function JournalRow({
+  entry,
+  fresh,
+  links,
+  onPhoto,
+}: {
+  entry: JournalEntry;
+  /** Пришла живой лентой — подсветка один раз при появлении. */
+  fresh: boolean;
+  links: JournalLinks;
+  onPhoto: (entry: JournalEntry) => void;
+}) {
   return (
-    <Table.Tr>
-      <Table.Td>{formatDateTime(entry.occurredAt)}</Table.Td>
+    <Table.Tr className={fresh ? 'rx-row-fresh' : undefined}>
       <Table.Td>
-        <Badge variant="light">{entry.title}</Badge>
+        <TimeCell entry={entry} />
       </Table.Td>
-      <Table.Td>{entry.actorLoginSnapshot ?? entry.actorNameSnapshot ?? UI_MESSAGES.journal.systemActor}</Table.Td>
       <Table.Td>
-        <PersonaCell entry={entry} />
+        <EventCell entry={entry} />
       </Table.Td>
-      <Table.Td>{entry.summary}</Table.Td>
+      <Table.Td>
+        <PersonaCell entry={entry} link={links.personas} />
+      </Table.Td>
+      <Table.Td>
+        <SourceCell entry={entry} link={links.devices} />
+      </Table.Td>
+      <Table.Td>
+        <PhotoCell entry={entry} onPhoto={onPhoto} />
+      </Table.Td>
     </Table.Tr>
   );
-}
-
-/**
- * Сотрудник события (шаг 70): снапшот имени ссылкой на карточку. Ссылки —
- * только для сотрудников: у остальных сущностей своих страниц нет. Мягко
- * удалённый сотрудник сохраняет personaId, и ссылка ведёт на «не найден
- * или удалён» — это ожидаемо, снапшот при этом остаётся читаемым.
- */
-function PersonaCell({ entry }: { entry: JournalEntry }) {
-  if (entry.personaNameSnapshot === null) return null;
-  if (entry.personaId === null) return entry.personaNameSnapshot;
-
-  const personaId = entry.personaId;
-  return (
-    <Anchor
-      // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
-      renderRoot={(props) => <Link {...props} to="/personas/$personaId" params={{ personaId }} />}
-    >
-      {entry.personaNameSnapshot}
-    </Anchor>
-  );
-}
-
-/** Опции MultiSelect, сгруппированные так же, как каталог типов (EVENT_GROUPS). */
-function groupedTypeOptions(types: readonly EventType[]): { group: string; items: { value: string; label: string }[] }[] {
-  const byGroup = new Map<string, { value: string; label: string }[]>();
-
-  for (const type of types) {
-    const definition = EVENT_CATALOG[type];
-    const groupTitle = EVENT_GROUPS[definition.group];
-    const items = byGroup.get(groupTitle) ?? [];
-    items.push({ value: type, label: definition.title });
-    byGroup.set(groupTitle, items);
-  }
-
-  return [...byGroup.entries()].map(([group, items]) => ({ group, items }));
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('ru-RU');
-}
+});
 
 export const journalRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/journal',
+  validateSearch: (search): JournalSearch => journalSearchSchema.parse(search),
   component: () => (
-    <PermissionGate permission="journal.view">
+    <PermissionGate permission="journal.view" fallback={<NoAccess />}>
       <JournalPage />
     </PermissionGate>
   ),

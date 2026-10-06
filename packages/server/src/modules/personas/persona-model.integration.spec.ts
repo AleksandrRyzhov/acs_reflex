@@ -193,26 +193,30 @@ describe('Persona — правила целостности', () => {
     await prisma.persona.delete({ where: { id: persona.id } });
 
     const survived = await prisma.event.findUniqueOrThrow({
-      where: { id_occurredAt: { id: event.id, occurredAt: event.occurredAt } },
+      where: { occurredAt_id: { occurredAt: event.occurredAt, id: event.id } },
     });
-    expect(survived.personaId).toBeNull();
+    // FK у журнала нет (ADR-0023, п. 6): ссылка остаётся, имя читается снимком.
+    expect(survived.personaId).toBe(persona.id);
     expect(survived.personaNameSnapshot).toBe('Иванов Иван Иванович');
   });
 
-  it('событие не может ссылаться на несуществующего сотрудника', async () => {
-    await expectRejects(async () => {
-      await prisma.event.create({
-        data: {
-          type: 'persona.created',
-          summary: 'Создан сотрудник Пропавший Без Вести',
-          personaId: crypto.randomUUID(),
-          personaNameSnapshot: 'Пропавший Без Вести',
-        },
-      });
+  it('событие ссылается на сотрудника без FK: запись журнала не зависит от наличия строки (ADR-0023, п. 6)', async () => {
+    // Приём событий терминала пишет persona_id найденного по номеру сотрудника
+    // пачкой; проверка ссылки на каждую строку журнала не нужна и стоила бы записи.
+    const personaId = crypto.randomUUID();
+    await prisma.event.create({
+      data: {
+        type: 'persona.created',
+        summary: 'Создан сотрудник Пропавший Без Вести',
+        personaId,
+        personaNameSnapshot: 'Пропавший Без Вести',
+      },
     });
+
+    expect(await prisma.event.count({ where: { personaId } })).toBe(1);
   });
 
-  it('событие с personaId вставляется в партицию следующего месяца — FK работает на всех партициях', async () => {
+  it('событие с personaId вставляется в партицию следующего месяца', async () => {
     const { department, accessGroup } = await createDepartmentAndGroup();
     const persona = await prisma.persona.create({ data: personaData(department, accessGroup) });
 

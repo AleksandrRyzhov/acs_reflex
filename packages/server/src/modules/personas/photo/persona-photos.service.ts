@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   PHOTO_MAX_PIXELS,
@@ -20,6 +20,7 @@ import { PersonasRepository } from '../personas.repository';
 import { probeImage } from './image-probe';
 import { PersonaPhotosRepository } from './persona-photos.repository';
 import { toPersonaPhotoInfo } from './photo-info';
+import { PhotoFiles } from './photo-files';
 import { PhotoStorage } from './photo-storage';
 
 /** Что отдавать на `GET /personas/:id/photo` — заголовки собирает контроллер. */
@@ -41,13 +42,12 @@ export interface PhotoFile {
  */
 @Injectable()
 export class PersonaPhotosService {
-  private readonly logger = new Logger(PersonaPhotosService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly personas: PersonasRepository,
     private readonly photos: PersonaPhotosRepository,
     private readonly storage: PhotoStorage,
+    private readonly files: PhotoFiles,
     private readonly audit: AuditWriter,
     private readonly history: PersonaHistoryWriter,
     private readonly domainEvents: DomainEventsService,
@@ -101,6 +101,8 @@ export class PersonaPhotosService {
         { sha256, mimeType: image.mime, sizeBytes: bytes.length, width: image.width, height: image.height, hasPreview },
         previous?.sha256 !== sha256,
       );
+      // Новое фото — прежний отказ терминала, после которого фото удалили, больше не в силе.
+      await this.photos.deleteDiscard(tx, personaId);
 
       // Смена одного hasPreview — не смена фото: ни события, ни истории.
       if (previous?.sha256 !== sha256) {
@@ -118,7 +120,7 @@ export class PersonaPhotosService {
       return { result: { previous, saved } };
     });
 
-    if (previous && previous.sha256 !== sha256) await this.releaseFile(previous.sha256);
+    if (previous && previous.sha256 !== sha256) await this.files.release(previous.sha256);
     return toPersonaPhotoInfo(personaId, saved)!;
   }
 
@@ -146,7 +148,7 @@ export class PersonaPhotosService {
       return { result: photo };
     });
 
-    if (removed) await this.releaseFile(removed.sha256);
+    if (removed) await this.files.release(removed.sha256);
   }
 
   /** Файл для отдачи. Сотрудник удалён или фото нет — 404; превью нет — оригинал. */
@@ -174,29 +176,5 @@ export class PersonaPhotosService {
       relativePath: this.storage.relativePath(photo.sha256, variant),
       absolutePath: this.storage.absolutePath(photo.sha256, variant),
     };
-  }
-
-  /**
-   * После коммита: удалить файлы, если на sha больше не ссылается ни одна
-   * строка (включая фото мягко удалённых сотрудников). Под той же блокировкой
-   * по sha, что и загрузка: иначе параллельная загрузка того же файла другому
-   * сотруднику получила бы строку на удалённый файл.
-   *
-   * Отдельная транзакция без аудита — поэтому `$transaction`, а не
-   * withDomainEvents. Ошибка удаления — в лог, не в ответ: фото уже сохранено,
-   * лишний файл на диске — не поломка.
-   */
-  private async releaseFile(sha256: string): Promise<void> {
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await takeAdvisoryLockFor(tx, ADVISORY_LOCKS.photoFile, sha256);
-        if ((await this.photos.countBySha(tx, sha256)) > 0) return;
-        await this.storage.remove(sha256);
-      });
-    } catch (error) {
-      this.logger.error(
-        `Не удалось удалить файл фото ${sha256}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
   }
 }

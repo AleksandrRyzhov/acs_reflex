@@ -283,6 +283,16 @@ export class DevicesRepository {
     return items.map((item) => item.accessGroup);
   }
 
+  /**
+   * Убирает устройство из всех групп доступа (удаление устройства с
+   * подтверждением). Возвращает затронутые группы — для записей журнала.
+   */
+  async detachFromAccessGroups(db: PrismaLike, deviceId: string): Promise<Array<{ id: string; name: string }>> {
+    const accessGroups = await this.findAccessGroupsUsing(db, deviceId);
+    if (accessGroups.length > 0) await db.accessGroupItem.deleteMany({ where: { deviceId } });
+    return accessGroups;
+  }
+
   /** Загрузка ОС, в которую оператор подтвердил время сервера (шаг 97); `null` — не подтверждал. */
   async findClockConfirmationBootId(db: PrismaLike): Promise<string | null> {
     const row = await db.serverClockConfirmation.findUnique({ where: { id: 1 } });

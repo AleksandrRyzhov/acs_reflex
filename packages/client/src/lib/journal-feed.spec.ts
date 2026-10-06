@@ -1,27 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import type { AccessEventEntry } from '@reflex/shared';
-import { accessEventCursor, accessEventKey, compareAccessEvents, mergeNewestFirst, newestOf } from './access-events-feed';
+import type { JournalEntry } from '@reflex/shared';
+import { compareJournalEntries, journalEntryCursor, journalEntryKey, mergeNewestFirst, newestOf } from './journal-feed';
 
-const DEVICE_A = '0b1f6f2e-0000-4000-8000-00000000000a';
-const DEVICE_B = '0b1f6f2e-0000-4000-8000-00000000000b';
-
-function entry(second: number, deviceId = DEVICE_A, serialNo = second): AccessEventEntry {
+function entry(second: number, id = second): JournalEntry {
   return {
-    deviceId,
-    serialNo: String(serialNo),
+    id: String(id),
     occurredAt: new Date(Date.UTC(2026, 9, 1, 4, 0, second)).toISOString(),
-  } as AccessEventEntry;
+  } as JournalEntry;
 }
 
-const keys = (rows: AccessEventEntry[]) => rows.map(accessEventKey);
+const keys = (rows: JournalEntry[]) => rows.map(journalEntryKey);
 
-describe('живая лента проходов', () => {
-  test('порядок — первичный ключ по убыванию: время, затем устройство, затем номер числом', () => {
-    expect(compareAccessEvents(entry(2), entry(1))).toBeLessThan(0);
-    expect(compareAccessEvents(entry(1, DEVICE_B), entry(1, DEVICE_A))).toBeLessThan(0);
+describe('живая лента журнала', () => {
+  test('порядок — первичный ключ по убыванию: время, затем номер строки числом', () => {
+    expect(compareJournalEntries(entry(2), entry(1))).toBeLessThan(0);
+    expect(compareJournalEntries(entry(1, 8), entry(1, 7))).toBeLessThan(0);
     // 10 > 9 числом, хотя строкой '10' < '9'.
-    expect(compareAccessEvents(entry(1, DEVICE_A, 10), entry(1, DEVICE_A, 9))).toBeLessThan(0);
-    expect(compareAccessEvents(entry(1), entry(1))).toBe(0);
+    expect(compareJournalEntries(entry(1, 10), entry(1, 9))).toBeLessThan(0);
+    expect(compareJournalEntries(entry(1, 9), entry(1, 10))).toBeGreaterThan(0);
+    expect(compareJournalEntries(entry(1), entry(1))).toBe(0);
   });
 
   test('хвост над списком — склейка', () => {
@@ -36,9 +33,9 @@ describe('живая лента проходов', () => {
     expect(keys(mergeNewestFirst(tail, list))).toEqual(keys(list));
   });
 
-  test('строки одной секунды разных устройств не теряются и не дублируются', () => {
-    const tail = [entry(1, DEVICE_B, 7)];
-    const list = [entry(1, DEVICE_B, 7), entry(1, DEVICE_A, 8), entry(0)];
+  test('строки одной секунды не теряются и не дублируются', () => {
+    const tail = [entry(1, 107)];
+    const list = [entry(1, 107), entry(1, 98), entry(0)];
     expect(keys(mergeNewestFirst(tail, list))).toEqual(keys(list));
   });
 
@@ -55,7 +52,7 @@ describe('живая лента проходов', () => {
   });
 
   test('курсор строки — формат query сервера', () => {
-    const row = entry(1, DEVICE_B, 42);
-    expect(accessEventCursor(row)).toBe(`${row.occurredAt}|${DEVICE_B}|42`);
+    const row = entry(1, 42);
+    expect(journalEntryCursor(row)).toBe(`${row.occurredAt}|42`);
   });
 });

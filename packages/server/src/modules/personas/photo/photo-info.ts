@@ -1,12 +1,15 @@
 import {
+  FACE_DISCARD_REASONS,
   FACE_REJECT_REASONS,
+  type FaceDiscardReason,
   type FaceRejectReason,
   type PersonaPhotoInfo,
+  type PhotoDiscardInfo,
   type PhotoTerminalCheck,
   type PhotoTerminalVerdict,
 } from '@reflex/shared';
 import type { PersonaPhoto } from '../../../../generated/prisma/client';
-import type { PersonaPhotoSummary } from '../personas.repository';
+import type { PersonaPhotoDiscardSummary, PersonaPhotoSummary } from '../personas.repository';
 
 /**
  * URL фото с `?v=<sha256>`: новое фото — новый URL, поэтому ответ можно
@@ -53,9 +56,34 @@ export function toRejectReason(value: string | null): FaceRejectReason {
   return (FACE_REJECT_REASONS as readonly string[]).includes(value ?? '') ? (value as FaceRejectReason) : 'other';
 }
 
-/** Приговор для строки списка: `null` — фото нет. */
-export function photoVerdict(photo: Pick<PersonaPhoto, 'terminalVerdict'> | null): PhotoTerminalVerdict | null {
-  return photo ? (photo.terminalVerdict as PhotoTerminalVerdict) : null;
+/**
+ * Приговор для строки списка: `null` — фото нет; `rejected` без фото — его
+ * удалили после отказа терминала (оператору надо загрузить другое).
+ */
+export function photoVerdict(
+  photo: Pick<PersonaPhoto, 'terminalVerdict'> | null,
+  discard: PersonaPhotoDiscardSummary | null,
+): PhotoTerminalVerdict | null {
+  if (photo) return photo.terminalVerdict as PhotoTerminalVerdict;
+  return discard ? 'rejected' : null;
+}
+
+/**
+ * Строка БД → почему фото удалено. Причину держит CHECK
+ * `persona_photo_discards_reason`; незнакомая (CHECK расширили, а этот код —
+ * нет) — как «нет лица»: совет оператору тот же — загрузить другой портрет.
+ */
+export function toPhotoDiscardInfo(discard: PersonaPhotoDiscardSummary | null): PhotoDiscardInfo | null {
+  if (!discard) return null;
+  return {
+    discardedAt: discard.discardedAt.toISOString(),
+    reason: (FACE_DISCARD_REASONS as readonly string[]).includes(discard.reason)
+      ? (discard.reason as FaceDiscardReason)
+      : 'noFace',
+    code: discard.code,
+    deviceId: discard.deviceId,
+    deviceName: discard.deviceName,
+  };
 }
 
 export function photoThumbUrl(personaId: string, photo: Pick<PersonaPhoto, 'sha256'> | null): string | null {
