@@ -234,6 +234,61 @@ table.rx-table-oneline td {
   text-overflow: ellipsis;
 }
 
+/*
+ * Колонка по ширине содержимого (журнал): время и кадр не забирают лишнего,
+ * свободное место делят остальные колонки. Значение без переноса — `nowrap`;
+ * текстовая колонка переносится, но не уже `min-width`, иначе сжалась бы до слова.
+ */
+table.rx-table .rx-col-fit {
+  width: 1%;
+  white-space: nowrap;
+}
+
+table.rx-table .rx-col-nowrap {
+  white-space: nowrap;
+}
+
+table.rx-table .rx-col-text {
+  white-space: normal;
+  min-width: 260px;
+}
+
+/*
+ * Миниатюра кадра прохода (кадр терминала широкий — и плашка): не выше двух
+ * строк текста, чтобы строка журнала не становилась выше. Пока кадр грузится — пустая плашка, затем плавное
+ * появление; `data-empty` — кадра уже нет (срок хранения истёк).
+ */
+.rx-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-sm);
+  border: 1px solid var(--rx-border);
+  background: var(--rx-surface-muted);
+  color: var(--rx-text-subtle);
+
+  & img {
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+  }
+
+  & img[data-loaded] {
+    opacity: 1;
+  }
+
+  &:where(button):hover {
+    border-color: var(--mantine-color-brand-filled);
+  }
+
+  &:where([data-empty]) {
+    border-style: dashed;
+    opacity: 0.6;
+  }
+}
+
 /* Выбор поля поиска справа в строке поиска — отделён чертой от текста. */
 .rx-search-field {
   border-left: 1px solid var(--rx-border);

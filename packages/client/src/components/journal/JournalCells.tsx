@@ -1,8 +1,10 @@
-import { Anchor, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Box, Group, Image, Stack, Text, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES, type EventSeverity, type JournalEntry } from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
+import { useNearViewport, usePageVisible } from '../../hooks/useNearViewport';
 import { formatDateTime } from '../../lib/format';
-import { IconAlertTriangle, IconFaceId, IconUser } from '../icons';
+import { IconAlertTriangle, IconCamera, IconFaceId, IconUser } from '../icons';
 
 const T = UI_MESSAGES.journal;
 
@@ -190,24 +192,43 @@ export function SourceCell({ entry, link }: { entry: JournalEntry; link: boolean
 }
 
 /**
- * Кадр открывается по кнопке, а не миниатюрой в строке: полсотни кадров по
- * ~30 КБ на каждую страницу — лишняя нагрузка на Pi ради картинок, которые
- * обычно не смотрят.
+ * Миниатюра кадра прохода; щелчок открывает кадр целиком. Картинка в DOM
+ * только пока строка рядом с экраном и вкладка открыта: строки далеко за
+ * экраном (лента — сотни строк) не держат в памяти раскодированные кадры, а
+ * уход со страницы или из вкладки снимает недогруженные запросы. Возврат к
+ * строке — из кэша браузера: адрес кадра неизменен (`immutable`).
  */
 export function PhotoCell({ entry, onPhoto }: { entry: JournalEntry; onPhoto: (entry: JournalEntry) => void }) {
+  const [ref, near] = useNearViewport<HTMLButtonElement>();
+  const pageVisible = usePageVisible();
+  const [loaded, setLoaded] = useState(false);
+
   if (entry.kind !== 'access') return null;
   if (entry.photoUrl) {
+    // Загруженный кадр не снимается из-за свёрнутой вкладки: он уже в памяти.
+    const mounted = near && (pageVisible || loaded);
     return (
-      <Button variant="subtle" size="compact-sm" onClick={() => onPhoto(entry)}>
-        {T.showPhoto}
-      </Button>
+      <UnstyledButton ref={ref} className="rx-thumb" onClick={() => onPhoto(entry)} aria-label={T.photoTitle} title={T.photoTitle}>
+        {mounted && (
+          <Image
+            src={entry.photoUrl}
+            alt=""
+            w="100%"
+            h="100%"
+            fit="cover"
+            decoding="async"
+            data-loaded={loaded || undefined}
+            onLoad={() => setLoaded(true)}
+          />
+        )}
+      </UnstyledButton>
     );
   }
   if (entry.photoExpired) {
     return (
-      <Text size="xs" c="dimmed">
-        {T.photoExpired}
-      </Text>
+      <Box className="rx-thumb" data-empty title={T.photoExpired} aria-label={T.photoExpired}>
+        <IconCamera size={16} />
+      </Box>
     );
   }
   return null;

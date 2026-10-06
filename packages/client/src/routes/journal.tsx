@@ -99,15 +99,16 @@ function JournalPage() {
       )}
 
       {rows.length > 0 && (
-        <Table.ScrollContainer minWidth={920} type="native">
+        <Table.ScrollContainer minWidth={760} type="native">
+          {/* Время и кадр — по содержимому; остальное делят доли: колонки расходятся по ширине равномерно, а не прижимаются влево. */}
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th w={170}>{T.columnTime}</Table.Th>
-                <Table.Th>{T.columnEvent}</Table.Th>
-                <Table.Th>{T.columnPersona}</Table.Th>
+                <Table.Th className="rx-col-fit">{T.columnTime}</Table.Th>
+                <Table.Th className="rx-col-fit">{T.columnPhoto}</Table.Th>
+                <Table.Th w="30%">{T.columnEvent}</Table.Th>
+                <Table.Th w="30%">{T.columnPersona}</Table.Th>
                 <Table.Th>{T.columnSource}</Table.Th>
-                <Table.Th w={120}>{T.columnPhoto}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -204,20 +205,20 @@ const JournalRow = memo(function JournalRow({
 }) {
   return (
     <Table.Tr className={fresh ? 'rx-row-fresh' : undefined}>
-      <Table.Td>
+      <Table.Td className="rx-col-fit">
         <TimeCell entry={entry} />
       </Table.Td>
-      <Table.Td>
+      <Table.Td className="rx-col-fit" py={0}>
+        <PhotoCell entry={entry} onPhoto={onPhoto} />
+      </Table.Td>
+      <Table.Td className="rx-col-text">
         <EventCell entry={entry} />
       </Table.Td>
-      <Table.Td>
+      <Table.Td className="rx-col-nowrap">
         <PersonaCell entry={entry} link={links.personas} />
       </Table.Td>
-      <Table.Td>
+      <Table.Td className="rx-col-nowrap">
         <SourceCell entry={entry} link={links.devices} />
-      </Table.Td>
-      <Table.Td>
-        <PhotoCell entry={entry} onPhoto={onPhoto} />
       </Table.Td>
     </Table.Tr>
   );
