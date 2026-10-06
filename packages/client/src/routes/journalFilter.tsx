@@ -11,7 +11,6 @@ import {
   ActorFilter,
   DepartmentFilter,
   DeviceFilter,
-  DirectionFilter,
   PeriodFilter,
   PersonaFilter,
   SearchFilter,
@@ -69,10 +68,7 @@ function JournalFilterPage() {
             </Section>
 
             <Section icon={<IconDoor size={16} />} title={T.sectionWhere}>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                <DeviceFilter value={draft.device} onChange={(device) => change({ device })} />
-                <DirectionFilter value={draft.dir} onChange={(dir) => change({ dir })} />
-              </SimpleGrid>
+              <DeviceFilter value={draft.device} onChange={(device) => change({ device })} />
             </Section>
 
             <Section icon={<IconHistory size={16} />} title={T.sectionWhat}>

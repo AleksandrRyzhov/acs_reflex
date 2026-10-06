@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useActivationStatus } from '../../hooks/useActivationStatus';
 import { queryKeys } from '../query-keys';
 import { notify } from '../notify';
-import { invalidationKeysFor, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
+import { invalidationKeysFor, invalidationNeedsData, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
 
 /** Состояние соединения потока, видимое индикатору в шапке. */
 export type SseStatus = 'connecting' | 'open' | 'reconnecting';
@@ -138,9 +138,11 @@ export function SseProvider({ children }: { children: ReactNode }) {
       for (const type of ALL_EVENT_TYPES) {
         if (type === 'sse.resyncRequired' || type === 'sse.heartbeat') continue;
 
-        source.addEventListener(type, () => {
+        const needsData = invalidationNeedsData(type);
+        source.addEventListener(type, (event) => {
           markAlive();
-          for (const queryKey of invalidationKeysFor(type)) {
+          const data = needsData ? parseFrameData((event as MessageEvent<string>).data) : null;
+          for (const queryKey of invalidationKeysFor(type, data)) {
             void queryClient.invalidateQueries({ queryKey });
           }
         });
@@ -164,4 +166,14 @@ export function SseProvider({ children }: { children: ReactNode }) {
   }, [shouldConnect, queryClient]);
 
   return <SseStatusContext.Provider value={status}>{children}</SseStatusContext.Provider>;
+}
+
+/** Данные кадра — объект JSON; испорченный кадр — как кадр без данных (перечитать всё). */
+function parseFrameData(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }

@@ -68,6 +68,13 @@ export const IconFaceId = createIcon(
   </>,
 );
 
+export const IconDeviceTablet = createIcon(
+  <>
+    <path d="M5 4a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1v-16z" />
+    <path d="M11 17a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </>,
+);
+
 export const IconBriefcase = createIcon(
   <>
     <path d="M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" />
@@ -404,5 +411,93 @@ export const IconExternalLink = createIcon(
     <path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6" />
     <path d="M11 13l9 -9" />
     <path d="M15 4h5v5" />
+  </>,
+);
+
+export const IconX = createIcon(
+  <>
+    <path d="M18 6l-12 12" />
+    <path d="M6 6l12 12" />
+  </>,
+);
+
+/** Развернуть окно на всю сетку. */
+export const IconArrowsDiagonal = createIcon(
+  <>
+    <path d="M16 4l4 0l0 4" />
+    <path d="M14 10l6 -6" />
+    <path d="M8 20l-4 0l0 -4" />
+    <path d="M4 20l6 -6" />
+  </>,
+);
+
+/** Вернуть окно в сетку. */
+export const IconArrowsDiagonalMinimize = createIcon(
+  <>
+    <path d="M6 10h4v-4" />
+    <path d="M4 4l6 6" />
+    <path d="M18 14h-4v4" />
+    <path d="M14 14l6 6" />
+  </>,
+);
+
+/** Полноэкранный режим. */
+export const IconMaximize = createIcon(
+  <>
+    <path d="M4 8v-2a2 2 0 0 1 2 -2h2" />
+    <path d="M4 16v2a2 2 0 0 0 2 2h2" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+    <path d="M16 20h2a2 2 0 0 0 2 -2v-2" />
+  </>,
+);
+
+export const IconMinimize = createIcon(
+  <>
+    <path d="M15 19v-2a2 2 0 0 1 2 -2h2" />
+    <path d="M15 5v2a2 2 0 0 0 2 2h2" />
+    <path d="M5 15h2a2 2 0 0 1 2 2v2" />
+    <path d="M5 9h2a2 2 0 0 0 2 -2v-2" />
+  </>,
+);
+
+/** Кадра нет. */
+export const IconPhotoOff = createIcon(
+  <>
+    <path d="M15 8h.01" />
+    <path d="M7 3h11a3 3 0 0 1 3 3v11m-.856 3.099a2.991 2.991 0 0 1 -2.144 .901h-12a3 3 0 0 1 -3 -3v-12c0 -.845 .349 -1.608 .91 -2.153" />
+    <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+    <path d="M16.33 12.338c.574 -.054 1.155 .166 1.67 .662l3 3" />
+    <path d="M3 3l18 18" />
+  </>,
+);
+
+/** Пульт: корпус, большая кнопка и ряд малых. */
+export const IconRemote = createIcon(
+  <>
+    <path d="M7 5a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2z" />
+    <path d="M10 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+    <path d="M10 14h.01" />
+    <path d="M14 14h.01" />
+    <path d="M10 17h.01" />
+    <path d="M14 17h.01" />
+  </>,
+);
+
+/** Сеть: прибор на линии (подключение устройства). */
+export const IconNetwork = createIcon(
+  <>
+    <path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1z" />
+    <path d="M12 12v4" />
+    <path d="M5 20h14" />
+    <path d="M12 16v4" />
+    <path d="M7 8h.01" />
+    <path d="M10 8h.01" />
+  </>,
+);
+
+export const IconSettings = createIcon(
+  <>
+    <path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z" />
+    <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
   </>,
 );

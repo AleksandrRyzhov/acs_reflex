@@ -45,7 +45,6 @@ describe('Проверка связи по HTTPS и закрепление се�
       scheme: 'https',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: null,
       ...overrides,
     };
   }

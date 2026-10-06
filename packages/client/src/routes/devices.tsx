@@ -1,19 +1,17 @@
 import { Alert, Anchor, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute } from '@tanstack/react-router';
+import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { devicesApi } from '../api/devices';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
-import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
+import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
 import { DeviceForm } from '../components/devices/DeviceForm';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { formatAddress } from '../components/devices/format-address';
-import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
-import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
 import { isConfirmableError, useConfirmation } from '../lib/confirmable';
 import { formatDateTime } from '../lib/format';
@@ -25,11 +23,12 @@ import { rootRoute } from './root';
 
 /**
  * Список устройств. Начинался как справочник (шаг 45); с этапа 2 здесь
- * подключение, проверка связи (шаг 92) и живой статус (шаг 96), поэтому
- * эталон экрана справочника — должности (_PATTERNS.md).
+ * подключение (шаг 92) и живой статус (шаг 96), поэтому эталон экрана
+ * справочника — должности (_PATTERNS.md). Название и подключение — одна форма.
  */
 function DevicesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const devices = useQuery({
     queryKey: queryKeys.devices.all,
@@ -44,21 +43,8 @@ function DevicesPage() {
     select: (items) => new Map(items.map((status) => [status.deviceId, status])),
   });
 
-  const [editing, setEditing] = useState<DeviceItem | 'new' | null>(null);
+  const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<DeviceItem | null>(null);
-  const [connecting, setConnecting] = useState<DeviceItem | null>(null);
-  const [probing, setProbing] = useState<DeviceItem | null>(null);
-  const probe = useDeviceProbe();
-
-  // Проверка запускается действием оператора (кнопкой или сохранением
-  // подключения), а не эффектом при открытии окна: каждая попытка с неверным
-  // паролем приближает блокировку адреса сервера на терминале.
-  const startProbe = (device: DeviceItem) => {
-    setProbing(device);
-    probe.reset();
-    probe.mutate({ deviceId: device.id });
-  };
-
   // device.notCleared (шаг 116) — сервер отвечает «можно, но уточните»: на
   // терминале остаются записанные системой люди (см. lib/confirmable.ts).
   const notCleared = useConfirmation<RemoveRequest>();
@@ -97,7 +83,7 @@ function DevicesPage() {
       <PageHeader
         title={UI_MESSAGES.devices.title}
         actions={
-          <GatedButton permission="devices.manage" onClick={() => setEditing('new')}>
+          <GatedButton permission="devices.manage" onClick={() => setCreating(true)}>
             {UI_MESSAGES.devices.create}
           </GatedButton>
         }
@@ -122,7 +108,7 @@ function DevicesPage() {
           icon={<IconFaceId size={22} />}
           title={UI_MESSAGES.devices.empty}
           action={
-            <GatedButton permission="devices.manage" onClick={() => setEditing('new')}>
+            <GatedButton permission="devices.manage" onClick={() => setCreating(true)}>
               {UI_MESSAGES.devices.create}
             </GatedButton>
           }
@@ -167,31 +153,18 @@ function DevicesPage() {
                   <Table.Td>{formatDateTime(device.updatedAt)}</Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
+                      {/* Изменение — на странице устройства: там все его настройки одним блоком. */}
                       <GatedButton
                         permission="devices.manage"
                         size="compact-sm"
                         variant="subtle"
-                        onClick={() => setEditing(device)}
+                        onClick={() => void navigate({ to: '/devices/$deviceId', params: { deviceId: device.id } })}
                       >
                         {UI_MESSAGES.common.edit}
                       </GatedButton>
-                      <GatedButton
-                        permission="devices.manage"
-                        size="compact-sm"
-                        variant="subtle"
-                        onClick={() => setConnecting(device)}
-                      >
-                        {UI_MESSAGES.devices.connect}
-                      </GatedButton>
-                      <GatedButton
-                        permission="devices.manage"
-                        size="compact-sm"
-                        variant="subtle"
-                        disabled={!device.configured}
-                        onClick={() => startProbe(device)}
-                      >
-                        {UI_MESSAGES.devices.probe}
-                      </GatedButton>
+                      <DeviceCopyButton source={device} size="compact-sm" variant="subtle">
+                        {UI_MESSAGES.devices.copy}
+                      </DeviceCopyButton>
                       <GatedButton
                         permission="devices.manage"
                         size="compact-sm"
@@ -210,41 +183,16 @@ function DevicesPage() {
         </Table.ScrollContainer>
       )}
 
-      <Modal
-        opened={editing !== null}
-        onClose={() => setEditing(null)}
-        title={editing === 'new' ? UI_MESSAGES.devices.createTitle : UI_MESSAGES.devices.editTitle}
-      >
-        {editing === 'new' && <DeviceForm onSuccess={() => setEditing(null)} />}
-        {editing !== null && editing !== 'new' && (
-          <DeviceForm device={editing} onSuccess={() => setEditing(null)} />
-        )}
-      </Modal>
-
-      <Modal
-        opened={connecting !== null}
-        onClose={() => setConnecting(null)}
-        title={connecting ? UI_MESSAGES.devices.connectionTitle(connecting.name) : ''}
-      >
-        {connecting && (
-          <DeviceConnectionForm
-            device={connecting}
-            onSaved={(saved) => {
-              setConnecting(null);
-              // Сразу проверяем: так новый пароль и адрес проверяются при вводе (ADR-0012).
-              startProbe(saved);
+      <Modal opened={creating} onClose={() => setCreating(false)} title={UI_MESSAGES.devices.createTitle}>
+        {creating && (
+          <DeviceForm
+            onCreated={(created) => {
+              setCreating(false);
+              // Параметры терминала — на странице устройства: там они читаются с него.
+              void navigate({ to: '/devices/$deviceId', params: { deviceId: created.id } });
             }}
           />
         )}
-      </Modal>
-
-      <Modal
-        opened={probing !== null}
-        onClose={() => setProbing(null)}
-        title={probing ? UI_MESSAGES.devices.probeTitle(probing.name) : ''}
-        size="lg"
-      >
-        {probing && <DeviceProbePanel deviceId={probing.id} probe={probe} />}
       </Modal>
 
       <ConfirmModal

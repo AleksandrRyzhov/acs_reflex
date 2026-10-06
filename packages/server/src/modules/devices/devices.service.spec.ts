@@ -5,6 +5,7 @@ import { DomainEventsService } from '../../common/events/domain-events.service';
 import type { OutboxPoker } from '../../common/events/outbox-poker';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { expectAppException } from '../../testing/expect-app-exception';
+import { expectRejects } from '../../testing/expect-rejects';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { PersonasRepository } from '../personas/personas.repository';
@@ -66,7 +67,7 @@ describe('DevicesService', () => {
   });
 
   it('создание записывает устройство, событие device.created и запись в outbox', async () => {
-    const created = await devicesService.create({ name: `Проходная-${Date.now()}` }, actor);
+    const created = await devicesService.create({ name: `Проходная-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
 
     expect(created.name.startsWith('Проходная-')).toBe(true);
     expect(await prisma.device.count()).toBe(1);
@@ -79,12 +80,12 @@ describe('DevicesService', () => {
 
   it('дубль названия отклоняется с device.nameTaken, в fieldErrors.name есть текст', async () => {
     const name = `Дубль-${Date.now()}`;
-    await devicesService.create({ name }, actor);
+    await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
 
-    await expectAppException(devicesService.create({ name }, actor), 'device.nameTaken');
+    await expectAppException(devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor), 'device.nameTaken');
 
     try {
-      await devicesService.create({ name }, actor);
+      await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     } catch (error) {
       const appError = error as { fieldErrors?: Record<string, string> };
       expect(appError.fieldErrors?.name).toBeTruthy();
@@ -92,19 +93,48 @@ describe('DevicesService', () => {
   });
 
   it('переименование записывает device.updated; сохранение без изменений событий не пишет', async () => {
-    const device = await devicesService.create({ name: `Было-${Date.now()}` }, actor);
+    const device = await devicesService.create({ name: `Было-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
 
     const newName = `Стало-${Date.now()}`;
-    await devicesService.update(device.id, { name: newName }, actor);
+    await devicesService.update(device.id, { name: newName, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     expect(await prisma.event.count({ where: { type: 'device.updated' } })).toBe(1);
 
-    await devicesService.update(device.id, { name: newName }, actor);
+    await devicesService.update(device.id, { name: newName, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     expect(await prisma.event.count({ where: { type: 'device.updated' } })).toBe(1);
+  });
+
+  it('фиксация прохода: смена режима — device.settingsChanged; момент включения не сдвигается повторным сохранением', async () => {
+    const name = `Датчик-${Date.now()}`;
+    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const settingsChanged = () => prisma.event.count({ where: { type: 'device.settingsChanged', deviceId: device.id } });
+    const row = () => prisma.device.findUniqueOrThrow({ where: { id: device.id } });
+    expect((await row()).passageConfirmationSince).toBeNull();
+
+    const updated = await devicesService.update(device.id, { name, passageConfirmation: 'doorSensor', passageKind: 'door' }, actor);
+    expect(updated.passageConfirmation).toBe('doorSensor');
+    expect(await settingsChanged()).toBe(1);
+    const since = (await row()).passageConfirmationSince;
+    expect(since).not.toBeNull();
+
+    await devicesService.update(device.id, { name, passageConfirmation: 'doorSensor', passageKind: 'door' }, actor);
+    expect(await settingsChanged()).toBe(1);
+    expect((await row()).passageConfirmationSince).toEqual(since);
+    // Не переименование: устройство не сверяется заново.
+    expect(await prisma.event.count({ where: { type: 'device.updated', deviceId: device.id } })).toBe(0);
+
+    await devicesService.update(device.id, { name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    expect(await row()).toMatchObject({ passageConfirmation: 'presentation', passageConfirmationSince: null });
+  });
+
+  it('фиксация прохода: CHECK не даёт режиму по датчику остаться без момента включения', async () => {
+    const device = await devicesService.create({ name: `Без момента-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    await expectRejects(() => prisma.device.update({ where: { id: device.id }, data: { passageConfirmation: 'doorSensor', passageKind: 'door' } }));
+    await expectRejects(() => prisma.device.update({ where: { id: device.id }, data: { passageConfirmation: 'turnstile' } }));
   });
 
   it('удаление неиспользуемого устройства: строки нет, событие ссылается на него и хранит снапшот имени', async () => {
     const name = `Удаляемое-${Date.now()}`;
-    const device = await devicesService.create({ name }, actor);
+    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
 
     await devicesService.remove(device.id, actor);
 
@@ -116,7 +146,7 @@ describe('DevicesService', () => {
   });
 
   it('устройство из группы доступа удалить нельзя', async () => {
-    const device = await devicesService.create({ name: `В группе-${Date.now()}` }, actor);
+    const device = await devicesService.create({ name: `В группе-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await prisma.accessGroupItem.create({
@@ -129,7 +159,7 @@ describe('DevicesService', () => {
   });
 
   it('устройство из группы доступа удаляется с подтверждением: группа остаётся без него, в журнале — её изменение', async () => {
-    const device = await devicesService.create({ name: `Из группы-${Date.now()}` }, actor);
+    const device = await devicesService.create({ name: `Из группы-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await prisma.accessGroupItem.create({
@@ -147,7 +177,7 @@ describe('DevicesService', () => {
 
   // Шаг 116: удаление устройства ничего не отзывает на терминале.
   async function deviceWithPeopleOnTerminal(applied: number, failedFirstWrite = 0) {
-    const device = await devicesService.create({ name: `С людьми-${Date.now()}` }, actor);
+    const device = await devicesService.create({ name: `С людьми-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     const department = await prisma.department.create({ data: { name: `Цех-${Date.now()}`, parentId: null, depth: 0 } });
     // Группа — без этого устройства: люди остались на терминале после того,
     // как устройство убрали из группы, а сверка их ещё не сняла.

@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import {
   adoptDeviceSchema,
+  copyDeviceSchema,
+  type CopyDeviceDto,
   doorCommandSchema,
   entityIdSchema,
   probeDeviceSchema,
@@ -30,6 +32,7 @@ import {
   type SaveDeviceConnectionDto,
   type SaveDeviceDto,
   type SaveDeviceSettingsDto,
+  type DeviceSettingsReading,
   type DeviceSettingsView,
   type ServerClockStatus,
   type SetDeviceEnabledDto,
@@ -45,6 +48,7 @@ import { RequirePermissions } from '../permissions/require-permissions.decorator
 import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DeviceCaptureService } from './capture/device-capture.service';
 import { DeviceConnectionService } from './connection/device-connection.service';
+import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
@@ -70,6 +74,7 @@ export class DevicesController {
     private readonly network: DeviceNetworkService,
     private readonly diagnosticsService: DeviceDiagnosticsService,
     private readonly capture: DeviceCaptureService,
+    private readonly copier: DeviceCopyService,
   ) {}
 
   @Get()
@@ -186,6 +191,18 @@ export class DevicesController {
     return this.devices.update(id, dto, request.user);
   }
 
+  /** A new device set up like this one: own name, address and password, the rest copied. */
+  @Post(':id/copy')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.manage')
+  copy(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(copyDeviceSchema)) dto: CopyDeviceDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceItem> {
+    return this.copier.copy(id, dto, request.user);
+  }
+
 
   /** Connection parameters (step 92). The password is write-only. */
   @Put(':id/connection')
@@ -244,9 +261,9 @@ export class DevicesController {
   }
 
   /**
-   * Door and terminal parameters (step 121): the chosen values, what the
-   * terminal offers for them (capabilities of its last connect) and how the
-   * last bringing of the terminal went. Nothing is sent to the terminal.
+   * Door and terminal parameters (step 121): what the terminal offers for
+   * them (capabilities of its last connect) and how the last bringing of the
+   * terminal went. Nothing is sent to the terminal.
    */
   @Get(':id/settings')
   @UseGuards(SessionGuard, PermissionsGuard)
@@ -255,7 +272,23 @@ export class DevicesController {
     return this.settings.get(id);
   }
 
-  /** Whole settings, `null` — not managed (step 121). The terminal follows on the next tick. */
+  /**
+   * The parameters as the terminal has them now — the device page shows these.
+   * A POST: it talks to the terminal (as the network's inspect, step 123);
+   * `devices.view`: it only reads, and the page is open to that right.
+   */
+  @Post(':id/settings/read')
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions('devices.view')
+  @HttpCode(HttpStatus.OK)
+  readSettings(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSettingsReading> {
+    return this.settings.read(id);
+  }
+
+  /**
+   * Whole settings, written to the terminal at once and then to the database;
+   * `null` only where the terminal does not have the setting.
+   */
   @Put(':id/settings')
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')

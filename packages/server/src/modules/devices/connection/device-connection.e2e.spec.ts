@@ -39,7 +39,6 @@ describe('Подключение устройства и проверка свя
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
       ...overrides,
     };
   }
@@ -123,7 +122,6 @@ describe('Подключение устройства и проверка свя
       scheme: 'http',
       login: fake.credentials.login,
       hasPassword: true,
-      direction: 'in',
       certificateFingerprint: null,
     });
     // Пароль не уходит наружу ни в каком виде.
@@ -147,19 +145,19 @@ describe('Подключение устройства и проверка свя
 
     const changed = await manager.put<DeviceItem>(
       `/devices/${device.id}/connection`,
-      connection({ password: '', direction: 'out' }),
+      connection({ password: '', login: 'operator' }),
     );
     const repeated = await manager.put<DeviceItem>(
       `/devices/${device.id}/connection`,
-      connection({ password: '', direction: 'out' }),
+      connection({ password: '', login: 'operator' }),
     );
 
     expect(changed.status).toBe(200);
-    expect(changed.body.direction).toBe('out');
+    expect(changed.body.login).toBe('operator');
     expect(repeated.status).toBe(200);
     const after = await e2e.prisma.device.findUniqueOrThrow({ where: { id: device.id } });
     expect(Buffer.from(after.passwordCipher!).equals(Buffer.from(before.passwordCipher!))).toBe(true);
-    // Первое сохранение (connectedDevice) и изменение направления; повтор ничего не записал.
+    // Первое сохранение (connectedDevice) и изменение логина; повтор ничего не записал.
     expect(await events(device.id, 'device.connectionChanged')).toHaveLength(2);
   });
 

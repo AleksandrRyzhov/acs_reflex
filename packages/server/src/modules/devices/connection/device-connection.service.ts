@@ -78,8 +78,7 @@ export class DeviceConnectionService {
       existing.host === dto.host &&
       existing.port === dto.port &&
       existing.scheme === dto.scheme &&
-      existing.login === dto.login &&
-      existing.direction === dto.direction;
+      existing.login === dto.login;
     // Nothing to write — no SD write and no journal entry for a no-op (as in DevicesService.update).
     if (unchanged) return this.devices.get(id);
 
@@ -92,7 +91,6 @@ export class DeviceConnectionService {
         port: dto.port,
         scheme: dto.scheme,
         login: dto.login,
-        direction: dto.direction,
         ...(password && { password }),
         // The pin belongs to the terminal, not to the address: a new IP of the
         // same terminal still matches it, a different terminal does not (the

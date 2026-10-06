@@ -3,9 +3,10 @@ import {
   AppException,
   formatErrorMessage,
   type DeviceAdoptionState,
-  type DeviceDirection,
   type DeviceItem,
   type DeviceScheme,
+  type PassageConfirmationMode,
+  type PassageKind,
   type SaveDeviceDto,
   type SetPassagePhotosDto,
 } from '@reflex/shared';
@@ -45,7 +46,7 @@ export class DevicesService {
   async create(dto: SaveDeviceDto, actor: User): Promise<DeviceItem> {
     const created = await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        const device = await this.repository.create(tx, dto.name);
+        const device = await this.repository.create(tx, dto);
 
         await this.audit.write(tx, {
           type: 'device.created',
@@ -65,7 +66,10 @@ export class DevicesService {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
 
-    if (existing.name === dto.name) {
+    const renamed = existing.name !== dto.name;
+    const modeChanged = existing.passageConfirmation !== dto.passageConfirmation;
+    const kindChanged = existing.passageKind !== dto.passageKind;
+    if (!renamed && !modeChanged && !kindChanged) {
       // Без изменений — без записи в БД и без события: лишняя запись
       // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
       return toDeviceItem(existing);
@@ -73,14 +77,20 @@ export class DevicesService {
 
     await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        const updated = await this.repository.update(tx, id, dto.name);
-
-        await this.audit.write(tx, {
-          type: 'device.updated',
-          actor,
-          target: { device: { id: updated.id, name: updated.name } },
-          params: { name: updated.name },
+        const updated = await this.repository.update(tx, id, {
+          name: dto.name,
+          passageKind: dto.passageKind,
+          // The same mode is not written again: it would move the moment it was switched on.
+          ...(modeChanged && { passageConfirmation: dto.passageConfirmation }),
         });
+        const target = { device: { id: updated.id, name: updated.name } };
+
+        // The name — `device.updated` (it reconciles the device); the passage
+        // confirmation is a server setting that no terminal carries (ADR-0024).
+        if (renamed) await this.audit.write(tx, { type: 'device.updated', actor, target, params: { name: updated.name } });
+        if (modeChanged || kindChanged) {
+          await this.audit.write(tx, { type: 'device.settingsChanged', actor, target, params: { name: updated.name } });
+        }
 
         return { result: updated };
       }),
@@ -234,8 +244,11 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     scheme: device.scheme as DeviceScheme,
     login: device.login,
     hasPassword,
-    direction: device.direction as DeviceDirection | null,
     passagePhotos: device.passagePhotos,
+    // CHECK devices_passage_confirmation keeps the column to the two modes.
+    passageConfirmation: device.passageConfirmation as PassageConfirmationMode,
+    // CHECK devices_passage_kind: door / turnstile.
+    passageKind: device.passageKind as PassageKind,
     enabled: device.enabled,
     // Written only by the runtime and confirmation: new / adopted / replaced.
     adoptionState: device.adoptionState as DeviceAdoptionState,

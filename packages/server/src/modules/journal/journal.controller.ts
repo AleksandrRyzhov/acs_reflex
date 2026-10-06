@@ -5,6 +5,7 @@ import {
   journalPhotoParamsSchema,
   journalQuerySchema,
   type AccessJournalEntry,
+  type PassageOutcomeMark,
   type JournalPage,
   type JournalPhotoParamsDto,
   type JournalQueryDto,
@@ -42,6 +43,14 @@ export class JournalController {
   ): Promise<JournalPage> {
     const effective = await this.permissions.getEffectivePermissions(request.user);
     return this.journal.getPage(query, effective);
+  }
+
+  /** Outcomes of accesses by the door sensor in the last minutes (ADR-0024) — the live feed's marks. */
+  @Get('passage-outcomes')
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions('journal.view')
+  passageOutcomes(): Promise<PassageOutcomeMark[]> {
+    return this.journal.getRecentPassageOutcomes();
   }
 
   /** Door alarms received in the last minutes (step 105) — what the client notifies operators about. */

@@ -54,7 +54,9 @@ const NOTHING: CapabilityResources = {
 
 describe('parseDeviceCapabilities', () => {
   it('строка device_capabilities на ответах живого F-KD-3323PMC', () => {
-    expect(parseDeviceCapabilities('V4.48.40 build 250101', recon())).toEqual({
+    // Recognition — its own test below.
+    const { ranges: _ranges, options, ...row } = parseDeviceCapabilities('V4.48.40 build 250101', recon());
+    expect({ ...row, options: options.filter((option) => !option.setting.includes('.')) }).toEqual({
       firmwareVersion: 'V4.48.40 build 250101',
       maxPersons: 1500,
       maxCards: 3000,
@@ -100,8 +102,9 @@ describe('parseDeviceCapabilities', () => {
 
   it('терминал без ресурсов — NULL, а не выдуманные значения', () => {
     const row = parseDeviceCapabilities('', NOTHING);
-    const { firmwareVersion, supportsSubscribeEvent, options, ...rest } = row;
+    const { firmwareVersion, supportsSubscribeEvent, options, ranges, ...rest } = row;
     expect(firmwareVersion).toBe('');
+    expect(ranges).toEqual([]);
     // No subscribeEventCap answer is itself an answer: the stream falls back to polling.
     expect(supportsSubscribeEvent).toBe(false);
     expect(options).toEqual([]);
@@ -118,6 +121,58 @@ describe('parseDeviceCapabilities', () => {
       { setting: 'doorSensor', value: 'normallyOpen' },
       { setting: 'exitButton', value: 'normallyClosed' },
     ]);
+  });
+
+  it('распознавание, эко-режим, маска на образцах живого F-KD-3323PMC (разведка В19)', () => {
+    const row = parseDeviceCapabilities('', {
+      ...recon(),
+      faceCompare: xml('door/faceCompareCond-capabilities.xml'),
+      identityTerminal: xml('door/identityTerminal-capabilities.xml'),
+      maskDetection: json('door/maskDetection-capabilities.json'),
+    });
+    const flags = ['face.antiSpoofing', 'eco.enabled', 'mask.enabled'] as const;
+    expect(row.options.filter((option) => option.setting.includes('.'))).toEqual([
+      ...flags.flatMap((setting) => [
+        { setting, value: 'true' as const },
+        { setting, value: 'false' as const },
+      ]),
+      { setting: 'face.antiSpoofingLevel', value: 'general' },
+      { setting: 'face.antiSpoofingLevel', value: 'enhancive' },
+      { setting: 'face.antiSpoofingLevel', value: 'professional' },
+      { setting: 'mask.noMaskStrategy', value: 'noTipsAndOpenDoor' },
+      { setting: 'mask.noMaskStrategy', value: 'tipsAndOpenDoor' },
+      { setting: 'mask.noMaskStrategy', value: 'tipsAndNotOpenDoor' },
+    ]);
+    const percent = { minValue: 0, maxValue: 100 };
+    expect(row.ranges).toEqual([
+      { setting: 'face.pitch', minValue: 0, maxValue: 90 },
+      { setting: 'face.yaw', minValue: 0, maxValue: 90 },
+      { setting: 'face.qualityScore', minValue: 0, maxValue: 50 },
+      { setting: 'face.qualityThreshold1', ...percent },
+      { setting: 'face.matchThreshold1', ...percent },
+      { setting: 'face.matchThresholdN', ...percent },
+      { setting: 'face.recognitionTimeout', minValue: 1, maxValue: 20 },
+      { setting: 'eco.changeThreshold', minValue: 0, maxValue: 8 },
+      { setting: 'eco.matchThreshold1', ...percent },
+      { setting: 'eco.matchThresholdN', ...percent },
+      { setting: 'eco.maskMatchThreshold1', ...percent },
+      { setting: 'eco.maskMatchThresholdN', ...percent },
+      { setting: 'mask.matchThreshold1', ...percent },
+      { setting: 'mask.matchThresholdN', ...percent },
+    ]);
+  });
+
+  it('распознавание: чужие варианты отбрасываются, пределы без min/max — нет', () => {
+    const row = parseDeviceCapabilities('', {
+      ...NOTHING,
+      cardReader: { CardReaderCfg: { liveDetLevelSet: { '@opt': 'general,ultra' }, faceMatchThreshold1: { '@max': 100 } } },
+      maskDetection: { MaskDetectionCap: { noMaskStrategy: { '@opt': ['tipsAndNotOpenDoor', 'other'] } } },
+    });
+    expect(row.options).toEqual([
+      { setting: 'face.antiSpoofingLevel', value: 'general' },
+      { setting: 'mask.noMaskStrategy', value: 'tipsAndNotOpenDoor' },
+    ]);
+    expect(row.ranges).toEqual([]);
   });
 
   it('показ ФИО: есть showName в AcsCfg — управляем, нет — нет', () => {

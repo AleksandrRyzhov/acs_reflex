@@ -233,6 +233,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Устройство «{name}» не поддерживает это значение настройки',
   },
+  // Параметр, который терминал поддерживает, оставлен пустым: «как на устройстве» нет,
+  // все параметры задаёт система. Поле — в fieldErrors.
+  'device.settingRequired': {
+    status: ErrorStatus.unprocessable,
+    template: 'Укажите значение',
+  },
   // Шаг 121: число вне пределов, которые терминал объявил в capabilities.
   'device.settingOutOfRange': {
     status: ErrorStatus.unprocessable,
@@ -254,7 +260,7 @@ export const ERROR_CATALOG = {
   // Связь (шаг 94): HTTPS, а отпечаток сертификата оператор ещё не подтвердил — пароль не отправляется.
   'device.certificateNotConfirmed': {
     status: ErrorStatus.conflict,
-    template: 'Сертификат устройства «{name}» не подтверждён: проверьте связь и подтвердите отпечаток',
+    template: 'Сертификат устройства «{name}» не подтверждён — подтвердите отпечаток',
   },
   // Связь (шаг 94): {features} — имена функций ISAPI (UserInfo, AcsEvent…), как их пишет терминал.
   'device.unsupported': {

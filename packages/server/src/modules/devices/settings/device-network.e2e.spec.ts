@@ -83,7 +83,6 @@ describe('Смена IP-адреса (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: null,
     };
     expect((await manager.put(`/devices/${deviceId}/connection`, dto)).status).toBe(200);
     // The probe stores the identity the move is checked against.

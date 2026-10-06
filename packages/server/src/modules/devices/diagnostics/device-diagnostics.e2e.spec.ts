@@ -94,7 +94,6 @@ describe('Health и диагностика устройств (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     const res = await manager.put<DeviceItem>(`/devices/${created.body.id}/connection`, connection);
     expect(res.status).toBe(200);

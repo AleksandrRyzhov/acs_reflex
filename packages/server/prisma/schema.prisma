@@ -270,13 +270,22 @@ model Device {
   model           String?
   firmwareVersion String? @map("firmware_version")
 
-  /// Направление проходов для отчётов: `in` / `out` / NULL — не задано.
-  direction String?
-
   /// Кадры проходов (шаг 102, ADR-0017): true — терминал снимает и присылает кадры,
   /// сервер их хранит; false — выключено на терминале. NULL (по умолчанию) — не
   /// управляем: настройку терминала не трогаем, кадры не храним, пока оператор не выбрал.
   passagePhotos Boolean? @map("passage_photos")
+
+  /// Фиксация прохода (ADR-0024): `presentation` — проход засчитан по
+  /// предъявлению; `doorSensor` — только когда после предъявления датчик двери
+  /// сообщил «дверь открыта», иначе — отказ от прохода. Только сервер:
+  /// терминалу не пишется. CHECK в миграции.
+  passageConfirmation      String    @default("presentation") @map("passage_confirmation")
+  /// Когда включён режим `doorSensor` (задано ровно при нём, CHECK): проходы
+  /// раньше этого не сопоставляются — включение режима не делает историю отказами.
+  passageConfirmationSince DateTime? @map("passage_confirmation_since")
+  /// Тип прохода (ADR-0024): `door` — открытие засчитывается последнему узнанному
+  /// до него, `turnstile` — первому в очереди. CHECK в миграции.
+  passageKind              String    @default("door") @map("passage_kind")
 
   /// Терминал отверг пароль (ADR-0012, «Правила 401»). Хранится в БД, а не в
   /// памяти: перезапуск сервера не должен тратить новую попытку — серия
@@ -379,6 +388,8 @@ model DeviceCapabilities {
 
   /// Варианты перечислимых настроек, объявленные терминалом (шаг 121).
   options DeviceCapabilityOption[]
+  /// Пределы числовых настроек распознавания (разведка В19).
+  ranges  DeviceCapabilityRange[]
 
   @@map("device_capabilities")
 }
@@ -391,12 +402,30 @@ model DeviceCapabilities {
 model DeviceCapabilityOption {
   deviceId     String             @map("device_id") @db.Uuid
   capabilities DeviceCapabilities @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
-  /// `verifyMode` / `language` / `doorSensor` / `exitButton` — CHECK в миграции.
+  /// `verifyMode` / `language` / `faceDistance` / `doorSensor` / `exitButton` / `lock`, варианты
+  /// распознавания (`face.antiSpoofingLevel`, `mask.noMaskStrategy`) и переключатели распознавания
+  /// (`face.antiSpoofing`, `eco.enabled`, `mask.enabled`: `true` / `false` — переключатель у терминала есть) — CHECK в миграции.
   setting      String
   value        String
 
   @@id([deviceId, setting, value])
   @@map("device_capability_options")
+}
+
+/// Пределы числовой настройки распознавания, объявленные терминалом
+/// (`face.pitch` 0…90 и т.п., RECOGNITION_RANGES в shared). Строкой на
+/// настройку, а не колонками min/max на каждую: их 14. Заменяются целиком
+/// вместе со строкой capabilities.
+model DeviceCapabilityRange {
+  deviceId     String             @map("device_id") @db.Uuid
+  capabilities DeviceCapabilities @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+  /// Путь настройки — CHECK в миграции.
+  setting      String
+  minValue     Int                @map("min_value")
+  maxValue     Int                @map("max_value")
+
+  @@id([deviceId, setting])
+  @@map("device_capability_ranges")
 }
 
 /// Параметры терминала (шаг 121, stage2-devices.md, «Настройки»), 1:1.
@@ -413,6 +442,34 @@ model DeviceSettings {
   verifyMode String?  @map("verify_mode")
   /// `System/DeviceLanguage` (DEVICE_LANGUAGES).
   language   String?
+  /// Расстояние распознавания лица, м — `FaceCompareCond.maxDistance` (DEVICE_FACE_DISTANCES).
+  faceDistance String? @map("face_distance")
+
+  /// Распознавание лиц, эко-режим и маска (разведка В19). Числа — в пределах
+  /// терминала (device_capability_ranges), варианты — CHECK по спискам shared.
+  /// `CardReaderCfg/1`: анти-спуфинг, его уровень, пороги, время ожидания.
+  faceAntiSpoofing        Boolean? @map("face_anti_spoofing")
+  faceAntiSpoofingLevel   String?  @map("face_anti_spoofing_level")
+  /// `FaceCompareCond`: углы, качество лица.
+  facePitch               Int?     @map("face_pitch")
+  faceYaw                 Int?     @map("face_yaw")
+  faceQualityScore        Int?     @map("face_quality_score")
+  faceQualityThreshold1   Int?     @map("face_quality_threshold_1")
+  faceMatchThreshold1     Int?     @map("face_match_threshold_1")
+  faceMatchThresholdN     Int?     @map("face_match_threshold_n")
+  faceRecognitionTimeout  Int?     @map("face_recognition_timeout")
+  /// `IdentityTerminal.ecoMode`.
+  ecoEnabled              Boolean? @map("eco_enabled")
+  ecoChangeThreshold      Int?     @map("eco_change_threshold")
+  ecoMatchThreshold1      Int?     @map("eco_match_threshold_1")
+  ecoMatchThresholdN      Int?     @map("eco_match_threshold_n")
+  ecoMaskMatchThreshold1  Int?     @map("eco_mask_match_threshold_1")
+  ecoMaskMatchThresholdN  Int?     @map("eco_mask_match_threshold_n")
+  /// `maskDetection`; пороги лица в маске — `CardReaderCfg/1`.
+  maskEnabled             Boolean? @map("mask_enabled")
+  maskNoMaskStrategy      String?  @map("mask_no_mask_strategy")
+  maskMatchThreshold1     Int?     @map("mask_match_threshold_1")
+  maskMatchThresholdN     Int?     @map("mask_match_threshold_n")
 
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -435,6 +492,8 @@ model DeviceDoorSettings {
   doorSensor   String? @map("door_sensor")
   /// Кнопка выхода (`openButtonType`): `normallyClosed` / `normallyOpen`.
   exitButton   String? @map("exit_button")
+  /// Контакт замка (`Configuration/lockType` `status`): `normallyClosed` / `normallyOpen`.
+  lockContact  String? @map("lock_contact")
 
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1008,10 +1067,6 @@ model Event {
   attendanceStatus String? @map("attendance_status")
   doorNo           Int?    @map("door_no") @db.SmallInt
   readerNo         Int?    @map("reader_no") @db.SmallInt
-  /// Из настройки устройства на момент приёма: 1 — вход, 2 — выход, NULL — не
-  /// задано (CHECK в миграции). Число, а не строка `in`/`out`: строк миллионы.
-  direction        Int?    @db.SmallInt
-
   /// Когда сервер принял событие терминала.
   receivedAt       DateTime? @map("received_at")
   /// Время устройства — только когда оно неправдоподобно и в occurred_at
@@ -1035,6 +1090,35 @@ model Event {
   // (type, occurred_at DESC) WHERE type IS NOT NULL,
   // (actor_user_id, occurred_at DESC) WHERE actor_user_id IS NOT NULL.
   @@map("events")
+}
+
+/// Итог прохода по датчику двери (ADR-0024): подтверждён ли проход открытием
+/// двери. Строка на каждый сопоставленный проход устройства в режиме
+/// `doorSensor`; нет строки — проход по предъявлению или ещё не решён.
+///
+/// Отдельная таблица, а не колонка events: журнал неизменяем (запрет №4),
+/// а итог известен только через несколько секунд после записи прохода.
+/// Так же, как events, — только INSERT и **без FK** (ADR-0023, п. 6): строка
+/// живёт столько же, сколько проход, и переживает удаление устройства.
+model PassageOutcome {
+  /// Проход — ключ его строки в events: (device_id, occurred_at, serial_no).
+  deviceId     String   @map("device_id") @db.Uuid
+  occurredAt   DateTime @map("occurred_at")
+  serialNo     BigInt   @map("serial_no")
+
+  /// `confirmed` — дверь открыта; `abandoned` — отказ от прохода (CHECK в миграции).
+  outcome String
+
+  /// Событие «дверь открыта», подтвердившее проход (задано ровно у `confirmed`,
+  /// CHECK). Одно открытие подтверждает один проход — уникальный индекс.
+  doorOccurredAt DateTime? @map("door_occurred_at")
+  doorSerialNo   BigInt?   @map("door_serial_no")
+
+  decidedAt DateTime @default(now()) @map("decided_at")
+
+  @@id([occurredAt, deviceId, serialNo])
+  @@unique([deviceId, doorOccurredAt, doorSerialNo])
+  @@map("passage_outcomes")
 }
 
 /// Очередь доставки событий в SSE (шаг 38–39).

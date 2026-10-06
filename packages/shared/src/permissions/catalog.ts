@@ -22,6 +22,7 @@ export const PERMISSION_GROUPS = {
   devices: 'Устройства',
   users: 'Пользователи системы',
   journal: 'Журнал событий',
+  photoControl: 'Фотоконтроль',
 } as const;
 
 export type PermissionGroup = keyof typeof PERMISSION_GROUPS;
@@ -102,6 +103,13 @@ export const PERMISSION_CATALOG = {
   // (ADR-0023, п. 8). Записи аудита дополнительно видны по праву своего типа
   // (requiredPermission в каталоге событий): попытки входа — только с users.view.
   'journal.view': { group: 'journal', title: 'Просмотр журнала событий' },
+
+  // --- Фотоконтроль ---
+  // Отдельно от journal.view: охраннику на посту нужны живые кадры проходов
+  // своих дверей, а не весь журнал с действиями операторов. Фото сотрудников
+  // из базы на этом экране видны без personas.view — сверка лица с фото и
+  // есть назначение экрана.
+  'photoControl.view': { group: 'photoControl', title: 'Просмотр фотоконтроля' },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSION_CATALOG;

@@ -20,7 +20,14 @@ import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
-import type { DeviceLanguage, DeviceVerifyMode, DoorContactType } from '../schemas/device-settings';
+import type {
+  DeviceAntiSpoofingLevel,
+  DeviceFaceDistance,
+  DeviceLanguage,
+  DeviceNoMaskStrategy,
+  DeviceVerifyMode,
+  DoorContactType,
+} from '../schemas/device-settings';
 
 /** Что сделано с дверью — для журнала (шаг 120, событие device.doorControlled). */
 const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
@@ -291,10 +298,6 @@ export const UI_MESSAGES = {
     filterActors: 'Операторы',
     filterActorsHint: 'Пользователи системы, совершившие действие',
     filterAny: 'Все',
-    filterDirection: 'Направление',
-    directionAll: 'Все',
-    directionIn: 'Вход',
-    directionOut: 'Выход',
 
     /** Важность — не только цветом (DESIGN.md, «Тексты и доступность»). */
     severityWarning: 'Внимание',
@@ -316,6 +319,12 @@ export const UI_MESSAGES = {
      * удалён», а «срок истёк».
      */
     photoExpired: 'Срок хранения истёк',
+    /**
+     * Итог доступа по датчику двери (ADR-0024): строка терминала — «доступ
+     * разрешён», прошёл ли человек на самом деле — отметкой рядом.
+     */
+    passageConfirmed: 'Прошёл — дверь открыли',
+    passageAbandoned: 'Не прошёл — дверь не открыли',
 
     /** Блок последних событий в карточках сотрудника и устройства (шаг 105, ADR-0023). */
     recentPersonaTitle: 'События сотрудника',
@@ -330,6 +339,55 @@ export const UI_MESSAGES = {
     openDevice: 'Открыть устройство',
   },
 
+  /** Фотоконтроль: живые кадры проходов, окно на устройство. */
+  photoControl: {
+    title: 'Фотоконтроль',
+    description: 'Кадры проходов в реальном времени — сверка лица с фото в базе',
+    devicesButton: (shown: number) => (shown > 0 ? `Устройства · ${shown}` : 'Устройства'),
+    devicesTitle: 'Окна устройств',
+    showAll: 'Все',
+    hideAll: 'Ни одного',
+    dbPhotos: 'Фото из базы',
+    dbPhotosHint: 'Рядом с кадром — фото сотрудника для сверки лица',
+    windowSettings: 'Настройки окна',
+    arrange: 'Разложить по сетке',
+    arrangeHint: 'Вернуть все окна в ровную сетку по размеру экрана',
+    holdLabel: 'Сколько показывать проход',
+    holdHint: 'Потом окно возвращается в ожидание',
+    holdOption: (seconds: number) => `${seconds} с`,
+    fullscreen: 'На весь экран',
+    exitFullscreen: 'Выйти из полноэкранного режима',
+    noDevices: 'Устройств пока нет',
+    noDevicesHint: 'Добавьте терминал в разделе «Устройства», и его проходы появятся здесь',
+    noWindows: 'Окна не выбраны',
+    noWindowsHint: 'Выберите устройства, проходы которых нужно видеть',
+    chooseDevices: 'Выбрать устройства',
+    devicesLoadError: 'Не удалось загрузить список устройств',
+
+    // Окно устройства.
+    move: 'Тяните за заголовок, чтобы переместить окно; с клавиатуры — стрелки, Shift + ←/→ — ширина',
+    resize: 'Изменить размер окна',
+    maximize: 'Развернуть окно',
+    restore: 'Вернуть окно на место',
+    close: 'Скрыть окно',
+    frame: 'Кадр',
+    dbPhoto: 'В базе',
+    granted: 'Доступ разрешён',
+    denied: 'Отказ',
+    noFrame: 'Кадра нет',
+    /** Почему у прохода нет кадра — когда это известно по настройке устройства. */
+    noFrameOff: 'Кадры на устройстве выключены',
+    noFrameUnmanaged: 'Кадры на устройстве не настроены',
+    noDbPhoto: 'Нет фото в базе',
+    unknownPerson: 'Нет в системе',
+    personaDeleted: 'удалён',
+    employeeNo: (employeeNo: string) => `№ ${employeeNo} на терминале`,
+    card: (cardNo: string) => `Карта ${cardNo}`,
+    waiting: 'Ожидание прохода',
+    lastPassage: (time: string) => `Последний проход: ${time}`,
+    loadError: 'Не удалось загрузить проходы',
+  },
+
   /** Меню разделов (шаг 45) — заголовки групп и подписи пунктов. */
   nav: {
     directories: 'Справочники',
@@ -340,6 +398,8 @@ export const UI_MESSAGES = {
     schedules: 'Расписания',
     accessGroups: 'Группы доступа',
     journal: 'Журнал',
+    photoControl: 'Фотоконтроль',
+    remote: 'Виртуальный пульт',
     users: 'Пользователи',
     personas: 'Сотрудники',
   },
@@ -366,32 +426,36 @@ export const UI_MESSAGES = {
     inUseQuestion: 'Убрать устройство из этих групп и удалить?',
     deleteFromAccessGroups: 'Убрать из групп и удалить',
 
-    // Подключение и проверка связи (шаг 92).
+    // Копия устройства: второй терминал, настроенный как первый.
+    copy: 'Копировать',
+    copyDevice: 'Копировать устройство',
+    copyTitle: (name: string) => `Копия устройства «${name}»`,
+    copyIntro:
+      'Новое устройство получит настройки образца: фиксацию и тип прохода, кадры проходов, параметры двери и терминала. На терминал они и сотрудники попадут после того, как вы примете его на странице устройства.',
+    copyPasswordHint: (name: string) => `Оставьте пустым — будет тот же пароль, что у «${name}»`,
+    copyAccessGroups: (count: number) => `Добавить в те же группы доступа с теми же расписаниями (${count})`,
+    copied: 'Копия устройства создана',
+
+    // Подключение и проверка связи (шаг 92): проверка — сразу после сохранения формы.
     columnConnection: 'Подключение',
-    connect: 'Подключение',
-    connectionTitle: (name: string) => `Подключение: ${name}`,
     host: 'IP-адрес',
     hostPlaceholder: '192.168.1.64',
-    port: 'Порт',
-    portPlaceholder: 'По умолчанию',
-    scheme: 'Протокол',
-    schemeHttps: 'HTTPS',
-    schemeHttp: 'HTTP',
-    schemeHttpHint: 'Пароль, пин-коды и фото пойдут по сети открыто — только для изолированной сети терминалов',
+    hostByTerminalHint: 'Адрес меняется на самом терминале — кнопкой «Сменить IP-адрес».',
+    hostManualHint: 'Адрес, по которому система подключается к терминалу. Если терминал сменил его сам — укажите новый.',
+    httpTitle: 'Подключено по HTTP',
+    schemeHttpHint: 'Пароль, пин-коды и фото идут по сети открыто. Переведите устройство на HTTPS — после сохранения подтвердите сертификат терминала.',
+    switchToHttps: 'Перейти на HTTPS',
     login: 'Логин',
     password: 'Пароль',
-    passwordKeepPlaceholder: 'Задан — не менять',
-    direction: 'Направление',
-    directionNone: 'Не задано',
-    directionIn: 'Вход',
-    directionOut: 'Выход',
-    connectionSaved: 'Параметры подключения сохранены',
-    probe: 'Проверить связь',
-    probeTitle: (name: string) => `Проверка связи: ${name}`,
+    changePassword: 'Сменить пароль',
+    passwordAccepted: 'Пароль задан, терминал его принимает.',
+    keepPassword: 'Не менять пароль',
+    passwordRefusedHint: 'Терминал не принимает сохранённый пароль — введите верный.',
     probeRunning: 'Связываемся с устройством…',
     probeConnected: 'Связь есть',
     probeRetry: 'Проверить ещё раз',
     certificateTitle: 'Подтвердите сертификат терминала',
+    confirmCertificate: 'Подтвердить сертификат',
     certificateNew:
       'Терминал отвечает по HTTPS с сертификатом, который система ещё не видела. Пароль ему пока не отправлялся. Подтвердите, если это ваш терминал: сертификат будет закреплён, и подмена терминала станет заметна.',
     certificateChanged:
@@ -562,7 +626,10 @@ export const UI_MESSAGES = {
     syncPersonaDeleted: (fio: string) => `${fio} (удалён)`,
 
     // Блок «Управление» на странице устройства (шаг 120): дверь и перезагрузка.
-    controlTitle: 'Управление',
+    // «Виртуальный пульт»: двери и перезагрузка всех терминалов на одном экране.
+    remoteDescription: 'Двери и перезагрузка терминалов. Команда уходит на терминал сразу.',
+    remoteEmpty: 'Нет включённых устройств',
+    remoteOpenDevice: 'Открыть устройство',
     doorCommands: {
       open: 'Открыть дверь',
       holdOpen: 'Держать открытой',
@@ -597,23 +664,38 @@ export const UI_MESSAGES = {
     confirmRebootMessage: (name: string) =>
       `Терминал устройства «${name}» перезагрузится и какое-то время не будет на связи. Если он не вернётся за 3 минуты, в журнал запишется потеря связи.`,
 
-    // Блок «Параметры» на странице устройства (шаг 122): дверь, терминал, кадры проходов, направление.
-    settingsTitle: 'Параметры',
-    settingsEdit: 'Изменить',
-    settingsFormTitle: (name: string) => `Параметры устройства «${name}»`,
+    // Блок «Настройки» на странице устройства: подключение, дверь, терминал, кадры проходов, направление.
+    // Параметры терминала показываются прочитанными с него; «как на устройстве» нет.
+    settingsTitle: 'Настройки',
+    settingsReading: 'Читаем настройки с терминала…',
+    settingsMainSection: 'Основное',
+    // Фиксация прохода (ADR-0024) — настройка сервера, сохраняется и без связи с терминалом.
+    passageConfirmation: 'Фиксация прохода',
+    passageConfirmationValues: { presentation: 'По предъявлению', doorSensor: 'По датчику двери' },
+    passageConfirmationHints: {
+      presentation:
+        'Проход засчитывается сразу, как терминал узнал лицо, карту или пин-код. Просто, но если человек передумал и не вошёл, система всё равно считает, что он прошёл.',
+      doorSensor:
+        'Предъявление только разрешает проход. Засчитывается он, когда за время открытия замка датчик сообщил «дверь открыта». Не открыли — «не прошёл». Точнее для учёта времени и «кто внутри».',
+    },
+    passageConfirmationSensorWarning:
+      'Нужен подключённый датчик двери. Без него каждый доступ на этом устройстве станет «не прошёл».',
+    // Тип прохода (ADR-0024) — важен только при фиксации по датчику.
+    passageKind: 'Тип прохода',
+    passageKindValues: { door: 'Дверь', turnstile: 'Турникет' },
+    passageKindHints: {
+      door: 'Если до открытия двери узнаны двое, проход засчитывается последнему: первый мог приложить карту и передумать.',
+      turnstile:
+        'Если до поворота узнаны двое, проход засчитывается первому: у турникета проходят по очереди, в том порядке, в каком подошли.',
+    },
+    unsavedChanges: 'Есть несохранённые изменения',
+    noChanges: 'Изменений нет',
+    settingsOffline: 'Параметры терминала читаются с него самого — они появятся, когда устройство будет на связи.',
+    backToSettings: 'Вернуться к настройкам',
     settingsDoorSection: 'Дверь',
     settingsTerminalSection: 'Терминал',
-    settingsSystemSection: 'Журнал проходов',
-    settingsManagedHint:
-      'Включённый переключатель — значение задаёт система и возвращает его, если на терминале его изменят. Выключенный — система значение не трогает: остаётся то, что настроено на самом терминале.',
-    settingsManage: 'Задавать из системы',
-    settingsAsOnDevice: 'как на устройстве',
-    settingsNeverConnected:
-      'Устройство ещё не подключалось: что умеет терминал, неизвестно. Параметры можно будет задать после первого подключения.',
     settingsNotSupported: 'Терминал не поддерживает',
-    settingsNoLongerSupported: 'Терминал больше не предлагает это значение — выберите другое или выключите',
     settingsChooseValue: 'Выберите значение',
-    settingsEnterValue: 'Укажите значение',
     settingsRange: (min: number, max: number) => `От ${min} до ${max} с`,
     settingsSeconds: (value: number) => `${value} с`,
     settingsSecondsSuffix: ' с',
@@ -621,6 +703,10 @@ export const UI_MESSAGES = {
     settingsAlarmTimeout: 'Тревога «дверь не закрыта» через',
     settingsDoorSensor: 'Датчик двери',
     settingsExitButton: 'Кнопка выхода',
+    settingsLock: 'Контакт замка',
+    settingsFaceDistance: 'Расстояние распознавания',
+    settingsFaceDistanceHint: 'Дальше этого лицо не распознаётся: меньше — меньше случайных срабатываний от проходящих мимо.',
+    faceDistances: { auto: 'Авто', '0.5': '0,5 м', '1': '1 м', '1.5': '1,5 м' } satisfies Record<DeviceFaceDistance, string>,
     settingsVerifyMode: 'Режим идентификации',
     settingsLanguage: 'Язык терминала',
     settingsShowName: 'ФИО на экране при проходе',
@@ -628,8 +714,6 @@ export const UI_MESSAGES = {
     settingsPassagePhotos: 'Кадры проходов',
     settingsPassagePhotosHint: 'Кадр камеры в момент прохода — в журнале проходов. Хранятся на диске сервера ограниченный срок.',
     settingsPassagePhotosValues: { on: 'Снимать', off: 'Не снимать' },
-    settingsDirectionHint: 'Как отмечать проходы через это устройство в журнале. Терминалу не передаётся.',
-    settingsDirectionNeedsConnection: 'Задаётся после настройки подключения',
     contactTypes: {
       normallyClosed: 'Нормально замкнутый (НЗ)',
       normallyOpen: 'Нормально разомкнутый (НО)',
@@ -653,11 +737,48 @@ export const UI_MESSAGES = {
       Kazak: 'Казахский',
       Uzbek: 'Узбекский',
     } satisfies Record<DeviceLanguage, string>,
-    settingsTerminalStatus: 'На терминале',
-    settingsCheckedAt: 'Проверено',
-    settingsWrittenAt: 'Записано',
-    settingsNotAdopted: 'Терминал приводится к этим параметрам после принятия устройства.',
-    settingsSaved: 'Параметры сохранены: терминал получит их, как только будет на связи',
+    settingsNotAdopted: 'Терминал ещё не принят: параметры показаны как есть, менять их можно после принятия устройства.',
+
+    // Распознавание лиц, эко-режим и маска (разведка В19). Переключатели видны сразу,
+    // числа — под «Дополнительно»: неверный порог ломает узнавание.
+    settingsRecognitionSection: 'Распознавание лиц',
+    settingsSwitchValues: { on: 'Включено', off: 'Выключено' },
+    settingsAntiSpoofing: 'Защита от подделки лица',
+    settingsAntiSpoofingHint: 'Терминал проверяет, что перед ним живой человек, а не фото или экран телефона.',
+    settingsAntiSpoofingLevel: 'Уровень защиты от подделки',
+    antiSpoofingLevels: {
+      general: 'Общий',
+      enhancive: 'Расширенный',
+      professional: 'Профессиональный',
+    } satisfies Record<DeviceAntiSpoofingLevel, string>,
+    settingsMask: 'Обнаружение маски',
+    settingsNoMaskStrategy: 'Человек без маски',
+    noMaskStrategies: {
+      noTipsAndOpenDoor: 'Пускать',
+      tipsAndOpenDoor: 'Пускать с напоминанием',
+      tipsAndNotOpenDoor: 'Не пускать',
+    } satisfies Record<DeviceNoMaskStrategy, string>,
+    settingsEco: 'Эко-режим',
+    settingsEcoHint: 'В темноте терминал узнаёт лица инфракрасной камерой — со своими порогами соответствия.',
+    settingsAdvanced: 'Дополнительно: пороги и углы',
+    settingsAdvancedWarning:
+      'Меняйте, только если понимаете последствия: слишком высокий порог — терминал перестаёт узнавать своих, слишком низкий — начинает пускать похожих.',
+    settingsAdvancedFace: 'Лицо',
+    settingsAdvancedEco: 'Эко-режим',
+    settingsAdvancedMask: 'Лицо в маске',
+    settingsPitch: 'Угол наклона головы',
+    settingsYaw: 'Угол поворота головы',
+    settingsQualityScore: 'Качество лица для распознавания',
+    settingsQualityThreshold1: 'Качество лица для сверки 1:1',
+    settingsMatchThreshold1: 'Порог соответствия 1:1',
+    settingsMatchThresholdN: 'Порог соответствия 1:N',
+    settingsMatchHint: '1:1 — сверка с одним сотрудником (например, после карты), 1:N — поиск среди всех лиц терминала.',
+    settingsRecognitionTimeout: 'Время ожидания распознавания',
+    settingsEcoChangeThreshold: 'Порог включения эко-режима',
+    settingsMaskMatchThreshold1: 'Порог для лица в маске 1:1',
+    settingsMaskMatchThresholdN: 'Порог для лица в маске 1:N',
+    settingsRangeOf: (min: number, max: number) => `От ${min} до ${max}`,
+    settingsDegreesSuffix: '°',
 
     // Смена IP-адреса терминала (шаг 123).
     networkChange: 'Сменить IP-адрес',

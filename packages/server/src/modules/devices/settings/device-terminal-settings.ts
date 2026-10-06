@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
 import {
   formatErrorMessage,
+  type DeviceSettingsReading,
+  type DeviceFaceDistance,
   type DeviceLanguage,
   type DeviceSettingsTerminalStatus,
   type DeviceVerifyMode,
@@ -13,15 +15,24 @@ import { addressOf, DeviceClients } from '../connection/device-clients';
 import { EXPECTED_DOWNTIME_MS } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
-import type { SupervisedDevice } from '../devices.repository';
+import type { RuntimeDevice, SupervisedDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { DeviceLanes } from '../runtime/device-lanes';
+import { recognitionOfRow, SETTINGS_DOOR_NO } from './device-settings.repository';
+import { readRecognition } from './recognition-settings';
 import {
   planJsonResource,
   planXmlResource,
+  readAcsCfg,
+  readCardReader,
+  readDoorParam,
+  readFaceCompare,
+  readLanguage,
+  readLockType,
   settingsResources,
+  SETTINGS_PATHS,
   type SettingsResource,
   type WantedTerminalSettings,
 } from './terminal-settings';
@@ -61,13 +72,16 @@ export function wantedSettingsOf(device: SupervisedDevice): WantedTerminalSettin
     showName: device.settings?.showName ?? null,
     verifyMode: (device.settings?.verifyMode ?? null) as DeviceVerifyMode | null,
     language: (device.settings?.language ?? null) as DeviceLanguage | null,
+    faceDistance: (device.settings?.faceDistance ?? null) as DeviceFaceDistance | null,
     doors: device.doorSettings.map((door) => ({
       doorNo: door.doorNo,
       openDuration: door.openDuration,
       alarmTimeout: door.alarmTimeout,
       doorSensor: door.doorSensor as DoorContactType | null,
       exitButton: door.exitButton as DoorContactType | null,
+      lock: door.lockContact as DoorContactType | null,
     })),
+    recognition: recognitionOfRow(device.settings),
   };
 }
 
@@ -141,6 +155,72 @@ export class DeviceTerminalSettings {
           ? null
           : { code: entry.error.code, message: formatErrorMessage(entry.error.code, entry.error.params) },
     };
+  }
+
+  /**
+   * The settings as the terminal has them now — the device page shows these,
+   * not the database. One lane task, eight GETs. An object the terminal
+   * refuses with a status (no such resource on this firmware) reads as
+   * `null` fields; anything else — the line, the password — fails the read.
+   * Throws IsapiError: the caller maps it for the operator.
+   */
+  async read(device: RuntimeDevice): Promise<DeviceSettingsReading['values']> {
+    const client = this.clients.clientOf(device);
+    return this.lanes.laneOf(device.id).run('settings', async ({ signal }) => {
+      const get = async <T>(path: string, parse: (response: Awaited<ReturnType<IsapiClient['request']>>) => T): Promise<T | null> => {
+        try {
+          return parse(await client.request({ method: 'GET', path, signal }));
+        } catch (error) {
+          if (error instanceof IsapiError && error.kind === 'status') return null;
+          throw error;
+        }
+      };
+      const acsBody = await get(SETTINGS_PATHS.acsCfg, (response) => response.json());
+      const cardReaderBody = await get(SETTINGS_PATHS.cardReader, (response) => response.json());
+      const door = await get(SETTINGS_PATHS.door(SETTINGS_DOOR_NO), (response) => readDoorParam(response.xml()));
+      const language = await get(SETTINGS_PATHS.language, (response) => readLanguage(response.xml()));
+      const lock = await get(SETTINGS_PATHS.lockType(SETTINGS_DOOR_NO), (response) => readLockType(response.json()));
+      const faceCompare = await get(SETTINGS_PATHS.faceCompare, (response) => response.xml());
+      const identityTerminal = await get(SETTINGS_PATHS.identityTerminal, (response) => response.xml());
+      const maskDetection = await get(SETTINGS_PATHS.maskDetection, (response) => response.json());
+      const acs = readAcsCfg(acsBody);
+      return {
+        showName: acs.showName,
+        verifyMode: readCardReader(cardReaderBody),
+        language,
+        faceDistance: faceCompare === null ? null : readFaceCompare(faceCompare),
+        ...readRecognition({ cardReader: cardReaderBody, acsCfg: acsBody, maskDetection, faceCompare, identityTerminal }),
+        door: { ...(door ?? { openDuration: null, alarmTimeout: null, doorSensor: null, exitButton: null }), lock },
+        passagePhotos: acs.passagePhotos,
+      };
+    });
+  }
+
+  /**
+   * The operator's save, now: each resource read, compared and written whole
+   * if it differs — as the hourly check does. Returns the fields the terminal
+   * did not have (the rest of their objects is still written). Throws
+   * IsapiError: the caller maps it for the operator.
+   */
+  async apply(device: RuntimeDevice, resources: readonly SettingsResource[]): Promise<{ unsupported: string[] }> {
+    const client = this.clients.clientOf(device);
+    const lane = this.lanes.laneOf(device.id);
+    const entry = this.entryOf(device.id);
+    const unsupported: string[] = [];
+    for (const resource of resources) {
+      const outcome = await lane.run('settings', ({ signal }) => this.bringResource(client, resource, signal));
+      unsupported.push(...outcome.unsupported);
+      if (!outcome.wrote) continue;
+      entry.writtenAt = Date.now();
+      this.logger.log(`Device ${device.id}: ${pathOf(resource)} written by the operator (${Object.keys(resource.fields).join(', ')})`);
+      if (outcome.rebootRequired) this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
+    }
+    entry.checkedAt = Date.now();
+    if (unsupported.length === 0) {
+      entry.error = null;
+      entry.failing = false;
+    }
+    return { unsupported };
   }
 
   /** Terminal settings in flight (tests). */
@@ -237,8 +317,8 @@ export class DeviceTerminalSettings {
     const current = await client.request({ method: 'GET', path: resource.path, signal });
     const plan =
       resource.format === 'json'
-        ? planJsonResource(current.json(), resource.root, resource.fields)
-        : planXmlResource(current.xml(), resource.fields);
+        ? planJsonResource(current.json(), resource.root, resource.fields, resource.optionalFields)
+        : planXmlResource(current.xml(), resource.fields, resource.optionalFields);
     if (plan.update === null) return { wrote: false, rebootRequired: false, unsupported: plan.unsupported };
     const written = await client.request({
       method: 'PUT',

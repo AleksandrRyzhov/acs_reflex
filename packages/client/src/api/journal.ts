@@ -1,10 +1,10 @@
 import type {
   AccessJournalEntry,
-  DeviceDirection,
   EventSeverity,
   JournalPage,
   JournalSource,
   JournalType,
+  PassageOutcomeMark,
 } from '@reflex/shared';
 import { api } from './client';
 
@@ -19,7 +19,6 @@ export interface JournalListParams {
   devices?: string[];
   departments?: string[];
   actors?: string[];
-  direction?: DeviceDirection;
   search?: string;
   cursor?: string;
   /** Только строки новее этого ключа — хвост живой ленты. */
@@ -41,12 +40,13 @@ export const journalApi = {
         devices: list(params.devices),
         departments: list(params.departments),
         actors: list(params.actors),
-        direction: params.direction,
         search: params.search,
         cursor: params.cursor,
         after: params.after,
       },
     }),
+  // Итоги доступа по датчику двери за последние минуты (ADR-0024).
+  passageOutcomes: () => api.get<PassageOutcomeMark[]>('/events/passage-outcomes'),
   // Свежие тревоги двери для нотификации (шаг 105).
   doorAlarms: () => api.get<AccessJournalEntry[]>('/events/door-alarms'),
 };

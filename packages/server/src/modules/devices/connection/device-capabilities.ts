@@ -8,8 +8,10 @@
  * needs the value decides whether to be careful or to refuse.
  */
 import {
+  DEVICE_FACE_DISTANCES,
   DEVICE_LANGUAGES,
   DEVICE_VERIFY_MODES,
+  type DeviceFaceDistance,
   type DeviceLanguage,
   type DeviceRecordCounts,
   type DeviceVerifyMode,
@@ -18,25 +20,30 @@ import {
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import type { XmlElement } from '../isapi/xml';
+import { doorContactFromIsapi } from '../settings/door-contacts';
+import {
+  recognitionCapabilities,
+  type RecognitionCapabilityOption,
+  type RecognitionCapabilityRange,
+} from '../settings/recognition-settings';
 
 /**
  * Version of what `readDeviceCapabilities` reads. A stored row of a lower
  * version is read again on connect though the firmware is the same: step 121
- * added the settings' options (version 1), rows before it have 0.
+ * added the settings' options (version 1), rows before it have 0; the lock
+ * contact and the face distance came with version 2, `auto` distance — 3 (ADR-0024),
+ * face recognition, eco mode and mask — 4 (recon В19).
  */
-export const CAPABILITIES_READ_VERSION = 1;
+export const CAPABILITIES_READ_VERSION = 4;
 
 /** A value of an enumerated setting the terminal offers — a row of `device_capability_options`. */
 export type CapabilityOption =
   | { setting: 'verifyMode'; value: DeviceVerifyMode }
   | { setting: 'language'; value: DeviceLanguage }
-  | { setting: 'doorSensor' | 'exitButton'; value: DoorContactType };
+  | { setting: 'faceDistance'; value: DeviceFaceDistance }
+  | { setting: 'doorSensor' | 'exitButton' | 'lock'; value: DoorContactType }
+  | RecognitionCapabilityOption;
 
-/** `Door/param` contact types → ours (`alwaysClose` — normally closed, NC). */
-export const DOOR_CONTACT_FROM_ISAPI: Readonly<Record<string, DoorContactType>> = {
-  alwaysClose: 'normallyClosed',
-  alwaysOpen: 'normallyOpen',
-};
 
 /** Columns of `device_capabilities` besides the key and `read_at`. */
 export type DeviceCapabilitiesRow = {
@@ -70,6 +77,8 @@ export type DeviceCapabilitiesRow = {
   supportsShowName: boolean | null;
   /** `device_capability_options` — stored with the row, replaced with it. */
   options: CapabilityOption[];
+  /** `device_capability_ranges` — the recognition numbers' bounds, stored and replaced the same way. */
+  ranges: RecognitionCapabilityRange[];
 };
 
 /** The answers the row is built from; `null` — the terminal does not have the resource. */
@@ -104,6 +113,14 @@ export type CapabilityResources = {
   cardReader: unknown;
   /** `/ISAPI/System/DeviceLanguage/capabilities` (XML). */
   language: XmlElement | null;
+  /** `/ISAPI/AccessControl/Configuration/lockType/capabilities` (JSON) — контакт замка. */
+  lockType?: unknown;
+  /** `/ISAPI/AccessControl/FaceCompareCond/capabilities` (XML) — расстояние распознавания. */
+  faceCompare?: XmlElement | null;
+  /** `/ISAPI/AccessControl/IdentityTerminal/capabilities` (XML) — эко-режим. */
+  identityTerminal?: XmlElement | null;
+  /** `/ISAPI/AccessControl/maskDetection/capabilities` (JSON) — маска. */
+  maskDetection?: unknown;
 };
 
 /**
@@ -139,6 +156,13 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
   const timeModes = optionList(sources.time?.child('timeMode')?.attribute('opt'));
   const openDuration = xmlRange(sources.door?.child('openDuration'));
   const alarmTimeout = xmlRange(sources.door?.child('magneticAlarmTimeout'));
+  const recognition = recognitionCapabilities({
+    cardReader: sources.cardReader,
+    acsCfg: sources.acsCfg,
+    maskDetection: sources.maskDetection ?? null,
+    faceCompare: sources.faceCompare ?? null,
+    identityTerminal: sources.identityTerminal ?? null,
+  });
 
   return {
     firmwareVersion,
@@ -177,7 +201,8 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     doorAlarmTimeoutMin: alarmTimeout.min,
     doorAlarmTimeoutMax: alarmTimeout.max,
     supportsShowName: sources.acsCfg === null ? null : at(sources.acsCfg, 'AcsCfg', 'showName') !== undefined,
-    options: settingOptions(sources),
+    options: [...settingOptions(sources), ...recognition.options],
+    ranges: recognition.ranges,
   };
 }
 
@@ -200,9 +225,16 @@ function settingOptions(sources: CapabilityResources): CapabilityOption[] {
     ['exitButton', 'openButtonType'],
   ] as const) {
     const values = optionList(sources.door?.child(field)?.attribute('opt')) ?? [];
-    const ours = new Set(values.flatMap((value) => DOOR_CONTACT_FROM_ISAPI[value] ?? []));
+    const ours = new Set(values.flatMap((value) => doorContactFromIsapi(value) ?? []));
     for (const value of ours) options.push({ setting, value });
   }
+
+  // Ours of the terminal's `auto,0.5,1,1.5,2`.
+  const distances = optionList(sources.faceCompare?.child('maxDistance')?.attribute('opt')) ?? [];
+  for (const distance of DEVICE_FACE_DISTANCES) if (distances.includes(distance)) options.push({ setting: 'faceDistance', value: distance });
+
+  const locks = new Set(jsonOptions(at(sources.lockType, 'LockTypeCap', 'status')).flatMap((value) => doorContactFromIsapi(value) ?? []));
+  for (const value of locks) options.push({ setting: 'lock', value });
   return options;
 }
 
@@ -318,7 +350,7 @@ function getter(client: IsapiClient, signal: AbortSignal | undefined): Get {
 }
 
 /**
- * Fifteen GETs, one at a time, as one lane task. `?format=json` on the JSON
+ * Nineteen GETs, one at a time, as one lane task. `?format=json` on the JSON
  * resources always (ADR-0011, п. 2).
  */
 export async function readDeviceCapabilities(
@@ -345,6 +377,10 @@ export async function readDeviceCapabilities(
   const acsCfg = await json('/ISAPI/AccessControl/AcsCfg/capabilities?format=json');
   const cardReader = await json('/ISAPI/AccessControl/CardReaderCfg/capabilities?format=json');
   const language = await xml('/ISAPI/System/DeviceLanguage/capabilities');
+  const lockType = await json('/ISAPI/AccessControl/Configuration/lockType/capabilities?format=json');
+  const faceCompare = await xml('/ISAPI/AccessControl/FaceCompareCond/capabilities');
+  const identityTerminal = await xml('/ISAPI/AccessControl/IdentityTerminal/capabilities');
+  const maskDetection = await json('/ISAPI/AccessControl/maskDetection/capabilities?format=json');
 
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
@@ -362,6 +398,10 @@ export async function readDeviceCapabilities(
     acsCfg,
     cardReader,
     language,
+    lockType,
+    faceCompare,
+    identityTerminal,
+    maskDetection,
   });
 }
 

@@ -190,6 +190,16 @@ export class PersonasRepository {
     return db.persona.findFirst({ where: { id, deletedAt: null }, select: { photo: true } });
   }
 
+  /** sha фото не удалённых сотрудников — для ссылок с `?v=` (фотоконтроль); у кого фото нет, в карте нет. */
+  async findActivePhotoShasByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.personaPhoto.findMany({
+      where: { personaId: { in: [...new Set(ids)] }, persona: { deletedAt: null } },
+      select: { personaId: true, sha256: true },
+    });
+    return new Map(rows.map((row) => [row.personaId, row.sha256]));
+  }
+
   /**
    * Есть ли строка сотрудника — в том числе мягко удалённого. Намеренное
    * исключение из фильтра deletedAt (названо в имени метода): историю

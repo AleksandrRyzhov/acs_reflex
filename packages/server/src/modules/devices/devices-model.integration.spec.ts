@@ -78,11 +78,6 @@ describe('Устройство: подключение и секреты — п�
     await expectRejects(() => prisma.device.create({ data: { name: 'Проходная', adoptionState: 'quarantine' } }));
   });
 
-  it('направление — только in, out или не задано', async () => {
-    await expectRejects(() => prisma.device.create({ data: { name: 'Проходная', direction: 'both' } }));
-    await prisma.device.create({ data: { name: 'Вход', direction: 'in' } });
-  });
-
   it('кадры проходов по умолчанию не заданы (не управляем)', async () => {
     const device = await prisma.device.create({ data: { name: 'Кадры' } });
     expect(device.passagePhotos).toBeNull();

@@ -45,7 +45,6 @@ describe('Связь с устройством: просроченный nonce (
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: null,
     });
 
     for (let i = 0; i < 2; i++) {

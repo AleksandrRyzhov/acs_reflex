@@ -9,6 +9,7 @@ import { startFakeIsapiDevice, type FakeAcsEventInput, type FakeIsapiDevice } fr
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import { DEFAULT_DEVICE_EVENT_STREAM_SETTINGS, DEVICE_EVENT_STREAM_SETTINGS, DeviceEventStreams } from './device-event-streams';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from './device-events';
@@ -126,7 +127,6 @@ describe('Кадры проходов (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     const res = await manager.put<DeviceItem>(`/devices/${created.body.id}/connection`, connection);
     expect(res.status).toBe(200);
@@ -165,12 +165,13 @@ describe('Кадры проходов (e2e)', () => {
   }
 
   describe('выгрузка кадров на терминале', () => {
-    it('оператор не выбирал (по умолчанию) — настройку терминала сервер не читает и не пишет', async () => {
+    it('оператор не выбирал (по умолчанию) — выгрузку кадров сервер не трогает', async () => {
       const item = await device();
       expect(item.passagePhotos).toBeNull();
       await tick();
 
-      expect(acsCfgReads()).toHaveLength(0);
+      // AcsCfg читает приведение параметров (постоянная проверка дублей лиц, ADR-0022), но не пишет:
+      // на терминале она уже включена, а кадры оператор не выбирал.
       expect(acsCfgWrites()).toHaveLength(0);
       expect(fake.acsConfig.uploadVerificationPic).toBe(false);
     });
@@ -266,6 +267,26 @@ describe('Кадры проходов (e2e)', () => {
         await until(async () => (await storage().find(passagePhotoKeyOfRow(row))) !== null);
         const file = await storage().find(passagePhotoKeyOfRow(row));
         expect(new Uint8Array(await Bun.file(file!).arrayBuffer())).toEqual(picture);
+      }
+    });
+
+    it('сохранён кадр — сигнал фотоконтроля photoControl.passage с устройством', async () => {
+      const publisher = e2e.get(TransientEventsPublisher);
+      const sent: string[] = [];
+      const original = publisher.publish.bind(publisher);
+      publisher.publish = (signal) => {
+        if (signal.type === 'photoControl.passage') sent.push(signal.deviceId);
+        original(signal);
+      };
+      try {
+        const item = await device({ photos: true });
+        fake.addEvents({ ...FACE_PASS, picture: jpeg(3) });
+        const [passed] = await rowsWithPhotos(item.id, 1);
+        await until(async () => (await storage().find(passagePhotoKeyOfRow(passed!.row))) !== null);
+        // Строка и кадр приходят порознь — сигнал от каждого (троттлинг схлопывает их в SSE).
+        await until(async () => sent.filter((id) => id === item.id).length >= 2);
+      } finally {
+        publisher.publish = original;
       }
     });
 

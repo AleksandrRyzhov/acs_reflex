@@ -79,7 +79,6 @@ describe('Связь с устройством (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
       ...overrides,
     };
   }

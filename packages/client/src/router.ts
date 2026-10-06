@@ -13,7 +13,9 @@ import { personaNewRoute, personaRoute } from './routes/persona';
 import { personasRoute } from './routes/personas';
 import { personasBulkRoute } from './routes/personasBulk';
 import { personasDeletedRoute } from './routes/personasDeleted';
+import { photoControlRoute } from './routes/photo-control';
 import { positionsRoute } from './routes/positions';
+import { remoteRoute } from './routes/remote';
 import { rootRoute } from './routes/root';
 import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
 import { schedulesRoute } from './routes/schedules';
@@ -36,6 +38,8 @@ const routeTree = rootRoute.addChildren([
   journalRoute,
   journalFilterRoute,
   accessEventsRoute,
+  photoControlRoute,
+  remoteRoute,
   devicesRoute,
   deviceRoute,
   positionsRoute,

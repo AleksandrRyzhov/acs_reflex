@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IdentityTerminal version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<camera opt="C270,DS-2CS5432B-S"/>
+<faceAlgorithm opt="DeepLearn"/>
+<saveCertifiedImage opt="enable,disable"/>
+<readInfoOfCard opt="serialNo,file"/>
+<workMode opt="accessControlMode"/>
+<ecoMode>
+<eco opt="enable,disable"/>
+<faceMatchThreshold1 min="0" max="100">0</faceMatchThreshold1>
+<faceMatchThresholdN min="0" max="100">0</faceMatchThresholdN>
+<changeThreshold min="0" max="8">0</changeThreshold>
+<maskFaceMatchThresholdN min="0" max="100">0</maskFaceMatchThresholdN>
+<maskFaceMatchThreshold1 min="0" max="100">0</maskFaceMatchThreshold1>
+</ecoMode>
+<enableScreenOff opt="true,false">true</enableScreenOff>
+<screenOffTimeout min="20" max="1800">20</screenOffTimeout>
+<showMode opt="normal,concise,intercom"/>
+<popUpPreviewWindow opt="true,false">true</popUpPreviewWindow>
+<previewShowTime min="1" max="99">5</previewShowTime>
+<standbyTimeout min="5" max="30">30</standbyTimeout>
+</IdentityTerminal>

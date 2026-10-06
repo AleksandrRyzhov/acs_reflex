@@ -12,13 +12,20 @@ import { SseHub } from './sse.hub';
 export type TransientSignal =
   /** Один ключ на все устройства: проходов много, экрану хватает «есть новое». */
   | { readonly type: 'journal.appended' }
+  /** Решён проход по датчику двери (ADR-0024): итог у уже показанной строки. Один ключ на все устройства. */
+  | { readonly type: 'journal.passageDecided' }
   /**
    * Ключ — устройство (шаг 105): тревоги редки, и тревога одной двери не
    * должна ждать окна, открытого тревогой другой.
    */
   | { readonly type: 'journal.doorAlarm'; readonly deviceId: string }
   | { readonly type: 'device.statusChanged'; readonly deviceId: string }
-  | { readonly type: 'device.syncProgress'; readonly deviceId: string };
+  | { readonly type: 'device.syncProgress'; readonly deviceId: string }
+  /**
+   * Ключ — устройство: экран фотоконтроля перечитывает окно одного устройства,
+   * а проход и его кадр (они приходят порознь, ADR-0017) схлопываются в окне.
+   */
+  | { readonly type: 'photoControl.passage'; readonly deviceId: string };
 
 // Компиляция падает, если в TransientSignal попадёт нетранзитный тип.
 type AssertTransient<T extends TransientEventType> = T;

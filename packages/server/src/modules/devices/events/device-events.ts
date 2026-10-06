@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { describeAccessEvent, formatErrorMessage, isDoorAlarm, type DeviceDirection, type ErrorCode } from '@reflex/shared';
+import { describeAccessEvent, formatErrorMessage, isDoorAlarm, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
@@ -34,6 +34,7 @@ import {
   type AcsEventCond,
   type AcsEventPage,
 } from './acs-event-search';
+import { PassageConfirmations } from '../passages/passage-confirmations';
 import { ContiguousWindow } from './contiguous-window';
 import { DeviceEventsRepository, type CursorPosition, type TerminalEventRow } from './device-events.repository';
 import { normalizeAcsEvent, type AcsEventContext, type NormalizedAcsEvent } from './normalize-acs-event';
@@ -144,6 +145,14 @@ type Entry = {
   error: StatusError | null;
   /** Time of the latest «no memory for offline events» the terminal reported. */
   storageAlarmAt: Date | null;
+  /**
+   * The log is read completely up to this instant: the start of the last
+   * search that left no hole (ADR-0024 — only then may a passage be judged
+   * abandoned). `null` — no such search since the server started.
+   */
+  completeUntil: Date | null;
+  /** A passage waits for its door until then: a search is due by that time (ADR-0024). */
+  confirmDueAt: Date | null;
 };
 
 /** What ingestion knows about a device, in memory — for health (step 125). */
@@ -218,6 +227,7 @@ export class DeviceEvents {
     private readonly trust: ClockTrust,
     private readonly semaphores: DeviceSemaphores,
     private readonly transientEvents: TransientEventsPublisher,
+    private readonly confirmations: PassageConfirmations,
     @Inject(DEVICE_EVENT_SETTINGS) private readonly settings: DeviceEventSettings,
   ) {}
 
@@ -392,6 +402,9 @@ export class DeviceEvents {
     if (entry.hole !== null && entry.streamLive) {
       this.schedule(entry, Math.max(0, entry.hole.at + this.settings.holeConfirmMs - Date.now()));
     }
+    // A passage waiting for its door: a search once its window is over, or it
+    // would wait for the next event or the 5-minute safety poll (ADR-0024).
+    if (entry.confirmDueAt !== null) this.schedule(entry, Math.max(0, entry.confirmDueAt.getTime() - Date.now()));
   }
 
   /**
@@ -457,20 +470,27 @@ export class DeviceEvents {
       entry.lastFetchAt = Date.now();
       entry.error = null;
     } catch (error) {
-      if (error instanceof CursorMovedError) return;
-      if (!(error instanceof IsapiError)) throw error;
-      // Shutdown cut the request: nothing is known.
-      if (error.kind === 'aborted' && this.work.isStopped) return;
-      if (error.kind === 'authFailed') {
-        // One refusal stops every client of the device; whoever got it records it (ADR-0012).
-        await this.connections.recordAuthFailure(device);
-        return;
-      }
-      // Anything else: the connection state machine judges the line; the
-      // fetch is repeated on the next poll from the committed cursor.
-      const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });
-      entry.error = { code: reason.code, params: stringParams(reason.params) };
+      await this.handleFetchError(device, entry, error);
+      return;
     }
+    // After the search: what it wrote may confirm a passage or close its window (ADR-0024).
+    entry.confirmDueAt = await this.confirmations.evaluate(device, entry.completeUntil);
+  }
+
+  private async handleFetchError(device: RuntimeDevice, entry: Entry, error: unknown): Promise<void> {
+    if (error instanceof CursorMovedError) return;
+    if (!(error instanceof IsapiError)) throw error;
+    // Shutdown cut the request: nothing is known.
+    if (error.kind === 'aborted' && this.work.isStopped) return;
+    if (error.kind === 'authFailed') {
+      // One refusal stops every client of the device; whoever got it records it (ADR-0012).
+      await this.connections.recordAuthFailure(device);
+      return;
+    }
+    // Anything else: the connection state machine judges the line; the
+    // fetch is repeated on the next poll from the committed cursor.
+    const reason = toDeviceException(error, { id: device.id, name: device.name, address: addressOf(device) });
+    entry.error = { code: reason.code, params: stringParams(reason.params) };
   }
 
   private async ingest(search: Search, entry: Entry): Promise<void> {
@@ -537,7 +557,6 @@ export class DeviceEvents {
         deviceOffsetMinutes: this.clocks.utcOffsetOf(search.device.id),
         oldestPartitionStart,
         serverClockTrusted: this.trust.state().trusted,
-        direction: search.device.direction as DeviceDirection | null,
       };
       for (const item of page.items) {
         const result = normalizeAcsEvent(item, context);
@@ -558,6 +577,8 @@ export class DeviceEvents {
       entry.lateRetries = 0;
     }
     await this.settleHoles(search.device, entry, position, window, startedAt);
+    // Nothing missing below the cursor: whatever the terminal had logged by the start is read.
+    if (entry.hole === null) entry.completeUntil = new Date(startedAt);
   }
 
   /**
@@ -642,6 +663,11 @@ export class DeviceEvents {
     // journal's live tail rereads; noise and moves of the cursor alone say
     // nothing new to it. Throttled to one frame a second for all devices.
     if (stored.length > 0) this.transientEvents.publish({ type: 'journal.appended' });
+    // Photo control rereads this device's window: a passage or a refusal was written.
+    const shownCategories: readonly string[] = ['passage', 'denied'];
+    if (stored.some((event) => shownCategories.includes(describeAccessEvent(event.major, event.minor).category))) {
+      this.transientEvents.publish({ type: 'photoControl.passage', deviceId: device.id });
+    }
     // Step 105: operators with the right get a notification — the signal
     // wakes their reread of fresh door alarms (JournalService).
     if (stored.some((event) => isDoorAlarm(event.major, event.minor))) {
@@ -714,7 +740,6 @@ export class DeviceEvents {
         attendanceStatus: event.attendanceStatus,
         doorNo: event.doorNo,
         readerNo: event.readerNo,
-        direction: event.direction,
         receivedAt: event.receivedAt,
         deviceReportedAt: event.deviceReportedAt,
       };
@@ -797,6 +822,8 @@ export class DeviceEvents {
         lastFetchAt: null,
         error: null,
         storageAlarmAt: null,
+        completeUntil: null,
+        confirmDueAt: null,
       };
       this.entries.set(deviceId, entry);
     }

@@ -134,7 +134,6 @@ describe('Поток событий терминала как сигнал (e2e)
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     const res = await manager.put<DeviceItem>(`/devices/${created.body.id}/connection`, connection);
     expect(res.status).toBe(200);
@@ -178,7 +177,6 @@ describe('Поток событий терминала как сигнал (e2e)
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     } satisfies SaveDeviceConnectionDto);
     await tick();
     await e2e.prisma.device.update({ where: { id: created.body.id }, data: { adoptionState: 'adopted' } });

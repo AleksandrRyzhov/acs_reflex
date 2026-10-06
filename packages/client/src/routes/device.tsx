@@ -18,29 +18,28 @@ import { GatedButton } from '../components/common/GatedButton';
 import { RecentEvents } from '../components/journal/RecentEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
-import { DeviceConnectionForm } from '../components/devices/DeviceConnectionForm';
-import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
 import { DeviceFields } from '../components/devices/DeviceFields';
-import { DeviceNetworkChangeButton, DeviceNetworkChangeStatusAlert } from '../components/devices/DeviceNetworkChange';
+import { DeviceNetworkChangeStatusAlert } from '../components/devices/DeviceNetworkChange';
 import { DeviceSettingsPanel } from '../components/devices/DeviceSettingsPanel';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { DeviceSyncPanel } from '../components/devices/DeviceSyncPanel';
-import { formatAddress } from '../components/devices/format-address';
 import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { BackButton } from '../components/common/BackButton';
+import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
 import { rootRoute } from './root';
 
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
- * сообщил о себе, подключение; включить / выключить, подтвердить замену;
+ * сообщил о себе; все настройки — одним блоком с одной формой (DeviceSettingsPanel); включить / выключить, подтвердить замену;
  * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
- * дверь и перезагрузка (шаг 120); параметры и направление (шаг 122); смена IP (шаг 123).
+ * параметры и направление (шаг 122); смена IP (шаг 123). Дверь и перезагрузка (шаг 120) —
+ * на «Виртуальном пульте» (routes/remote.tsx).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -92,14 +91,17 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
   const queryClient = useQueryClient();
   const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [confirmingReplacement, setConfirmingReplacement] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const [probing, setProbing] = useState(false);
-  const probe = useDeviceProbe();
+  const [confirmingCertificate, setConfirmingCertificate] = useState(false);
+  const probe = useDeviceProbe({ onConnected: () => setConfirmingCertificate(false) });
 
-  // Как в списке: проверка — только действием оператора, каждая попытка с
-  // неверным паролем приближает блокировку адреса сервера на терминале.
-  const startProbe = () => {
-    setProbing(true);
+  // Форму закрыли, не подтвердив сертификат, — подтверждается отсюда. Проверка
+  // идёт только по кнопке: каждая попытка с неверным паролем приближает
+  // блокировку адреса сервера на терминале.
+  const certificatePending =
+    status?.error?.code === 'device.certificateNotConfirmed' ||
+    (status?.error?.code === 'device.certificateMismatch' && device.adoptionState === 'new');
+  const startCertificateConfirmation = () => {
+    setConfirmingCertificate(true);
     probe.reset();
     probe.mutate({ deviceId: device.id });
   };
@@ -130,17 +132,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           {status && <DeviceStatusBadge status={status} />}
         </Group>
         <Group gap="xs">
-          <GatedButton permission="devices.manage" variant="default" onClick={() => setConnecting(true)}>
-            {UI_MESSAGES.devices.connect}
-          </GatedButton>
-          <GatedButton
-            permission="devices.manage"
-            variant="default"
-            disabled={!device.configured || !device.enabled}
-            onClick={startProbe}
-          >
-            {UI_MESSAGES.devices.probe}
-          </GatedButton>
+          <DeviceCopyButton source={device} variant="default">
+            {UI_MESSAGES.devices.copyDevice}
+          </DeviceCopyButton>
           {device.enabled ? (
             <GatedButton permission="devices.manage" variant="light" color="red" onClick={() => setConfirmingDisable(true)}>
               {UI_MESSAGES.devices.disable}
@@ -177,14 +171,23 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       {/* Причина состояния — готовым текстом с сервера. Карантин уже объяснён выше. */}
       {status?.error && device.adoptionState !== 'replaced' && (
-        <Alert color={status.state === 'offline' ? 'orange' : 'red'}>{status.error.message}</Alert>
+        <Alert color={status.state === 'offline' ? 'orange' : 'red'}>
+          <Stack gap="sm" align="flex-start">
+            <Text size="sm">{status.error.message}</Text>
+            {certificatePending && device.enabled && (
+              <GatedButton permission="devices.manage" variant="default" onClick={startCertificateConfirmation}>
+                {UI_MESSAGES.devices.confirmCertificate}
+              </GatedButton>
+            )}
+          </Stack>
+        </Alert>
       )}
 
       <DeviceNetworkChangeStatusAlert change={status?.network ?? null} />
 
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
 
-      <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
+      <SimpleGrid cols={{ base: 1, md: 3 }}>
         <Section title={UI_MESSAGES.devices.statusTitle}>
           <DeviceFields
             rows={[
@@ -234,35 +237,10 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           <DeviceClockFields clock={status?.clock ?? null} />
         </Section>
 
-        <Section title={UI_MESSAGES.devices.columnConnection}>
-          <DeviceFields
-            rows={[
-              [UI_MESSAGES.devices.address, device.host === null ? null : formatAddress(device)],
-              [
-                UI_MESSAGES.devices.scheme,
-                device.scheme === 'https' ? UI_MESSAGES.devices.schemeHttps : UI_MESSAGES.devices.schemeHttp,
-              ],
-              [UI_MESSAGES.devices.login, device.login],
-            ]}
-          />
-          {/* Смена IP (шаг 123) — на связи и не в карантине: адрес отправляется терминалу. */}
-          {device.configured && device.adoptionState !== 'replaced' && (
-            <Group>
-              <DeviceNetworkChangeButton
-                device={device}
-                online={status?.state === 'online'}
-                running={status?.network != null && status.network.finishedAt === null}
-              />
-            </Group>
-          )}
-        </Section>
       </SimpleGrid>
 
-      {/* Дверь и перезагрузка (шаг 120) — и у непринятого: команда не несёт ничьих данных. */}
-      {device.configured && device.enabled && <DeviceControlPanel device={device} status={status} />}
-
-      {/* Параметры (шаг 122) — у любого устройства: сохраняются и без связи, терминал догонит. */}
-      <DeviceSettingsPanel device={device} />
+      {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
+      <DeviceSettingsPanel device={device} status={status} />
 
       {/* Синхронизация — только принятого: непринятому система ничего не записывает (шаг 116). */}
       {device.adoptionState === 'adopted' && <DeviceSyncPanel device={device} status={status} />}
@@ -272,21 +250,12 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <RecentEvents subject={{ deviceId: device.id }} />
       </PermissionGate>
 
-      <Modal opened={connecting} onClose={() => setConnecting(false)} title={UI_MESSAGES.devices.connectionTitle(device.name)}>
-        {connecting && (
-          <DeviceConnectionForm
-            device={device}
-            onSaved={() => {
-              setConnecting(false);
-              // Как в списке: новый адрес и пароль проверяются сразу (ADR-0012).
-              if (device.enabled) startProbe();
-            }}
-          />
-        )}
-      </Modal>
-
-      <Modal opened={probing} onClose={() => setProbing(false)} title={UI_MESSAGES.devices.probeTitle(device.name)} size="lg">
-        {probing && <DeviceProbePanel deviceId={device.id} probe={probe} />}
+      <Modal
+        opened={confirmingCertificate}
+        onClose={() => setConfirmingCertificate(false)}
+        title={UI_MESSAGES.devices.confirmCertificate}
+      >
+        {confirmingCertificate && <DeviceProbePanel deviceId={device.id} probe={probe} />}
       </Modal>
 
       <ConfirmModal

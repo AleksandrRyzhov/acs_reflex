@@ -238,7 +238,6 @@ describe('Устойчивость к остановке и падению (се
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     });
     return device.id;
   }

@@ -90,6 +90,10 @@ export const FAKE_SAMPLE_ROUTES: Readonly<Record<string, string>> = {
   '/ISAPI/Event/notification/httpHosts/capabilities': 'events/httpHosts-capabilities.xml',
   '/ISAPI/AccessControl/Door/param/1': 'door/param-1.xml',
   '/ISAPI/AccessControl/Door/param/1/capabilities': 'door/param-1-capabilities.xml',
+  '/ISAPI/AccessControl/Configuration/lockType/capabilities': 'door/lockType-capabilities.json',
+  '/ISAPI/AccessControl/FaceCompareCond/capabilities': 'door/faceCompareCond-capabilities.xml',
+  '/ISAPI/AccessControl/IdentityTerminal/capabilities': 'door/identityTerminal-capabilities.xml',
+  '/ISAPI/AccessControl/maskDetection/capabilities': 'door/maskDetection-capabilities.json',
   '/ISAPI/AccessControl/RemoteControl/door/capabilities': 'door/remoteControl-capabilities.xml',
   '/ISAPI/AccessControl/CardReaderCfg/1': 'door/cardReaderCfg-1.json',
   '/ISAPI/AccessControl/CardReaderCfg/capabilities': 'door/cardReaderCfg-capabilities.json',
@@ -460,6 +464,12 @@ export class FakeIsapiDevice {
   private doorParamXml = parseXml(sample('door/param-1.xml'));
   private cardReaderCfg = (JSON.parse(sample('door/cardReaderCfg-1.json')) as { CardReaderCfg: Record<string, unknown> }).CardReaderCfg;
   private deviceLanguage = parseXml(sample('system/deviceLanguage.xml')).childText('language') ?? 'Russian';
+  /** Lock contact (`Configuration/lockType`) and the face recognition conditions, from the samples. */
+  private lockStatus = (JSON.parse(sample('door/lockType.json')) as { LockType: { status: string } }).LockType.status;
+  private faceCompareXml = parseXml(sample('door/faceCompareCond.xml'));
+  /** Eco mode (`IdentityTerminal`) and mask detection, from the samples (recon В19). */
+  private identityTerminalXml = parseXml(sample('door/identityTerminal.xml'));
+  private maskDetection = (JSON.parse(sample('door/maskDetection.json')) as { MaskDetection: Record<string, unknown> }).MaskDetection;
   /** `AcsCfg` from the sample: every picture field off, as the terminal came (recon `acs/acsCfg.json`). */
   private acsCfg = (JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> }).AcsCfg;
 
@@ -508,6 +518,18 @@ export class FakeIsapiDevice {
       jsonResponse(JSON.stringify({ CardReaderCfg: this.cardReaderCfg }, null, 2)),
     );
     this.route('PUT', '/ISAPI/AccessControl/CardReaderCfg/1', (request) => this.putCardReaderConfig(request));
+    this.route('GET', '/ISAPI/AccessControl/Configuration/lockType', () =>
+      jsonResponse(JSON.stringify({ LockType: { status: this.lockStatus } }, null, 2)),
+    );
+    this.route('PUT', '/ISAPI/AccessControl/Configuration/lockType', (request) => this.putLockType(request));
+    this.route('GET', '/ISAPI/AccessControl/FaceCompareCond', () => xmlResponse(serializeXml(this.faceCompareXml)));
+    this.route('PUT', '/ISAPI/AccessControl/FaceCompareCond', (request) => this.putFaceCompare(request.text()));
+    this.route('GET', '/ISAPI/AccessControl/IdentityTerminal', () => xmlResponse(serializeXml(this.identityTerminalXml)));
+    this.route('PUT', '/ISAPI/AccessControl/IdentityTerminal', (request) => this.putIdentityTerminal(request.text()));
+    this.route('GET', '/ISAPI/AccessControl/maskDetection', () =>
+      jsonResponse(JSON.stringify({ MaskDetection: this.maskDetection }, null, 2)),
+    );
+    this.route('PUT', '/ISAPI/AccessControl/maskDetection', (request) => this.putMaskDetection(request));
     this.route('GET', '/ISAPI/System/DeviceLanguage', () => xmlResponse(this.languageXml()));
     this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
     this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text()));
@@ -635,9 +657,13 @@ export class FakeIsapiDevice {
     );
   }
 
-  /** `Door/param/1` back to the sample. */
+  /** `Door/param/1`, the lock contact and the face recognition conditions back to the samples. */
   resetDoorParam(): void {
     this.doorParamXml = parseXml(sample('door/param-1.xml'));
+    this.lockStatus = (JSON.parse(sample('door/lockType.json')) as { LockType: { status: string } }).LockType.status;
+    this.faceCompareXml = parseXml(sample('door/faceCompareCond.xml'));
+    this.identityTerminalXml = parseXml(sample('door/identityTerminal.xml'));
+    this.maskDetection = (JSON.parse(sample('door/maskDetection.json')) as { MaskDetection: Record<string, unknown> }).MaskDetection;
   }
 
   /** `CardReaderCfg/1` as the terminal holds it now. */
@@ -647,6 +673,40 @@ export class FakeIsapiDevice {
 
   setCardReaderConfig(fields: Record<string, unknown>): void {
     this.cardReaderCfg = { ...this.cardReaderCfg, ...fields };
+  }
+
+  /** `Configuration/lockType` status now (`alwaysClose` / `alwaysOpen`). */
+  get lockType(): string {
+    return this.lockStatus;
+  }
+
+  setLockType(status: string): void {
+    this.lockStatus = status;
+  }
+
+  /** A field of `FaceCompareCond` now. */
+  faceCompare(field: string): string | undefined {
+    return this.faceCompareXml.childText(field);
+  }
+
+  /** A field of `IdentityTerminal.ecoMode` now. */
+  ecoMode(field: string): string | undefined {
+    return this.identityTerminalXml.child('ecoMode')?.childText(field);
+  }
+
+  /** Changes a top-level field of `IdentityTerminal` — as someone in the terminal's web page would. */
+  setIdentityTerminalField(name: string, value: string): void {
+    this.identityTerminalXml.child(name)?.setText(value);
+  }
+
+  /** The whole `IdentityTerminal` now — what the server must not change besides eco mode. */
+  get identityTerminal(): string {
+    return serializeXml(this.identityTerminalXml);
+  }
+
+  /** `maskDetection` as the terminal holds it now. */
+  get maskDetectionConfig(): Readonly<Record<string, unknown>> {
+    return this.maskDetection;
   }
 
   /** `DeviceLanguage.language` now. */
@@ -1032,6 +1092,77 @@ export class FakeIsapiDevice {
         throw new Error('no CardReaderCfg');
       }
       this.cardReaderCfg = { ...this.cardReaderCfg, ...(body.CardReaderCfg as Record<string, unknown>) };
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
+  }
+
+  /** `PUT Configuration/lockType`: a status of the terminal's list (capabilities). */
+  private putLockType(request: FakeIsapiRequest): Response {
+    try {
+      const status = request.json<{ LockType?: { status?: unknown } }>().LockType?.status;
+      if (status !== 'alwaysClose' && status !== 'alwaysOpen') throw new Error('bad status');
+      this.lockStatus = status;
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
+  }
+
+  /** `PUT FaceCompareCond`: as `Door/param` — each element given replaces the held one; `maxDistance` from the list. */
+  private putFaceCompare(body: string): Response {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    if (root.localName !== 'FaceCompareCond') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    const offered = parseXml(sample('door/faceCompareCond-capabilities.xml')).child('maxDistance')?.attribute('opt')?.split(',') ?? [];
+    const distance = root.childText('maxDistance')?.trim();
+    if (distance !== undefined && !offered.includes(distance)) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    for (const element of root.elements) {
+      const held = this.faceCompareXml.child(element.localName);
+      if (held === undefined) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+      this.faceCompareXml.children[this.faceCompareXml.children.indexOf(held)] = element;
+    }
+    return xmlResponse(OK_XML);
+  }
+
+  /**
+   * `PUT IdentityTerminal`: the whole object, as the terminal's web page
+   * sends it; an element the terminal does not have, or eco mode outside
+   * `enable,disable`, is refused.
+   */
+  private putIdentityTerminal(body: string): Response {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    if (root.localName !== 'IdentityTerminal') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    for (const element of root.elements) {
+      if (this.identityTerminalXml.child(element.localName) === undefined) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    const eco = root.child('ecoMode')?.childText('eco');
+    if (eco !== undefined && eco !== 'enable' && eco !== 'disable') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    for (const element of root.elements) {
+      const held = this.identityTerminalXml.child(element.localName)!;
+      this.identityTerminalXml.children[this.identityTerminalXml.children.indexOf(held)] = element;
+    }
+    return xmlResponse(OK_XML);
+  }
+
+  /** `PUT maskDetection` (JSON): a strategy of the terminal's list. */
+  private putMaskDetection(request: FakeIsapiRequest): Response {
+    try {
+      const body = request.json<{ MaskDetection?: Record<string, unknown> }>().MaskDetection;
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Error('no MaskDetection');
+      const offered = ['noTipsAndOpenDoor', 'tipsAndOpenDoor', 'tipsAndNotOpenDoor'];
+      if (body.noMaskStrategy !== undefined && !offered.includes(String(body.noMaskStrategy))) throw new Error('bad strategy');
+      this.maskDetection = { ...this.maskDetection, ...body };
     } catch {
       return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
     }

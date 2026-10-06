@@ -1,0 +1,10 @@
+{
+	"MaskDetectionCap":	{
+		"enable":	{
+			"@opt":	[true, false]
+		},
+		"noMaskStrategy":	{
+			"@opt":	["noTipsAndOpenDoor", "tipsAndOpenDoor", "tipsAndNotOpenDoor"]
+		}
+	}
+}

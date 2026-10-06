@@ -23,7 +23,6 @@ function context(overrides: Partial<AcsEventContext> = {}): AcsEventContext {
     deviceOffsetMinutes: 180,
     oldestPartitionStart: new Date('2026-08-01T00:00:00.000Z'),
     serverClockTrusted: true,
-    direction: null,
     ...overrides,
   };
 }
@@ -41,7 +40,7 @@ describe('recon samples', () => {
 
   test('проход по лицу: все поля терминала — в колонки', () => {
     const face = page.find((item) => (item as { serialNo: number }).serialNo === 1155);
-    expect(normalized(face, { direction: 'in' })).toEqual({
+    expect(normalized(face)).toEqual({
       serialNo: 1155n,
       major: 5,
       minor: 75,
@@ -56,7 +55,6 @@ describe('recon samples', () => {
       attendanceStatus: null,
       doorNo: 1,
       readerNo: 1,
-      direction: 1,
     });
   });
 
@@ -216,16 +214,6 @@ describe('время и правдоподобие', () => {
       expect(run()).toEqual(utc);
       expect(utc).toEqual(['2026-10-31T22:30:00.000Z', '2026-10-31T22:30:00.000Z']);
     });
-  });
-});
-
-describe('направление', () => {
-  test.each([
-    ['in', 1],
-    ['out', 2],
-    [null, null],
-  ] as const)('%p → %p', (direction, code) => {
-    expect(normalized(event({}), { direction }).direction).toBe(code);
   });
 });
 

@@ -18,3 +18,10 @@ export function formatDateOnly(value: string): string {
   const [year, month, day] = value.split('-');
   return `${day}.${month}.${year}`;
 }
+
+/** Время события: сегодня — только время с секундами, раньше — дата и время до минут (фотоконтроль). */
+export function formatEventTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString('ru-RU');
+  return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}

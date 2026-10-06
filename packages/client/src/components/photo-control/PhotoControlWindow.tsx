@@ -1,0 +1,390 @@
+import { ActionIcon, Anchor, Badge, Button, Loader, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlPassage } from '@reflex/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { photoControlApi } from '../../api/photo-control';
+import { usePageVisible } from '../../hooks/useNearViewport';
+import { formatEventTime } from '../../lib/format';
+import { queryKeys } from '../../lib/query-keys';
+import { STATE_COLORS } from '../devices/DeviceStatusBadge';
+import {
+  IconArrowsDiagonal,
+  IconArrowsDiagonalMinimize,
+  IconCamera,
+  IconGripVertical,
+  IconPhotoOff,
+  IconSettings,
+  IconUser,
+  IconX,
+} from '../icons';
+import { PHOTO_CONTROL_HOLD_SECONDS, type PhotoControlHold, type PhotoControlWindowLayout } from './usePhotoControlLayout';
+
+const T = UI_MESSAGES.photoControl;
+
+/** Сколько держится подсветка окна после нового прохода — как у анимации `rx-pc-fresh`. */
+const FRESH_MS = 1_800;
+/** Шире — фото из базы в полном размере, а не превью 256 px. */
+const LARGE_WINDOW_PX = 600;
+
+const HOLD_OPTIONS = PHOTO_CONTROL_HOLD_SECONDS.map((seconds) => ({ value: String(seconds), label: T.holdOption(seconds) }));
+
+export type WindowSettings = Pick<PhotoControlWindowLayout, 'dbPhotos' | 'holdSeconds'>;
+
+export interface PhotoControlWindowProps {
+  device: PhotoControlDevice;
+  settings: WindowSettings;
+  /**
+   * Место на столе в пикселях и слой; `null` — окно в общем потоке (узкий
+   * экран или развёрнутое окно): двигать там некуда.
+   */
+  rect: { x: number; y: number; w: number; z: number } | null;
+  maximized: boolean;
+  dragging: boolean;
+  personaLinks: boolean;
+  /** Куда открываются подсказки и настройки: в полноэкранном режиме виден только экран, не body. */
+  portalTarget: HTMLElement | null;
+  onSettingsChange: (id: string, patch: Partial<WindowSettings>) => void;
+  onToggleMaximize: (id: string) => void;
+  onClose: (id: string) => void;
+  onMoveStart: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
+  onResizeStart: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
+  onNudge: (id: string, event: KeyboardEvent<HTMLElement>) => void;
+  onFocus: (id: string) => void;
+}
+
+/**
+ * Окно устройства: последний проход (кадр и, если включено, фото из базы
+ * рядом, кто и когда) держится заданное окну время, потом окно возвращается
+ * в ожидание. Истории нет — она в журнале; кадры прошлых проходов не
+ * загружаются вовсе. Настройки — свои у каждого окна (шестерёнка в заголовке).
+ *
+ * Своё окно — свой запрос: сигнал `photoControl.passage` называет устройство,
+ * и перечитывается только это окно (invalidation-map.ts). `memo` — проход на
+ * одной двери и перетаскивание другого окна этот не перерисовывают. В
+ * свёрнутой вкладке запрос выключен: сигналы только помечают данные
+ * устаревшими, перечитывание — при возврате на вкладку.
+ */
+export const PhotoControlWindow = memo(function PhotoControlWindow({
+  device,
+  settings,
+  rect,
+  maximized,
+  dragging,
+  personaLinks,
+  portalTarget,
+  onSettingsChange,
+  onToggleMaximize,
+  onClose,
+  onMoveStart,
+  onResizeStart,
+  onNudge,
+  onFocus,
+}: PhotoControlWindowProps) {
+  const { dbPhotos } = settings;
+  const holdMs = settings.holdSeconds * 1000;
+  const large = rect === null ? true : rect.w >= LARGE_WINDOW_PX;
+  const portal = { target: portalTarget ?? undefined };
+
+  const visible = usePageVisible();
+  const query = useQuery({
+    queryKey: queryKeys.photoControl.latest(device.id),
+    queryFn: () => photoControlApi.latest(device.id),
+    enabled: visible,
+  });
+  const passage = query.data?.passage ?? null;
+
+  // Время показа — от приёма прохода сервером, пересчитанное на часы браузера
+  // через момент ответа: часы сервера и браузера могут расходиться.
+  const expiresAt = passage ? query.dataUpdatedAt - passage.receivedAgoMs + holdMs : 0;
+  const active = useBefore(expiresAt);
+  const shown = active ? passage : null;
+  const fresh = useFreshFlash(shown?.id ?? null, query.isSuccess);
+
+  const style: CSSProperties | undefined =
+    rect === null ? undefined : { left: rect.x, top: rect.y, width: rect.w, zIndex: rect.z };
+
+  return (
+    <section
+      className="rx-pc-window"
+      data-floating={rect !== null || undefined}
+      data-result={shown?.category}
+      data-fresh={fresh || undefined}
+      data-dragging={dragging || undefined}
+      style={style}
+      aria-label={device.name}
+      onPointerDownCapture={() => onFocus(device.id)}
+    >
+      <header className="rx-pc-head" onPointerDown={rect === null ? undefined : (event) => onMoveStart(device.id, event)}>
+        {rect !== null && (
+          <Tooltip label={T.move} openDelay={500} withArrow multiline maw={280} portalProps={portal}>
+            <span
+              className="rx-pc-grip"
+              role="button"
+              tabIndex={0}
+              aria-label={T.move}
+              onKeyDown={(event) => onNudge(device.id, event)}
+            >
+              <IconGripVertical size={16} />
+            </span>
+          </Tooltip>
+        )}
+        <Tooltip label={UI_MESSAGES.devices.states[device.state]} withArrow portalProps={portal}>
+          <span className="rx-pc-dot" style={{ background: `var(--mantine-color-${STATE_COLORS[device.state]}-6)` }} />
+        </Tooltip>
+        <span className="rx-pc-name" title={device.name}>
+          {device.name}
+        </span>
+        <WindowSettingsButton
+          settings={settings}
+          portal={portal}
+          onChange={(patch) => onSettingsChange(device.id, patch)}
+        />
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          onClick={() => onToggleMaximize(device.id)}
+          aria-label={maximized ? T.restore : T.maximize}
+          title={maximized ? T.restore : T.maximize}
+        >
+          {maximized ? <IconArrowsDiagonalMinimize size={16} /> : <IconArrowsDiagonal size={16} />}
+        </ActionIcon>
+        <ActionIcon variant="subtle" color="gray" onClick={() => onClose(device.id)} aria-label={T.close} title={T.close}>
+          <IconX size={16} />
+        </ActionIcon>
+      </header>
+
+
+      <div className="rx-pc-stage" data-with-db={dbPhotos || undefined}>
+        <figure className="rx-pc-pane" data-kind="frame">
+          {shown?.photoUrl ? (
+            <img src={shown.photoUrl} alt={T.frame} decoding="async" />
+          ) : (
+            <div className="rx-pc-placeholder">
+              {query.isPending ? (
+                <Loader size="sm" />
+              ) : shown ? (
+                <>
+                  <IconPhotoOff size={26} />
+                  <span>{T.noFrame}</span>
+                  {noFrameReason(device) && <span>{noFrameReason(device)}</span>}
+                </>
+              ) : query.isError ? (
+                <>
+                  <IconCamera size={26} />
+                  <span>{T.loadError}</span>
+                  <Button size="compact-xs" variant="default" onClick={() => void query.refetch()}>
+                    {UI_MESSAGES.common.retry}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <IconCamera size={26} />
+                  <span>{T.waiting}</span>
+                </>
+              )}
+            </div>
+          )}
+          {dbPhotos && shown?.photoUrl && <figcaption className="rx-pc-pane-label">{T.frame}</figcaption>}
+        </figure>
+
+        {dbPhotos && (
+          <figure className="rx-pc-pane" data-kind="db">
+            {shown?.personaPhotoUrl ? (
+              <img src={personaPhotoSrc(shown.personaPhotoUrl, large)} alt={T.dbPhoto} decoding="async" />
+            ) : (
+              <div className="rx-pc-placeholder">
+                <IconUser size={26} />
+                {shown && <span>{T.noDbPhoto}</span>}
+              </div>
+            )}
+            {shown?.personaPhotoUrl && <figcaption className="rx-pc-pane-label">{T.dbPhoto}</figcaption>}
+          </figure>
+        )}
+
+        {shown && (
+          <>
+            <div className="rx-pc-overlay">
+              <Badge variant="filled" color={shown.category === 'denied' ? 'red' : 'green'} size="md">
+                {shown.category === 'denied' ? T.denied : T.granted}
+              </Badge>
+            </div>
+            {/* Сколько ещё показывается проход — анимация CSS, без перерисовок React. */}
+            <span
+              key={`${shown.id}:${expiresAt}`}
+              className="rx-pc-timer"
+              style={{ animationDuration: `${Math.max(0, expiresAt - Date.now())}ms` }}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="rx-pc-info">
+        {shown ? (
+          <PassageInfo passage={shown} personaLinks={personaLinks} />
+        ) : (
+          <>
+            <Text size="md" fw={600} c="dimmed">
+              {T.waiting}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {passage ? T.lastPassage(formatEventTime(passage.occurredAt)) : UI_MESSAGES.common.emptyValue}
+            </Text>
+            <Text size="sm">{' '}</Text>
+          </>
+        )}
+      </div>
+      {rect !== null && (
+        <span
+          className="rx-pc-resize"
+          role="presentation"
+          title={T.resize}
+          onPointerDown={(event) => onResizeStart(device.id, event)}
+        />
+      )}
+    </section>
+  );
+});
+
+function PassageInfo({ passage, personaLinks }: { passage: PhotoControlPassage; personaLinks: boolean }) {
+  const personaId = passage.personaId;
+  const name =
+    personaId !== null && passage.personaName !== null ? (
+      personaLinks ? (
+        <Anchor
+          fw={600}
+          size="md"
+          renderRoot={(props) => <Link {...props} to="/personas/$personaId" params={{ personaId }} />}
+          title={passage.personaName}
+        >
+          {passage.personaName}
+        </Anchor>
+      ) : (
+        <Text span fw={600} size="md" title={passage.personaName}>
+          {passage.personaName}
+        </Text>
+      )
+    ) : (
+      <Text span fw={600} size="md">
+        {passage.deviceUserName ?? (passage.employeeNo ? T.employeeNo(passage.employeeNo) : T.unknownPerson)}
+        {(passage.deviceUserName || passage.employeeNo) && (
+          <Text span size="xs" c="dimmed" fw={400}>
+            {' '}
+            ({T.unknownPerson})
+          </Text>
+        )}
+      </Text>
+    );
+
+  const secondary = [passage.departmentName, passage.cardNo ? T.card(passage.cardNo) : null].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      <div>
+        {name}
+        {passage.personaDeleted && (
+          <Badge size="xs" color="gray" ml={6}>
+            {T.personaDeleted}
+          </Badge>
+        )}
+      </div>
+      <Text size="xs" c="dimmed">
+        {secondary || UI_MESSAGES.common.emptyValue}
+      </Text>
+      <Text size="sm" c={passage.category === 'denied' ? 'red.7' : undefined} title={passage.title}>
+        {formatEventTime(passage.occurredAt)} · {passage.title}
+      </Text>
+    </>
+  );
+}
+
+/** Превью 256 px вместо оригинала — в маленьком окне оригинал (до 5 МБ) был бы лишним трафиком. */
+function personaPhotoSrc(url: string, large: boolean): string {
+  return large ? url : `${url}&variant=thumb`;
+}
+
+/** Почему кадров нет, если это видно по настройке устройства (ADR-0017). */
+function noFrameReason(device: PhotoControlDevice): string | null {
+  if (device.passagePhotos === false) return T.noFrameOff;
+  if (device.passagePhotos === null) return T.noFrameUnmanaged;
+  return null;
+}
+
+/** Не наступил ли ещё момент `deadline` (мс по часам браузера): один таймер на окно, без тиканья. */
+function useBefore(deadline: number): boolean {
+  const [, setTick] = useState(0);
+  const before = deadline > Date.now();
+  useEffect(() => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setTick((tick) => tick + 1), remaining + 50);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  return before;
+}
+
+/** Подсветка окна, когда показанный проход сменился — не при первой загрузке. */
+function useFreshFlash(shownId: string | null, loaded: boolean): boolean {
+  const previous = useRef<string | null | undefined>(undefined);
+  const [fresh, setFresh] = useState(false);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const before = previous.current;
+    previous.current = shownId;
+    if (before === undefined || shownId === null || before === shownId) return;
+    setFresh(true);
+    const timer = setTimeout(() => setFresh(false), FRESH_MS);
+    return () => clearTimeout(timer);
+  }, [shownId, loaded]);
+
+  return fresh;
+}
+
+/** Настройки окна: фото из базы и сколько держать проход — у каждого окна свои. */
+function WindowSettingsButton({
+  settings,
+  portal,
+  onChange,
+}: {
+  settings: WindowSettings;
+  portal: { target: HTMLElement | undefined };
+  onChange: (patch: Partial<WindowSettings>) => void;
+}) {
+  return (
+    <Popover position="bottom-end" width={320} shadow="lg" withArrow portalProps={portal}>
+      <Popover.Target>
+        <ActionIcon variant="subtle" color="gray" aria-label={T.windowSettings} title={T.windowSettings}>
+          <IconSettings size={16} />
+        </ActionIcon>
+      </Popover.Target>
+      <Popover.Dropdown p="sm">
+        <Stack gap="md">
+          <Text size="sm" fw={600}>
+            {T.windowSettings}
+          </Text>
+          <Switch
+            label={T.dbPhotos}
+            description={T.dbPhotosHint}
+            checked={settings.dbPhotos}
+            onChange={(event) => onChange({ dbPhotos: event.currentTarget.checked })}
+          />
+          <Stack gap={6}>
+            <Text size="sm">{T.holdLabel}</Text>
+            <SegmentedControl
+              fullWidth
+              size="xs"
+              aria-label={T.holdLabel}
+              data={HOLD_OPTIONS}
+              value={String(settings.holdSeconds)}
+              onChange={(value) => onChange({ holdSeconds: Number(value) as PhotoControlHold })}
+            />
+            <Text size="xs" c="dimmed">
+              {T.holdHint}
+            </Text>
+          </Stack>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}

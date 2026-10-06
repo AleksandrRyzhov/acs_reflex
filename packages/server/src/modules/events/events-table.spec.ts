@@ -143,13 +143,6 @@ describe('events', () => {
   });
 
   describe('ограничения', () => {
-    it('направление — только 1 (вход) или 2 (выход)', async () => {
-      await prisma.event.create({ data: terminalRow({ direction: 1 }) });
-      await prisma.event.create({ data: terminalRow({ direction: 2 }) });
-      await prisma.event.create({ data: terminalRow({ direction: null }) });
-      await expectRejects(() => prisma.event.create({ data: terminalRow({ direction: 3 }) }));
-    });
-
     it('курсор: эпоха с 1, номер не отрицательный', async () => {
       const device = await prisma.device.create({ data: { name: `Курсор ${crypto.randomUUID()}` } });
       const cursor = await prisma.deviceEventCursor.create({ data: { deviceId: device.id } });

@@ -8,7 +8,6 @@
  * becomes NULL; only an event without a usable `serialNo` or code is refused —
  * without them there is no primary key and no meaning.
  */
-import type { DeviceDirection } from '@reflex/shared';
 import { parseIsapiDateTime, wallClockToInstant } from '../isapi/time';
 
 /**
@@ -40,8 +39,6 @@ const SMALLINT_MAX = 32767;
 // ISAPI serial range (AcsEvent capabilities, 1…3 000 000 000); bigint column.
 const SERIAL_MAX = 3_000_000_000;
 
-const DIRECTION_CODES: Record<DeviceDirection, 1 | 2> = { in: 1, out: 2 };
-
 export type AcsEventContext = {
   /** When the server received the page. */
   receivedAt: Date;
@@ -61,8 +58,6 @@ export type AcsEventContext = {
    * that is behind, and the device time is kept.
    */
   serverClockTrusted: boolean;
-  /** `devices.direction` at receive time. */
-  direction: DeviceDirection | null;
 };
 
 export type NormalizedAcsEvent = {
@@ -81,8 +76,6 @@ export type NormalizedAcsEvent = {
   attendanceStatus: string | null;
   doorNo: number | null;
   readerNo: number | null;
-  /** 1 — in, 2 — out (ADR-0015, item 11). */
-  direction: 1 | 2 | null;
 };
 
 export type AcsEventNormalization =
@@ -122,7 +115,6 @@ export function normalizeAcsEvent(item: unknown, context: AcsEventContext): AcsE
       attendanceStatus: readText(raw.attendanceStatus, ACS_EVENT_TEXT_LIMITS.attendanceStatus),
       doorNo: readInteger(raw.doorNo, 1, SMALLINT_MAX),
       readerNo: readInteger(raw.cardReaderNo, 1, SMALLINT_MAX),
-      direction: context.direction === null ? null : (DIRECTION_CODES[context.direction] ?? null),
     },
   };
 }

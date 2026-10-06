@@ -1,0 +1,1 @@
+<FaceCompareCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema"><pitch>45</pitch><yaw>45</yaw><leftBorder>3</leftBorder><rightBorder>3</rightBorder><upBorder>0</upBorder><bottomBorder>0</bottomBorder><faceScore>0</faceScore><maxDistance>2</maxDistance><faceScoreThreshold1>0</faceScoreThreshold1><ROIRegionMode>manual</ROIRegionMode></FaceCompareCond>

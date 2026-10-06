@@ -13,16 +13,18 @@ export interface ProbeVariables {
  * (каждый отказ приближает блокировку IP) и может закрепить сертификат,
  * поэтому запускается только действием оператора, без автоповторов.
  */
-export function useDeviceProbe() {
+export function useDeviceProbe(options: { onConnected?: (result: DeviceProbeResult) => void } = {}) {
   const queryClient = useQueryClient();
 
   return useMutation<DeviceProbeResult, Error, ProbeVariables>({
     mutationFn: ({ deviceId, trustedFingerprint }) =>
       devicesApi.probe(deviceId, trustedFingerprint ? { trustedFingerprint } : {}),
-    onSuccess: () => {
+    onSuccess: (result) => {
       // Модель и серийный номер сервер записывает без события в журнале —
       // свой список обновляем сами; закрепление сертификата придёт и по SSE.
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
+      // На уровне хука, а не вызова: срабатывает и после «Доверять и проверить» в панели.
+      if (result.outcome === 'connected') options.onConnected?.(result);
     },
     // Ошибка показывается в самой панели проверки, а не всплывающим уведомлением.
     onError: () => undefined,

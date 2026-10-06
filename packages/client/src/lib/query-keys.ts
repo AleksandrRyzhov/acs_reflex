@@ -33,6 +33,11 @@ export const queryKeys = {
     newerAll: ['journal', 'newer'] as const,
     newer: (params: JournalListParams) => ['journal', 'newer', params] as const,
     /**
+     * Итоги доступа по датчику двери за последние минуты (ADR-0024) —
+     * накладываются на уже показанные строки ленты. Будит journal.passageDecided.
+     */
+    outcomes: ['journal', 'outcomes'] as const,
+    /**
      * Последние события в карточках сотрудника и устройства (шаг 105). Живые,
      * как лента: будятся теми же сигналами.
      */
@@ -67,6 +72,8 @@ export const queryKeys = {
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.
   deviceNetwork: (id: string) => ['deviceNetwork', id] as const,
+  // Не под 'devices' по той же причине: чтение параметров — четыре запроса к терминалу.
+  deviceSettingsReading: (id: string) => ['deviceSettingsReading', id] as const,
   // Недавние неизвестные карты (шаг 124): перечитываются при каждом открытии диалога.
   unknownCards: ['unknownCards'] as const,
   positions: {
@@ -103,5 +110,13 @@ export const queryKeys = {
     // Не под 'personas': иначе каждое изменение любого сотрудника перечитывало бы
     // уведомитель на всех экранах; перечитывается только по persona.photoRejected и photoDiscarded.
     photoRejections: ['photoRejections'] as const,
+  },
+  photoControl: {
+    all: ['photoControl'] as const,
+    // Список устройств экрана: devices.* его не накрывает — у оператора
+    // фотоконтроля может не быть devices.view и ключей ['devices', …].
+    devices: ['photoControl', 'devices'] as const,
+    // Последний проход окна: photoControl.passage будит только окно своего устройства.
+    latest: (deviceId: string) => ['photoControl', 'latest', deviceId] as const,
   },
 } as const;

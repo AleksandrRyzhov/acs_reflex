@@ -1,12 +1,16 @@
-import { Group, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { Anchor, Group, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import { DOOR_COMMANDS, UI_MESSAGES, type DeviceItem, type DeviceStatus, type DoorCommand } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { memo, useState } from 'react';
 import { devicesApi } from '../../api/devices';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { GatedButton } from '../common/GatedButton';
+import { SectionCard } from '../common/SectionCard';
+import { IconDoor } from '../icons';
+import { DeviceStatusBadge } from './DeviceStatusBadge';
 
 const T = UI_MESSAGES.devices;
 
@@ -15,15 +19,25 @@ type HoldCommand = 'holdOpen' | 'holdClosed';
 const isHold = (command: DoorCommand): command is HoldCommand => command === 'holdOpen' || command === 'holdClosed';
 
 /**
- * Управление терминалом (шаг 120): дверь — открыть, держать открытой, держать
- * закрытой, обычный режим (право devices.control); перезагрузка (devices.manage).
+ * Пульт одного терминала (шаг 120) — карточка «Виртуального пульта»: дверь —
+ * открыть, держать открытой, держать закрытой, обычный режим (право
+ * devices.control); перезагрузка (devices.manage).
  *
  * Только на связи: команда идёт на терминал сразу, и оператор ждёт его ответа —
  * сервер не повторяет её за спиной. Удержание двери меняет, кого она пускает,
  * до отмены — поэтому с подтверждением; «открыть» и «обычный режим» — сразу.
  * Текущий режим двери не показывается: терминал его здесь не сообщает.
+ *
+ * memo: на пульте десятки карточек, а статусы приходят по SSE на каждое
+ * устройство — перерисовывается только карточка, чьи данные изменились.
  */
-export function DeviceControlPanel({ device, status }: { device: DeviceItem; status: DeviceStatus | null }) {
+export const DeviceControlPanel = memo(function DeviceControlPanel({
+  device,
+  status,
+}: {
+  device: DeviceItem;
+  status: DeviceStatus | null;
+}) {
   const queryClient = useQueryClient();
   const [confirmingHold, setConfirmingHold] = useState<HoldCommand | null>(null);
   const [confirmingReboot, setConfirmingReboot] = useState(false);
@@ -41,7 +55,7 @@ export function DeviceControlPanel({ device, status }: { device: DeviceItem; sta
     mutationFn: () => devicesApi.reboot(device.id),
     onSuccess: () => {
       // Состояние связи сменится по транзитному device.statusChanged; здесь — сразу перечитать.
-      queryClient.invalidateQueries({ queryKey: queryKeys.devices.status(device.id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.devices.statuses });
       notify.success(T.rebootRequested);
       setConfirmingReboot(false);
     },
@@ -50,28 +64,20 @@ export function DeviceControlPanel({ device, status }: { device: DeviceItem; sta
   const run = (command: DoorCommand) => (isHold(command) ? setConfirmingHold(command) : door.mutate(command));
 
   return (
-    <Paper withBorder p="md">
+    <SectionCard
+      title={device.name}
+      icon={<IconDoor size={16} />}
+      aside={status && <DeviceStatusBadge status={status} />}
+    >
       <Stack gap="sm">
-        <Group justify="space-between" align="flex-start">
-          <Title order={4}>{T.controlTitle}</Title>
-          <GatedButton
-            permission="devices.manage"
-            variant="light"
-            color="red"
-            disabled={!online}
-            onClick={() => setConfirmingReboot(true)}
-          >
-            {T.reboot}
-          </GatedButton>
-        </Group>
-
-        <Group gap="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           {DOOR_COMMANDS.map((command) => (
-            <Tooltip key={command} label={T.doorCommandHints[command]} multiline w={320}>
+            <Tooltip key={command} label={T.doorCommandHints[command]} multiline w={320} openDelay={400}>
               <span>
                 <GatedButton
                   permission="devices.control"
-                  variant="default"
+                  variant={command === 'open' ? 'light' : 'default'}
+                  fullWidth
                   disabled={!online}
                   loading={door.isPending && door.variables === command && !isHold(command)}
                   onClick={() => run(command)}
@@ -81,13 +87,33 @@ export function DeviceControlPanel({ device, status }: { device: DeviceItem; sta
               </span>
             </Tooltip>
           ))}
-        </Group>
+        </SimpleGrid>
 
-        {!online && (
-          <Text size="sm" c="dimmed">
-            {T.controlNeedsOnline}
-          </Text>
-        )}
+        <Group justify="space-between" gap="xs" wrap="nowrap">
+          {online ? (
+            <Anchor
+              size="sm"
+              // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+              renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: device.id }} />}
+            >
+              {T.remoteOpenDevice}
+            </Anchor>
+          ) : (
+            <Text size="sm" c="dimmed">
+              {T.controlNeedsOnline}
+            </Text>
+          )}
+          <GatedButton
+            permission="devices.manage"
+            variant="subtle"
+            color="red"
+            size="compact-sm"
+            disabled={!online}
+            onClick={() => setConfirmingReboot(true)}
+          >
+            {T.reboot}
+          </GatedButton>
+        </Group>
       </Stack>
 
       <ConfirmModal
@@ -111,6 +137,6 @@ export function DeviceControlPanel({ device, status }: { device: DeviceItem; sta
         onConfirm={() => reboot.mutate()}
         onClose={() => setConfirmingReboot(false)}
       />
-    </Paper>
+    </SectionCard>
   );
-}
+});

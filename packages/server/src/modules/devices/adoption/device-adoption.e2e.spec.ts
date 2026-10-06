@@ -66,7 +66,6 @@ describe('Принятие устройства и замена (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     expect((await manager.put(`/devices/${deviceId}/connection`, connection)).status).toBe(200);
 

@@ -110,6 +110,8 @@ describe('транзитные события', () => {
         'device.syncProgress',
         'journal.appended',
         'journal.doorAlarm',
+        'journal.passageDecided',
+        'photoControl.passage',
         'sse.heartbeat',
         'sse.resyncRequired',
       ]),

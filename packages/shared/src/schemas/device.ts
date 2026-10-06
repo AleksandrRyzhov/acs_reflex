@@ -6,8 +6,34 @@ import { directoryNameSchema } from './common';
  * Изменение в справочниках — полная замена редактируемых полей (PUT),
  * а не частичное обновление.
  */
+/**
+ * Фиксация прохода (ADR-0024) — когда система считает, что человек прошёл:
+ * - `presentation` — сразу, как терминал узнал лицо, карту или пин и открыл замок;
+ * - `doorSensor`   — предъявление только разрешает проход; засчитывается он, когда
+ *                    после него датчик двери сообщил «дверь открыта» за время
+ *                    открытия замка. Не сообщил — отказ от прохода.
+ * Настройка сервера, терминалу не пишется.
+ */
+export const PASSAGE_CONFIRMATION_MODES = ['presentation', 'doorSensor'] as const;
+export type PassageConfirmationMode = (typeof PASSAGE_CONFIRMATION_MODES)[number];
+
+/** Итог прохода по датчику: дверь открыта — подтверждён; не открыта — отказ от прохода. */
+export const PASSAGE_OUTCOMES = ['confirmed', 'abandoned'] as const;
+export type PassageOutcome = (typeof PASSAGE_OUTCOMES)[number];
+
+/**
+ * Тип прохода (ADR-0024) — кому засчитать открытие, когда до него узнаны двое:
+ * - `door`      — последнему: приложил и передумал, следом прошёл другой;
+ * - `turnstile` — первому в очереди: у турникета идут по порядку.
+ */
+export const PASSAGE_KINDS = ['door', 'turnstile'] as const;
+export type PassageKind = (typeof PASSAGE_KINDS)[number];
+
 export const saveDeviceSchema = z.object({
   name: directoryNameSchema,
+  /** Нет в запросе — по предъявлению: окно создания задаёт только название. */
+  passageConfirmation: z.enum(PASSAGE_CONFIRMATION_MODES).default('presentation'),
+  passageKind: z.enum(PASSAGE_KINDS).default('door'),
 });
 
 export type SaveDeviceDto = z.infer<typeof saveDeviceSchema>;
@@ -16,9 +42,6 @@ export type SaveDeviceDto = z.infer<typeof saveDeviceSchema>;
 export const DEVICE_SCHEMES = ['https', 'http'] as const;
 export type DeviceScheme = (typeof DEVICE_SCHEMES)[number];
 
-/** Направление проходов для отчётов; `null` — не задано. */
-export const DEVICE_DIRECTIONS = ['in', 'out'] as const;
-export type DeviceDirection = (typeof DEVICE_DIRECTIONS)[number];
 
 /**
  * Кадры проходов (шаг 102, ADR-0017): `true` — терминал снимает и присылает кадры,
@@ -192,10 +215,28 @@ export const saveDeviceConnectionSchema = z.object({
   login: z.string().trim().min(1, 'Укажите логин').max(32, 'Не длиннее 32 символов'),
   // Не trim: пробел в пароле — часть пароля.
   password: z.string().max(64, 'Не длиннее 64 символов'),
-  direction: z.enum(DEVICE_DIRECTIONS).nullable(),
 });
 
 export type SaveDeviceConnectionDto = z.infer<typeof saveDeviceConnectionSchema>;
+
+/**
+ * Копия устройства: второй терминал, настроенный как первый. Своё у копии —
+ * название, адрес и пароль (пустой — тот же, что у образца). Всё остальное
+ * берётся у образца: логин, протокол и порт, фиксация и тип прохода,
+ * кадры проходов, параметры двери и терминала и — если `accessGroups` —
+ * места в группах доступа с теми же расписаниями.
+ *
+ * Копия, как любое новое устройство, ничего не пишет на терминал до
+ * принятия: параметры и люди попадут на него после принятия.
+ */
+export const copyDeviceSchema = z.object({
+  name: directoryNameSchema,
+  host: saveDeviceConnectionSchema.shape.host,
+  password: saveDeviceConnectionSchema.shape.password,
+  accessGroups: z.boolean(),
+});
+
+export type CopyDeviceDto = z.infer<typeof copyDeviceSchema>;
 
 /** Отпечаток сертификата: SHA-256, `AB:CD:…` — как его показывают браузеры и openssl. */
 export const certificateFingerprintSchema = z
@@ -227,9 +268,12 @@ export interface DeviceItem {
   login: string | null;
   /** Сам пароль наружу не выходит никогда. */
   hasPassword: boolean;
-  direction: DeviceDirection | null;
   /** Кадры проходов; `null` — не управляем (оператор не выбирал). */
   passagePhotos: boolean | null;
+  /** Фиксация прохода (ADR-0024). */
+  passageConfirmation: PassageConfirmationMode;
+  /** Тип прохода — кому засчитать открытие при очереди (ADR-0024). */
+  passageKind: PassageKind;
   /** Выключено — связь не держим (обслуживание); терминал при этом продолжает пускать. */
   enabled: boolean;
   adoptionState: DeviceAdoptionState;

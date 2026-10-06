@@ -33,8 +33,6 @@ export interface JournalFilter {
   readonly deviceIds: readonly string[] | undefined;
   readonly departmentIds: readonly string[] | undefined;
   readonly actorIds: readonly string[] | undefined;
-  /** 1 — in, 2 — out (ADR-0015, п. 11). */
-  readonly direction: 1 | 2 | undefined;
   readonly search: string | undefined;
   readonly cursor: JournalCursor | undefined;
   /** Only rows strictly newer than this key — the live tail of the feed. */
@@ -74,7 +72,6 @@ export class JournalRepository {
     if (filter.deviceIds) and.push({ deviceId: { in: [...filter.deviceIds] } });
     if (filter.departmentIds) and.push({ departmentId: { in: [...filter.departmentIds] } });
     if (filter.actorIds) and.push({ actorUserId: { in: [...filter.actorIds] } });
-    if (filter.direction) and.push({ direction: filter.direction });
     if (filter.search) and.push(searchCondition(filter.search));
     if (filter.cursor) and.push(...keysetCondition(filter.cursor, 'lt'));
     if (filter.after) and.push(...keysetCondition(filter.after, 'gt'));

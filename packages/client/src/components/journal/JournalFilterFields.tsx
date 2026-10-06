@@ -10,7 +10,6 @@ import {
   acsCategoryOf,
   isAcsJournalType,
   journalEventTypes,
-  type DeviceDirection,
   type JournalType,
 } from '@reflex/shared';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -158,30 +157,6 @@ export function SearchFilter({ value, onChange }: FieldProps) {
   );
 }
 
-export function DirectionFilter({
-  value,
-  onChange,
-}: {
-  value: DeviceDirection | undefined;
-  onChange: (value: DeviceDirection | undefined) => void;
-}) {
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={500}>
-        {T.filterDirection}
-      </Text>
-      <SegmentedControl
-        value={value ?? 'all'}
-        onChange={(next) => onChange(next === 'all' ? undefined : (next as DeviceDirection))}
-        data={[
-          { value: 'all', label: T.directionAll },
-          { value: 'in', label: T.directionIn },
-          { value: 'out', label: T.directionOut },
-        ]}
-      />
-    </Stack>
-  );
-}
 
 /** Название типа журнала: категория события терминала или тип аудита из каталога. */
 export function journalTypeLabel(type: JournalType): string {

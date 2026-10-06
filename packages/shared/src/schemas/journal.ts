@@ -3,7 +3,7 @@ import { ACCESS_EVENT_CATEGORIES, type AccessEventCategory } from '../events/acc
 import { isEventType, isTransientEventType, type JournalEventType } from '../events/catalog';
 import { EVENT_SEVERITIES, type EventSeverity } from '../events/severity';
 import { entityIdSchema } from './common';
-import { DEVICE_DIRECTIONS, type DeviceDirection } from './device';
+import type { PassageOutcome } from './device';
 
 /**
  * Период по умолчанию, когда оператор не задал `from` явно (шаг 43).
@@ -118,7 +118,7 @@ const journalTypeSchema = z.custom<JournalType>((value) => typeof value === 'str
 /**
  * Query-параметры `GET /events` (ADR-0023, п. 13). Значения одного фильтра —
  * «любое из», разных фильтров — «и». `departments` — вместе с вложенными
- * подразделениями. `direction` и фильтры по сотруднику, устройству,
+ * подразделениями. Фильтры по сотруднику, устройству,
  * подразделению касаются обоих видов строк: у записи аудита это сущность, о
  * которой она («изменён сотрудник», «потеряна связь с устройством»).
  */
@@ -133,8 +133,6 @@ export const journalQuerySchema = z.object({
   departments: listParam(entityIdSchema),
   /** Операторы, совершившие действие. */
   actors: listParam(entityIdSchema),
-  /** Только события терминала с этим направлением — в записях аудита его нет. */
-  direction: z.enum(DEVICE_DIRECTIONS).optional(),
   /** Описание записи аудита, номер карты или имя с терминала. */
   search: z.string().trim().min(1).max(100).optional(),
   cursor: cursorParamSchema,
@@ -236,7 +234,6 @@ export interface AccessJournalEntry extends JournalEntryBase {
   attendanceStatus: string | null;
   doorNo: number | null;
   readerNo: number | null;
-  direction: DeviceDirection | null;
   /** Кадр прохода, если он сохранён (шаг 102); `null` — кадра нет. */
   photoUrl: string | null;
   /**
@@ -246,9 +243,31 @@ export interface AccessJournalEntry extends JournalEntryBase {
    * истёк», а не «кадр был».
    */
   photoExpired: boolean;
+  /**
+   * Итог прохода по датчику двери (ADR-0024): `confirmed` — дверь открыли,
+   * `abandoned` — отказ от прохода. `null` — не проход, устройство фиксирует
+   * проход по предъявлению или итог ещё не известен.
+   */
+  passageOutcome: PassageOutcome | null;
 }
 
 export type JournalEntry = AuditJournalEntry | AccessJournalEntry;
+
+/**
+ * Итоги доступа по датчику двери за последние минуты (ADR-0024) —
+ * `GET /events/passage-outcomes`. Итог известен через секунды после строки
+ * доступа, и живая лента накладывает его на уже показанные строки по ключу
+ * строки терминала `(deviceId, occurredAt, serialNo)`, не перечитывая страницы.
+ */
+export interface PassageOutcomeMark {
+  deviceId: string;
+  occurredAt: string;
+  serialNo: string;
+  outcome: PassageOutcome;
+}
+
+/** За сколько минут отдаются итоги: доступ решается за секунды, остальное — запас на догон терминала. */
+export const PASSAGE_OUTCOMES_RECENT_MINUTES = 10;
 
 /** Страница журнала: строки плюс курсор для следующего запроса `?cursor=`. */
 export interface JournalPage {

@@ -1,10 +1,10 @@
 import { Anchor, Badge, Box, Group, Image, Stack, Text, UnstyledButton } from '@mantine/core';
-import { UI_MESSAGES, type EventSeverity, type JournalEntry } from '@reflex/shared';
+import { UI_MESSAGES, type EventSeverity, type JournalEntry, type PassageOutcome } from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useNearViewport, usePageVisible } from '../../hooks/useNearViewport';
 import { formatDateTime } from '../../lib/format';
-import { IconAlertTriangle, IconCamera, IconFaceId, IconUser } from '../icons';
+import { IconAlertTriangle, IconCamera, IconCheck, IconFaceId, IconUser, IconX } from '../icons';
 
 const T = UI_MESSAGES.journal;
 
@@ -70,6 +70,7 @@ export function EventCell({ entry }: { entry: JournalEntry }) {
           {entry.title}
         </Text>
       </Group>
+      {entry.kind === 'access' && entry.passageOutcome !== null && <PassageOutcomeLine outcome={entry.passageOutcome} />}
       {details && (
         <Text size="xs" c="dimmed" lineClamp={2}>
           {details}
@@ -79,11 +80,26 @@ export function EventCell({ entry }: { entry: JournalEntry }) {
   );
 }
 
-/** Направление и карта прохода — то, чем строка терминала отличается от соседних. */
+/**
+ * Доступ разрешён — ещё не проход: прошёл ли человек, говорит датчик двери
+ * (ADR-0024). Второй строкой под «Доступ по лицу», значком и словами — не
+ * только цветом (DESIGN.md).
+ */
+function PassageOutcomeLine({ outcome }: { outcome: PassageOutcome }) {
+  const confirmed = outcome === 'confirmed';
+  return (
+    <Group gap={4} wrap="nowrap" c={confirmed ? 'teal.7' : 'orange.8'}>
+      {confirmed ? <IconCheck size={14} /> : <IconX size={14} />}
+      <Text size="xs" fw={500} c="inherit">
+        {confirmed ? T.passageConfirmed : T.passageAbandoned}
+      </Text>
+    </Group>
+  );
+}
+
+/** Карта — только когда предъявили её (сервер не отдаёт номер у доступа по лицу или пин-коду). */
 function accessDetails(entry: Extract<JournalEntry, { kind: 'access' }>): string | null {
   const parts: string[] = [];
-  if (entry.direction === 'in') parts.push(T.directionIn);
-  if (entry.direction === 'out') parts.push(T.directionOut);
   if (entry.cardNo) parts.push(T.card(entry.cardNo));
   return parts.length > 0 ? parts.join(' · ') : null;
 }

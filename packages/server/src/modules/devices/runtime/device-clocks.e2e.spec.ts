@@ -104,7 +104,6 @@ describe('Часы устройств (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: null,
     };
     const res = await manager.put<DeviceItem>(`/devices/${created.body.id}/connection`, connection);
     expect(res.status).toBe(200);

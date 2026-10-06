@@ -3,6 +3,7 @@ import {
   EVENT_CATALOG,
   JOURNAL_DEFAULT_RANGE_HOURS,
   JOURNAL_PAGE_SIZE,
+  PASSAGE_OUTCOMES_RECENT_MINUTES,
   acsCategoryOf,
   acsJournalType,
   describeAccessEvent,
@@ -20,6 +21,7 @@ import {
   type JournalEventType,
   type JournalPage,
   type JournalQueryDto,
+  type PassageOutcomeMark,
   type Permission,
 } from '@reflex/shared';
 import type { Event } from '../../../generated/prisma/client';
@@ -27,14 +29,14 @@ import { PrismaService } from '../../database/prisma.service';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
+import { PassageOutcomesRepository, passageKeyString } from '../devices/passages/passage-outcomes.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { JournalRepository, type AuditSelection, type JournalFilter } from './journal.repository';
 
-const DIRECTIONS = { in: 1, out: 2 } as const;
-const DIRECTION_NAMES = { 1: 'in', 2: 'out' } as const;
-
 /** Door alarms received within this are "fresh" (step 105, `getDoorAlarms`). */
 export const DOOR_ALARMS_FRESH_MS = 10 * 60_000;
+/** Accesses decided in ten minutes at the busiest door of a site, with room to spare. */
+const RECENT_OUTCOMES_LIMIT = 500;
 /** A door flapping for ten minutes is not twenty notifications worth reading one by one. */
 const DOOR_ALARMS_LIMIT = 20;
 
@@ -65,6 +67,7 @@ export class JournalService {
     private readonly departments: DepartmentsRepository,
     private readonly devices: DevicesRepository,
     private readonly photos: PassagePhotoStorage,
+    private readonly outcomes: PassageOutcomesRepository,
   ) {}
 
   async getPage(query: JournalQueryDto, operatorPermissions: ReadonlySet<Permission>): Promise<JournalPage> {
@@ -80,7 +83,6 @@ export class JournalService {
       deviceIds: query.devices,
       departmentIds,
       actorIds: query.actors,
-      direction: query.direction ? DIRECTIONS[query.direction] : undefined,
       search: query.search,
       cursor: query.cursor,
       after: query.after,
@@ -119,14 +121,36 @@ export class JournalService {
     return entries.filter((entry): entry is AccessJournalEntry => entry.kind === 'access');
   }
 
+  /**
+   * Outcomes decided for accesses of the last minutes (ADR-0024). Only
+   * `passage_outcomes` — no journal page, no photo files: the live feed asks
+   * this on every decided access. Not filtered by the feed's filters: the
+   * client marks only the rows it shows, and rows of other devices cost a few bytes.
+   */
+  async getRecentPassageOutcomes(): Promise<PassageOutcomeMark[]> {
+    const from = new Date(Date.now() - PASSAGE_OUTCOMES_RECENT_MINUTES * 60_000);
+    const rows = await this.outcomes.findSince(this.prisma, from, RECENT_OUTCOMES_LIMIT);
+    return rows.map((row) => ({
+      deviceId: row.deviceId,
+      occurredAt: row.occurredAt.toISOString(),
+      serialNo: row.serialNo.toString(),
+      outcome: row.outcome,
+    }));
+  }
+
   private async toEntries(rows: readonly Event[]): Promise<JournalEntry[]> {
     const ids = (pick: (row: Event) => string | null) => rows.flatMap((row) => pick(row) ?? []);
-    const [personas, departments, devices, photos] = await Promise.all([
+    const [personas, departments, devices, photos, outcomes] = await Promise.all([
       this.personas.findNamesByIdsIncludingDeleted(this.prisma, ids((row) => row.personaId)),
       this.departments.findNamesByIds(this.prisma, ids((row) => row.departmentId)),
       this.devices.findNamesByIds(this.prisma, ids((row) => row.deviceId)),
       // A file check per passage: up to 50 `access` calls on a local disk, no database.
       Promise.all(rows.map((row) => (isAccessRow(row) ? this.photos.find(passagePhotoKeyOfRow(row)) : null))),
+      // Passages confirmed or abandoned by the door sensor (ADR-0024); one query for the page.
+      this.outcomes.findByPassages(
+        this.prisma,
+        rows.filter(isAccessRow).filter((row) => describeAccessEvent(row.major, row.minor).category === 'passage'),
+      ),
     ]);
 
     return rows.map((row, index) => {
@@ -165,15 +189,15 @@ export class JournalService {
         receivedAt: row.receivedAt.toISOString(),
         employeeNo: row.employeeNo,
         deviceUserName: row.deviceUserName,
-        cardNo: row.cardNo,
+        // Only when the card is what was presented: a face access carries the persona's card too.
+        cardNo: definition.byCard ? row.cardNo : null,
         verifyMode: row.verifyMode,
         attendanceStatus: row.attendanceStatus,
         doorNo: row.doorNo,
         readerNo: row.readerNo,
-        // CHECK events_direction keeps the column to 1, 2 or NULL.
-        direction: row.direction === null ? null : DIRECTION_NAMES[row.direction as 1 | 2],
         photoUrl: photos[index] ? journalPhotoUrl(key) : null,
         photoExpired: !photos[index] && this.photos.isPastRetention(key),
+        passageOutcome: outcomes.get(passageKeyString(row)) ?? null,
       };
       return entry;
     });

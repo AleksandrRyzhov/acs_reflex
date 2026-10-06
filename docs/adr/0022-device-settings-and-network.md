@@ -26,16 +26,42 @@
    | Тревога «дверь не закрыта», с | `Door/param/1` | `magneticAlarmTimeout` | `door_alarm_timeout_min/max` |
    | Датчик двери НЗ/НО | `Door/param/1` | `magneticType` | `device_capability_options` `doorSensor` |
    | Кнопка выхода НЗ/НО | `Door/param/1` | `openButtonType` | … `exitButton` |
+   | Контакт замка НЗ/НО (2026-10-06) | `Configuration/lockType?format=json&doorID=1` (JSON) | `LockType.status` | … `lock` |
+   | Расстояние распознавания, м (2026-10-06) | `FaceCompareCond` (XML) | `maxDistance` (`auto`/`0.5`/`1`/`1.5` из `auto,0.5,1,1.5,2`) | … `faceDistance` |
    | Режим идентификации | `CardReaderCfg/1` (JSON) | `defaultVerifyMode` | … `verifyMode` |
    | Язык | `System/DeviceLanguage` (XML) | `language` | … `language` |
    | Показ ФИО | `AcsCfg` (JSON) | `showName` | `supports_show_name` |
    | Кадры проходов | `AcsCfg` | `uploadVerificationPic`, `saveVerificationPic` | шаг 102, ADR-0017 |
+   | Распознавание лиц (2026-10-07, вне плана) | `CardReaderCfg/1`, `AcsCfg`, `FaceCompareCond` | анти-спуфинг `livingBodyDetect` и его уровень `liveDetLevelSet`; углы `pitch`/`yaw`, качество `faceScore`/`faceScoreThreshold1`; пороги `faceMatchThreshold1/N`; время ожидания `faceRecogizeTimeOut` | переключатели и варианты — `device_capability_options`, числа — `device_capability_ranges` |
+   | Эко-режим (2026-10-07) | `IdentityTerminal` (XML, вложенный `ecoMode`) | `eco` (`enable`/`disable`), `changeThreshold`, `faceMatchThreshold1/N`, `maskFaceMatchThreshold1/N` | то же |
+   | **Постоянные** (2026-10-07, не выбор оператора) | `AcsCfg`, `IdentityTerminal` | `faceDuplicateCheckEnabled` = `true`, `showMode` = `intercom` | пишутся, где поле есть; нет — молча пропускаются |
+   | Маска (2026-10-07) | `maskDetection?format=json`; пороги — `CardReaderCfg/1` | `enable`, `noMaskStrategy`; `maskFaceMatchThreshold1/N` | то же |
 
    Наши имена типа контакта — `normallyClosed` / `normallyOpen` (на терминале `alwaysClose` / `alwaysOpen`).
+   НЗ — `alwaysClose`, в веб-интерфейсе терминала «Остается заблокированной»; так же — контакт замка
+   (`Configuration/lockType`, ADR-0024). Физически проверить на объекте (ADR-0024, «Что осталось открытым»).
    Режимы идентификации и языки — **списки shared** (`DEVICE_VERIFY_MODES`, `DEVICE_LANGUAGES`): терминал
    объявляет около 80 режимов (отпечаток, радужка, вены), из них для «лицо + карта + пин» осмысленны 11;
    языков — те, что нужны объектам заказчика. Расширение списка — правка shared и CHECK, не данных.
    Считыватель 1 — собственный считыватель терминала (2 — внешний Wiegand).
+
+   **Распознавание, эко-режим, маска** (2026-10-07, по запросу заказчика; разведка В19): 20 полей в трёх
+   группах (`face`, `eco`, `mask` сохранения; было 20 — проверка дублей стала постоянной), путь поля (`face.pitch`) — единый для формы, `fieldErrors`,
+   capabilities и CHECK. Соответствие пути ресурсу и полю ISAPI — одна таблица
+   (`settings/recognition-settings.ts`); поля входят в общие с другими настройками объекты, эко-режим и
+   маска — свои объекты, остальное в них (камера, экран, предпросмотр) уходит как пришло. Пределы чисел —
+   отдельная таблица `device_capability_ranges` (строка на настройку, а не 28 колонок min/max);
+   переключатель «есть у терминала» — строки `true`/`false` в `device_capability_options`.
+   `CAPABILITIES_READ_VERSION` = 4: старые строки перечитываются при подключении. Не сделано —
+   «Область распознавания» (`leftBorder`…: рамка на кадре камеры, нужен отдельный экран) и настройки экрана
+   из `IdentityTerminal` (гашение, предпросмотр) — заказчик не просил.
+
+   **Постоянные настройки** (`FIXED_TERMINAL_SETTINGS`, заказчик 2026-10-07): проверка дублирующихся лиц
+   включена и главный экран — «домофон» (`showMode=intercom`) на каждом принятом терминале. В форме их
+   нет, в базе тоже: это свойство системы, а не устройства. Держатся тем же механизмом, что и параметры
+   (п. 5): при принятии, каждом подключении и раз в час, поэтому `AcsCfg` и `IdentityTerminal` принятого
+   терминала читаются всегда, даже если оператор ничего не выбирал. Поле, которого у прошивки нет, не
+   ошибка — пропускается. Колонка `face_duplicate_check` удалена миграцией `fixed_terminal_settings`.
 
 2. **Таблицы** — `device_settings` (1:1) и `device_door_settings` (`device_id`, `door_no`), типизированные
    nullable-колонки с CHECK. **NULL — «не управляем, оставить как на устройстве»**; нет строки — не

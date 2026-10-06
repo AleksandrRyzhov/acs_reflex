@@ -10,6 +10,7 @@ import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
 import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceLanes } from '../runtime/device-lanes';
+import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { fetchable } from './device-events';
 import { deviceTimeOf } from './normalize-acs-event';
 import {
@@ -114,6 +115,7 @@ export class DevicePassagePhotos {
     private readonly connections: DeviceConnections,
     private readonly clients: DeviceClients,
     private readonly lanes: DeviceLanes,
+    private readonly transientEvents: TransientEventsPublisher,
     @Inject(PASSAGE_PHOTO_SETTINGS) private readonly settings: PassagePhotoSettings,
   ) {}
 
@@ -175,6 +177,9 @@ export class DevicePassagePhotos {
       const outcome = await this.storage.save({ deviceId, serialNo: event.serialNo, deviceTime }, jpeg);
       if (this.saveFailing) this.logger.log('Passage photos are written again');
       this.saveFailing = false;
+      // The row may already be in the journal (re-sent events come before their
+      // pictures): photo control rereads the window to show the frame.
+      if (outcome === 'saved') this.transientEvents.publish({ type: 'photoControl.passage', deviceId });
       return outcome;
     } catch (error) {
       if (!this.saveFailing) this.logger.error('Passage photo not written', error instanceof Error ? error.stack : String(error));

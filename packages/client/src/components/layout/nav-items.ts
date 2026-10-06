@@ -4,8 +4,10 @@ import type { ComponentType } from 'react';
 import {
   IconBriefcase,
   IconCalendar,
+  IconCamera,
   IconFaceId,
   IconHistory,
+  IconRemote,
   IconShieldCheck,
   IconSitemap,
   IconUserCircle,
@@ -38,6 +40,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view', icon: IconUsers },
       // Единый журнал (ADR-0023): проходы и события — рабочий экран поста, а не администрирование.
       { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view', icon: IconHistory },
+      // Тоже рабочий экран поста: охранник сверяет лицо у двери с фото в базе.
+      { to: '/photo-control', label: UI_MESSAGES.nav.photoControl, permission: 'photoControl.view', icon: IconCamera },
+      // Двери и перезагрузка терминалов — тоже работа поста, а не настройка устройства.
+      { to: '/remote', label: UI_MESSAGES.nav.remote, permission: 'devices.control', icon: IconRemote },
     ],
   },
   {

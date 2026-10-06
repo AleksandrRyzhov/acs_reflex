@@ -71,8 +71,6 @@ export function JournalActiveFilters({
     chips.push({ key: 'dep', text: T.filterChip(T.filterDepartments, listText(labelsOf(departmentIds, departments.options))), clear: { dep: undefined } });
   if (actorIds.length) chips.push({ key: 'actor', text: T.filterChip(T.filterActors, listText(labelsOf(actorIds, actors.options))), clear: { actor: undefined } });
   if (deviceIds.length) chips.push({ key: 'device', text: T.filterChip(T.filterDevices, listText(labelsOf(deviceIds, devices.options))), clear: { device: undefined } });
-  if (search.dir)
-    chips.push({ key: 'dir', text: T.filterChip(T.filterDirection, search.dir === 'in' ? T.directionIn : T.directionOut), clear: { dir: undefined } });
   if (types.length) chips.push({ key: 'types', text: T.filterChip(T.filterTypes, listText(types.map(journalTypeLabel))), clear: { types: undefined } });
   if (search.q) chips.push({ key: 'q', text: T.filterChip(T.search, T.filterChipQuoted(search.q)), clear: { q: undefined } });
 

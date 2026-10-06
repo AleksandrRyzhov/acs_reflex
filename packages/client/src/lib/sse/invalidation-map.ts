@@ -27,27 +27,29 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'user.passwordChanged': [queryKeys.users.all],
   'user.deactivated': [queryKeys.users.all, queryKeys.currentUser],
 
-  'device.created': [queryKeys.devices.all, queryKeys.accessGroups.all],
-  'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all],
-  'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all],
+  'device.created': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
+  'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
+  'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
   // Форма подключения и закрепление сертификата (шаг 92) — значок «настроено» и адрес в списке.
   'device.connectionChanged': [queryKeys.devices.all],
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
   // devices.all накрывает и список, и ключи статуса и страницы под ['devices', …] (шаг 96).
-  'device.statusChanged': [queryKeys.devices.all],
+  'device.statusChanged': [queryKeys.devices.all, queryKeys.photoControl.devices],
   // Транзитный (шаги 95, 103): события терминала записаны в журнал — ключи
   // журнала добавляет invalidationKeysFor, как у любой записи аудита.
   // После переподключения они перечитываются через TRANSIENT_INVALIDATION_KEYS —
   // пропущенные события догружаются тем же запросом хвоста.
   'journal.appended': [],
+  // ADR-0024: решён проход по датчику — итоги у показанных строк ленты и последние события в карточках.
+  'journal.passageDecided': [queryKeys.journal.outcomes, queryKeys.journal.recentAll],
   // Шаг 105: перечитать свежие тревоги — нотификацию показывает DoorAlarmNotifier.
   'journal.doorAlarm': [queryKeys.journal.doorAlarms],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.
-  'device.enabled': [queryKeys.devices.all],
-  'device.disabled': [queryKeys.devices.all],
+  'device.enabled': [queryKeys.devices.all, queryKeys.photoControl.devices],
+  'device.disabled': [queryKeys.devices.all, queryKeys.photoControl.devices],
   'device.replacementConfirmed': [queryKeys.devices.all],
   // Шаг 122: параметры и кадры проходов, изменённые другим оператором.
-  'device.settingsChanged': [queryKeys.devices.all],
+  'device.settingsChanged': [queryKeys.devices.all, queryKeys.photoControl.devices],
   // Шаг 118: ход раунда и глубокой сверки — блок «Синхронизация» и раздел
   // «На устройствах» в карточке сотрудника. Транзитный: после переподключения
   // перечитывается через TRANSIENT_INVALIDATION_KEYS.
@@ -117,9 +119,25 @@ function appendsToJournal(type: EventType): boolean {
   return type === 'journal.appended' || !isTransientEventType(type);
 }
 
+/**
+ * Ключи, зависящие от данных кадра, — когда перечитывать всё на каждый
+ * кадр дорого. Без данных (переподключение, `TRANSIENT_INVALIDATION_KEYS`)
+ * отдаётся общий ключ: что именно пропущено, неизвестно.
+ */
+const SSE_DATA_INVALIDATION: Partial<Record<EventType, (data: Record<string, unknown> | null) => readonly QueryKey[]>> = {
+  // Окно устройства, а не все окна: проходы идут на всех дверях сразу.
+  'photoControl.passage': (data) =>
+    typeof data?.deviceId === 'string' ? [queryKeys.photoControl.latest(data.deviceId)] : [queryKeys.photoControl.all],
+};
+
+/** Нужны ли листенеру данные кадра — чтобы не разбирать JSON каждого кадра впустую. */
+export function invalidationNeedsData(type: EventType): boolean {
+  return type in SSE_DATA_INVALIDATION;
+}
+
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */
-export function invalidationKeysFor(type: EventType): readonly QueryKey[] {
-  const keys = SSE_INVALIDATION_MAP[type] ?? [];
+export function invalidationKeysFor(type: EventType, data: Record<string, unknown> | null = null): readonly QueryKey[] {
+  const keys = SSE_DATA_INVALIDATION[type]?.(data) ?? SSE_INVALIDATION_MAP[type] ?? [];
   return appendsToJournal(type) ? [...keys, ...JOURNAL_KEYS] : keys;
 }
 

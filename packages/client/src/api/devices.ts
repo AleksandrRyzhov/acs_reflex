@@ -1,11 +1,13 @@
 import type {
   AdoptDeviceDto,
   ChangeDeviceNetworkDto,
+  CopyDeviceDto,
   DeviceNetworkChangeStatus,
   DeviceNetworkView,
   DeviceAdoptionInspection,
   DeviceItem,
   DeviceProbeResult,
+  DeviceSettingsReading,
   DeviceSettingsView,
   ProbeDeviceDto,
   SaveDeviceSettingsDto,
@@ -28,6 +30,8 @@ export const devicesApi = {
   get: (id: string) => api.get<DeviceItem>(`/devices/${id}`),
   create: (dto: SaveDeviceDto) => api.post<DeviceItem>('/devices', dto),
   update: (id: string, dto: SaveDeviceDto) => api.put<DeviceItem>(`/devices/${id}`, dto),
+  // Копия: своё название, адрес и пароль, остальное — образца.
+  copy: (id: string, dto: CopyDeviceDto) => api.post<DeviceItem>(`/devices/${id}/copy`, dto),
   // notCleared — оператор подтвердил удаление, хотя на терминале остаются люди (шаг 116);
   // detachAccessGroups — подтвердил, что устройство уберётся из своих групп доступа.
   remove: (id: string, options: { notCleared?: boolean; detachAccessGroups?: boolean } = {}) => {
@@ -61,6 +65,8 @@ export const devicesApi = {
   // Параметры (шаги 121–122): дверь и терминал; кадры проходов — своим запросом (шаг 102).
   settings: (id: string) => api.get<DeviceSettingsView>(`/devices/${id}/settings`),
   saveSettings: (id: string, dto: SaveDeviceSettingsDto) => api.put<DeviceSettingsView>(`/devices/${id}/settings`, dto),
+  // Параметры, как их сейчас отдаёт терминал: страница показывает их, а не базу.
+  readSettings: (id: string) => api.post<DeviceSettingsReading>(`/devices/${id}/settings/read`, {}),
   setPassagePhotos: (id: string, dto: SetPassagePhotosDto) => api.put<DeviceItem>(`/devices/${id}/passage-photos`, dto),
   // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
   inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),

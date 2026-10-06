@@ -1,4 +1,4 @@
-import { JOURNAL_PAGE_SIZE, encodeJournalCursor, type JournalEntry, type JournalPage } from '@reflex/shared';
+import { JOURNAL_PAGE_SIZE, encodeJournalCursor, type JournalEntry, type JournalPage, type PassageOutcome } from '@reflex/shared';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { journalApi, type JournalListParams } from '../../api/journal';
@@ -23,6 +23,7 @@ const COMPACT_THRESHOLD = JOURNAL_PAGE_SIZE * 4;
 const NEAR_TOP_PX = 400;
 
 const EMPTY: JournalEntry[] = [];
+const NO_OUTCOMES: ReadonlyMap<string, PassageOutcome> = new Map();
 
 /**
  * Журнал — живая лента (механизм журнала проходов, ADR-0023, п. 12).
@@ -81,9 +82,26 @@ export function useJournalFeed(params: JournalListParams, live: boolean) {
     enabled: live && list.data !== undefined,
   });
 
+  // Итог доступа по датчику двери приходит через секунды после строки (ADR-0024):
+  // по сигналу — только итоги последних минут (без страниц журнала), накладываются по ключу строки терминала.
+  const outcomes = useQuery({
+    queryKey: queryKeys.journal.outcomes,
+    queryFn: async (): Promise<ReadonlyMap<string, PassageOutcome>> => {
+      const marks = await journalApi.passageOutcomes();
+      return new Map(marks.map((mark) => [outcomeKey(mark), mark.outcome]));
+    },
+    // Открытие страницы не спрашивает: показанные строки пришли с итогом; первый запрос — по первому сигналу.
+    initialData: NO_OUTCOMES,
+    staleTime: Infinity,
+    enabled: live,
+  });
+
   const listRows = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? EMPTY, [list.data]);
   const tailRows = tail.data;
-  const rows = useMemo(() => mergeNewestFirst(tailRows, listRows), [tailRows, listRows]);
+  const rows = useMemo(
+    () => withOutcomes(mergeNewestFirst(tailRows, listRows), outcomes.data),
+    [tailRows, listRows, outcomes.data],
+  );
   const fresh = useMemo(() => new Set(tailRows.map(journalEntryKey)), [tailRows]);
 
   // Свёртка у верха экрана: хвост и первые строки — одной первой страницей.
@@ -129,4 +147,18 @@ async function fetchNewer(params: JournalListParams, head: JournalEntry | undefi
     cursor = next.nextCursor;
   }
   return { items: [], restart: first };
+}
+
+/** Ключ строки терминала — устройство, время, номер в журнале терминала. */
+function outcomeKey(row: { deviceId: string; occurredAt: string; serialNo: string }): string {
+  return `${row.deviceId}|${row.occurredAt}|${row.serialNo}`;
+}
+
+/** Показанные строки без итога, для которых итог уже известен, — новым объектом (строки ленты — memo). */
+function withOutcomes(rows: JournalEntry[], outcomes: ReadonlyMap<string, PassageOutcome>): JournalEntry[] {
+  if (outcomes.size === 0) return rows;
+  return rows.map((entry) => {
+    const outcome = entry.kind === 'access' && entry.passageOutcome === null ? outcomes.get(outcomeKey(entry)) : undefined;
+    return outcome === undefined ? entry : { ...entry, passageOutcome: outcome };
+  });
 }

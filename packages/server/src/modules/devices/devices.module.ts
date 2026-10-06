@@ -14,6 +14,7 @@ import { PersonaCardsRepository } from '../personas/cards/persona-cards.reposito
 import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
 import { DeviceConnectionService } from './connection/device-connection.service';
+import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceClients } from './connection/device-clients';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
 import { DeviceExchangeLog } from './diagnostics/device-exchange-log';
@@ -47,6 +48,12 @@ import {
 import { DeviceSupervisor } from './runtime/device-supervisor';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from './events/device-events';
 import { DeviceEventsRepository } from './events/device-events.repository';
+import {
+  DEFAULT_PASSAGE_CONFIRMATION_SETTINGS,
+  PASSAGE_CONFIRMATION_SETTINGS,
+  PassageConfirmations,
+} from './passages/passage-confirmations';
+import { PassageOutcomesRepository } from './passages/passage-outcomes.repository';
 import {
   DEFAULT_DEVICE_EVENT_STREAM_SETTINGS,
   DEVICE_EVENT_STREAM_SETTINGS,
@@ -106,6 +113,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // создают DeviceClients (шаг 94) и проверка связи (шаг 92),
 // тесты подменяют значения.
 // DeviceConnectionService — форма подключения и проверка связи (шаг 92).
+// DeviceCopyService — копия устройства: новое устройство с подключением, параметрами
+// и группами доступа образца, одной транзакцией в БД; на терминал — после принятия.
 // DEVICE_SECRET_CIPHER, DEVICE_ADDRESS_POLICY — шаг 90; фабрики, а не useClass:
 // параметры конструктора берутся из конфигурации, DI их не знает.
 // Среда выполнения (шаг 93): DeviceSupervisor (тик), DeviceLanes (очереди
@@ -125,6 +134,10 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // Поток событий (шаг 101): DeviceEventStreams — подписка subscribeEvent как
 // сигнал для DeviceEvents и признак «на связи» для DeviceConnections;
 // DEVICE_EVENT_STREAM_SETTINGS — heartbeat, сторож, паузы переподключения.
+// Фиксация прохода по датчику (ADR-0024): PassageConfirmations — сопоставление
+// проходов с «дверь открыта» после каждой выборки DeviceEvents, итоги — в
+// passage_outcomes (PassageOutcomesRepository, экспортируется для журнала);
+// PASSAGE_CONFIRMATION_SETTINGS — запас окна, ожидание, глубина.
 // Кадры проходов (шаг 102): DevicePassagePhotos — выгрузка кадров на терминале
 // по переключателю устройства и приём кадров из потока, PassagePhotoStorage — файлы
 // по дням и срок хранения; PASSAGE_PHOTO_SETTINGS — лимиты и интервалы,
@@ -189,6 +202,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DevicesRepository,
     DevicesService,
     DeviceConnectionService,
+    DeviceCopyService,
     DeviceAdoptionService,
     DeviceClients,
     DeviceExchangeLog,
@@ -207,6 +221,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceEventsRepository,
     PersonasRepository,
     { provide: DEVICE_EVENT_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_SETTINGS },
+    PassageConfirmations,
+    PassageOutcomesRepository,
+    { provide: PASSAGE_CONFIRMATION_SETTINGS, useValue: DEFAULT_PASSAGE_CONFIRMATION_SETTINGS },
     DeviceEventStreams,
     { provide: DEVICE_EVENT_STREAM_SETTINGS, useValue: DEFAULT_DEVICE_EVENT_STREAM_SETTINGS },
     DevicePassagePhotos,
@@ -276,12 +293,16 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DevicesService,
     DevicesRepository,
     PassagePhotoStorage,
+    // Журнал: итог прохода по датчику в строке прохода (ADR-0024).
+    PassageOutcomesRepository,
     ISAPI_TRANSPORT_SETTINGS,
     DEVICE_SECRET_CIPHER,
     DEVICE_ADDRESS_POLICY,
     DeviceSecretKeyCheckService,
     DeviceClocks,
     DeviceDiagnosticsService,
+    // Фотоконтроль: состояние связи в заголовке окна устройства.
+    DeviceConnections,
   ],
 })
 export class DevicesModule {}

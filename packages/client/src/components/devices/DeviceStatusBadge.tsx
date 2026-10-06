@@ -6,7 +6,7 @@ import { UI_MESSAGES, type DeviceConnectionState, type DeviceStatus } from '@ref
  * вернётся (пароль, подмена, неподходящий терминал), оранжевый — нет связи,
  * но сервер пробует сам, серый — связь не держим намеренно.
  */
-const STATE_COLORS: Record<DeviceConnectionState, string> = {
+export const STATE_COLORS: Record<DeviceConnectionState, string> = {
   online: 'green',
   connecting: 'blue',
   offline: 'orange',

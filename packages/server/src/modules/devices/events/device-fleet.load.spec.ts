@@ -45,7 +45,7 @@ describe('40 устройств с потоками событий (e2e, load)',
       const created = await manager.post<DeviceItem>('/devices', { name: `Проходная ${i + 1}` });
       expect(created.status).toBe(201);
       const device = fleet.devices[i]!;
-      const connection = { host: '127.0.0.1', port: device.port, scheme: 'http', login: device.login, password: device.password, direction: 'in' };
+      const connection = { host: '127.0.0.1', port: device.port, scheme: 'http', login: device.login, password: device.password };
       expect((await manager.put(`/devices/${created.body.id}/connection`, connection)).status).toBe(200);
       deviceIds.push(created.body.id);
     }

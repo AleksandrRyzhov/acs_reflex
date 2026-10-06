@@ -95,7 +95,6 @@ describe('Приём событий по курсору (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     const res = await manager.put<DeviceItem>(`/devices/${created.body.id}/connection`, connection);
     expect(res.status).toBe(200);
@@ -152,7 +151,7 @@ describe('Приём событий по курсору (e2e)', () => {
     await fetchOnce(item.id);
     expect(await serials(item.id)).toEqual([1, 3]);
     const stored = (await rows(item.id))[0]!;
-    expect(stored).toMatchObject({ major: 5, minor: 0x4b, doorNo: 1, verifyMode: 'cardOrFace', direction: 1, deviceNameSnapshot: item.name });
+    expect(stored).toMatchObject({ major: 5, minor: 0x4b, doorNo: 1, verifyMode: 'cardOrFace', deviceNameSnapshot: item.name });
     expect(stored.deviceReportedAt).toBeNull();
     expect(Math.abs(stored.occurredAt.getTime() - fake.events[0]!.time.getTime())).toBeLessThan(1_000);
     const position = await cursor(item.id);
@@ -179,11 +178,14 @@ describe('Приём событий по курсору (e2e)', () => {
       fake.addEvents(LOCK_OPENED);
       await fetchOnce(item.id);
       expect(sent).not.toContain('journal.appended');
+      expect(sent).not.toContain('photoControl.passage');
 
       fake.addEvents(PASS);
       await fetchOnce(item.id);
       expect(await serials(item.id)).toEqual([2]);
       expect(sent.filter((type) => type === 'journal.appended')).toHaveLength(1);
+      // Фотоконтроль: окно устройства перечитывается на проход.
+      expect(sent.filter((type) => type === 'photoControl.passage')).toHaveLength(1);
     } finally {
       publisher.publish = original;
     }

@@ -80,7 +80,6 @@ describe('createIsolatedPrisma: снимок схемы', () => {
   it('ограничения — как в public, включая унаследованные партициями', async () => {
     const copied = await constraints(schema);
     expect(copied).toEqual(await constraints('public'));
-    expect(copied).toContain('events events_direction CHECK direction = ANY ARRAY[1, 2]');
     expect(copied.some((entry) => entry.startsWith('events events_kind CHECK'))).toBe(true);
   });
 

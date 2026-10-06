@@ -2,7 +2,21 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseXml } from '../isapi/xml';
-import { planJsonResource, planXmlResource, settingsResources, type WantedTerminalSettings } from './terminal-settings';
+import {
+  planJsonResource,
+  planXmlResource,
+  readAcsCfg,
+  readCardReader,
+  readDoorParam,
+  readFaceCompare,
+  readLockType,
+  readLanguage,
+  savedSettingsResources,
+  settingsResources,
+  type SettingsResource,
+  type WantedTerminalSettings,
+} from './terminal-settings';
+import { emptyRecognition, readRecognition, type RecognitionValues } from './recognition-settings';
 
 /** Step 85 samples of F-KD-3323PMC V4.48.40. */
 const SAMPLES = join(import.meta.dir, '../../../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
@@ -18,13 +32,30 @@ function doorParam(): string {
     .replace('<stressPassword></stressPassword>', '<stressPassword>1357</stressPassword>');
 }
 
-const NOTHING: WantedTerminalSettings = { showName: null, verifyMode: null, language: null, doors: [] };
-const NO_DOOR = { doorNo: 1, openDuration: null, alarmTimeout: null, doorSensor: null, exitButton: null };
+const NOTHING: WantedTerminalSettings = {
+  showName: null,
+  verifyMode: null,
+  language: null,
+  faceDistance: null,
+  doors: [],
+  recognition: emptyRecognition(),
+};
+const NO_DOOR = { doorNo: 1, openDuration: null, alarmTimeout: null, doorSensor: null, exitButton: null, lock: null };
 
 describe('settingsResources', () => {
-  it('ничем не управляем — терминал даже не читается', () => {
-    expect(settingsResources(NOTHING)).toEqual([]);
-    expect(settingsResources({ ...NOTHING, doors: [NO_DOOR] })).toEqual([]);
+  it('ничем не управляем — всё равно держатся постоянные: проверка дублей лиц и экран «домофон»', () => {
+    const expected: SettingsResource[] = [
+      { key: 'acsCfg', path: '/ISAPI/AccessControl/AcsCfg?format=json', format: 'json', root: 'AcsCfg', fields: {}, optionalFields: { faceDuplicateCheckEnabled: true } },
+      {
+        key: 'identityTerminal',
+        path: '/ISAPI/AccessControl/IdentityTerminal',
+        format: 'xml',
+        fields: {},
+        optionalFields: { showMode: 'intercom' },
+      },
+    ];
+    expect(settingsResources(NOTHING)).toEqual(expected);
+    expect(settingsResources({ ...NOTHING, doors: [NO_DOOR] })).toEqual(expected);
   });
 
   it('каждый объект — со своими полями, тип контакта — в именах ISAPI', () => {
@@ -32,10 +63,19 @@ describe('settingsResources', () => {
       showName: false,
       verifyMode: 'cardOrFace',
       language: 'Russian',
-      doors: [{ doorNo: 1, openDuration: 5, alarmTimeout: 0, doorSensor: 'normallyOpen', exitButton: 'normallyClosed' }],
+      faceDistance: '1.5',
+      doors: [{ doorNo: 1, openDuration: 5, alarmTimeout: 0, doorSensor: 'normallyOpen', exitButton: 'normallyClosed', lock: 'normallyClosed' }],
+      recognition: emptyRecognition(),
     });
     expect(resources).toEqual([
-      { key: 'acsCfg', path: '/ISAPI/AccessControl/AcsCfg?format=json', format: 'json', root: 'AcsCfg', fields: { showName: false } },
+      {
+        key: 'acsCfg',
+        path: '/ISAPI/AccessControl/AcsCfg?format=json',
+        format: 'json',
+        root: 'AcsCfg',
+        fields: { showName: false },
+        optionalFields: { faceDuplicateCheckEnabled: true },
+      },
       {
         key: 'cardReader',
         path: '/ISAPI/AccessControl/CardReaderCfg/1?format=json',
@@ -49,13 +89,177 @@ describe('settingsResources', () => {
         format: 'xml',
         fields: { openDuration: '5', magneticAlarmTimeout: '0', magneticType: 'alwaysOpen', openButtonType: 'alwaysClose' },
       },
+      // Контакт замка — отдельный объект, дверь в параметре запроса, как шлёт веб-интерфейс терминала.
+      {
+        key: 'lock1',
+        path: '/ISAPI/AccessControl/Configuration/lockType?format=json&doorID=1',
+        format: 'json',
+        root: 'LockType',
+        fields: { status: 'alwaysClose' },
+      },
       { key: 'language', path: '/ISAPI/System/DeviceLanguage', format: 'xml', fields: { language: 'Russian' } },
+      { key: 'faceCompare', path: '/ISAPI/AccessControl/FaceCompareCond', format: 'xml', fields: { maxDistance: '1.5' } },
+      {
+        key: 'identityTerminal',
+        path: '/ISAPI/AccessControl/IdentityTerminal',
+        format: 'xml',
+        fields: {},
+        optionalFields: { showMode: 'intercom' },
+      },
     ]);
   });
 
+  it('только контакт замка — без объекта Door/param', () => {
+    const resources = settingsResources({ ...NOTHING, doors: [{ ...NO_DOOR, lock: 'normallyOpen' }] });
+    expect(resources.map((resource) => resource.key)).toEqual(['acsCfg', 'lock1', 'identityTerminal']);
+    expect(resources[1]?.fields).toEqual({ status: 'alwaysOpen' });
+  });
+
+  it('чтение контакта замка и расстояния: чужие значения — null', () => {
+    expect(readLockType({ LockType: { status: 'alwaysClose' } })).toBe('normallyClosed');
+    expect(readLockType({ LockType: { status: 'other' } })).toBeNull();
+    expect(readLockType(null)).toBeNull();
+    expect(readFaceCompare(parseXml('<FaceCompareCond><maxDistance>1.5</maxDistance></FaceCompareCond>'))).toBe('1.5');
+    expect(readFaceCompare(parseXml('<FaceCompareCond><maxDistance>auto</maxDistance></FaceCompareCond>'))).toBe('auto');
+    // 2 терминал объявляет, но это не наше значение: оператор выберет своё.
+    expect(readFaceCompare(parseXml('<FaceCompareCond><maxDistance>2</maxDistance></FaceCompareCond>'))).toBeNull();
+  });
+
   it('у двери — только управляемые поля', () => {
-    const [door] = settingsResources({ ...NOTHING, doors: [{ ...NO_DOOR, openDuration: 7 }] });
+    const door = settingsResources({ ...NOTHING, doors: [{ ...NO_DOOR, openDuration: 7 }] }).find((resource) => resource.key === 'door1');
     expect(door?.fields).toEqual({ openDuration: '7' });
+  });
+});
+
+describe('распознавание, эко-режим, маска (разведка В19)', () => {
+  const recognition = (change: (values: RecognitionValues) => void): RecognitionValues => {
+    const values = emptyRecognition();
+    change(values);
+    return values;
+  };
+
+  it('поля входят в общие с другими настройками объекты; эко-режим и маска — свои объекты', () => {
+    const resources = settingsResources({
+      ...NOTHING,
+      showName: true,
+      verifyMode: 'face',
+      faceDistance: '1',
+      recognition: recognition((values) => {
+        values.face.antiSpoofing = true;
+        values.face.antiSpoofingLevel = 'professional';
+        values.face.pitch = 30;
+        values.face.matchThresholdN = 90;
+        values.face.recognitionTimeout = 5;
+        values.eco.enabled = false;
+        values.eco.changeThreshold = 6;
+        values.mask.enabled = true;
+        values.mask.noMaskStrategy = 'tipsAndNotOpenDoor';
+        values.mask.matchThreshold1 = 80;
+      }),
+    });
+    const fields = Object.fromEntries(resources.map((resource) => [resource.key, resource.fields]));
+    expect(fields).toEqual({
+      acsCfg: { showName: true },
+      cardReader: {
+        defaultVerifyMode: 'face',
+        livingBodyDetect: true,
+        liveDetLevelSet: 'professional',
+        faceMatchThresholdN: 90,
+        faceRecogizeTimeOut: 5,
+        maskFaceMatchThreshold1: 80,
+      },
+      faceCompare: { maxDistance: '1', pitch: '30' },
+      // Switches in this XML are enable/disable; the fields are nested in ecoMode.
+      identityTerminal: { 'ecoMode/eco': 'disable', 'ecoMode/changeThreshold': '6' },
+      maskDetection: { enable: true, noMaskStrategy: 'tipsAndNotOpenDoor' },
+    });
+    expect(resources.find((resource) => resource.key === 'identityTerminal')?.path).toBe('/ISAPI/AccessControl/IdentityTerminal');
+    expect(resources.find((resource) => resource.key === 'maskDetection')).toMatchObject({
+      path: '/ISAPI/AccessControl/maskDetection?format=json',
+      root: 'MaskDetection',
+    });
+  });
+
+  it('только маска — показа ФИО и режима в объектах нет', () => {
+    const resources = settingsResources({ ...NOTHING, recognition: recognition((values) => (values.mask.enabled = true)) });
+    expect(resources.map((resource) => [resource.key, resource.fields])).toEqual([
+      ['acsCfg', {}],
+      ['identityTerminal', {}],
+      ['maskDetection', { enable: true }],
+    ]);
+  });
+
+  it('сохранение оператора: проверка дублей лиц и кадры — в одном AcsCfg', () => {
+    const [acs] = savedSettingsResources(NOTHING, true);
+    expect(acs?.fields).toEqual({ uploadVerificationPic: true });
+    expect(acs?.optionalFields).toEqual({ faceDuplicateCheckEnabled: true, saveVerificationPic: true });
+  });
+
+  it('постоянные поля: пишутся, если разошлись; поля нет у терминала — не ошибка', () => {
+    const intercom = parseXml(sample('door/identityTerminal.xml'));
+    expect(planXmlResource(intercom, {}, { showMode: 'intercom' })).toEqual({ update: null, unsupported: [] });
+    const normal = parseXml(sample('door/identityTerminal.xml').replace('<showMode>intercom</showMode>', '<showMode>normal</showMode>'));
+    const plan = planXmlResource(normal, {}, { showMode: 'intercom' });
+    expect(parseXml(plan.update!).childText('showMode')).toBe('intercom');
+    expect(planXmlResource(parseXml('<IdentityTerminal><camera>C270</camera></IdentityTerminal>'), {}, { showMode: 'intercom' })).toEqual({
+      update: null,
+      unsupported: [],
+    });
+    const acs = planJsonResource({ AcsCfg: { showName: true, faceDuplicateCheckEnabled: false } }, 'AcsCfg', {}, { faceDuplicateCheckEnabled: true });
+    expect(JSON.parse(acs.update!).AcsCfg).toEqual({ showName: true, faceDuplicateCheckEnabled: true });
+  });
+
+  it('IdentityTerminal: меняются вложенные поля эко-режима, камера и экран — как пришли', () => {
+    const current = parseXml(sample('door/identityTerminal.xml'));
+    const plan = planXmlResource(current, { 'ecoMode/eco': 'disable', 'ecoMode/faceMatchThresholdN': '80' });
+    expect(plan.unsupported).toEqual([]);
+    const written = parseXml(plan.update!);
+    const before = parseXml(sample('door/identityTerminal.xml'));
+    expect(written.child('ecoMode')?.childText('eco')).toBe('disable');
+    expect(written.child('ecoMode')?.childText('faceMatchThresholdN')).toBe('80');
+    expect(written.child('ecoMode')?.childText('changeThreshold')).toBe('4');
+    for (const name of ['camera', 'workMode', 'enableScreenOff', 'screenOffTimeout', 'showMode', 'standbyTimeout']) {
+      expect(written.childText(name)).toBe(before.childText(name)!);
+    }
+    expect(planXmlResource(parseXml(sample('door/identityTerminal.xml')), { 'ecoMode/eco': 'enable' })).toEqual({ update: null, unsupported: [] });
+    expect(planXmlResource(parseXml(sample('door/identityTerminal.xml')), { 'ecoMode/missing': '1' }).unsupported).toEqual(['ecoMode/missing']);
+  });
+
+  it('чтение: образцы F-KD-3323PMC в наших именах', () => {
+    expect(
+      readRecognition({
+        cardReader: JSON.parse(sample('door/cardReaderCfg-1.json')),
+        acsCfg: JSON.parse(sample('acs/acsCfg.json')),
+        maskDetection: JSON.parse(sample('door/maskDetection.json')),
+        faceCompare: parseXml(sample('door/faceCompareCond.xml')),
+        identityTerminal: parseXml(sample('door/identityTerminal.xml')),
+      }),
+    ).toEqual({
+      face: {
+        antiSpoofing: true,
+        antiSpoofingLevel: 'general',
+        pitch: 45,
+        yaw: 45,
+        qualityScore: 0,
+        qualityThreshold1: 0,
+        matchThreshold1: 92,
+        matchThresholdN: 92,
+        recognitionTimeout: 3,
+      },
+      eco: { enabled: true, changeThreshold: 4, matchThreshold1: 86, matchThresholdN: 86, maskMatchThreshold1: 86, maskMatchThresholdN: 86 },
+      mask: { enabled: true, noMaskStrategy: 'noTipsAndOpenDoor', matchThreshold1: 88, matchThresholdN: 88 },
+    });
+  });
+
+  it('чтение: объекта нет, чужое значение или другой тип — null', () => {
+    const values = readRecognition({
+      cardReader: { CardReaderCfg: { livingBodyDetect: 'yes', liveDetLevelSet: 'ultra', faceMatchThreshold1: 92.5 } },
+      acsCfg: null,
+      maskDetection: null,
+      faceCompare: null,
+      identityTerminal: parseXml('<IdentityTerminal><ecoMode><eco>maybe</eco><changeThreshold>-1</changeThreshold></ecoMode></IdentityTerminal>'),
+    });
+    expect(values).toEqual(emptyRecognition());
   });
 });
 
@@ -119,5 +323,61 @@ describe('planJsonResource', () => {
     expect(planJsonResource({ AcsCfg: { voicePrompt: true } }, 'AcsCfg', { showName: true })).toEqual({ update: null, unsupported: ['showName'] });
     expect(planJsonResource({ AcsCfg: { showName: 'yes' } }, 'AcsCfg', { showName: true }).unsupported).toEqual(['showName']);
     expect(planJsonResource({ statusCode: 1 }, 'AcsCfg', { showName: true }).unsupported).toEqual(['showName']);
+  });
+});
+
+describe('savedSettingsResources — сохранение оператора, кадры в том же AcsCfg', () => {
+  const acsCfg = () => JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> };
+  const acsOf = (passagePhotos: boolean) => {
+    const resource = savedSettingsResources({ ...NOTHING, showName: true }, passagePhotos)[0]!;
+    if (resource.format !== 'json') throw new Error('AcsCfg is JSON');
+    return resource;
+  };
+
+  it('«снимать» — оба поля кадров вместе с показом ФИО, одной записью', () => {
+    const resource = acsOf(true);
+    const plan = planJsonResource(acsCfg(), resource.root, resource.fields, resource.optionalFields);
+    expect(JSON.parse(plan.update!).AcsCfg).toMatchObject({ showName: true, uploadVerificationPic: true, saveVerificationPic: true });
+  });
+
+  it('«не снимать» у терминала без поля кадров — не ошибка и не запись', () => {
+    const resource = acsOf(false);
+    expect(planJsonResource({ AcsCfg: { showName: true } }, resource.root, resource.fields, resource.optionalFields)).toEqual({
+      update: null,
+      unsupported: [],
+    });
+  });
+
+  it('«снимать» у терминала без поля кадров — не поддерживается', () => {
+    const resource = acsOf(true);
+    expect(planJsonResource({ AcsCfg: { showName: true } }, resource.root, resource.fields, resource.optionalFields).unsupported).toEqual([
+      'uploadVerificationPic',
+    ]);
+  });
+});
+
+describe('чтение параметров с терминала', () => {
+  it('образцы F-KD-3323PMC: значения в наших именах', () => {
+    expect(readAcsCfg(JSON.parse(sample('acs/acsCfg.json')))).toEqual({ showName: true, passagePhotos: false });
+    expect(readCardReader(JSON.parse(sample('door/cardReaderCfg-1.json')))).toBe('cardOrfaceOrPw');
+    expect(readDoorParam(parseXml(doorParam()))).toEqual({
+      openDuration: 3,
+      alarmTimeout: 30,
+      doorSensor: 'normallyClosed',
+      exitButton: 'normallyClosed',
+    });
+    expect(readLanguage(parseXml(sample('system/deviceLanguage.xml')))).toBe('Russian');
+  });
+
+  it('поля нет или значение не из наших списков — null', () => {
+    expect(readAcsCfg({ AcsCfg: { voicePrompt: true } })).toEqual({ showName: null, passagePhotos: null });
+    expect(readCardReader({ CardReaderCfg: { defaultVerifyMode: 'fpOrFace' } })).toBeNull();
+    expect(readDoorParam(parseXml('<DoorParam><openDuration>x</openDuration><magneticType>other</magneticType></DoorParam>'))).toEqual({
+      openDuration: null,
+      alarmTimeout: null,
+      doorSensor: null,
+      exitButton: null,
+    });
+    expect(readLanguage(parseXml('<DeviceLanguage><language>Klingon</language></DeviceLanguage>'))).toBeNull();
   });
 });

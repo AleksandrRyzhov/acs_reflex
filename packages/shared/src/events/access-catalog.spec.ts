@@ -75,8 +75,8 @@ describe('каталог событий доступа', () => {
   });
 
   it('проход по лицу и по карте — «проход», отказ — «отказ»', () => {
-    expect(describeAccessEvent(0x5, 0x4b)).toMatchObject({ category: 'passage', title: 'Проход по лицу' });
-    expect(describeAccessEvent(0x5, 0x01)).toMatchObject({ category: 'passage', title: 'Проход по карте' });
+    expect(describeAccessEvent(0x5, 0x4b)).toMatchObject({ category: 'passage', title: 'Доступ по лицу' });
+    expect(describeAccessEvent(0x5, 0x01)).toMatchObject({ category: 'passage', title: 'Доступ по карте' });
     expect(describeAccessEvent(0x5, 0x06)).toMatchObject({ category: 'denied', severity: 'warning' });
   });
 

@@ -1,5 +1,4 @@
 import {
-  DEVICE_DIRECTIONS,
   JOURNAL_SOURCES,
   entityIdSchema,
   isJournalType,
@@ -46,7 +45,6 @@ export const journalSearchSchema = z.object({
   dep: z.string().optional().catch(undefined),
   device: z.string().optional().catch(undefined),
   actor: z.string().optional().catch(undefined),
-  dir: z.enum(DEVICE_DIRECTIONS).optional().catch(undefined),
 });
 
 export type JournalSearch = z.infer<typeof journalSearchSchema>;
@@ -77,7 +75,7 @@ function hasPeriod(search: JournalSearch): boolean {
  * источника не считается: она на виду над лентой и сбрасывается сама.
  */
 export function filterCount(search: JournalSearch): number {
-  return [hasPeriod(search), search.q, search.types, search.persona, search.dep, search.device, search.actor, search.dir].filter(
+  return [hasPeriod(search), search.q, search.types, search.persona, search.dep, search.device, search.actor].filter(
     Boolean,
   ).length;
 }
@@ -143,7 +141,6 @@ export function journalParams(search: JournalSearch, now: number): JournalListPa
     devices: splitList(search.device),
     departments: splitList(search.dep),
     actors: splitList(search.actor),
-    direction: search.dir,
     search: search.q,
   };
 }

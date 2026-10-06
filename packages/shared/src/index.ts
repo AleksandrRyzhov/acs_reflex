@@ -42,5 +42,6 @@ export * from './schemas/persona-history';
 export * from './schemas/persona-photo';
 export * from './schemas/persona-pin';
 export * from './schemas/persona-plate';
+export * from './schemas/photo-control';
 export * from './schemas/user';
 export { setupZodLocale } from './schemas/setup';

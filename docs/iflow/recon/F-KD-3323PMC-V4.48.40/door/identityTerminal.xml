@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IdentityTerminal version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<camera>C270</camera>
+<faceAlgorithm>DeepLearn</faceAlgorithm>
+<saveCertifiedImage>enable</saveCertifiedImage>
+<readInfoOfCard>file</readInfoOfCard>
+<workMode>accessControlMode</workMode>
+<ecoMode>
+<eco>enable</eco>
+<faceMatchThreshold1>86</faceMatchThreshold1>
+<faceMatchThresholdN>86</faceMatchThresholdN>
+<changeThreshold>4</changeThreshold>
+<maskFaceMatchThresholdN>86</maskFaceMatchThresholdN>
+<maskFaceMatchThreshold1>86</maskFaceMatchThreshold1>
+</ecoMode>
+<enableScreenOff>true</enableScreenOff>
+<screenOffTimeout>60</screenOffTimeout>
+<showMode>intercom</showMode>
+<popUpPreviewWindow>true</popUpPreviewWindow>
+<previewShowTime>5</previewShowTime>
+<standbyTimeout>30</standbyTimeout>
+</IdentityTerminal>

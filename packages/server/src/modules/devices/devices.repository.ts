@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { DeviceDirection, DeviceIdentity, DeviceScheme } from '@reflex/shared';
+import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind } from '@reflex/shared';
 import type { Device, DeviceCapabilities, DeviceDoorSettings, DeviceSettings } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -49,12 +49,47 @@ export class DevicesRepository {
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
-  async create(db: PrismaLike, name: string): Promise<Device> {
-    return db.device.create({ data: { name } });
+  /**
+   * `id` — given by a copy: its password is encrypted with the id as AAD
+   * before the row exists. `passagePhotos` — a copy takes the source's.
+   */
+  async create(
+    db: PrismaLike,
+    data: {
+      id?: string;
+      name: string;
+      passageConfirmation: PassageConfirmationMode;
+      passageKind: PassageKind;
+      passagePhotos?: boolean | null;
+    },
+  ): Promise<Device> {
+    const { id, name, passageKind, passagePhotos, passageConfirmation } = data;
+    return db.device.create({
+      data: {
+        ...(id !== undefined && { id }),
+        name,
+        passageKind,
+        ...(passagePhotos !== undefined && { passagePhotos }),
+        ...passageConfirmationColumns(passageConfirmation),
+      },
+    });
   }
 
-  async update(db: PrismaLike, id: string, name: string): Promise<Device> {
-    return db.device.update({ where: { id }, data: { name } });
+  /**
+   * Name and passage confirmation (ADR-0024). The moment the door sensor mode
+   * is switched on is kept only when it changes: a save repeating the mode
+   * must not move it, or passages awaiting their door would be dropped.
+   */
+  async update(
+    db: PrismaLike,
+    id: string,
+    data: { name: string; passageKind: PassageKind; passageConfirmation?: PassageConfirmationMode },
+  ): Promise<Device> {
+    const { name, passageKind, passageConfirmation } = data;
+    return db.device.update({
+      where: { id },
+      data: { name, passageKind, ...(passageConfirmation !== undefined && passageConfirmationColumns(passageConfirmation)) },
+    });
   }
 
   /**
@@ -69,7 +104,6 @@ export class DevicesRepository {
       port: number | null;
       scheme: DeviceScheme;
       login: string;
-      direction: DeviceDirection | null;
       password?: EncryptedDeviceSecret;
       tlsCertificatePem?: null;
     },
@@ -159,12 +193,12 @@ export class DevicesRepository {
   }
 
   /**
-   * Whole row with its options: a new firmware may drop what the old one
-   * reported. Three statements — the caller gives a transaction, or a
+   * Whole row with its options and ranges: a new firmware may drop what the
+   * old one reported. Five statements — the caller gives a transaction, or a
    * connect could leave the row without its options.
    */
   async saveCapabilities(db: PrismaLike, id: string, row: DeviceCapabilitiesRow): Promise<DeviceCapabilities> {
-    const { options, ...columns } = row;
+    const { options, ranges, ...columns } = row;
     const data = {
       ...columns,
       readAt: new Date(),
@@ -176,6 +210,10 @@ export class DevicesRepository {
     await db.deviceCapabilityOption.deleteMany({ where: { deviceId: id } });
     if (options.length > 0) {
       await db.deviceCapabilityOption.createMany({ data: options.map((option) => ({ deviceId: id, ...option })) });
+    }
+    await db.deviceCapabilityRange.deleteMany({ where: { deviceId: id } });
+    if (ranges.length > 0) {
+      await db.deviceCapabilityRange.createMany({ data: ranges.map((range) => ({ deviceId: id, ...range })) });
     }
     return saved;
   }
@@ -283,6 +321,27 @@ export class DevicesRepository {
     return items.map((item) => item.accessGroup);
   }
 
+  /** The device's places in access groups with their schedules — what a copy repeats. */
+  async findAccessGroupItems(
+    db: PrismaLike,
+    deviceId: string,
+  ): Promise<Array<{ accessGroup: { id: string; name: string }; scheduleId: string }>> {
+    return db.accessGroupItem.findMany({
+      where: { deviceId },
+      select: { scheduleId: true, accessGroup: { select: { id: true, name: true } } },
+      orderBy: { accessGroup: { name: 'asc' } },
+    });
+  }
+
+  async addToAccessGroups(
+    db: PrismaLike,
+    deviceId: string,
+    items: ReadonlyArray<{ accessGroupId: string; scheduleId: string }>,
+  ): Promise<void> {
+    if (items.length === 0) return;
+    await db.accessGroupItem.createMany({ data: items.map((item) => ({ deviceId, ...item })) });
+  }
+
   /**
    * Убирает устройство из всех групп доступа (удаление устройства с
    * подтверждением). Возвращает затронутые группы — для записей журнала.
@@ -311,4 +370,9 @@ export class DevicesRepository {
 function toDeviceWithCount(device: Device & { _count: { accessGroupItems: number } }): DeviceWithAccessGroupCount {
   const { _count, ...rest } = device;
   return { ...rest, accessGroupCount: _count.accessGroupItems };
+}
+
+/** The mode with its start (CHECK devices_passage_confirmation_since): set only when the door sensor mode is on. */
+function passageConfirmationColumns(mode: PassageConfirmationMode): { passageConfirmation: string; passageConfirmationSince: Date | null } {
+  return { passageConfirmation: mode, passageConfirmationSince: mode === 'doorSensor' ? new Date() : null };
 }

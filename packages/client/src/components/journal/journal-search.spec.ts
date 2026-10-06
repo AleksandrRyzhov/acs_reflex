@@ -41,13 +41,13 @@ describe('период журнала', () => {
 describe('условия фильтра', () => {
   test('вкладка источника — не условие фильтра и сбросом не снимается', () => {
     expect(filterCount({ src: 'access' })).toBe(0);
-    expect(clearFilters({ src: 'access', dir: 'in', persona: 'x' })).toEqual({ src: 'access' });
+    expect(clearFilters({ src: 'access', device: 'd', persona: 'x' })).toEqual({ src: 'access' });
   });
 
   test('период по умолчанию и пустой свой период не считаются', () => {
     expect(filterCount({ period: 'day' })).toBe(0);
     expect(filterCount({ period: 'custom' })).toBe(0);
-    expect(filterCount({ period: 'week', dir: 'in', q: 'карта' })).toBe(3);
+    expect(filterCount({ period: 'week', device: 'd', q: 'карта' })).toBe(3);
   });
 
   test('числовой поиск из набранной руками ссылки не теряется', () => {

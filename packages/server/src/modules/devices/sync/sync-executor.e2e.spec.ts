@@ -90,7 +90,6 @@ describe('Синхронизация на терминал (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
     expect((await operator.put(`/devices/${deviceId}/connection`, connection)).status).toBe(200);
     await tick();

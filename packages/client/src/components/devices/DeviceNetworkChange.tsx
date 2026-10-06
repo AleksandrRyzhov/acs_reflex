@@ -34,10 +34,13 @@ export function DeviceNetworkChangeButton({
   device,
   online,
   running,
+  size = 'compact-sm',
 }: {
   device: DeviceItem;
   online: boolean;
   running: boolean;
+  /** Рядом с полем адреса — размер поля (`sm`), в шапке блока — компактная. */
+  size?: 'compact-sm' | 'sm';
 }) {
   const [opened, setOpened] = useState(false);
   return (
@@ -45,7 +48,7 @@ export function DeviceNetworkChangeButton({
       <GatedButton
         permission="devices.manage"
         variant="default"
-        size="compact-sm"
+        size={size}
         disabled={!online || running}
         onClick={() => setOpened(true)}
       >

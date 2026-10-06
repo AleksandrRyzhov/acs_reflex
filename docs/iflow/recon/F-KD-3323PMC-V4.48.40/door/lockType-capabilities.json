@@ -1,0 +1,8 @@
+{
+	"LockTypeCap":	{
+		"status":	{
+			"@opt":	["alwaysClose", "alwaysOpen"]
+		},
+		"isHaveDooID":	true
+	}
+}

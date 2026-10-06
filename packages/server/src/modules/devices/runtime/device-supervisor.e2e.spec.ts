@@ -36,7 +36,6 @@ describe('Супервизор устройств (e2e)', () => {
       scheme: 'http',
       login: fake.credentials.login,
       password: fake.credentials.password,
-      direction: 'in',
     };
   }
 

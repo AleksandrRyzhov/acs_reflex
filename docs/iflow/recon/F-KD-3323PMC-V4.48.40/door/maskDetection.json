@@ -1,0 +1,6 @@
+{
+	"MaskDetection":	{
+		"enable":	true,
+		"noMaskStrategy":	"noTipsAndOpenDoor"
+	}
+}

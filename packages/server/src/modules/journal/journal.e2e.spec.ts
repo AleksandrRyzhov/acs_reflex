@@ -158,7 +158,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
   describe('строка события терминала', () => {
     it('название, категория и код — из каталога; ФИО и подразделение — при чтении; направление словом', async () => {
       await insert(
-        row({ at: base + 1_000, personaId: ids.worker, departmentId: ids.parent, employeeNo: '17', direction: 1, verifyMode: 'cardOrfaceOrPw' }),
+        row({ at: base + 1_000, personaId: ids.worker, departmentId: ids.parent, employeeNo: '17', verifyMode: 'cardOrfaceOrPw' }),
       );
       const res = await list({ devices: ids.deviceA, personas: ids.worker, sources: 'access' });
 
@@ -172,13 +172,12 @@ describe('Журнал событий — GET /events (e2e)', () => {
         code: '0x5/0x4b',
         category: 'passage',
         severity: 'info',
-        title: 'Проход по лицу',
+        title: 'Доступ по лицу',
         personaId: ids.worker,
         personaName: 'Иванов Иван Петрович',
         personaDeleted: false,
         departmentName: 'Производство',
         employeeNo: '17',
-        direction: 'in',
         deviceReportedAt: null,
         photoUrl: null,
         photoExpired: false,
@@ -199,7 +198,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
       expect(stranger).toMatchObject({ personaId: null, personaName: null, deviceUserName: 'Гость с терминала', category: 'denied' });
 
       const gone = (await list({ devices: ids.deletedDevice })).body.items[0]!;
-      expect(gone).toMatchObject({ deviceName: 'Старая проходная', deviceDeleted: true, title: 'Проход по карте' });
+      expect(gone).toMatchObject({ deviceName: 'Старая проходная', deviceDeleted: true, title: 'Доступ по карте' });
     });
 
     it('кадр прохода: есть файл — ссылка, по ней отдаётся JPEG; нет файла — null', async () => {
@@ -376,8 +375,8 @@ describe('Журнал событий — GET /events (e2e)', () => {
     beforeAll(async () => {
       const at = (minute: number) => base + (30 + minute) * MINUTE;
       const rows = {
-        parentPass: row({ at: at(1), personaId: ids.worker, departmentId: ids.parent, direction: 1, cardNo: '0012345678' }),
-        childPass: row({ at: at(2), deviceId: ids.deviceB, personaId: ids.childWorker, departmentId: ids.child, direction: 2 }),
+        parentPass: row({ at: at(1), personaId: ids.worker, departmentId: ids.parent, cardNo: '0012345678' }),
+        childPass: row({ at: at(2), deviceId: ids.deviceB, personaId: ids.childWorker, departmentId: ids.child }),
         denied: row({ at: at(3), minor: 0x4c, deviceUserName: 'Гость Курьер' }),
         forced: row({ at: at(4), minor: 0x1b }), // дверь взломана — категория «дверь», тревога
         unknownAlarm: row({ at: at(5), major: 0x1, minor: 0x7fff }), // неизвестный код major 1 — «тревога»
@@ -469,11 +468,6 @@ describe('Журнал событий — GET /events (e2e)', () => {
       expect(await names({ severities: 'warning', sources: 'system' })).toEqual(['lost']);
     });
 
-    it('направление — только события терминала', async () => {
-      expect(await names({ direction: 'in' })).toEqual(['parentPass']);
-      expect(await names({ direction: 'out' })).toEqual(['childPass']);
-    });
-
     it('поиск — описание записи аудита, номер карты, имя с терминала', async () => {
       expect(await names({ search: 'СВЯЗЬ' })).toEqual(['lost']);
       expect(await names({ search: '00123' })).toEqual(['parentPass']);
@@ -481,7 +475,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
     });
 
     it('разные фильтры — «и»', async () => {
-      expect(await names({ departments: ids.parent, direction: 'out' })).toEqual(['childPass']);
+      expect(await names({ departments: ids.parent, devices: ids.deviceB })).toEqual(['childPass']);
       expect(await names({ devices: ids.deviceA, types: 'acs.passage' })).toEqual(['parentPass']);
       expect(await names({ personas: ids.worker, sources: 'operator' })).toEqual(['cardIssued']);
     });
@@ -490,7 +484,6 @@ describe('Журнал событий — GET /events (e2e)', () => {
       expect((await list({ types: 'acs.faces' })).status).toBe(400);
       expect((await list({ types: 'journal.appended' })).status).toBe(400);
       expect((await list({ devices: 'not-a-uuid' })).status).toBe(400);
-      expect((await list({ direction: 'both' })).status).toBe(400);
       expect((await list({ sources: 'devices' })).status).toBe(400);
       expect((await list({ severities: 'critical' })).status).toBe(400);
     });

@@ -99,6 +99,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaBulkPlanner,
     PersonaBulkService,
   ],
-  exports: [PersonasService, PersonasRepository, PersonaFilterService],
+  // PersonaPhotosService — фото из базы на экране фотоконтроля.
+  exports: [PersonasService, PersonasRepository, PersonaFilterService, PersonaPhotosService],
 })
 export class PersonasModule {}

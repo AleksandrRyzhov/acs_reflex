@@ -841,3 +841,302 @@ table.rx-table .rx-col-text {
   flex: none;
   color: var(--mantine-color-brand-5);
 }
+
+/*
+ * Фотоконтроль: стол с окнами устройств. Окно стоит где поставили
+ * (left/top/width — с экрана), высота следует из ширины: кадр и фото в
+ * рамках с заданными пропорциями, заголовок и подпись фиксированной высоты
+ * (desk-geometry.ts считает так же) — новый проход ничего не сдвигает.
+ */
+.rx-pc-desk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-md);
+
+  &[data-floating] {
+    position: relative;
+    display: block;
+  }
+}
+
+/* Полноэкранный режим поста: только окна, без меню и шапки. */
+.rx-pc-root:fullscreen {
+  overflow: auto;
+  padding: var(--mantine-spacing-md);
+  background: var(--rx-canvas);
+}
+
+.rx-pc-window {
+  --rx-pc-accent: var(--rx-border);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--rx-surface);
+  box-shadow: var(--mantine-shadow-xs);
+  transition: opacity 120ms ease, box-shadow 120ms ease;
+
+  &[data-result='passage'] {
+    --rx-pc-accent: var(--mantine-color-green-6);
+  }
+
+  &[data-result='denied'] {
+    --rx-pc-accent: var(--mantine-color-red-6);
+  }
+
+  /* Полоса результата последнего прохода по верху окна. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--rx-pc-accent);
+    z-index: 1;
+  }
+
+  &[data-floating] {
+    position: absolute;
+  }
+
+  /* Тянут — окно чуть приподнято; бросят — прилипнет к сетке. */
+  &[data-dragging] {
+    opacity: 0.92;
+    box-shadow: var(--mantine-shadow-xl);
+  }
+
+  &[data-fresh]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    animation: rx-pc-fresh 1.8s ease-out;
+  }
+}
+
+@keyframes rx-pc-fresh {
+  from {
+    box-shadow: inset 0 0 0 3px var(--rx-pc-accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 3px transparent;
+  }
+}
+
+.rx-pc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  box-sizing: border-box;
+  user-select: none;
+  padding: 6px 6px 4px 4px;
+  border-bottom: 1px solid var(--rx-border);
+}
+
+.rx-pc-window[data-floating] .rx-pc-head {
+  cursor: move;
+  touch-action: none;
+}
+
+.rx-pc-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--rx-text-subtle);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--rx-surface-muted);
+    color: var(--mantine-color-text);
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.rx-pc-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.rx-pc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: var(--mantine-font-size-sm);
+}
+
+/*
+ * Кадр 16:9 (так снимает терминал) и фото из базы 3:4 — колонки 64:27
+ * дают обоим одну высоту.
+ */
+.rx-pc-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  background: var(--rx-surface-muted);
+
+  &[data-with-db] {
+    grid-template-columns: minmax(0, 64fr) minmax(0, 27fr);
+  }
+}
+
+.rx-pc-pane {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--rx-surface-muted);
+
+  &[data-kind='db'] {
+    aspect-ratio: 3 / 4;
+  }
+
+  & img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &[data-kind='frame'] img {
+    object-fit: contain;
+  }
+}
+
+.rx-pc-pane-label {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: var(--mantine-radius-sm);
+  background: rgb(0 0 0 / 55%);
+  color: var(--mantine-color-gray-0);
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+.rx-pc-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  padding: 8px;
+  color: var(--rx-text-subtle);
+  font-size: var(--mantine-font-size-xs);
+  text-align: center;
+}
+
+.rx-pc-overlay {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+
+  & > * {
+    pointer-events: auto;
+  }
+}
+
+.rx-pc-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 78px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+
+  & > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Сколько ещё показывается проход: полоска по низу кадра тает до нуля. */
+.rx-pc-timer {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--rx-pc-accent);
+  transform-origin: left;
+  animation-name: rx-pc-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  pointer-events: none;
+}
+
+@keyframes rx-pc-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Ручка размера в правом нижнем углу окна: две диагональные риски. */
+.rx-pc-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background:
+    linear-gradient(135deg, transparent 55%, var(--rx-border-strong) 55%, var(--rx-border-strong) 62%, transparent 62%),
+    linear-gradient(135deg, transparent 75%, var(--rx-border-strong) 75%, var(--rx-border-strong) 82%, transparent 82%);
+
+  &:hover {
+    background:
+      linear-gradient(135deg, transparent 55%, var(--mantine-color-brand-filled) 55%, var(--mantine-color-brand-filled) 62%, transparent 62%),
+      linear-gradient(135deg, transparent 75%, var(--mantine-color-brand-filled) 75%, var(--mantine-color-brand-filled) 82%, transparent 82%);
+  }
+}
+
+/*
+ * Вариант настройки карточкой с описанием (Radio.Card): форма устройства —
+ * фиксация и тип прохода. Выбранный — рамкой и фоном акцента, не только точкой.
+ */
+.rx-option-card {
+  padding: 12px 14px;
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--rx-surface);
+  transition: border-color 120ms ease, background-color 120ms ease;
+
+  &:hover {
+    border-color: var(--mantine-color-brand-4);
+  }
+
+  &[data-checked] {
+    border-color: var(--mantine-color-brand-filled);
+    background: var(--mantine-color-brand-light);
+  }
+}
