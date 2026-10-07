@@ -1,23 +1,21 @@
 /*
- * Настольный USB-считыватель Mifare для СКУД «Рефлекс».
+ * Универсальный настольный USB-считыватель Mifare.
  * STM32 Black Pill (STM32F401CC / STM32F411CE) + RC522.
  *
  * Плата подключается к ПК как USB-клавиатура: прикладываешь карту — в поле ввода
  * печатается её UID и нажимается Enter.
  *
- * Два формата номера (переключается кнопкой FORMAT):
- *   - десятичный (по умолчанию) — с ведущими нулями до фиксированной длины:
- *     4 байта → 10 цифр, 7 байт → 17 цифр. Сервер СКУД принимает номер карты только
- *     цифрами, и цифры печатаются одинаково на любой раскладке;
- *   - HEX — по 2 символа на байт, заглавными (4 байта → 8 символов). Буквы A–F на русской
- *     раскладке напечатаются как «ФИСВУА» — перед считыванием переключите раскладку.
+ * Режимы задаются двумя кнопками с фиксацией; положение читается в момент считывания карты:
  *
- * Порядок байтов (переключается кнопкой REVERSE): прямой (по умолчанию) или обратный.
- * Нужен, чтобы подобрать номер, совпадающий с тем, который видит терминал.
+ *   REVERSE  отжата — прямой порядок байтов UID
+ *            нажата — обратный порядок
  *
- * Оба режима — переключатели: одно нажатие включает, следующее выключает. Выбор
- * сохраняется во флеш и переживает отключение питания. После нажатия светодиод
- * показывает новое состояние: 1 вспышка — выключено, 2 вспышки — включено.
+ *   DECIMAL  отжата — HEX, по 2 символа на байт, заглавными (4 байта → 8 символов).
+ *                     Буквы A–F зависят от раскладки ПК: на русской напечатается «ФИСВУА»
+ *            нажата — десятичное число с ведущими нулями до фиксированной длины
+ *                     (4 байта → 10 цифр, 7 байт → 17). Не зависит от раскладки.
+ *                     Этот режим нужен для СКУД «Рефлекс»: сервер принимает номер карты
+ *                     только цифрами.
  *
  * ── Подключение RC522 (питание ТОЛЬКО 3.3 В, от 5 В модуль сгорит) ──
  *
@@ -31,10 +29,11 @@
  *   RST      → PA3
  *   3.3V     → 3V3
  *
- * ── Кнопки (без фиксации, вторым выводом на GND; подтяжка внутренняя, резисторы не нужны) ──
+ * ── Кнопки с фиксацией (один вывод на пин, второй на GND; подтяжка внутренняя,
+ *    резисторы не нужны) ──
  *
- *   REVERSE (обратный порядок байтов) → PB0
- *   FORMAT  (десятичный / HEX)        → PB1
+ *   REVERSE → PB0
+ *   DECIMAL → PB1
  *
  * Встроенные кнопки платы (KEY/PA0, BOOT0, NRST) прошивкой не используются.
  *
@@ -46,46 +45,22 @@
  *                    объект Serial, иначе ошибка сборки (сам Serial не запускается)
  *   Upload method: STM32CubeProgrammer (DFU) — зажать BOOT0, нажать NRST, отпустить BOOT0
  *   Библиотека: MFRC522 (GithubCommunity / miguelbalboa) — через Library Manager.
- *   EEPROM — встроена в ядро STM32duino, ставить не нужно.
  */
 
 #include <SPI.h>
 #include <MFRC522.h>
 #include <Keyboard.h>
-#include <EEPROM.h>
 
 #define SS_PIN      PA4
 #define RST_PIN     PA3
 #define REVERSE_PIN PB0
-#define FORMAT_PIN  PB1
+#define DECIMAL_PIN PB1
 #define LED_PIN     PC13  // встроенный светодиод, горит при LOW
 
 // Повтор той же карты раньше этого срока не печатается (карта лежит на считывателе)
 #define REPEAT_GUARD_MS 1500
-#define DEBOUNCE_MS     50
-
-// Настройки во флеше — один байт: старшая половина — метка, младшая — флаги.
-// Пустой флеш читается как 0xFF, метки там нет — берутся значения по умолчанию.
-// Один байт — одна запись (стирание сектора) на одно нажатие.
-#define SETTINGS_ADDR  0
-#define SETTINGS_MAGIC 0xA0
-#define FLAG_REVERSED  0x01
-#define FLAG_HEX       0x02
-
-struct Button {
-  uint8_t pin;
-  bool stable;              // устоявшееся состояние: true — отпущена (INPUT_PULLUP)
-  bool lastRaw;
-  unsigned long changedAt;
-};
 
 MFRC522 mfrc522(SS_PIN, RST_PIN);
-
-Button reverseButton = { REVERSE_PIN, true, true, 0 };
-Button formatButton  = { FORMAT_PIN,  true, true, 0 };
-
-bool reversed = false;
-bool hexFormat = false;
 
 byte lastUid[10];
 byte lastUidSize = 0;
@@ -95,9 +70,7 @@ void setup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, HIGH);
   pinMode(REVERSE_PIN, INPUT_PULLUP);
-  pinMode(FORMAT_PIN, INPUT_PULLUP);
-
-  loadSettings();
+  pinMode(DECIMAL_PIN, INPUT_PULLUP);
 
   SPI.begin();
   mfrc522.PCD_Init();
@@ -110,17 +83,6 @@ void setup() {
 }
 
 void loop() {
-  if (wasPressed(reverseButton)) {
-    reversed = !reversed;
-    saveSettings();
-    showState(reversed);
-  }
-  if (wasPressed(formatButton)) {
-    hexFormat = !hexFormat;
-    saveSettings();
-    showState(hexFormat);
-  }
-
   if (!mfrc522.PICC_IsNewCardPresent() || !mfrc522.PICC_ReadCardSerial()) {
     delay(20);
     return;
@@ -129,6 +91,10 @@ void loop() {
   byte size = mfrc522.uid.size;
 
   if (!isRepeat(mfrc522.uid.uidByte, size)) {
+    // INPUT_PULLUP: нажатая кнопка замыкает пин на GND
+    bool reversed = digitalRead(REVERSE_PIN) == LOW;
+    bool decimal = digitalRead(DECIMAL_PIN) == LOW;
+
     byte ordered[10];
     for (byte i = 0; i < size; i++) {
       ordered[i] = reversed ? mfrc522.uid.uidByte[size - 1 - i] : mfrc522.uid.uidByte[i];
@@ -136,7 +102,7 @@ void loop() {
 
     char text[21];
     // 10-байтовые UID не влезают в 64 бита и в 20 цифр — в десятичном виде не печатаются
-    bool printable = hexFormat ? formatHex(ordered, size, text) : formatDecimal(ordered, size, text);
+    bool printable = decimal ? formatDecimal(ordered, size, text) : formatHex(ordered, size, text);
     if (printable) {
       Keyboard.print(text);
       Keyboard.write(KEY_RETURN);
@@ -149,45 +115,6 @@ void loop() {
   lastReadAt = millis();
 
   stopCard();
-}
-
-// Нажатие засчитывается один раз на переходе «отпущена → нажата», после устоявшихся DEBOUNCE_MS
-bool wasPressed(Button &button) {
-  bool raw = digitalRead(button.pin);
-  unsigned long now = millis();
-  if (raw != button.lastRaw) {
-    button.lastRaw = raw;
-    button.changedAt = now;
-    return false;
-  }
-  if (raw != button.stable && now - button.changedAt >= DEBOUNCE_MS) {
-    button.stable = raw;
-    return raw == LOW;
-  }
-  return false;
-}
-
-void loadSettings() {
-  byte value = EEPROM.read(SETTINGS_ADDR);
-  if ((value & 0xF0) != SETTINGS_MAGIC) {
-    return;
-  }
-  reversed = value & FLAG_REVERSED;
-  hexFormat = value & FLAG_HEX;
-}
-
-void saveSettings() {
-  byte value = SETTINGS_MAGIC | (reversed ? FLAG_REVERSED : 0) | (hexFormat ? FLAG_HEX : 0);
-  EEPROM.update(SETTINGS_ADDR, value);
-}
-
-// 1 вспышка — режим выключен, 2 — включён
-void showState(bool enabled) {
-  byte count = enabled ? 2 : 1;
-  for (byte i = 0; i < count; i++) {
-    blink(150);
-    delay(150);
-  }
 }
 
 // Та же карта в пределах REPEAT_GUARD_MS — не печатаем повторно
