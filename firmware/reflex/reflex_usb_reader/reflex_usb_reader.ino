@@ -45,6 +45,19 @@
  *                                                питание 3.3 В, пайка штырей модуля
  *   короткая вспышка при карте                 — номер отправлен на ПК
  *
+ * ── Режим диагностики RC522 ──
+ *   Включить: обе кнопки нажаты в момент подачи питания. Открыть Блокнот, раскладка
+ *   английская. Плата напечатает строки:
+ *     version 0x92 selftest OK       — версия чипа и встроенный самотест. 0x91/0x92 —
+ *                                      оригинал; у клонов (0x12, 0xB2, 0x88) самотест
+ *                                      бывает FAIL и при исправном модуле
+ *     txcontrol 0x83 gain 0x70       — младшие 2 бита txcontrol = 11: антенна включена
+ *     wupa Timeout in communication. — опрос карты; печатается при каждой смене ответа.
+ *                                      Timeout — карты в поле нет (или антенна её не видит);
+ *                                      Success + uid — карта прочитана;
+ *                                      Collision/CRC/Error — карта есть, но связь плохая
+ *   Чтобы выйти — отжать кнопки и передёрнуть питание.
+ *
  * ── Сборка (Arduino IDE) ──
  *   Ядро:      STM32duino «STM32 MCU based boards» (Boards Manager)
  *   Плата:     Generic STM32F4 series → Board part number: BlackPill F401CC / F411CE
@@ -97,10 +110,71 @@ void setup() {
   // Даём хосту время опознать USB-клавиатуру
   delay(2000);
 
+  // Обе кнопки нажаты при включении — режим диагностики, из него не выходим
+  if (digitalRead(REVERSE_PIN) == LOW && digitalRead(DECIMAL_PIN) == LOW) {
+    runDiagnostics();
+  }
+
   readerOk = initReader();
   if (readerOk) {
     blink(1000);
   }
+}
+
+// Печатает в ПК состояние RC522 и каждую смену ответа карты на опрос. Не возвращается.
+void runDiagnostics() {
+  mfrc522.PCD_Init();
+  byte version = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  // Самотест портит настройки чипа — после него снова PCD_Init
+  bool selfTest = mfrc522.PCD_PerformSelfTest();
+  initReader();
+
+  Keyboard.print("version 0x");
+  printHexByte(version);
+  Keyboard.print(selfTest ? " selftest OK" : " selftest FAIL");
+  Keyboard.write(KEY_RETURN);
+
+  Keyboard.print("txcontrol 0x");
+  printHexByte(mfrc522.PCD_ReadRegister(MFRC522::TxControlReg));
+  Keyboard.print(" gain 0x");
+  printHexByte(mfrc522.PCD_GetAntennaGain());
+  Keyboard.write(KEY_RETURN);
+
+  int lastStatus = -1;
+  while (true) {
+    byte atqa[2];
+    byte atqaSize = sizeof(atqa);
+    // WUPA, а не REQA: будит и карту, которую мы сами перевели в HALT на прошлом круге
+    MFRC522::StatusCode status = mfrc522.PICC_WakeupA(atqa, &atqaSize);
+
+    if (status != lastStatus) {
+      lastStatus = status;
+      Keyboard.print("wupa ");
+      Keyboard.print(MFRC522::GetStatusCodeName(status));
+      if (status == MFRC522::STATUS_OK) {
+        MFRC522::StatusCode selectStatus = mfrc522.PICC_Select(&mfrc522.uid);
+        Keyboard.print(" select ");
+        Keyboard.print(MFRC522::GetStatusCodeName(selectStatus));
+        if (selectStatus == MFRC522::STATUS_OK) {
+          char uid[21];
+          formatHex(mfrc522.uid.uidByte, mfrc522.uid.size, uid);
+          Keyboard.print(" uid ");
+          Keyboard.print(uid);
+        }
+      }
+      Keyboard.write(KEY_RETURN);
+      blink(50);
+    }
+
+    stopCard();
+    delay(300);
+  }
+}
+
+void printHexByte(byte value) {
+  static const char digits[] = "0123456789ABCDEF";
+  Keyboard.write(digits[value >> 4]);
+  Keyboard.write(digits[value & 0x0F]);
 }
 
 void loop() {
