@@ -19,6 +19,7 @@ export const PERMISSION_GROUPS = {
   departments: 'Подразделения',
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
+  territories: 'Территории',
   devices: 'Устройства',
   users: 'Пользователи системы',
   journal: 'Журнал событий',
@@ -84,6 +85,16 @@ export const PERMISSION_CATALOG = {
     group: 'accessGroups',
     title: 'Управление группами доступа',
     implies: ['accessGroups.view'],
+  },
+
+  // --- Территории ---
+  // Справочник зон (этап 3, ADR-0025). Размещение двери в зоне — настройка
+  // устройства, её право — devices.manage (шаг 131).
+  'territories.view': { group: 'territories', title: 'Просмотр зон' },
+  'territories.manage': {
+    group: 'territories',
+    title: 'Управление зонами',
+    implies: ['territories.view'],
   },
 
   // --- Устройства ---

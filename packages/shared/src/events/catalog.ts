@@ -31,6 +31,7 @@ export const EVENT_GROUPS = {
   departments: 'Подразделения',
   schedules: 'Расписания',
   accessGroups: 'Группы доступа',
+  territories: 'Территории',
   devices: 'Устройства',
   system: 'Система',
 } as const;
@@ -225,6 +226,33 @@ export const EVENT_CATALOG = {
     title: 'Удаление группы доступа',
     requiredPermission: 'accessGroups.view',
     template: 'Удалена группа доступа {name}',
+  },
+
+  // --- Территории ---
+  // «Удаление» зоны — скрытие (ADR-0025, п. 3): строки проходов ссылаются на неё навсегда.
+  'territory.created': {
+    group: 'territories',
+    title: 'Создание зоны',
+    requiredPermission: 'territories.view',
+    template: 'Создана зона {name}',
+  },
+  'territory.updated': {
+    group: 'territories',
+    title: 'Изменение зоны',
+    requiredPermission: 'territories.view',
+    template: 'Изменена зона {name}',
+  },
+  'territory.deleted': {
+    group: 'territories',
+    title: 'Скрытие зоны',
+    requiredPermission: 'territories.view',
+    template: 'Скрыта зона {name}',
+  },
+  'territory.restored': {
+    group: 'territories',
+    title: 'Восстановление зоны',
+    requiredPermission: 'territories.view',
+    template: 'Восстановлена зона {name}',
   },
 
   // --- Устройства ---

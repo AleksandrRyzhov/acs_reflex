@@ -447,6 +447,22 @@ export const ERROR_CATALOG = {
     template: 'Должность «{name}» уже есть',
   },
 
+  // --- Зоны ---
+  'territory.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Зона «{name}» уже есть',
+  },
+  'territory.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Зона не найдена',
+  },
+  // {devices} и {groups} — имена через запятую: двери зоны (шаг 131) и группы
+  // доступа с этой зоной (шаг 137).
+  'territory.inUse': {
+    status: ErrorStatus.conflict,
+    template: 'Зону «{name}» нельзя скрыть: в ней двери ({devices}) или она есть в группах доступа ({groups})',
+  },
+
   // --- Подразделения ---
   'department.nameTaken': {
     status: ErrorStatus.conflict,

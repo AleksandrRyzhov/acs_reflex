@@ -151,6 +151,22 @@ model Position {
   @@map("positions")
 }
 
+/// Зона объекта (этап 3, ADR-0025): плоский список. Номер — Int, а не UUID:
+/// пишется в каждую строку прохода (events.from/to_territory_id, шаг 134).
+/// Не удаляется физически — скрывается (deleted_at): на неё ссылаются события.
+/// Имя уникально среди нескрытых — частичный индекс territories_name_active_key
+/// в migration.sql (@unique здесь дал бы полный индекс).
+model Territory {
+  id          Int       @id @default(autoincrement())
+  name        String
+  description String?
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("territories")
+}
+
 /// Подразделения: дерево произвольной глубины.
 ///
 /// parentId + рекурсивный CTE вместо closure table: перемещение

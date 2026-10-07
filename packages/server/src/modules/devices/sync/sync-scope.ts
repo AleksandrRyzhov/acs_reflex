@@ -59,6 +59,12 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'accessGroup.updated': 'all',
   'accessGroup.deleted': 'all',
 
+  // Зона без дверей терминалам ничего не меняет; используемую скрыть нельзя.
+  'territory.created': 'none',
+  'territory.updated': 'none',
+  'territory.deleted': 'none',
+  'territory.restored': 'none',
+
   // Not adopted yet: nothing is written to it.
   'device.created': 'none',
   'device.updated': 'device',

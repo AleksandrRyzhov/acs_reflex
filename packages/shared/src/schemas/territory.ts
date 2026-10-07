@@ -1,0 +1,53 @@
+import { z } from 'zod';
+import { directoryNameSchema } from './common';
+
+/**
+ * Номер зоны в пути запроса. Зона — исключение из UUID-правила (ADR-0025, п. 2):
+ * номер пишется в каждую строку прохода, поэтому `entityIdSchema` здесь не подходит.
+ * Верхняя граница — `INT` Postgres: больше — 400, а не 500 от базы.
+ */
+export const territoryIdParamSchema = z.object({
+  id: z.coerce
+    .number('Некорректный идентификатор')
+    .int('Некорректный идентификатор')
+    .positive('Некорректный идентификатор')
+    .max(2_147_483_647, 'Некорректный идентификатор'),
+});
+
+export type TerritoryIdParam = z.infer<typeof territoryIdParamSchema>;
+
+/** Список зон: без параметра — нескрытые, `deleted=true` — только скрытые. */
+export const listTerritoriesQuerySchema = z.object({
+  deleted: z.enum(['true', 'false']).optional(),
+});
+
+export type ListTerritoriesQuery = z.infer<typeof listTerritoriesQuerySchema>;
+
+/**
+ * Создание и изменение зоны — одна схема на оба случая (полная замена
+ * редактируемых полей, PUT), как у должностей и групп доступа.
+ */
+export const saveTerritorySchema = z.object({
+  name: directoryNameSchema,
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .nullish()
+    .transform((value) => value || null),
+});
+
+export type SaveTerritoryDto = z.infer<typeof saveTerritorySchema>;
+
+/** Зона в списке и в карточке. */
+export interface TerritoryItem {
+  id: number;
+  name: string;
+  description: string | null;
+  /** Скрыта (ADR-0025, п. 3): в списке не видна, события ссылаются на неё по-прежнему. */
+  deleted: boolean;
+  /** Сколько дверей стоит в зоне. До размещения устройств (шаг 131) всегда 0. */
+  deviceCount: number;
+  createdAt: string;
+  updatedAt: string;
+}

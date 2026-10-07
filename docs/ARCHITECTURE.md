@@ -101,6 +101,7 @@ flowchart LR
 | `auth`, `permissions`, `users` | Сессии, CSRF, rate limit, права, операторы | [auth-permissions](modules/auth-permissions.md) |
 | `audit`, `events`, `journal`, `sse` | Запись аудита, партиции `events`, чтение журнала, SSE | [journal-sse](modules/journal-sse.md) |
 | `positions`, `departments`, `schedules`, `access-groups` | Справочники | [directories](modules/directories.md) |
+| `territories` | Зоны объекта (этап 3): справочник, скрытие вместо удаления | [territories](modules/territories.md) |
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |

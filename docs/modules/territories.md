@@ -1,0 +1,50 @@
+# Территории: territories
+
+`packages/server/src/modules/territories/` · Решения — [ADR-0025](../adr/0025-territories-and-door-placement.md),
+план — [stage3-territories.md](../plan/stage3-territories.md). Устроен как справочники
+([directories](directories.md)): `controller` → `service` (`withDomainEvents` + `AuditWriter`) →
+`repository(db: PrismaLike, …)`. Схемы — `shared/src/schemas/territory.ts`.
+
+## Зоны
+
+Плоский список зон объекта («Офис», «Склад»). «Снаружи» — не зона, а её отсутствие (`NULL`). Пока зоны ни на что
+не влияют: двери к ним привязывает шаг 131, доступ — шаг 137.
+
+Два отличия от остальных справочников:
+
+1. **Номер — `Int`, а не UUID** (ADR-0025, п. 2): пишется в каждую строку прохода (шаг 134). Параметр пути —
+   `territoryIdParamSchema` (целое `1..2147483647`, иначе 400 `common.validation`), не `entityIdSchema`.
+2. **Не удаляется физически, а скрывается** (`deleted_at`, ADR-0025, п. 3): строки журнала ссылаются на зону
+   навсегда. Скрытая читается по номеру, в общий список не попадает, менять её нельзя (`territory.notFound`) —
+   сначала восстановить.
+
+## API
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/territories` | `territories.view` | `listTerritoriesQuerySchema` | `TerritoryItem[]` — нескрытые, по имени |
+| `GET /api/territories?deleted=true` | `territories.view` | — | `TerritoryItem[]` — только скрытые |
+| `GET /:id` | `territories.view` | `territoryIdParamSchema` | `TerritoryItem` (и скрытая) |
+| `POST` | `territories.manage` | `saveTerritorySchema` | `TerritoryItem` |
+| `PUT /:id` | `territories.manage` | `saveTerritorySchema` | `TerritoryItem`; скрытая — 404 `territory.notFound` |
+| `DELETE /:id` | `territories.manage` | — | 204 — **скрыть** |
+| `POST /:id/restore` | `territories.manage` | — | `TerritoryItem`; имя занято нескрытой — 409 `territory.nameTaken` |
+
+`TerritoryItem`: `id` (число), `name`, `description`, `deleted`, `deviceCount` (до шага 131 всегда `0`),
+`createdAt`, `updatedAt`.
+
+## Правила
+
+- Имя уникально **среди нескрытых** — частичный unique `territories_name_active_key` (`WHERE deleted_at IS NULL`,
+  только в миграции). Скрытую «Склад» можно завести заново; восстановление при занятом имени — `territory.nameTaken`
+  (`fieldErrors.name`). `P2002` ловится вокруг всей `withDomainEvents`.
+- Сохранение без изменений (имя и описание те же) и восстановление нескрытой ничего не пишут.
+- **Скрытие** — под `ADVISORY_LOCKS.accessLayout` (та же блокировка, что у размещения дверей и состава групп,
+  ADR-0026, п. 6); зона перечитывается под блокировкой. Используемую зону скрыть нельзя: `findUsage` →
+  `{ devices, groups }`, непусто → 409 `territory.inUse` (`params.devices`, `params.groups` — имена через запятую).
+  До шагов 131 и 137 списки пусты.
+- Журнал: `territory.created/updated/deleted/restored` (`deleted` — «Скрыта зона {name}»), право
+  `territories.view`. В `events` — пара `entity_type = 'territory'`, `entity_id` — номер строкой.
+- `SYNC_RULES`: все `territory.*` → `none` — зона без дверей терминалам ничего не меняет, используемую скрыть нельзя.
+- `TerritoriesRepository.findNamesByIdsIncludingDeleted(db, ids)` → `Map<номер, { name, deleted }>` — имена для
+  журнала одним запросом на страницу (ADR-0025, п. 8; читает шаг 134). Репозиторий экспортируется из модуля.

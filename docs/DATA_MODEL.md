@@ -14,6 +14,7 @@
 | Система | `licenses` (1 строка), `server_clock_confirmations` (1 строка) | license, devices |
 | Операторы | `users`, `user_permissions`, `sessions`, `login_attempts` | auth, users |
 | Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_items` | directories |
+| Территории | `territories` (номер `INT`, скрытие `deleted_at`) | territories |
 | Сотрудники | `personas`, `persona_cards`, `persona_plates`, `persona_pins`, `persona_photos`, `persona_photo_discards`, `persona_changes` | personas |
 | Устройства | `devices`, `device_capabilities`, `device_capability_options`, `device_capability_ranges`, `device_settings`, `device_door_settings` | devices |
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
@@ -61,6 +62,7 @@ erDiagram
 | 5 карт, 5 автономеров, 1 пин на сотрудника | `slot` + CHECK + unique `(persona_id, slot)` |
 | Номер карты, автономер (нормализованный), пин — уникальны глобально | unique `number` / `lookup_hmac` |
 | Табельный номер уникален среди неудалённых | частичный unique `WHERE deleted_at IS NULL` |
+| Имя зоны уникально среди нескрытых | частичный unique `territories_name_active_key` `WHERE deleted_at IS NULL` |
 | Имя подразделения уникально среди соседей | два частичных unique (корень / не корень) + CHECK `parent_id <> id` |
 | ≤ 8 интервалов на день расписания | `slot 1..8` + unique `(schedule_id, weekday, slot)` |
 | ≤ 128 групп доступа | `slot 1..128` unique |
@@ -85,6 +87,12 @@ erDiagram
 - Хранение **бессрочное**, ротации нет.
 - Дедупликация событий терминала: unique `(device_id, occurred_at, serial_no)`.
 - Частичные индексы (только в миграции): по `persona_id`, `type`, `actor_user_id`.
+
+**`territories`** — зона объекта (этап 3, [ADR-0025](adr/0025-territories-and-door-placement.md)).
+- `id` — `INT` из последовательности (`SERIAL`), а не UUID: номер пишется в строки проходов (шаг 134).
+- Не удаляется физически — `deleted_at` (скрыта); имя уникально среди нескрытых — частичный unique
+  `territories_name_active_key` (`WHERE deleted_at IS NULL`, только в миграции).
+- Плоский список: ни `parent_id`, ни ручного порядка.
 
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 

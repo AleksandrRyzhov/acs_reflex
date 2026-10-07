@@ -19,6 +19,7 @@ import type { TransactionClient } from '../../database/transaction.types';
  */
 export const AUDIT_ENTITY_TYPES = {
   position: 'position',
+  territory: 'territory',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -47,6 +48,8 @@ export interface AuditTarget {
   readonly schedule?: Pick<Schedule, 'id' | 'name'>;
   /** Без выделенной колонки в events — пишется в универсальную пару entityType/entityId. */
   readonly position?: Pick<Position, 'id' | 'name'>;
+  /** Тоже в entityType/entityId; номер зоны (Int, ADR-0025) пишется строкой. */
+  readonly territory?: { id: number; name: string };
 }
 
 export interface AuditWriteInput {
@@ -112,8 +115,7 @@ export class AuditWriter {
         scheduleId: target?.schedule?.id ?? null,
         scheduleNameSnapshot: target?.schedule?.name ?? null,
 
-        entityType: target?.position ? AUDIT_ENTITY_TYPES.position : null,
-        entityId: target?.position?.id ?? null,
+        ...auditEntity(target),
       },
     });
 
@@ -138,4 +140,13 @@ export class AuditWriter {
       scheduleId: target?.schedule?.id ?? null,
     });
   }
+}
+
+/** Пара entityType/entityId для сущностей без выделенной колонки в events. */
+function auditEntity(target: AuditTarget | undefined): { entityType: string | null; entityId: string | null } {
+  if (target?.position) return { entityType: AUDIT_ENTITY_TYPES.position, entityId: target.position.id };
+  if (target?.territory) {
+    return { entityType: AUDIT_ENTITY_TYPES.territory, entityId: String(target.territory.id) };
+  }
+  return { entityType: null, entityId: null };
 }

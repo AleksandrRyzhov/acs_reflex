@@ -20,6 +20,7 @@ import { PhotoControlModule } from './modules/photo-control/photo-control.module
 import { PositionsModule } from './modules/positions/positions.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SseModule } from './modules/sse/sse.module';
+import { TerritoriesModule } from './modules/territories/territories.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -41,6 +42,7 @@ import { UsersModule } from './modules/users/users.module';
     DepartmentsModule,
     SchedulesModule,
     AccessGroupsModule,
+    TerritoriesModule,
     PersonasModule,
     PhotoControlModule,
   ],
