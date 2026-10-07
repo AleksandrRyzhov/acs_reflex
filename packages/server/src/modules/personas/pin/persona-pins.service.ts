@@ -39,7 +39,7 @@ export class PersonaPinsService {
     // Чужой ключ: новый HMAC не совпал бы со старыми — уникальность сломалась бы молча.
     if (this.keyCheck.mismatch) throw new AppException('persona.pinKeyMismatch');
 
-    // Криптография — до транзакции: внутри неё только БД (_PATTERNS.md).
+    // Криптография — до транзакции: внутри неё только БД (docs/PATTERNS.md).
     const encrypted = this.cipher.encrypt(personaId, dto.pin);
     const lookup = this.cipher.lookup(dto.pin);
 

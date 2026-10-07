@@ -13,7 +13,7 @@ export interface UserWithPermissions extends User {
  *
  * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
  * границу транзакции (и её видит `AuditWriter`) задаёт вызывающий сервис —
- * см. «Транзакции и аудит» в `_PATTERNS.md`.
+ * см. «Транзакции и аудит» в `docs/PATTERNS.md`.
  */
 @Injectable()
 export class UsersRepository {

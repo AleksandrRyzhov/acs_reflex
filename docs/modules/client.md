@@ -1,0 +1,58 @@
+# Клиент — packages/client
+
+React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-система — [docs/ui/DESIGN.md](../ui/DESIGN.md)
+(обязательно перед любым UI).
+
+## Структура `src/`
+
+| Путь | Что там |
+|---|---|
+| `main.tsx` | Корень: `MantineProvider` (тема `lib/theme.ts`) → `DatesProvider` (ru) → `QueryClientProvider` → `SseProvider` → `RouterProvider` |
+| `router.ts` | Дерево маршрутов (типизированное) |
+| `routes/*.tsx` | Экраны, по файлу на маршрут: `createRoute` + компонент |
+| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
+| `lib/query-keys.ts` | **Все** ключи TanStack Query |
+| `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
+| `lib/sse/SseProvider.tsx` | `EventSource('/api/sse')` после входа, watchdog тишины, переподключение с backoff |
+| `lib/sse/invalidation-map.ts` | `SSE_INVALIDATION_MAP`: тип события → ключи для `invalidateQueries` |
+| `lib/forms.ts` | `zodFormValidator`, `applyServerFieldErrors` для `@mantine/form` |
+| `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
+| `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport` |
+| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess` |
+| `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `nav-items.ts` — **единственный** список пунктов меню |
+| `components/icons.tsx` | Все иконки (только отсюда) |
+| `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
+| `components/<экран>/` | Компоненты конкретных экранов |
+| `styles/theme.css` | Доводка классами `rx-*` |
+
+## Маршруты
+
+| Путь | Экран | Право |
+|---|---|---|
+| `/activation`, `/setup` | Активация / фабричная настройка | без входа |
+| `/login` | Вход | без входа |
+| `/` | Главная: плитки разделов | вход |
+| `/sessions` | Мои сессии | вход |
+| `/personas`, `/personas/new`, `/personas/$personaId` | Сотрудники: список, карточка | `personas.view` |
+| `/personas/bulk` | Массовые операции | `personas.bulk` |
+| `/personas/deleted` | Корзина | `personas.view` |
+| `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный) | `journal.view` |
+| `/access-events` | Старый адрес журнала проходов → редирект в `/journal` | — |
+| `/photo-control` | Фотоконтроль | `photoControl.view` |
+| `/remote` | Двери и перезагрузка терминалов | `devices.control` |
+| `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
+| `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
+| `/users` | Операторы | `users.view` |
+
+## Правила
+
+- Серверные данные — только `useQuery`/`useMutation`; никаких `useEffect` + `fetch`.
+- SSE → только `invalidateQueries`, никогда `setQueryData`. Исключение по смыслу — ленты журнала: хвост грузится
+  отдельным запросом (`after`), слияние по первичному ключу (`lib/journal-feed.ts`).
+- Русских строк в компонентах нет: всё в `UI_MESSAGES` (`shared/src/messages/ui.ts`); ошибки — готовый `message` с
+  сервера, фолбэк `formatErrorMessage('common.internal')`.
+- Новый экран: `PageHeader`, `PermissionGate` + `NoAccess`, состояния загрузки/ошибки/пусто, ключ в `queryKeys`,
+  строки в `SSE_INVALIDATION_MAP` и `nav-items.ts` ([чек-лист](../PATTERNS.md#экран-справочника)).
+- Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
+- Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
+- Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).

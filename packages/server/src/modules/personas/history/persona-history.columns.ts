@@ -28,7 +28,7 @@ const DATE_FIELDS: ReadonlySet<PersonaHistoryField> = new Set(PERSONA_HISTORY_DA
 
 /**
  * Колонки дат — @db.Date: пишутся через toDbDate, читаются через fromDbDate.
- * Снаружи этих двух функций Date для даты срока не встречается (_PATTERNS.md, «Даты без времени»).
+ * Снаружи этих двух функций Date для даты срока не встречается (docs/PATTERNS.md, «Даты без времени»).
  */
 export function isHistoryDateField(field: PersonaHistoryField): boolean {
   return DATE_FIELDS.has(field);

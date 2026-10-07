@@ -71,7 +71,7 @@ export class PersonaPhotosService {
     if (!(await this.personas.findActivePhoto(this.prisma, personaId))) throw new AppException('common.notFound');
 
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    // Файл и превью — до транзакции: внутри неё только БД (_PATTERNS.md).
+    // Файл и превью — до транзакции: внутри неё только БД (docs/PATTERNS.md).
     let { hasPreview } = await this.storage.save(sha256, image.mime, bytes);
 
     const { previous, saved } = await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {

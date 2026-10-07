@@ -7,7 +7,7 @@ import type { OutboxPoker } from './outbox-poker';
 /**
  * Открывает транзакцию и запускает всё, что обязано случиться строго
  * после её коммита — единственная такая точка в проекте (см. ADR-0006
- * и раздел «Единственная точка после коммита» в docs/plan/README.md):
+ * и docs/modules/journal-sse.md, «common/events — withDomainEvents»):
  *
  *   - доменные события (шаг 37) — реакции внутри приложения в памяти;
  *   - `outbox.poke()` (шаг 39) — будит диспетчер SSE, если `AuditWriter.write`

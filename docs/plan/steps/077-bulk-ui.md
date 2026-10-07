@@ -37,7 +37,7 @@ API (шаги 75–76):
 На клиенте уже есть:
 
 - справочник `/personas/reference` (`queryKeys.personas.reference`) с подразделениями, должностями и группами;
-- выбор подразделений с отступами по уровню дерева — в [`PersonaFilterPanel.tsx`](../../../packages/client/src/components/personas/PersonaFilterPanel.tsx) (`flattenDepartmentTree` + `renderOption`);
+- выбор подразделений с отступами по уровню дерева — в [`department-options.tsx`](../../../packages/client/src/components/departments/department-options.tsx) (раньше — `PersonaFilterPanel.tsx`) (`flattenDepartmentTree` + `renderOption`);
 - поле даты — `TextInput type="date"`, как в форме сотрудника: `@mantine/dates` в проекте нет;
 - вывод «было → станет» — в ленте истории (шаг 74);
 - `ConfirmModal`, `GatedButton`, `PageHeader`, `NoAccess`, `notify`.

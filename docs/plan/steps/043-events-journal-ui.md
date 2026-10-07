@@ -12,7 +12,7 @@
 
 Право `journal.view` есть в [каталоге прав](../../../packages/shared/src/permissions/catalog.ts). При этом видимость **отдельных типов** событий определяется их собственным `requiredPermission`: `journal.view` открывает журнал, но оператор без `users.view` не увидит в нём `user.created`. Функция `visibleEventTypes(permissions)` из шага 34 — ровно для этого.
 
-Клиентские образцы: [`sessions.tsx`](../../../packages/client/src/routes/sessions.tsx) (таблица + мутации), [`usePermission`/`PermissionGate`](../../../packages/client/src/components/PermissionGate.tsx) (шаг 29), [`users.tsx`](../../../packages/client/src/routes/users.tsx) (шаг 32). TanStack Table есть в стеке (см. [README](../README.md#стек)).
+Клиентские образцы: [`sessions.tsx`](../../../packages/client/src/routes/sessions.tsx) (таблица + мутации), [`usePermission`/`PermissionGate`](../../../packages/client/src/components/PermissionGate.tsx) (шаг 29), [`users.tsx`](../../../packages/client/src/routes/users.tsx) (шаг 32). TanStack Table есть в стеке (см. [README](../../ARCHITECTURE.md#стек)).
 
 ## Что сделать
 

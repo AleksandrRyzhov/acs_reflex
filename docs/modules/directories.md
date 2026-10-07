@@ -1,0 +1,65 @@
+# Справочники: positions, departments, schedules, access-groups
+
+`packages/server/src/modules/{positions,departments,schedules,access-groups}/` · Эталон модуля и экрана —
+[PATTERNS](../PATTERNS.md#экран-справочника) (`positions`).
+
+Все четыре устроены одинаково: `controller` → `service` (транзакция через `withDomainEvents` + `AuditWriter`) →
+`repository(db: PrismaLike, …)`. Журнал: `<entity>.created/updated/deleted`. Схемы — `shared/src/schemas/*.ts`.
+
+## positions — должности
+
+Плоский список, имя уникально. Удаление свободное: у сотрудников `position_id` обнуляется (`SetNull`).
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/positions` · `GET /:id` | `positions.view` | — | `PositionItem[]` / `PositionItem` |
+| `POST` · `PUT /:id` | `positions.manage` | `savePositionSchema` | `PositionItem` |
+| `DELETE /:id` | `positions.manage` | — | 204 |
+
+## departments — подразделения (дерево)
+
+- `parent_id` + рекурсивный CTE; `path`/`depth` денормализованы **только для сортировки**; `sort_order` — порядок
+  среди соседей.
+- Перемещение (`/move`) — один UPDATE поддерева; защита от циклов — в сервисе; CHECK `parent_id <> id`.
+- Имя уникально среди соседей (два частичных unique-индекса).
+- Удаление с сотрудниками (включая мягко удалённых) или с детьми — отказ (`Restrict`).
+- `shared/src/departments/tree.ts` — построение дерева, общее для клиента и сервера.
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/departments` · `GET /:id` | `departments.view` | — | `DepartmentItem[]` / `DepartmentItem` |
+| `POST` | `departments.manage` | `createDepartmentSchema` | `DepartmentItem` |
+| `PUT /:id` | `departments.manage` | `renameDepartmentSchema` | `DepartmentItem` |
+| `POST /:id/move` | `departments.manage` | `moveDepartmentSchema` | `DepartmentItem` |
+| `DELETE /:id` | `departments.manage` | — | 204 |
+
+## schedules — расписания
+
+- `schedule_intervals(weekday 1–7, start_minute, end_minute, slot 1..8)`: минуты от полуночи, ≤ 8 интервалов в день
+  (лимит Hikvision `weekPlan 7×8`).
+- Пересечения проверяет `shared/src/schedules/intervals.ts` (и на клиенте, и на сервере).
+- Расписание, использованное в группе, удалить нельзя (`Restrict`).
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/schedules` | `schedules.view` | — | `ScheduleListItem[]` |
+| `GET /:id` | `schedules.view` | — | `ScheduleDetail` |
+| `POST` · `PUT /:id` | `schedules.manage` | `saveScheduleSchema` | `ScheduleDetail` |
+| `DELETE /:id` | `schedules.manage` | — | 204 |
+
+## access-groups — группы доступа
+
+- Группа — набор пар «устройство + расписание» (`access_group_items`, одно устройство в группе — один раз).
+- `slot 1..128` выдаётся при создании (наименьший свободный). **На терминал не идёт**: номер шаблона на терминале
+  выделяется на каждом устройстве свой (`device_templates`, [ADR-0018](../adr/0018-terminal-mapping.md)).
+- Нельзя удалить группу с сотрудниками. Устройство, входящее в группы, удаляется только с
+  `?detachAccessGroups=true` (`DELETE /devices/:id`), иначе — отказ со списком групп.
+- Любое изменение группы или расписания → `audit.committed` → полный раунд синхронизации на всех устройствах.
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/access-groups` | `accessGroups.view` | — | `AccessGroupListItem[]` |
+| `GET /reference` | `accessGroups.view` | — | `AccessGroupReference` (устройства и расписания для формы) |
+| `GET /:id` | `accessGroups.view` | — | `AccessGroupDetail` |
+| `POST` · `PUT /:id` | `accessGroups.manage` | `saveAccessGroupSchema` | `AccessGroupDetail` |
+| `DELETE /:id` | `accessGroups.manage` | — | 204 |

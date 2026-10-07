@@ -325,7 +325,7 @@ e2e (`createE2eApp`):
 ## Паттерны
 
 - Запись — только внутри транзакции бизнес-операции, как `AuditWriter` (_PATTERNS.md, «Транзакции и аудит»).
-- Keyset-страницы — как у журнала ([`journal.repository.ts`](../../../packages/server/src/modules/events/journal.repository.ts)), только курсор проще: один id.
+- Keyset-страницы — как у журнала ([`journal.repository.ts`](../../../packages/server/src/modules/journal/journal.repository.ts)), только курсор проще: один id.
 - Каждое правило целостности — отдельный именованный тест на реальной БД.
 
 ## После

@@ -130,7 +130,7 @@ export interface TerminalValidity {
 
 /**
  * The persona's access period → `Valid`. Dates are 'YYYY-MM-DD' strings from
- * the repository («Даты без времени» in _PATTERNS.md); `bounds` is the
+ * the repository («Даты без времени» in docs/PATTERNS.md); `bounds` is the
  * device's `Valid` range (`device_capabilities.valid_min_date/valid_max_date`,
  * 2000-01-01 … 2037-12-31 on F-KD-3323PMC).
  *

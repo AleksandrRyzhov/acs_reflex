@@ -16,7 +16,7 @@ API — шаг 44: `GET/POST /devices`, `GET/PUT/DELETE /devices/:id`, тип `D
 - [`UserForm.tsx`](../../../packages/client/src/components/users/UserForm.tsx) — `useForm` из `@mantine/form`, валидация Zod-схемой из `shared`, подстановка `ApiError.fieldErrors` в поля;
 - [`query-keys.ts`](../../../packages/client/src/lib/query-keys.ts) и [`invalidation-map.ts`](../../../packages/client/src/lib/sse/invalidation-map.ts) — ключи запросов и карта SSE-инвалидации;
 - [`root.tsx`](../../../packages/client/src/routes/root.tsx) — `AppShell` с шапкой; ссылки «Пользователи» и «Журнал» стоят прямо в `Header`;
-- [`PermissionGate`](../../../packages/client/src/components/PermissionGate.tsx), [`usePermission`](../../../packages/client/src/hooks/usePermission.ts), [`notify`](../../../packages/client/src/lib/notify.ts);
+- [`PermissionGate`](../../../packages/client/src/components/PermissionGate.tsx), [`usePermission`](../../../packages/client/src/hooks/usePermission.ts), [`notify`](../../../packages/client/src/lib/notify.tsx);
 - `mutationCache` в [`query-client.ts`](../../../packages/client/src/lib/query-client.ts) сам показывает ошибки мутаций.
 
 Установлены `@mantine/core`, `@mantine/form`, `@mantine/hooks`, `@mantine/notifications`. **Нет** `@mantine/dates`, `@mantine/dropzone` и библиотек иконок — не добавляй их (запрет №2).

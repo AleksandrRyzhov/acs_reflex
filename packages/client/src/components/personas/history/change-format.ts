@@ -13,7 +13,7 @@ const DATE_FIELDS: ReadonlySet<PersonaHistoryField> = new Set(PERSONA_HISTORY_DA
  * и предпросмотр массового изменения (шаг 77): оператор должен увидеть
  * в предпросмотре ровно то, что потом прочтёт в истории.
  *
- * Даты — разбором строки, не `new Date` (иначе сдвиг на сутки, «Даты без времени» в _PATTERNS.md).
+ * Даты — разбором строки, не `new Date` (иначе сдвиг на сутки, «Даты без времени» в docs/PATTERNS.md).
  */
 export function formatChangeValue(field: PersonaHistoryField, value: string | null): string {
   if (value === null) return UI_MESSAGES.common.emptyValue;

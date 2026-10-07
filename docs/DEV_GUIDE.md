@@ -1,0 +1,153 @@
+# Руководство разработчика
+
+Запуск, тесты, миграции, проверка UI, переменные окружения. Правила кода — [PATTERNS](PATTERNS.md) и
+[CLAUDE.md](../CLAUDE.md).
+
+## Требования
+
+- Bun 1.4.2 (точно эта версия: под неё подобраны обходы ловушек ниже)
+- Docker (только для PostgreSQL 18)
+- Windows или Linux; HWID на Windows — подмена из файла (`DEV_HWID_FILE`)
+- Для превью фото — `vipsthumbnail` (`libvips-tools`). Без него фото работают, но без превью
+
+## Первый запуск
+
+```bash
+bun install
+cp .env.example .env                 # заполнить PIN_MASTER_KEY: openssl rand -base64 32
+docker compose up -d                 # postgres 18 на 127.0.0.1:5432
+cd packages/server && bunx --bun prisma migrate dev && cd ../..
+bun run dev:setup                    # prisma generate + dev-активация + админ admin/admin123
+bun run dev                          # сервер :3000 + клиент :5173 (в отдельном терминале)
+```
+
+Клиент: http://localhost:5173 · API: http://localhost:3000/api (в разработке Vite проксирует `/api`).
+
+## Команды
+
+| Команда | Что делает |
+|---|---|
+| `bun run dev` | Сервер (`bun --watch`, из корня — чтобы следить и за `shared`) + клиент (Vite, `--host`) |
+| `bun run dev:server` / `dev:client` | По отдельности |
+| `bun run dev:setup` | `prisma generate` + `license/cli/dev-activate.ts` (только development) |
+| `bun run test` | `test:unit` (4 потока, без `*.load.spec.ts`) → `test:load` (по одному) |
+| `bun run typecheck` | `tsc --noEmit` во всех пакетах |
+| `bun run build` | Сборка клиента + предсжатие gzip/br (`scripts/precompress-client.ts`) |
+| `bun run ui:check` | Войти в браузере (Playwright) и снять скриншот в `.ui-check/` |
+| `bun run ui:unlock` | Сбросить лимит попыток входа (`LoginAttempt`), затем перезапустить `dev` |
+| `bun run ui:browser` | Установить Chromium для Playwright (под Node, см. ловушки) |
+
+## Prisma
+
+Всегда из `packages/server` и всегда с `--bun`:
+
+```bash
+cd packages/server
+bunx --bun prisma migrate dev --name <имя>   # только так меняется схема; db push — никогда
+bunx --bun prisma generate                   # клиент генерируется в packages/server/generated/prisma
+bunx --bun prisma studio
+```
+
+- Не `bunx prisma@latest`: `latest` указывает на RC 8.x.
+- Таблица `events` партиционирована ручным SQL. Если `migrate dev` предлагает пересоздать `events` или удалить
+  частичные индексы — **остановись**, читай [ADR-0008](adr/0008-events-partitioning.md) и правь SQL миграции руками.
+- CHECK и частичные индексы пишутся в `migration.sql` руками: Prisma их не генерирует.
+
+## Тесты
+
+| Вид | Где | Правило |
+|---|---|---|
+| Unit | `*.spec.ts` рядом с кодом | Чистая логика, без БД |
+| Integration | `*.spec.ts` / `*.integration.spec.ts` | Реальная БД, Prisma не мокать |
+| e2e | `*.e2e.spec.ts` | `createE2eApp(label)` из `testing/e2e-app.ts`: своя схема, активация, суперадмин |
+| Замер скорости | только `*.load.spec.ts` | Отдельным этапом `test:load`, по одному файлу |
+
+- Каждый файл с БД берёт **свою схему Postgres** (`testing/e2e-database.ts` → `createIsolatedPrisma`). Файлы
+  идут в 4 потока, общая схема дала бы гонки.
+- Ожидаемая ошибка — только `expectRejects(() => …)` (`testing/expect-rejects.ts`). `.rejects` и
+  `expect(async…).toThrow()` не работают (см. ловушки).
+- Фон устройств в тестах выключен; нужен терминал — поднимай `startFakeIsapiDevice()` (`testing/fake-isapi-device.ts`)
+  на порту 0 и останавливай в `afterAll`. Планировщик тестируется на `InMemoryDriver`.
+- Каждое правило целостности — отдельный именованный тест.
+- Известная проблема: под нагрузкой машины тяжёлые e2e изредка падают по таймауту `beforeAll` (5 с). По
+  отдельности они зелёные.
+
+## Визуальная проверка UI
+
+Нужен запущенный `bun run dev` и активированная система (`dev:setup`).
+
+```bash
+bun run ui:check                                   # войти и снять главную
+bun run ui:check -- --route /sessions              # другой маршрут
+bun run ui:check -- --login operator --password x  # другой пользователь
+bun run ui:check -- --headed                       # видимый браузер
+```
+
+- Скриншоты в `.ui-check/` — **смотреть через `Read`**. Проверять светлую и тёмную тему и ширину ~390 px.
+- Вывод `No console errors or failed API calls.` — часть результата.
+- Это не e2e-тесты: `*.spec.ts` на Playwright не пишутся. Сложный сценарий — разовый скрипт во временном
+  каталоге по образцу `scripts/ui-check.ts`, не в репозиторий.
+- Лимит входов в development — 50 в минуту; упёрлись — подождать минуту или `ui:unlock` + перезапуск `dev`.
+
+## Переменные окружения
+
+Проверяются Zod при старте (`packages/server/src/config/env.schema.ts`); ошибка — сразу и обо всех переменных.
+Шаблоны: [`.env.example`](../.env.example) (разработка), [`deploy/production.env`](../deploy/production.env).
+
+| Переменная | Формат / умолчание | Назначение |
+|---|---|---|
+| `NODE_ENV` | `development` \| `test` \| `production`, умолч. `development` | В production подмена HWID запрещена, лимит входов строгий |
+| `HOST` / `PORT` | умолч. `127.0.0.1` / `3000` | Снаружи сервер доступен только через nginx / Vite |
+| `DATABASE_URL` | `postgresql://user:pass@127.0.0.1:5432/reflex?schema=public` — **обязательна** | `127.0.0.1`, не `localhost` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` / `POSTGRES_PORT` | строки | Читает только `docker compose` |
+| `ALLOWED_ORIGINS` | CSV origin'ов | Origin для CSRF сверх собственного Host |
+| `PIN_MASTER_KEY` | base64 от **32** байт — **обязательна** | Шифрует пины и пароли устройств. Свой на каждом сервере, входит в бэкап, после ввода пинов не меняется |
+| `LICENSE_PUBLIC_KEY` | base64 публичного Ed25519, умолч. пусто | Проверка лицензий. Приватный ключ — только у вендора |
+| `DEV_HWID_FILE` | путь, обычно `.hwid.dev.json` | Подмена HWID; в production игнорируется |
+| `PHOTO_STORAGE_DIR` | путь, умолч. `data/photos` | Фото сотрудников |
+| `PHOTO_X_ACCEL_PREFIX` | напр. `/_photos/`, умолч. пусто | Пусто — сервер отдаёт фото сам |
+| `DEVICE_WORKERS_ENABLED` | `true`/`false`, умолч. `true` | Фоновая работа с терминалами |
+| `DEVICE_DEBUG` | `true`/`false`, умолч. `false` | Строка лога на каждый запрос к устройству (без тел) |
+| `DEVICE_CLOCK_TRUST` | `auto` \| `trusted` \| `never`, умолч. `auto` | Можно ли ставить время терминалам по часам сервера |
+| `DEVICE_ALLOWED_NETWORKS` | CSV CIDR, умолч. частные сети | Куда серверу можно подключаться как к устройству |
+| `PASSAGE_PHOTOS_DIR` | путь, умолч. `data/passage-photos` | Кадры проходов |
+| `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
+| `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` / `_PORT` | строки | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
+
+## CLI-инструменты
+
+| Скрипт | Назначение |
+|---|---|
+| `server/src/modules/license/cli/dev-activate.ts` | Активация в разработке (через `dev:setup`) |
+| `license/cli/keygen.ts` | Пара ключей вендора — один раз ([licensing.md](licensing.md)) |
+| `license/cli/issue.ts` | Выпуск ключа по отпечатку |
+| `license/cli/install-license.ts`, `vendor-server.ts` | Фабричная активация партии ([production.md](production.md)) |
+| `common/rate-limit/cli/reset-attempts.ts` | `ui:unlock` |
+| `modules/devices/cli/isapi-recon.ts` | Разведка живого терминала: `read`, `behavior` — только чтение; остальные команды меняют терминал |
+
+## Известные ловушки
+
+| Симптом | Причина / решение |
+|---|---|
+| Prisma ведёт себя странно, ошибки модулей | `bunx prisma` без `--bun` запускает Node. Всегда `bunx --bun prisma` |
+| `bunx --bun playwright install` уходит в `git clone` | Установщик только под Node: `bun run ui:browser` |
+| `await expect(prisma.x.create()).rejects` не ловит | `PrismaPromise` — не настоящий Promise. `expectRejects` |
+| `bun run test` виснет / `worker crashed: exit code 3` / Segfault | `expect(async () => …).toThrow()` роняет Bun 1.4.2 после нескольких отказов Prisma. `expectRejects` |
+| `P1001 Can't reach database server` при `healthy` контейнере | Docker пробросил порт только на IPv6. `127.0.0.1` в `DATABASE_URL` |
+| `TypeError: … 'descriptor.value'` при запуске из корня | Удалены опции декораторов из корневого `tsconfig.json` ([ADR-0002](adr/0002-bun-nestjs-decorators.md)) |
+| Контейнер Postgres перезапускается по кругу | Том PG 18 — `/var/lib/postgresql`, не `/data` ([ADR-0004](adr/0004-postgres-18-volume-layout.md)) |
+| Путь вида `/D:/…` | `URL.pathname` на Windows; использовать `fileURLToPath` |
+| `Background commands "&" are not supported yet` | В скриптах `bun run --parallel a b` вместо `&` |
+| Правки в `shared` не перезапускают сервер | `dev:server` должен запускаться из корня, не через `--filter` |
+| `ui:check` висит 30 с (`networkidle`) | Открытый SSE не даёт сети «затихнуть»; ждать `load` + пауза |
+| Логин в `ui:check` отказывает | Лимит входов; подождать минуту или `ui:unlock` + перезапуск |
+
+Ловушки терминала (401 без `WWW-Authenticate`, врущий `Content-Type`, `badJsonContent`, сортировка `AcsEvent`) —
+в [modules/devices.md](modules/devices.md#ловушки-терминала).
+
+## Развёртывание
+
+Целевая схема: Postgres в Docker (`127.0.0.1:5432`), сервер — systemd `reflex-server.service` (`bun
+packages/server/src/main.ts`, `SIGTERM`, до 30 с на остановку), nginx — TLS, статика, `/api`, `/_photos/`.
+Файлы — `deploy/`, подготовка партии — [production.md](production.md). Инструкция установщика и обновления ПО —
+шаги 84 и 128 (не сделаны).

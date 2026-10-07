@@ -152,11 +152,11 @@ export interface BulkPersonaUpdate {
  * снаружи он не принимается и не отдаётся (нормализация — normalizePersonaName
  * из shared). Даты срока доступа репозиторий принимает и отдаёт строками
  * 'ГГГГ-ММ-ДД', переводя их через toDbDate/fromDbDate — снаружи Date для
- * срока не встречается (см. «Даты без времени» в _PATTERNS.md).
+ * срока не встречается (см. «Даты без времени» в docs/PATTERNS.md).
  *
  * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
  * границу транзакции задаёт вызывающий сервис — см. «Транзакции и аудит»
- * в `_PATTERNS.md`.
+ * в `docs/PATTERNS.md`.
  */
 @Injectable()
 export class PersonasRepository {

@@ -23,7 +23,7 @@
 Что пока не так:
 
 - журнал (шаг 43, [`routes/journal.tsx`](../../../packages/client/src/routes/journal.tsx)) показывает `personaNameSnapshot` без ссылки;
-- `notify` ([`lib/notify.ts`](../../../packages/client/src/lib/notify.ts)) показывает только текст;
+- `notify` ([`lib/notify.ts`](../../../packages/client/src/lib/notify.tsx)) показывает только текст;
 - `Notifications` живут вне `RouterProvider` ([`main.tsx`](../../../packages/client/src/main.tsx)), поэтому `Link` внутри нотификации без контекста роутера не работает.
 
 Сценарий приёмки №2: «Создание сотрудника со всеми идентификаторами → попытка выдать занятую карту → нотификация со ссылкой на владельца».

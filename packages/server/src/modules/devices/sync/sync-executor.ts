@@ -620,7 +620,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     while (round.flushed < round.changes.length) {
       const batch = round.changes.slice(round.flushed, round.flushed + this.settings.appliedBatchSize);
       // No AuditWriter inside: the applied state is not a journal event, so a
-      // plain transaction (_PATTERNS.md, «Транзакции и аудит»). The photos of
+      // plain transaction (docs/PATTERNS.md, «Транзакции и аудит»). The photos of
       // the faces written are accepted by the terminal — in the same
       // transaction as the faces themselves (`PhotoVerdicts.accept`, no entry).
       const accepted = batch.flatMap((change) =>

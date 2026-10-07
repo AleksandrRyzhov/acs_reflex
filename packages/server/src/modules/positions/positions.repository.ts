@@ -7,7 +7,7 @@ import type { PrismaLike } from '../../database/transaction.types';
  *
  * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
  * границу транзакции задаёт вызывающий сервис — см. «Транзакции и аудит»
- * в `_PATTERNS.md`.
+ * в `docs/PATTERNS.md`.
  */
 @Injectable()
 export class PositionsRepository {

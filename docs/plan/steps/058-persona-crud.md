@@ -96,7 +96,7 @@ export function fromDbDate(value: Date | null): string | null; // value.toISOStr
 
 Тест **«дата срока не сдвигается ни в одном часовом поясе»**: для `'2000-01-01'`, `'2026-12-31'` и `'2037-12-31'` проверь `fromDbDate(toDbDate(x)) === x` при `process.env.TZ`, равном `'Europe/Minsk'`, `'Pacific/Kiritimati'` (UTC+14) и `'America/Los_Angeles'`. Bun применяет смену `TZ` на лету. В `afterEach` верни исходное значение.
 
-Добавь в [`_PATTERNS.md`](_PATTERNS.md) короткий раздел «Даты без времени»: строка `ГГГГ-ММ-ДД` от формы до репозитория, `Date` — только в `toDbDate`/`fromDbDate`, «сегодня» — `localDateString(new Date())`, никогда `CURRENT_DATE` и `toISOString()` для «сегодня».
+Добавь в [`_PATTERNS.md`](../../PATTERNS.md) короткий раздел «Даты без времени»: строка `ГГГГ-ММ-ДД` от формы до репозитория, `Date` — только в `toDbDate`/`fromDbDate`, «сегодня» — `localDateString(new Date())`, никогда `CURRENT_DATE` и `toISOString()` для «сегодня».
 
 ### 3. `PersonasRepository` — единственная дверь в таблицу
 

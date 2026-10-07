@@ -39,7 +39,7 @@ const UNKNOWN_CARD = { major: 0x5, minor: 0x09 } as const;
  * rare, and the page transaction is rolled back with its rows.
  *
  * Methods take `PrismaLike` first: the transaction belongs to the caller
- * (_PATTERNS.md, «Транзакции и аудит»).
+ * (docs/PATTERNS.md, «Транзакции и аудит»).
  */
 @Injectable()
 export class DeviceEventsRepository {

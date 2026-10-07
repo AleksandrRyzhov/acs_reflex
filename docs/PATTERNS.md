@@ -5,7 +5,7 @@
 
 ## Модуль сервера
 
-Эталон: [`modules/health/`](../../../packages/server/src/modules/health/)
+Эталон: [`modules/health/`](../packages/server/src/modules/health/)
 
 ```
 modules/<имя>/
@@ -16,13 +16,13 @@ modules/<имя>/
   <имя>.spec.ts          тесты
 ```
 
-Модуль подключается в [`app.module.ts`](../../../packages/server/src/app.module.ts).
+Модуль подключается в [`app.module.ts`](../packages/server/src/app.module.ts).
 
 ## Ошибки
 
 **Никогда** не бросать `throw new Error('текст')` из бизнес-логики.
 
-1. Добавить код в [`shared/src/errors/codes.ts`](../../../packages/shared/src/errors/codes.ts):
+1. Добавить код в [`shared/src/errors/codes.ts`](../packages/shared/src/errors/codes.ts):
 
 ```ts
 'persona.cardTaken': {
@@ -43,7 +43,7 @@ throw new AppException('persona.cardTaken', {
 });
 ```
 
-Клиент получит готовый `message` для нотификации и `params` для перехода к конфликтующей записи. Преобразованием в HTTP-ответ занимается [`AllExceptionsFilter`](../../../packages/server/src/common/filters/all-exceptions.filter.ts) — руками ответ не собирать.
+Клиент получит готовый `message` для нотификации и `params` для перехода к конфликтующей записи. Преобразованием в HTTP-ответ занимается [`AllExceptionsFilter`](../packages/server/src/common/filters/all-exceptions.filter.ts) — руками ответ не собирать.
 
 ## Валидация
 
@@ -82,7 +82,7 @@ const create = useMutation({
 });
 ```
 
-Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../../../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
+Ошибки мутаций показываются автоматически через `mutationCache` в [`query-client.ts`](../packages/client/src/lib/query-client.ts). Свой `onError` нужен только при особой обработке — например, для диалога подтверждения.
 
 ## Транзакции и аудит
 
@@ -135,18 +135,18 @@ const user = await withDomainEvents(this.prisma, this.domainEvents, this.outbox,
 единственная в проекте точка «после коммита»: там эмитятся доменные события
 и будится диспетчер SSE (`poke()`, шаг 39). Прямой `$transaction` с
 `audit.write` внутри событие запишет, но клиенты узнают о нём только со
-следующим тиком polling'а — до полусекунды спустя. См. [ADR-0006](../../adr/0006-poke-in-with-domain-events.md).
+следующим тиком polling'а — до полусекунды спустя. См. [ADR-0006](adr/0006-poke-in-with-domain-events.md).
 
 `PrismaLike` (`PrismaService | TransactionClient`) — из
-[`database/transaction.types.ts`](../../../packages/server/src/database/transaction.types.ts).
+[`database/transaction.types.ts`](../packages/server/src/database/transaction.types.ts).
 Параметр обязателен и для однозапросных методов (`findById`, `deleteById`): звать
 их и внутри транзакции, и снаружи приходится одинаково часто, а необязательный
 `db?` даёт молчаливый промах — забыли передать `tx`, чтение ушло мимо
 транзакции и не увидело её изменений. Чтение вне транзакции вызывается явно:
 `this.repository.findById(this.prisma, id)`.
 
-Так уже устроен [`LicenseService.activate(key, tx)`](../../../packages/server/src/modules/license/license.service.ts),
-вызываемый из транзакции [`ActivationService`](../../../packages/server/src/modules/license/activation.service.ts).
+Так уже устроен [`LicenseService.activate(key, tx)`](../packages/server/src/modules/license/license.service.ts),
+вызываемый из транзакции [`ActivationService`](../packages/server/src/modules/license/activation.service.ts).
 
 Три следствия, о которые легко споткнуться:
 
@@ -202,7 +202,7 @@ describe('DevicesController (e2e)', () => {
 Дата срока доступа (`Persona.validFrom`/`validUntil`, шаг 58) — строка
 `'ГГГГ-ММ-ДД'` на всём пути от формы до репозитория: в схеме Zod, в DTO,
 в сервисе, в ответе API. `Date` для неё существует ровно в двух функциях
-на границе с Prisma — [`toDbDate`/`fromDbDate`](../../../packages/server/src/common/time/date-only.ts).
+на границе с Prisma — [`toDbDate`/`fromDbDate`](../packages/server/src/common/time/date-only.ts).
 За пределами этих двух функций `Date` для даты срока не встречается.
 
 «Сегодня» для сравнения со сроком — `localDateString(new Date())` из
@@ -235,8 +235,8 @@ Prisma 7 с адаптером `PrismaPg` не задокументирован�
 
 ## Экран справочника
 
-Эталон: [`routes/positions.tsx`](../../../packages/client/src/routes/positions.tsx) +
-[`components/positions/PositionForm.tsx`](../../../packages/client/src/components/positions/PositionForm.tsx)
+Эталон: [`routes/positions.tsx`](../packages/client/src/routes/positions.tsx) +
+[`components/positions/PositionForm.tsx`](../packages/client/src/components/positions/PositionForm.tsx)
 (шаг 46, копия экрана устройств шага 45). Экран устройств эталоном больше не
 служит: с этапа 2 на нём подключение, проверка связи и живой статус (шаги 92, 96).
 Подразделения, расписания и группы доступа копируют
@@ -259,7 +259,7 @@ Prisma 7 с адаптером `PrismaPg` не задокументирован�
 
 ## Тексты интерфейса
 
-Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../../../packages/shared/src/messages/ui.ts), секцией на экран:
+Русских строк в компонентах быть не должно — все в [`shared/src/messages/ui.ts`](../packages/shared/src/messages/ui.ts), секцией на экран:
 
 ```ts
 // shared/src/messages/ui.ts
@@ -299,7 +299,7 @@ export const UI_MESSAGES = {
 await expectRejects(() => prisma.position.create({ data: { name: duplicate } }));
 ```
 
-**e2e** — контракт через HTTP, образец: [`all-exceptions.filter.spec.ts`](../../../packages/server/src/common/filters/all-exceptions.filter.spec.ts).
+**e2e** — контракт через HTTP, образец: [`all-exceptions.filter.spec.ts`](../packages/server/src/common/filters/all-exceptions.filter.spec.ts).
 
 Каждое правило целостности из плана — отдельный именованный тест.
 
@@ -311,7 +311,7 @@ await expectRejects(() => prisma.position.create({ data: { name: duplicate } }))
 в единственном экземпляре и делиться не могут.
 
 Поэтому каждый файл с БД берёт себе отдельную схему Postgres
-([`testing/e2e-database.ts`](../../../packages/server/src/testing/e2e-database.ts)).
+([`testing/e2e-database.ts`](../packages/server/src/testing/e2e-database.ts)).
 Интеграционный тест, поднимающий `PrismaClient` сам:
 
 ```ts
@@ -330,7 +330,7 @@ afterAll(async () => {
 
 e2e-тест, поднимающий Nest, вместо этого подменяет `databaseUrl`
 в `AppConfigService` на `database.databaseUrl` — образец:
-[`auth.controller.e2e.spec.ts`](../../../packages/server/src/modules/auth/auth.controller.e2e.spec.ts).
+[`auth.controller.e2e.spec.ts`](../packages/server/src/modules/auth/auth.controller.e2e.spec.ts).
 
 Схема живёт ровно один файл, поэтому активация внутри него всегда проходит
 с чистого листа: ветвлений «а вдруг лицензию уже занял сосед» быть не должно.
@@ -346,6 +346,6 @@ e2e-тест, поднимающий Nest, вместо этого подмен�
 | `prisma.persona.findMany` вне репозитория | Обойдёт фильтр мягко удалённых записей |
 | `$transaction` внутри метода репозитория | Аудит не сможет попасть в ту же транзакцию — см. «Транзакции и аудит» |
 | `prisma.$transaction` с `audit.write` внутри | Мимо `withDomainEvents` — SSE не получит `poke()`, событие доедет на полсекунды позже (ADR-0006) |
-| Эндпоинт без `@RequirePermissions` | Уронит матричный тест прав (шаг 79) |
+| Эндпоинт без `@RequirePermissions` | `PermissionsGuard` без метаданных отказывает всем (403), а без `@UseGuards` маршрут открыт всем. Автоматической проверки всех маршрутов пока нет — её даст матричный тест (шаг 79, не сделан) |
 | Проверка лимитов через `COUNT` в коде | Гонки; лимит обеспечивается `slot` + CHECK + unique |
 | Запись логов в файл | Износ SD-карты; вывод собирает journald |

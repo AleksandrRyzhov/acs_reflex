@@ -206,7 +206,7 @@ interface TemplateDiffRow {
  * the desired state (step 108; ADR-0019).
  *
  * Methods take `PrismaLike` first: the transaction belongs to the caller
- * (_PATTERNS.md, «Транзакции и аудит»).
+ * (docs/PATTERNS.md, «Транзакции и аудит»).
  */
 @Injectable()
 export class DeviceSyncRepository {

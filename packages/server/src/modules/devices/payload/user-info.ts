@@ -25,7 +25,7 @@ export interface TerminalUserInput {
   readonly lastName: string;
   readonly firstName: string;
   readonly middleName: string | null;
-  /** 'YYYY-MM-DD' or open («Даты без времени» in _PATTERNS.md). */
+  /** 'YYYY-MM-DD' or open («Даты без времени» in docs/PATTERNS.md). */
   readonly validFrom: string | null;
   readonly validUntil: string | null;
   /** The group's template number ON THIS DEVICE (`device_templates`). */

@@ -72,7 +72,7 @@ export const RequirePermissions = (...permissions: Permission[]) =>
 
 - Guard и декоратор метаданных — по образцу `CsrfGuard` / `SkipCsrf`.
 - Ошибки — `AppException` с кодами из реестра; голый `throw` запрещён.
-- Структура модуля и тестов — [`_PATTERNS.md`](_PATTERNS.md).
+- Структура модуля и тестов — [`_PATTERNS.md`](../../PATTERNS.md).
 
 ## После
 

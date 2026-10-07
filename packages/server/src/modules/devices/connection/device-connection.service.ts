@@ -82,7 +82,7 @@ export class DeviceConnectionService {
     // Nothing to write — no SD write and no journal entry for a no-op (as in DevicesService.update).
     if (unchanged) return this.devices.get(id);
 
-    // Encryption is CPU work — outside the transaction (_PATTERNS, «Транзакции и аудит»).
+    // Encryption is CPU work — outside the transaction (docs/PATTERNS.md, «Транзакции и аудит»).
     const password = dto.password === '' ? undefined : this.cipher.encrypt(id, dto.password);
 
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {

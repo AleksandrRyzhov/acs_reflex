@@ -12,7 +12,7 @@
 
 Права `devices.view` и `devices.manage` (включает `view`) уже есть в [каталоге прав](../../../packages/shared/src/permissions/catalog.ts). Типы событий `device.created` / `device.updated` / `device.deleted` (шаблон `… {name}`) — в [каталоге событий](../../../packages/shared/src/events/catalog.ts). `AuditTarget` в [`audit.writer.ts`](../../../packages/server/src/modules/audit/audit.writer.ts) уже принимает `device`.
 
-Образец модуля целиком — [`modules/users/`](../../../packages/server/src/modules/users/): контроллер с гардами, сервис с `withDomainEvents` и `AuditWriter`, репозиторий с `PrismaLike`, перехват `P2002` вокруг транзакции (`wrapUniqueViolation`). Правила — раздел «Транзакции и аудит» в [`_PATTERNS.md`](_PATTERNS.md).
+Образец модуля целиком — [`modules/users/`](../../../packages/server/src/modules/users/): контроллер с гардами, сервис с `withDomainEvents` и `AuditWriter`, репозиторий с `PrismaLike`, перехват `P2002` вокруг транзакции (`wrapUniqueViolation`). Правила — раздел «Транзакции и аудит» в [`_PATTERNS.md`](../../PATTERNS.md).
 
 До модуля шаг закрывает две проблемы инфраструктуры:
 
@@ -182,7 +182,7 @@ export const directoryNameSchema = z
 
 ### 5. `_PATTERNS.md`
 
-Добавь в [`_PATTERNS.md`](_PATTERNS.md) два коротких раздела:
+Добавь в [`_PATTERNS.md`](../../PATTERNS.md) два коротких раздела:
 
 - «e2e-тест модуля» — пример с `createE2eApp` вместо ручной подготовки; `createTestAppConfig` — единственная подделка конфига;
 - «Нарушение ограничений БД» — хелперы `prisma-errors.ts` и правило: предварительная проверка даёт понятную ошибку, а перехват вокруг транзакции защищает от гонки.

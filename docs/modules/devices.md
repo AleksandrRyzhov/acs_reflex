@@ -1,0 +1,144 @@
+# Модуль devices — терминалы ISAPI
+
+`packages/server/src/modules/devices/` (~90 файлов) · План и обоснования — [stage2-devices.md](../plan/stage2-devices.md) ·
+Профиль терминала — [ADR-0011](../adr/0011-device-profile-iflow-f-kd-3323pmc.md) · Образцы ответов —
+[docs/iflow/recon/](../iflow/recon/F-KD-3323PMC-V4.48.40/README.md) · Справочник ISAPI — [docs/iflow/](../iflow/)
+
+Поддерживаемое железо: iFlow F-KD-3323PMC (Hikvision-совместимый, прошивка V4.48.40). Потоки —
+[DATA_FLOW §2–3, §7](../DATA_FLOW.md#2-синхронизация-бд--терминалы).
+
+## Правила модуля (обязательны)
+
+1. Тела запросов и ответов ISAPI, `Authorization`, пароль устройства и пин **не логируются** и не попадают в ошибки
+   (ответ `UserInfo/Search` содержит пины открытым текстом). В лог — метод, путь без query, статус, `subStatusCode`.
+2. К терминалу — только через драйвер и `DeviceLane`; никакого `fetch` из сервисов.
+3. Сервисы сотрудников, групп и расписаний устройство не вызывают: изменение → `audit.committed` → сверка.
+4. Работа с терминалом — вне транзакции БД.
+5. Лимиты и форматы — из `device_capabilities`, не константами.
+6. События терминала — только `INSERT` в `events` (`type IS NULL`) и только через курсор `AcsEvent`; поток — сигнал.
+7. Триггеры и функции БД не используются.
+8. В тестах фон выключен; терминал — `startFakeIsapiDevice()` на порту 0 или `InMemoryDriver`.
+9. Спорное поведение терминала не угадывается: проверяется скриптом разведки, образец кладётся в `docs/iflow/recon/`.
+
+## Структура
+
+| Папка | Ключевые классы | Что делает |
+|---|---|---|
+| `isapi/` | `IsapiClient`, `IsapiAuthGuard`, `DigestContext`, `xml.ts`, `multipart.ts`, `time.ts`, `isapi-errors.ts` | Транспорт: digest MD5/SHA-256, правила 401, классы ошибок a–e, XML без DOCTYPE, потоковый multipart, время ISAPI ([ADR-0012](../adr/0012-isapi-transport.md)) |
+| `driver/` | `AccessDeviceDriver`, `IsapiDriver`, `InMemoryDriver` | Узкий интерфейс операций терминала; `InMemoryDriver` — для тестов планировщика |
+| `runtime/` | `DeviceSupervisor`, `DeviceLane(s)`, `DeviceSemaphores`, `ClockTrust`, `DeviceClocks` | Тик 1 с, очередь устройства, лимиты Pi, доверие к часам и выставление времени ([ADR-0014](../adr/0014-device-time.md)) |
+| `connection/` | `DeviceConnections`, `DeviceConnectionService`, `DeviceClients`, `device-capabilities.ts`, `DeviceAddressPolicy` | Машина состояний связи, проверка связи (probe), capabilities, разрешённые сети |
+| `credentials/` | `DeviceSecretCipher`, `DeviceSecretKeyCheckService` | Пароль устройства: AES-256-GCM, ключ HKDF из `PIN_MASTER_KEY` ([ADR-0021](../adr/0021-device-secrets-and-identity.md)) |
+| `adoption/` | `DeviceAdoptionService` | Принятие: до него ничего не пишется и не читается; принятие очищает терминал |
+| `events/` | `DeviceEvents`, `DeviceEventStreams`, `ContiguousWindow`, `DevicePassagePhotos`, `PassagePhotoStorage` | Приём событий по курсору, поток-сигнал, кадры проходов ([ADR-0016](../adr/0016-event-ingestion-protocol.md), [0017](../adr/0017-passage-photos.md)) |
+| `passages/` | `PassageConfirmations`, `match-passages.ts` | Фиксация прохода по датчику двери → `passage_outcomes` ([ADR-0024](../adr/0024-passage-confirmation-door-sensor.md)) |
+| `payload/` | `user-info.ts`, `card-face.ts`, `week-plan.ts`, `payload-versions.ts` | Сборка тел ISAPI из БД; `PAYLOAD_VERSION` / `FACE_PROFILE_VERSION` — смена = полная перезаливка ([ADR-0018](../adr/0018-terminal-mapping.md)) |
+| `sync/` | `SyncTrigger`, `SyncRoundPreparer`, `DeviceSyncExecutor`, `round-planner.ts`, `DeviceSyncRepository`, `DeviceDeepReconciler`, `TerminalPins` | Сверка желаемого и применённого, раунды, исполнитель, глубокая сверка ([ADR-0019](../adr/0019-desired-state-reconciliation.md), [0020](../adr/0020-audit-committed-signal.md)) |
+| `faces/` | `TerminalFaces`, `VipsTerminalFaceDeriver`, `PhotoVerdicts` | JPEG для терминала (`<sha>.terminal.vN.jpg`), приговор терминала фото |
+| `settings/` | `DeviceSettingsService`, `DeviceTerminalSettings`, `DeviceControlService`, `DeviceNetworkService`, `recognition-settings.ts` | Параметры двери/терминала/распознавания, дверь и перезагрузка, смена IP ([ADR-0022](../adr/0022-device-settings-and-network.md)) |
+| `capture/` | `DeviceCaptureService`, `DeviceCaptures` | Снятие лица и карты терминалом (одно на устройство, синхронизация ждёт) |
+| `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
+| `diagnostics/` | `DeviceDiagnosticsService`, `DeviceExchangeLog` | Health и диагностика из памяти, без запросов к терминалу |
+| `cli/` | `isapi-recon.ts` | Разведка живого терминала — не часть сервера |
+
+## Жизненный цикл устройства
+
+```mermaid
+stateDiagram-v2
+  [*] --> unconfigured: создано без host
+  unconfigured --> connecting: PUT /connection
+  connecting --> online: deviceInfo + capabilities
+  connecting --> offline: сеть (backoff с джиттером ≤ 60 с)
+  connecting --> authFailed: 401 на свежем nonce (стоп, без авто-повторов)
+  connecting --> identityMismatch: другой серийный номер (карантин, adoption_state = replaced)
+  connecting --> unsupported: нет обязательных возможностей
+  offline --> connecting
+  authFailed --> connecting: новый пароль / «повторить»
+  online --> offline
+  online --> disabled: PUT /enabled false
+  disabled --> connecting
+```
+
+`adoption_state`: `new` → (`POST /adoption`) → `adopted`; `replaced` — подменённый терминал, до
+`POST /confirm-replacement`. Синхронизация, приём событий, кадры и настройки работают только для `adopted`.
+
+## Фоновые циклы (DeviceSupervisor, тик 1 с)
+
+| Что | Когда |
+|---|---|
+| Подключение / переподключение | backoff ≤ 60 с; при подключении — `deviceInfo`, capabilities (если сменилась прошивка или `read_version`), часы, догон событий, поток, полный раунд |
+| Проверка связи online-устройства | раз в `livenessIntervalMs`, если поток или обмен молчали |
+| Часы терминала | при подключении и раз в час; расхождение > 3 с → `PUT /ISAPI/System/time` (если `ClockTrust`) |
+| Приём событий | по сигналу потока и страховочным опросом |
+| Синхронизация | `audit.committed` (debounce 500 мс / ≤ 2 с), подключение, страховка раз в 5 мин, ночная глубокая сверка (разнесена по 3 ч) |
+| Настройки терминала | при подключении, изменении и раз в час: чтение → сравнение → запись объекта целиком |
+| Очистка кадров проходов (`PassagePhotoStorage`) | целыми днями старше `PASSAGE_PHOTOS_RETENTION_DAYS` |
+
+Остановка: `DeviceSupervisor.onModuleDestroy` ждёт задачи всех очередей до 8 с.
+
+## API
+
+Все маршруты `/api/devices`, сессия + права; изменяющие — с CSRF.
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /devices` · `GET /:id` | `devices.view` | — | `DeviceItem[]` / `DeviceItem` |
+| `GET /devices/statuses` · `GET /:id/status` | `devices.view` | — | `DeviceStatus[]` / `DeviceStatus` (из памяти) |
+| `GET /:id/diagnostics` | `devices.view` | — | `DeviceDiagnostics` |
+| `GET /devices/clock` · `POST /clock/confirm` | `view` / `manage` | — | `ServerClockStatus` |
+| `POST /devices` · `PUT /:id` | `devices.manage` | `saveDeviceSchema` | `DeviceItem` |
+| `POST /:id/copy` | `devices.manage` | `copyDeviceSchema` | `DeviceItem` |
+| `PUT /:id/connection` | `devices.manage` | `saveDeviceConnectionSchema` (host, port, scheme, login, password) | `DeviceItem` |
+| `POST /:id/probe` | `devices.manage` | `probeDeviceSchema` | `DeviceProbeResult` |
+| `PUT /:id/enabled` | `devices.manage` | `setDeviceEnabledSchema` | `DeviceItem` |
+| `PUT /:id/passage-photos` | `devices.manage` | `setPassagePhotosSchema` | `DeviceItem` |
+| `GET /:id/settings` | `devices.view` | — | `DeviceSettingsView` |
+| `POST /:id/settings/read` | `devices.view` | — | `DeviceSettingsReading` (чтение с терминала) |
+| `PUT /:id/settings` | `devices.manage` | `saveDeviceSettingsSchema` | `DeviceSettingsView` (сначала терминал, потом БД) |
+| `POST /:id/adoption/inspect` · `POST /:id/adoption` | `devices.manage` | — / `adoptDeviceSchema` | `DeviceAdoptionInspection` / `DeviceItem` |
+| `POST /:id/confirm-replacement` | `devices.manage` | — | `DeviceItem` |
+| `GET /:id/sync` | `devices.view` | — | `DeviceSyncOverview` |
+| `POST /:id/sync` · `/full-resync` · `/deep-reconcile` | `devices.manage` | — | 204 (ставит работу в очередь) |
+| `POST /:id/door` | `devices.control` | `doorCommandSchema`: `open` \| `holdOpen` \| `holdClosed` \| `normal` | 204 |
+| `POST /:id/reboot` | `devices.manage` | — | 204 |
+| `POST /:id/network/inspect` · `POST /:id/network` | `devices.manage` | — / `changeDeviceNetworkSchema` | `DeviceNetworkView` / `DeviceNetworkChangeStatus` |
+| `GET /devices/capture/sources` | `personas.view` | — | `DeviceCaptureSource[]` |
+| `GET /devices/capture/unknown-cards` | `personas.update` | — | `UnknownCard[]` |
+| `POST /:id/capture/face` | `personas.update` | — | JPEG (сохраняется обычным `PUT /personas/:id/photo`) |
+| `POST /:id/capture/card` | `personas.view` | — | `CapturedCard` |
+| `DELETE /:id` | `devices.manage` | `?notCleared=true&detachAccessGroups=true` | 204 |
+
+<a id="health"></a>`GET /api/health` (модуль `health`, без сессии и лицензии): `status`, `uptimeSeconds`, признаки
+часов (`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id.
+
+## Ловушки терминала
+
+- **401 без `WWW-Authenticate`** — не «неверный пароль», а просроченный nonce (~3 с): сбросить nonce, рукопожатие
+  заново. `authFailed` — только отказ на свежем вызове, иначе исправный терминал «блокируется».
+- После 3–5 отказов пароля терминал блокирует IP примерно на 30 мин → авто-повторов нет.
+- **`Content-Type` врёт**: XML приходит как JSON и наоборот — разбирать по первому символу тела.
+- **`400 badJsonContent` «message has only URL and no message body»** — любое недопустимое значение (дефис в
+  `employeeNo`, длинное имя, пересекающиеся интервалы, чужая карта), а не пустое тело.
+- **`AcsEvent`**: `beginSerialNo` работает только с `endSerialNo`; выдача отсортирована по времени, не по номеру —
+  курсор двигается по непрерывному префиксу (`ContiguousWindow`).
+- **`alertStream` молча закрывается** после ~11 с тишины → `subscribeEvent` с heartbeat.
+- **`pictureURL` в журнале не бывает**: кадр прохода только в потоке, частью `image/jpeg` сразу после события, при
+  `AcsCfg.uploadVerificationPic`. `saveCapPic` — не кадр распознавания.
+- Шаблоны прав 1 и 2 у F-KD-3323PMC заводские; диапазон номеров шаблонов — из capabilities.
+
+## Разведка живого терминала
+
+Только в шагах [GATE], адрес и пароль — в локальном `.env` (`DEVICE_RECON_*`):
+
+```bash
+bun packages/server/src/modules/devices/cli/isapi-recon.ts read       # capabilities и настройки, только чтение
+bun packages/server/src/modules/devices/cli/isapi-recon.ts behavior   # digest, nonce, выборка событий, HTTPS
+```
+
+Остальные команды (запись, очистка, смена IP) меняют терминал — см. шапку скрипта.
+
+## Не сделано / открыто
+
+- Политика «терминалы по NTP объекта» (ADR-0014) — нет.
+- Запись `CardReaderCfg` и языка на живом терминале, перезагрузка при смене языка — проверить на шаге 129.
+- Шаги 121–122 не отмечены: полный прогон тестов нестабилен (таймаут `beforeAll`).

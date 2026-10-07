@@ -1,0 +1,31 @@
+# Общий пакет — packages/shared
+
+`@reflex/shared`: точка входа `src/index.ts` (всё реэкспортируется). Импортируется сервером и клиентом как
+исходники TS, без сборки. Зависимость одна — `zod`.
+
+| Путь | Что | Кто использует |
+|---|---|---|
+| `errors/codes.ts` | `ERROR_CATALOG`: код → HTTP-статус + шаблон сообщения (~100 кодов) | `AppException`, `AllExceptionsFilter`, клиент (`formatErrorMessage`) |
+| `errors/app-exception.ts`, `response.ts` | `AppException(code, params, fieldErrors?)`, формат ответа `{code, message, params, fieldErrors}` | сервер |
+| `permissions/catalog.ts` | Реестр прав: `group`, `title`, `implies`; `expandPermissions` | guard'ы, UI прав операторов, `PermissionGate` |
+| `events/catalog.ts` | `EVENT_CATALOG`: тип аудита → `requiredPermission`, шаблон `summary`, severity, `transient` (~74 типа) | `AuditWriter`, SSE-фильтр, журнал, клиент |
+| `events/access-catalog.ts` | `ACCESS_EVENT_CATALOG`: коды терминала `major:minor` → вид, категория, название | приём событий, журнал |
+| `events/severity.ts`, `sse-timing.ts` | Важность событий; интервалы heartbeat/watchdog SSE | сервер и клиент |
+| `schemas/*.ts` | Zod-схемы DTO + выведенные типы (`*Dto`, `*Item`, `*Detail`) — по файлу на ресурс | `ZodValidationPipe`, формы клиента |
+| `schemas/setup.ts` | `setupZodLocale()` — русские сообщения Zod по умолчанию (вызывается в `main.ts`) | сервер, клиент |
+| `messages/ui.ts` | `UI_MESSAGES` — все тексты интерфейса, секция на экран; функции для текстов с подстановкой и склонением | клиент |
+| `personas/name.ts` | `normalizePersonaName`, `personaFullName` — ФИО для поиска и показа | репозиторий, журнал |
+| `personas/plate.ts` | `normalizePlateNumber` (кириллица → латиница, верхний регистр) | автономера |
+| `personas/validity.ts` | `localDateString`, статус срока доступа | сервер и клиент |
+| `personas/filter.ts`, `search-date.ts` | Модель фильтра списка / массовых операций, разбор дат в поиске | `PersonaFilterService`, клиент |
+| `departments/tree.ts` | Построение дерева подразделений | сервер и клиент |
+| `schedules/intervals.ts` | Проверка пересечений и лимита интервалов | сервер и клиент |
+| `text/template.ts` | Подстановка `{param}` в шаблоны | ошибки, события |
+
+## Правила
+
+- Новый код ошибки — только в `errors/codes.ts`; `params` всегда с идентификаторами (клиент строит ссылки).
+- `{fio}` в шаблонах — только в именительном падеже: склонения нет (нужна была бы библиотека).
+- Схема валидации пишется один раз здесь; на сервере не дублируется.
+- Сообщения для разработчика (английские) в словари не идут.
+- Каталог событий пополняется без миграции: `events.type` — строка без CHECK.

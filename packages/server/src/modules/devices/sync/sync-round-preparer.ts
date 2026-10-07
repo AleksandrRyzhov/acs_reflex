@@ -40,7 +40,7 @@ export type PrepareOptions = {
  * a group getting its number between the two would make its people «not
  * desired» in one read and «desired» in the next — a deletion and a re-upload
  * for nothing. No `AuditWriter` inside, so a plain `$transaction`: there is no
- * «after commit» to reach (_PATTERNS.md, «Транзакции и аудит»).
+ * «after commit» to reach (docs/PATTERNS.md, «Транзакции и аудит»).
  *
  * Nothing of the terminal here: the plan goes to the executor, which sends it
  * outside the transaction (CLAUDE.md, «Устройства», п. 4).

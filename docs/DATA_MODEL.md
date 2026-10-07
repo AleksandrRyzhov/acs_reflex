@@ -1,0 +1,115 @@
+# Модель данных
+
+Источник истины — [`packages/server/prisma/schema.prisma`](../packages/server/prisma/schema.prisma): у каждой
+модели там подробный комментарий. Здесь — карта и правила, которых в схеме не видно.
+
+**Важно:** CHECK, частичные индексы и партиционирование `events` есть **только в миграциях**
+(`prisma/migrations/*/migration.sql`), Prisma их не описывает. Перед `migrate dev` читай
+[ADR-0008](adr/0008-events-partitioning.md) и [ADR-0023](adr/0023-unified-events-journal.md).
+
+## Группы таблиц
+
+| Группа | Таблицы | Модуль |
+|---|---|---|
+| Система | `licenses` (1 строка), `server_clock_confirmations` (1 строка) | license, devices |
+| Операторы | `users`, `user_permissions`, `sessions`, `login_attempts` | auth, users |
+| Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_items` | directories |
+| Сотрудники | `personas`, `persona_cards`, `persona_plates`, `persona_pins`, `persona_photos`, `persona_photo_discards`, `persona_changes` | personas |
+| Устройства | `devices`, `device_capabilities`, `device_capability_options`, `device_capability_ranges`, `device_settings`, `device_door_settings` | devices |
+| Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
+| Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
+| Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
+
+## Связи
+
+```mermaid
+erDiagram
+  users ||--o{ user_permissions : has
+  users ||--o{ sessions : has
+  departments ||--o{ departments : parent
+  schedules ||--|{ schedule_intervals : has
+  access_groups ||--o{ access_group_items : has
+  access_group_items }o--|| devices : "Restrict"
+  access_group_items }o--|| schedules : "Restrict"
+  personas }o--|| departments : "Restrict"
+  personas }o--|| access_groups : "Restrict"
+  personas }o--o| positions : "SetNull"
+  personas ||--o{ persona_cards : "slot 1..5"
+  personas ||--o{ persona_plates : "slot 1..5"
+  personas ||--o| persona_pins : "slot 1"
+  personas ||--o| persona_photos : has
+  personas ||--o{ persona_changes : history
+  devices ||--o| device_capabilities : has
+  devices ||--o| device_settings : has
+  devices ||--o{ device_door_settings : "door_no"
+  devices ||--o| device_event_cursors : has
+  devices ||--o{ device_templates : "template_no"
+  devices ||--o{ device_personas : applied
+  personas ||--o{ device_personas : applied
+  device_templates |o--o{ device_personas : "applied_template_no"
+  access_groups |o--o{ device_templates : "SetNull"
+```
+
+`events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
+сущностей; имена хранятся снимками (`*_name_snapshot`), при чтении берутся текущие, снимок — запасной.
+
+## Правила, которые держит БД
+
+| Правило | Механизм |
+|---|---|
+| Ровно одна лицензия / один суперадмин | `id = 1` + CHECK / частичный unique по `is_superadmin` |
+| 5 карт, 5 автономеров, 1 пин на сотрудника | `slot` + CHECK + unique `(persona_id, slot)` |
+| Номер карты, автономер (нормализованный), пин — уникальны глобально | unique `number` / `lookup_hmac` |
+| Табельный номер уникален среди неудалённых | частичный unique `WHERE deleted_at IS NULL` |
+| Имя подразделения уникально среди соседей | два частичных unique (корень / не корень) + CHECK `parent_id <> id` |
+| ≤ 8 интервалов на день расписания | `slot 1..8` + unique `(schedule_id, weekday, slot)` |
+| ≤ 128 групп доступа | `slot 1..128` unique |
+| Нельзя удалить подразделение/группу с сотрудниками, расписание/устройство в группе | FK `Restrict` |
+| Пин не попадает в историю | CHECK `persona_changes_pin_without_value` |
+| Строка `events` — либо аудит, либо событие терминала | CHECK `events_kind` (`type` задан ⇔ аудит) |
+| Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |
+| Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
+
+## Ключевые сущности
+
+**`personas`** — сотрудник (не путать с `users` = оператор).
+- Мягкое удаление `deleted_at`: карты, номера и пин удаляются в той же транзакции, фото остаётся.
+- `terminal_no` — из последовательности, никогда не меняется: `employeeNo` на терминале.
+- `valid_from` / `valid_until` — `@db.Date`, включительно, `NULL` = без границы; от клиента до БД — строка
+  `ГГГГ-ММ-ДД` (`toDbDate`/`fromDbDate`).
+- `search_name` — нормализованное ФИО, пишет только репозиторий.
+
+**`events`** — единый журнал ([ADR-0023](adr/0023-unified-events-journal.md)).
+- `type IS NOT NULL` — запись аудита (`AuditWriter`); `type IS NULL` — событие терминала (приём по курсору).
+- PK `(occurred_at, id)`, партиции по месяцу UTC (`events_YYYY_MM`), создаёт `EventsPartitionService`.
+- Хранение **бессрочное**, ротации нет.
+- Дедупликация событий терминала: unique `(device_id, occurred_at, serial_no)`.
+- Частичные индексы (только в миграции): по `persona_id`, `type`, `actor_user_id`.
+
+**`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
+
+**`device_personas` / `device_templates`** — что реально записано на каждый терминал (хэши применённого).
+Сверка сравнивает их с желаемым состоянием из БД ([ADR-0019](adr/0019-desired-state-reconciliation.md)).
+
+**`device_settings` / `device_door_settings`** — `NULL` в колонке = «не управляем, как на терминале».
+
+**`device_capabilities`** — лимиты и форматы терминала. Код берёт лимиты отсюда, не из констант.
+
+## Секреты в БД
+
+| Что | Как хранится | Ключ |
+|---|---|---|
+| Пароль оператора | `Bun.password` хэш | — |
+| Токен сессии | хэш значения cookie | — |
+| Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
+| Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
+
+`key_id` / `password_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД
+восстановили без `.env`) и блокирует установку пинов, а не ломает уникальность молча.
+
+## Файлы вне БД
+
+| Каталог (env) | Содержимое | Бэкап |
+|---|---|---|
+| `PHOTO_STORAGE_DIR` (`data/photos`) | `<sha[0..2]>/<sha>.<jpg\|png>`, `.thumb.jpg`, `.terminal.vN.jpg` | оригиналы — да; `.terminal.*` пересобираются |
+| `PASSAGE_PHOTOS_DIR` (`data/passage-photos`) | `ГГГГ/ММ/ДД/…jpg`, удаляются целыми днями старше `PASSAGE_PHOTOS_RETENTION_DAYS` | решается на шаге 83 |

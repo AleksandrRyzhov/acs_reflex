@@ -8,13 +8,13 @@
 
 ## Контекст
 
-**Главное правило, нарушение которого — повод переделать работу** (CLAUDE.md и [README плана](../README.md#sse)): SSE обновляет данные **только через `invalidateQueries`**, никогда через `setQueryData`.
+**Главное правило, нарушение которого — повод переделать работу** (CLAUDE.md и [README плана](../../modules/journal-sse.md#sse--поток)): SSE обновляет данные **только через `invalidateQueries`**, никогда через `setQueryData`.
 
 Причина: серверную фильтрацию, сортировку и пагинацию невозможно корректно воспроизвести на клиенте. Событие «персона изменена» не позволяет узнать, попадает ли она теперь в текущий фильтр и на какую страницу — а `setQueryData` вынудит это угадывать. Лишний запрос дешевле неправильных данных на экране.
 
 Шаги 38–40 дали `GET /api/sse` с фильтрацией по правам, `Last-Event-ID` и служебное событие `sse.resyncRequired`. Сообщение содержит тип события и идентификаторы, не содержимое.
 
-На клиенте: [`query-client.ts`](../../../packages/client/src/lib/query-client.ts), [`root.tsx`](../../../packages/client/src/routes/root.tsx) с этапами `activation` / `setup` / `ready`, [`notify`](../../../packages/client/src/lib/notify.ts) для уведомлений.
+На клиенте: [`query-client.ts`](../../../packages/client/src/lib/query-client.ts), [`root.tsx`](../../../packages/client/src/routes/root.tsx) с этапами `activation` / `setup` / `ready`, [`notify`](../../../packages/client/src/lib/notify.tsx) для уведомлений.
 
 ## Что сделать
 
