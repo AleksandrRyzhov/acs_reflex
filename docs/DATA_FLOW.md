@@ -18,7 +18,7 @@ sequenceDiagram
   participant H as SseHub
 
   UI->>C: POST/PUT/DELETE + cookie Authorization + x-csrf-token
-  C->>C: SessionGuard → CsrfGuard → PermissionsGuard → ZodValidationPipe
+  C->>C: AccessGuard (лицензия → сессия → CSRF → права) → ZodValidationPipe
   C->>S: dto
   S->>S: тяжёлое ДО транзакции (Bun.password, HWID, HTTP)
   S->>TX: withDomainEvents(prisma, events, outbox, fn)
@@ -134,9 +134,9 @@ flowchart LR
 
 1. `POST /api/auth/login` (без CSRF) → rate limit по IP: 5 попыток за 15 мин (в development 50 в минуту).
 2. `Bun.password.verify` → `sessions`: хэш случайного токена + `csrf_token`, TTL 24 ч.
-3. Cookie `Authorization` (HttpOnly, **SameSite=Lax** — не Strict, как писал план; Secure за HTTPS). CSRF-токен приходит в теле ответа, клиент
+3. Cookie `Authorization` (HttpOnly, SameSite=Strict, Path=/; Secure — всегда в production и за HTTPS в разработке; `modules/auth/session-cookie.ts`). CSRF-токен приходит в теле ответа, клиент
    держит его в `sessionStorage` и шлёт заголовком `x-csrf-token`.
-4. Дальше `SessionGuard` читает сессию через `SessionCacheService` (кэш в памяти), `CsrfGuard` сверяет токен и
+4. Дальше `AccessGuard` вызывает `SessionGuard`: тот читает сессию через `SessionCacheService` (кэш в памяти), `CsrfGuard` сверяет токен и
    `Origin` (`ALLOWED_ORIGINS` + собственный Host).
 5. Права: `user_permissions`, раскрытые по `implies`; у суперадмина есть все права всегда.
 

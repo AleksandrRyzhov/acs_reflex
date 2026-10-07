@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
 import { isAppException } from '@reflex/shared';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaClient } from '../../../generated/prisma/client';
@@ -33,7 +32,7 @@ describe('CsrfGuard', () => {
     prisma = database.prisma;
     sessionCache = new SessionCacheService(prisma as never, new DomainEventsService());
     const config = { allowedOrigins: [ALLOWED_ORIGIN] } as AppConfigService;
-    guard = new CsrfGuard(sessionCache, config, new Reflector());
+    guard = new CsrfGuard(sessionCache, config);
   });
 
   afterAll(async () => {
@@ -193,33 +192,18 @@ describe('CsrfGuard', () => {
     }
   });
 
-  it('нет request.user (SessionGuard не запускался) — guard пропускает', async () => {
+  it('нет request.user (SessionGuard не запускался) — guard отказывает, а не пропускает', async () => {
     const context = contextWithRequest({
       cookies: {},
       headers: {},
     });
 
-    const result = await guard.canActivate(context);
-    expect(result).toBe(true);
-  });
-
-  it('эндпоинт помечен @SkipCsrf — guard пропускает без проверки токена', async () => {
-    const user = await createUser();
-    await createSession(user.id);
-
-    const reflectorSkip = {
-      getAllAndOverride: () => true,
-    } as unknown as Reflector;
-    const config = { allowedOrigins: [ALLOWED_ORIGIN] } as AppConfigService;
-    const skipGuard = new CsrfGuard(sessionCache, config, reflectorSkip);
-
-    const context = contextWithRequest({
-      user,
-      cookies: {},
-      headers: {},
-    });
-
-    const result = await skipGuard.canActivate(context);
-    expect(result).toBe(true);
+    try {
+      await guard.canActivate(context);
+      throw new Error('ожидалось исключение');
+    } catch (error) {
+      expect(isAppException(error)).toBe(true);
+      if (isAppException(error)) expect(error.code).toBe('auth.sessionExpired');
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { Controller, Get, Logger, Param, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { Controller, Get, Logger, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import {
   AppException,
   journalPhotoParamsSchema,
@@ -17,9 +17,7 @@ import {
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AppConfigService } from '../../config/app-config.service';
-import { SessionGuard } from '../auth/session.guard';
 import { PassagePhotoStorage } from '../devices/events/passage-photo-storage';
-import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { PersonaPhotosService } from '../personas/photo/persona-photos.service';
 import { PhotoControlService } from './photo-control.service';
@@ -45,14 +43,12 @@ export class PhotoControlController {
   ) {}
 
   @Get('devices')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('photoControl.view')
   devices(): Promise<PhotoControlDevice[]> {
     return this.photoControl.listDevices();
   }
 
   @Get('devices/:deviceId/latest')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('photoControl.view')
   latest(
     @Param(new ZodValidationPipe(photoControlDeviceParamsSchema)) params: PhotoControlDeviceParamsDto,
@@ -62,7 +58,6 @@ export class PhotoControlController {
 
   /** The frame of a passage — the same key and answers as the journal's (ADR-0017, п. 8). */
   @Get('frames/:deviceId/:serialNo/:time')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('photoControl.view')
   async frame(
     @Param(new ZodValidationPipe(journalPhotoParamsSchema)) params: JournalPhotoParamsDto,
@@ -83,7 +78,6 @@ export class PhotoControlController {
 
   /** The persona's photo from the database — as `GET /personas/:id/photo`, under this screen's right. */
   @Get('personas/:personaId/photo')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('photoControl.view')
   async personaPhoto(
     @Param(new ZodValidationPipe(photoControlPersonaParamsSchema)) params: PhotoControlPersonaParamsDto,

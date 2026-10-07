@@ -10,6 +10,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { createTestAppConfig } from '../../testing/test-app-config';
+import { Public } from '../access/access.decorators';
 import { LicenseService } from './license.service';
 import { signLicense, type LicensePayload } from './license.format';
 
@@ -45,10 +46,14 @@ function issueKey(overrides: Partial<LicensePayload> = {}): string {
  * Контроллер без @AllowWithoutLicense — представляет любой обычный
  * эндпоинт системы. На нём проверяется, что защита включена
  * по умолчанию, а не только на конкретных маршрутах.
+ *
+ * `@Public()` — чтобы проверялась только лицензия: сессия и права —
+ * предмет матричного теста (access.matrix.e2e.spec.ts).
  */
 @Controller('__guard-probe')
 class GuardProbeController {
   @Get()
+  @Public()
   probe(): { ok: true } {
     return { ok: true };
   }
@@ -162,8 +167,6 @@ describe('Активация системы (e2e)', () => {
 
       const status = (await (await fetch(`${baseUrl}/activation/status`)).json()) as ActivationStatus;
       expect(status.activated).toBe(true);
-      // Название организации в ключе не передаётся — задаётся отдельно.
-      expect(status.organization).toBeUndefined();
       // Активированная система не публикует отпечаток.
       expect(status.hwid).toBeUndefined();
 

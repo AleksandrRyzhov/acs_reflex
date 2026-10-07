@@ -1,5 +1,4 @@
 import { Global, Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from '../auth/auth.module';
 import { ActivationController } from './activation.controller';
 import { ActivationGuard } from './activation.guard';
@@ -10,8 +9,8 @@ import { LicenseService } from './license.service';
 /**
  * Лицензирование и активация.
  *
- * Глобальный: ActivationGuard регистрируется как APP_GUARD и должен
- * получать LicenseService из любого места приложения.
+ * Глобальный: LicenseService и ActivationGuard нужны в любом месте
+ * приложения — ActivationGuard вызывает глобальный AccessGuard.
  */
 @Global()
 @Module({
@@ -21,14 +20,9 @@ import { LicenseService } from './license.service';
     HwidService,
     LicenseService,
     ActivationService,
-    {
-      // Глобальный guard: новый эндпоинт закрыт по умолчанию,
-      // открыть его можно только явным @AllowWithoutLicense.
-      provide: APP_GUARD,
-      useClass: ActivationGuard,
-    },
+    ActivationGuard,
   ],
   // ActivationService — DeviceSupervisor (шаг 93) работает только после завершённой настройки.
-  exports: [LicenseService, HwidService, ActivationService],
+  exports: [LicenseService, HwidService, ActivationService, ActivationGuard],
 })
 export class LicenseModule {}

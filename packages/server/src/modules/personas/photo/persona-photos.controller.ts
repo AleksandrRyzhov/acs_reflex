@@ -13,7 +13,6 @@ import {
   Req,
   Res,
   StreamableFile,
-  UseGuards,
 } from '@nestjs/common';
 import {
   AppException,
@@ -28,10 +27,7 @@ import type { Response } from 'express';
 import { readRawBody } from '../../../common/http/read-raw-body';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { AppConfigService } from '../../../config/app-config.service';
-import { CsrfGuard } from '../../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
-import { SessionGuard } from '../../auth/session.guard';
-import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaPhotosService } from './persona-photos.service';
 
@@ -50,7 +46,6 @@ export class PersonaPhotosController {
   ) {}
 
   @Put()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   async upload(
     @Param('id', new ZodValidationPipe(entityIdSchema)) personaId: string,
@@ -67,7 +62,6 @@ export class PersonaPhotosController {
   }
 
   @Delete()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(
@@ -84,7 +78,6 @@ export class PersonaPhotosController {
    * хранить нельзя.
    */
   @Get()
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('personas.view')
   async download(
     @Param('id', new ZodValidationPipe(entityIdSchema)) personaId: string,

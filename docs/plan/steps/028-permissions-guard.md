@@ -10,7 +10,7 @@
 
 Шаг 27 дал [`PermissionsService`](../../../packages/server/src/modules/permissions/permissions.service.ts) с методами `getEffectivePermissions(user)`, `has(user, permission)` и `invalidate(userId)`. Права раскрываются по `implies` и кэшируются на 5 минут; суперадмин получает весь каталог без запроса в БД.
 
-[`SessionGuard`](../../../packages/server/src/modules/auth/session.guard.ts) кладёт в запрос `user` и `session` (тип `AuthenticatedRequest`). [`CsrfGuard`](../../../packages/server/src/modules/auth/csrf.guard.ts) — готовый образец guard-а, читающего метаданные через `Reflector.getAllAndOverride` (см. `SKIP_CSRF` и [`skip-csrf.decorator.ts`](../../../packages/server/src/modules/auth/skip-csrf.decorator.ts)). Порядок guard-ов в `@UseGuards` — это порядок выполнения, см. [`auth.controller.ts:97`](../../../packages/server/src/modules/auth/auth.controller.ts#L97).
+[`SessionGuard`](../../../packages/server/src/modules/auth/session.guard.ts) кладёт в запрос `user` и `session` (тип `AuthenticatedRequest`). [`CsrfGuard`](../../../packages/server/src/modules/auth/csrf.guard.ts) — готовый образец guard-а, читающего метаданные через `Reflector.getAllAndOverride` (см. `SKIP_CSRF` и `skip-csrf.decorator.ts` (удалён: доступ теперь объявляют `@Public`/`@SessionOnly`, см. `modules/access/`)). Порядок guard-ов в `@UseGuards` — это порядок выполнения, см. [`auth.controller.ts:97`](../../../packages/server/src/modules/auth/auth.controller.ts#L97).
 
 Код ошибки `permission.denied` (403, «Недостаточно прав для выполнения операции») уже есть в [`codes.ts`](../../../packages/shared/src/errors/codes.ts) — новых кодов не нужно.
 

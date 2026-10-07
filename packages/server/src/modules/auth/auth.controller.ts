@@ -9,7 +9,6 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import {
   type CurrentUser,
@@ -20,22 +19,19 @@ import {
 } from '@reflex/shared';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { AppConfigService } from '../../config/app-config.service';
+import { Public, SessionOnly } from '../access/access.decorators';
 import { PermissionsService } from '../permissions/permissions.service';
 import { AuthService } from './auth.service';
-import { CsrfGuard } from './csrf.guard';
 import type { AuthenticatedRequest } from './session.guard';
-import { SessionGuard } from './session.guard';
-import { SkipCsrf } from './skip-csrf.decorator';
-
-/** Имя cookie сессии — то же, что читают SessionGuard и CsrfGuard. */
-const SESSION_COOKIE = 'Authorization';
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+import { SESSION_COOKIE, SESSION_TTL_MS, sessionCookieOptions } from './session-cookie';
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly permissions: PermissionsService,
+    private readonly config: AppConfigService,
   ) {}
 
   /**
@@ -43,7 +39,7 @@ export class AuthController {
    * и CSRF-токена) не существует.
    */
   @Post('login')
-  @SkipCsrf()
+  @Public()
   @HttpCode(HttpStatus.OK)
   async login(
     @Body(new ZodValidationPipe(loginRequestSchema)) dto: LoginRequestDto,
@@ -55,7 +51,7 @@ export class AuthController {
       ipAddress: request.ip,
     });
 
-    setSessionCookie(request, response, result.sessionId);
+    response.cookie(SESSION_COOKIE, result.sessionId, { ...this.cookieOptions(request), maxAge: SESSION_TTL_MS });
 
     // sessionId уходит только в httpOnly cookie: телу отдаём лишь
     // csrfToken, который клиенту нужно читать и подставлять в заголовок.
@@ -76,7 +72,7 @@ export class AuthController {
    * повторять логику раскрытия, иначе она разойдётся с серверной.
    */
   @Get('me')
-  @UseGuards(SessionGuard)
+  @SessionOnly()
   async me(@Req() request: AuthenticatedRequest): Promise<CurrentUser> {
     const { id, login, displayName, isSuperadmin } = request.user;
     const effective = await this.permissions.getEffectivePermissions(request.user);
@@ -88,7 +84,7 @@ export class AuthController {
 
   /** Выход. Требует действующей сессии — иначе нечего отзывать. */
   @Post('logout')
-  @UseGuards(SessionGuard, CsrfGuard)
+  @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
     @Req() request: AuthenticatedRequest,
@@ -98,33 +94,25 @@ export class AuthController {
     if (typeof sessionId === 'string' && sessionId.length > 0) {
       await this.auth.logout(sessionId, request.user);
     }
-    response.clearCookie(SESSION_COOKIE);
+    response.clearCookie(SESSION_COOKIE, this.cookieOptions(request));
   }
 
   /** Список сессий текущего пользователя, отсортирован по последней активности. */
   @Get('sessions')
-  @UseGuards(SessionGuard)
+  @SessionOnly()
   sessions(@Req() request: AuthenticatedRequest): Promise<SessionInfo[]> {
     return this.auth.listSessions(request.user.id, request.session.id);
   }
 
   /** Закрывает другую свою сессию. Закрытие текущей — через /auth/logout. */
   @Delete('sessions/:id')
-  @UseGuards(SessionGuard, CsrfGuard)
+  @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   revokeSession(@Req() request: AuthenticatedRequest, @Param('id') id: string): Promise<void> {
     return this.auth.revokeSession(request.user, id, request.session.id);
   }
-}
 
-function setSessionCookie(request: Request, response: Response, sessionId: string): void {
-  response.cookie(SESSION_COOKIE, sessionId, {
-    httpOnly: true,
-    sameSite: 'lax',
-    // За HTTPS (nginx, X-Forwarded-Proto) — только по защищённому соединению:
-    // браузер не отправит сессию открытым текстом, даже если оператора
-    // увели на http://. В разработке соединение — http, флаг снят.
-    secure: request.secure,
-    maxAge: SESSION_TTL_MS,
-  });
+  private cookieOptions(request: Request) {
+    return sessionCookieOptions({ production: this.config.isProduction, requestSecure: request.secure });
+  }
 }

@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import type { Session, User } from '../../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { SessionCacheService } from './session-cache.service';
+import { SESSION_COOKIE } from './session-cookie';
 
 /** Запрос с сессией, подставленной SessionGuard. */
 export interface AuthenticatedRequest extends Request {
@@ -13,10 +14,8 @@ export interface AuthenticatedRequest extends Request {
 }
 
 /**
- * Проверка сессии на защищённых эндпоинтах.
- *
- * Регистрируется точечно: `@UseGuards(SessionGuard)`, а не глобально —
- * часть эндпоинтов (логин, health) должна оставаться доступной без сессии.
+ * Проверка сессии. Вызывается из AccessGuard на каждом маршруте, кроме
+ * `@Public()` (вход, health, активация).
  *
  * Токен сессии приходит в cookie `Authorization`; в БД хранится только
  * его хэш (см. AuthService.login) — тот же приём, что и с паролями.
@@ -31,7 +30,7 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
-    const sessionId: unknown = request.cookies?.Authorization;
+    const sessionId: unknown = request.cookies?.[SESSION_COOKIE];
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       throw new AppException('auth.sessionExpired');
     }

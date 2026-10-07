@@ -10,7 +10,7 @@ import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
-import { IconBuilding, IconDeviceLaptop, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
+import { IconDeviceLaptop, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
 import { AppNavbar } from '../components/layout/AppNavbar';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
@@ -137,14 +137,6 @@ function RootLayout() {
                 size="sm"
                 aria-label={UI_MESSAGES.header.toggleNavigation}
               />
-            )}
-            {status.data?.organization && (
-              <Group gap={8} wrap="nowrap" visibleFrom="xs">
-                <IconBuilding size={17} style={{ color: 'var(--rx-text-subtle)' }} />
-                <Text size="sm" fw={500} c="dimmed" truncate>
-                  {status.data.organization}
-                </Text>
-              </Group>
             )}
           </Group>
           <Group gap="xs" wrap="nowrap">

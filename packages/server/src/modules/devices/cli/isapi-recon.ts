@@ -37,7 +37,7 @@
  *
  * Connection comes from the local .env (never from the command line):
  *   DEVICE_RECON_HOST, DEVICE_RECON_LOGIN, DEVICE_RECON_PASSWORD,
- *   optional DEVICE_RECON_SCHEME (http|https), DEVICE_RECON_PORT.
+ *   optional DEVICE_RECON_SCHEME (http|https); the port is the standard one of the scheme.
  *
  * Never prints or writes the password, the Authorization header, pins or
  * request bodies with secrets; person data in samples is pseudonymised

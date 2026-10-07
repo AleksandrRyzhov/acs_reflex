@@ -139,7 +139,12 @@ describe('AuthController (e2e)', () => {
 
     const sessionCookie = readCookie(response, 'Authorization');
     expect(sessionCookie).toBeString();
-    expect(response.headers.get('set-cookie')).toContain('HttpOnly');
+    const setCookie = response.headers.get('set-cookie')!;
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Strict');
+    expect(setCookie).toContain('Path=/');
+    // Тестовое приложение — не production и идёт по http: без Secure.
+    expect(setCookie).not.toContain('Secure');
   });
 
   it('неверный пароль отклоняется с auth.invalidCredentials и без cookie', async () => {
@@ -278,6 +283,11 @@ describe('AuthController (e2e)', () => {
 
     expect(logoutResponse.status).toBe(204);
     expect(await prisma.session.count()).toBe(0);
+    // Снятие — с теми же атрибутами, что установка: иначе браузер cookie не удалит.
+    const cleared = logoutResponse.headers.get('set-cookie')!;
+    expect(cleared).toContain('Authorization=;');
+    expect(cleared).toContain('SameSite=Strict');
+    expect(cleared).toContain('Path=/');
   });
 
   function hashToken(token: string): string {

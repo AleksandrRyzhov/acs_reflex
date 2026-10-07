@@ -230,18 +230,6 @@ export const IconClock = createIcon(
 
 export const IconChevronDown = createIcon(<path d="M6 9l6 6l6 -6" />);
 
-export const IconBuilding = createIcon(
-  <>
-    <path d="M3 21h18" />
-    <path d="M5 21v-14l8 -4v18" />
-    <path d="M19 21v-10l-6 -4" />
-    <path d="M9 9v.01" />
-    <path d="M9 12v.01" />
-    <path d="M9 15v.01" />
-    <path d="M9 18v.01" />
-  </>,
-);
-
 /**
  * Знак продукта: импульс в скруглённом квадрате — «рефлекс», мгновенная
  * реакция системы на событие у двери. Тот же рисунок — в public/favicon.svg.

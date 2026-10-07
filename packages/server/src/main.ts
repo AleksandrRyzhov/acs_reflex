@@ -4,9 +4,9 @@ import { NestFactory } from '@nestjs/core';
 import { setupZodLocale } from '@reflex/shared';
 import { configureApp } from './app.setup';
 import { AppModule } from './app.module';
+import { installGracefulShutdown } from './common/lifecycle/graceful-shutdown';
 import { createAppLogger } from './common/logging/app-logger';
 import { AppConfigService } from './config/app-config.service';
-import 'node:process';
 
 async function bootstrap(): Promise<void> {
   // Русские сообщения валидации по умолчанию. Должно выполниться
@@ -18,10 +18,13 @@ async function bootstrap(): Promise<void> {
 
   configureApp(app);
 
-  // Обработка SIGTERM и SIGINT: при остановке сервиса нужно
-  // закрыть соединения с БД и дождаться завершения записи событий.
-  // Без этого перезапуск на проходной может потерять проходы.
-  app.enableShutdownHooks();
+  // SIGTERM (systemd) и SIGINT (Ctrl+C) — аккуратная остановка: закрыть
+  // соединения с БД и дождаться записи событий и применённого на терминалы.
+  // Иначе перезапуск на проходной может потерять проходы. Вместо
+  // app.enableShutdownHooks(): тот не ограничивает остановку по времени и не
+  // даёт прервать её повторным Ctrl+C (common/lifecycle/graceful-shutdown.ts).
+  // До этой строки сигнал убивает процесс сразу — сохранять ещё нечего.
+  installGracefulShutdown({ close: () => app.close(), logger });
 
   const config = app.get(AppConfigService);
   await app.listen(config.port, config.host);
@@ -35,9 +38,4 @@ async function bootstrap(): Promise<void> {
 bootstrap().catch(() => {
   // Nest has already logged the cause.
   process.exit(1);
-});
-
-process.on('SIGINT', async () => {
-  console.log('Shutting down...');
-  process.exit(0);
 });

@@ -21,8 +21,7 @@ function target(): ReconTarget {
     process.exit(1);
   }
   const scheme = process.env.DEVICE_RECON_SCHEME === 'https' ? 'https' : 'http';
-  const port = process.env.DEVICE_RECON_PORT ? Number(process.env.DEVICE_RECON_PORT) : undefined;
-  return { scheme, host, port, login, password };
+  return { scheme, host, port: undefined, login, password };
 }
 
 export function option(name: string, fallback: string): string {

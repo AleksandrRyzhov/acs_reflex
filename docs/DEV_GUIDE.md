@@ -29,6 +29,7 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 |---|---|
 | `bun run dev` | Сервер (`bun --watch`, из корня — чтобы следить и за `shared`) + клиент (Vite, `--host`) |
 | `bun run dev:server` / `dev:client` | По отдельности |
+| Ctrl+C | Аккуратная остановка (как `SIGTERM` от systemd): хуки модулей, очереди устройств, БД; не дольше 20 с. Повторный Ctrl+C — выход сразу |
 | `bun run dev:setup` | `prisma generate` + `license/cli/dev-activate.ts` (только development) |
 | `bun run test` | `test:unit` (4 потока, без `*.load.spec.ts`) → `test:load` (по одному) |
 | `bun run typecheck` | `tsc --noEmit` во всех пакетах |
@@ -112,7 +113,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | `DEVICE_ALLOWED_NETWORKS` | CSV CIDR, умолч. частные сети | Куда серверу можно подключаться как к устройству |
 | `PASSAGE_PHOTOS_DIR` | путь, умолч. `data/passage-photos` | Кадры проходов |
 | `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
-| `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` / `_PORT` | строки | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
+| `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` | строки; порт — стандартный для схемы | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
 
 ## CLI-инструменты
 
@@ -150,4 +151,4 @@ bun run ui:check -- --headed                       # видимый браузе
 Целевая схема: Postgres в Docker (`127.0.0.1:5432`), сервер — systemd `reflex-server.service` (`bun
 packages/server/src/main.ts`, `SIGTERM`, до 30 с на остановку), nginx — TLS, статика, `/api`, `/_photos/`.
 Файлы — `deploy/`, подготовка партии — [production.md](production.md). Инструкция установщика и обновления ПО —
-шаги 84 и 128 (не сделаны).
+шаги 84 и 128.

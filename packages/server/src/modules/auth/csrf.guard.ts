@@ -1,42 +1,30 @@
 import { createHash } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
 import { AppException } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import type { AuthenticatedRequest } from './session.guard';
 import { SessionCacheService } from './session-cache.service';
-import { SKIP_CSRF } from './skip-csrf.decorator';
+import { SESSION_COOKIE } from './session-cookie';
 
 /**
  * Проверка CSRF-токена и Origin на изменяющих запросах (OWASP double-submit).
  *
- * Действует только вслед за SessionGuard: если `request.user` не
- * установлен, аутентифицированной сессии ещё нет и CSRF-токен
- * проверять не с чем (например, логин — там применяется @SkipCsrf).
- *
- * Регистрируется точечно: `@UseGuards(SessionGuard, CsrfGuard)` на
- * эндпоинтах, изменяющих данные.
+ * Вызывается из AccessGuard вслед за SessionGuard на каждом изменяющем методе
+ * (POST, PUT, PATCH, DELETE) любого маршрута, кроме `@Public()`. Без
+ * `request.user` отказывает: проверять токен не с чем, а пропустить — значит
+ * открыть маршрут, если порядок проверок когда-нибудь сломается.
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
   constructor(
     private readonly sessionCache: SessionCacheService,
     private readonly config: AppConfigService,
-    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const skip = this.reflector.getAllAndOverride<boolean>(SKIP_CSRF, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (skip) return true;
-
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
-    // SessionGuard ещё не отработал (или эндпоинт открыт без сессии) —
-    // проверять CSRF не с чем.
-    if (!request.user) return true;
+    if (!request.user) throw new AppException('auth.sessionExpired');
 
     const origin = request.headers.origin;
     if (typeof origin !== 'string' || !(this.config.allowedOrigins.includes(origin) || origin === ownOriginOf(request))) {
@@ -48,7 +36,7 @@ export class CsrfGuard implements CanActivate {
       throw new AppException('auth.csrfTokenInvalid');
     }
 
-    const sessionId: unknown = request.cookies?.Authorization;
+    const sessionId: unknown = request.cookies?.[SESSION_COOKIE];
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       throw new AppException('auth.csrfTokenInvalid');
     }

@@ -85,7 +85,6 @@ export interface ActivationStatus {
   /** Этап работы системы. */
   stage: SystemStage;
   activated: boolean;
-  organization?: string;
   /** Оборудование частично заменено — работаем с предупреждением. */
   degraded: boolean;
   /** Сколько дней осталось до окончания grace-периода. */

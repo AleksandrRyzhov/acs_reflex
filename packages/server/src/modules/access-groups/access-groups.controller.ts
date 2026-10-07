@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req } from '@nestjs/common';
 import {
   entityIdSchema,
   saveAccessGroupSchema,
@@ -8,10 +8,7 @@ import {
   type SaveAccessGroupDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../auth/session.guard';
-import { SessionGuard } from '../auth/session.guard';
-import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { AccessGroupsService } from './access-groups.service';
 
@@ -20,7 +17,6 @@ export class AccessGroupsController {
   constructor(private readonly accessGroups: AccessGroupsService) {}
 
   @Get()
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('accessGroups.view')
   list(): Promise<AccessGroupListItem[]> {
     return this.accessGroups.list();
@@ -29,21 +25,18 @@ export class AccessGroupsController {
   // Объявлен раньше `:id`: Express сопоставляет маршруты по порядку,
   // и `:id` с проверкой UUID иначе ответил бы на `reference` ошибкой 400.
   @Get('reference')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('accessGroups.view')
   reference(): Promise<AccessGroupReference> {
     return this.accessGroups.reference();
   }
 
   @Get(':id')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('accessGroups.view')
   get(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<AccessGroupDetail> {
     return this.accessGroups.get(id);
   }
 
   @Post()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('accessGroups.manage')
   create(
     @Body(new ZodValidationPipe(saveAccessGroupSchema)) dto: SaveAccessGroupDto,
@@ -53,7 +46,6 @@ export class AccessGroupsController {
   }
 
   @Put(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('accessGroups.manage')
   update(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -64,7 +56,6 @@ export class AccessGroupsController {
   }
 
   @Delete(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('accessGroups.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

@@ -7,10 +7,10 @@
 
 - Читает HWID (`/proc/device-tree/serial-number`, `/sys/class/net/eth0/address`, `/sys/block/mmcblk0/device/cid`;
   в разработке — JSON из `DEV_HWID_FILE`).
-- Проверяет ключ: base64 `{v: 1, id, hwid, issued}` + подпись Ed25519 (`LICENSE_PUBLIC_KEY`, `node:crypto`). Организации в ключе нет: её задают отдельно (`PUT /organization`), хотя комментарий к `License.organization` в схеме говорит «из ключа».
+- Проверяет ключ: base64 `{v: 1, id, hwid, issued}` + подпись Ed25519 (`LICENSE_PUBLIC_KEY`, `node:crypto`).
 - Сравнивает HWID нечётко: 3/3 — работа; 2/3 — работа, баннер, grace 14 дней (`licenses.degraded_since`);
   ≤ 1/3 — блокировка.
-- `ActivationGuard` (**единственный глобальный guard**, `APP_GUARD`): пока система не готова, закрыто всё, кроме
+- `ActivationGuard` — первая проверка глобального `AccessGuard`: пока система не готова, закрыто всё, кроме
   маршрутов с `@AllowWithoutLicense()`.
 - Активация одной транзакцией: строка `licenses` (всегда одна, `id = 1`) + суперадмин + сид справочников
   (расписание 24/7, группа доступа, должности, подразделения — `activation.seed.ts`).
@@ -30,12 +30,9 @@
 
 | Метод и путь | Доступ | Вход | Ответ |
 |---|---|---|---|
-| `GET /api/activation/status` | без лицензии | — | `ActivationStatus` (активировано ли, отпечаток, деградация, организация) |
-| `POST /api/activation` | без лицензии | `activateSchema`: ключ + логин/пароль админа | 204 |
-| `POST /api/activation/setup` | без лицензии | `setupSchema`: админ (ключ уже записан на производстве) | 204 |
-| `PUT /api/activation/organization` | ⚠ **только лицензия, без сессии и CSRF** | `updateOrganizationSchema` | 204 |
-
-⚠ `PUT /organization` — известная дыра: права так и не добавили, клиент маршрут не вызывает.
+| `GET /api/activation/status` | `@Public`, без лицензии | — | `ActivationStatus` (активировано ли, отпечаток, деградация) |
+| `POST /api/activation` | `@Public`, без лицензии | `activateSchema`: ключ + логин/пароль админа | 204 |
+| `POST /api/activation/setup` | `@Public`, без лицензии | `setupSchema`: админ (ключ уже записан на производстве) | 204 |
 
 ## Где используется
 

@@ -1,14 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
   type ActivateDto,
   type ActivationStatus,
   type SetupDto,
-  type UpdateOrganizationDto,
   activateSchema,
   setupSchema,
-  updateOrganizationSchema,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { Public } from '../access/access.decorators';
 import { AllowWithoutLicense } from './allow-without-license.decorator';
 import { ActivationService } from './activation.service';
 import { LicenseService } from './license.service';
@@ -28,6 +27,7 @@ export class ActivationController {
    */
   @Get('status')
   @AllowWithoutLicense()
+  @Public()
   async status(): Promise<ActivationStatus> {
     const state = this.license.getState();
     const stage = await this.activation.stage();
@@ -36,7 +36,6 @@ export class ActivationController {
       stage,
       activated: state.activated,
       degraded: state.degraded,
-      ...(state.organization ? { organization: state.organization } : {}),
       ...(state.graceDaysLeft !== undefined ? { graceDaysLeft: state.graceDaysLeft } : {}),
     };
 
@@ -56,25 +55,12 @@ export class ActivationController {
   }
 
   /**
-   * Изменение названия организации.
-   *
-   * Доступно после активации. Права появятся вместе с модулем
-   * пользователей — до тех пор эндпоинт закрыт только лицензией.
-   */
-  @Put('organization')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async setOrganization(
-    @Body(new ZodValidationPipe(updateOrganizationSchema)) dto: UpdateOrganizationDto,
-  ): Promise<void> {
-    await this.license.setOrganization(dto.organization);
-  }
-
-  /**
    * Первоначальная настройка фабрично активированного устройства:
    * только администратор, ключ уже записан на производстве.
    */
   @Post('setup')
   @AllowWithoutLicense()
+  @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
   async setup(@Body(new ZodValidationPipe(setupSchema)) dto: SetupDto): Promise<void> {
     await this.activation.setup(dto);
@@ -83,6 +69,7 @@ export class ActivationController {
   /** Активация: ключ, учётная запись администратора, сидирование. */
   @Post()
   @AllowWithoutLicense()
+  @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
   async activate(@Body(new ZodValidationPipe(activateSchema)) dto: ActivateDto): Promise<void> {
     await this.activation.activate(dto);

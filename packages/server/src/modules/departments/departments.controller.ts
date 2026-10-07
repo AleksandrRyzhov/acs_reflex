@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req } from '@nestjs/common';
 import {
   createDepartmentSchema,
   entityIdSchema,
@@ -10,10 +10,7 @@ import {
   type RenameDepartmentDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../auth/session.guard';
-import { SessionGuard } from '../auth/session.guard';
-import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { DepartmentsService } from './departments.service';
 
@@ -22,21 +19,18 @@ export class DepartmentsController {
   constructor(private readonly departments: DepartmentsService) {}
 
   @Get()
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('departments.view')
   list(): Promise<DepartmentItem[]> {
     return this.departments.list();
   }
 
   @Get(':id')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('departments.view')
   get(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DepartmentItem> {
     return this.departments.get(id);
   }
 
   @Post()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('departments.manage')
   create(
     @Body(new ZodValidationPipe(createDepartmentSchema)) dto: CreateDepartmentDto,
@@ -46,7 +40,6 @@ export class DepartmentsController {
   }
 
   @Put(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('departments.manage')
   rename(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -57,7 +50,6 @@ export class DepartmentsController {
   }
 
   @Post(':id/move')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('departments.manage')
   move(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -68,7 +60,6 @@ export class DepartmentsController {
   }
 
   @Delete(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('departments.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

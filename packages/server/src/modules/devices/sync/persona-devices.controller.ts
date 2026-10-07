@@ -1,8 +1,6 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 import { entityIdSchema, type PersonaDeviceSync } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { SessionGuard } from '../../auth/session.guard';
-import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { DeviceSyncService } from './device-sync.service';
 
@@ -23,7 +21,6 @@ export class PersonaDevicesController {
   constructor(private readonly sync: DeviceSyncService) {}
 
   @Get(':id/devices')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('personas.view', 'devices.view')
   devices(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<PersonaDeviceSync[]> {
     return this.sync.personaDevices(id);

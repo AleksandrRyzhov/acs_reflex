@@ -11,9 +11,7 @@ import { withDomainEvents } from '../../common/events/with-domain-events';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from './password.service';
 import { SessionCacheService } from './session-cache.service';
-
-/** Сессия живёт сутки — дольше рабочей смены, но не бессрочно. */
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+import { SESSION_TTL_MS } from './session-cookie';
 
 /** Данные для создания сессии, известные только на HTTP-слое. */
 export interface LoginContext {

@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { Controller, Get, Param, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import {
   AppException,
   journalPhotoParamsSchema,
@@ -13,9 +13,7 @@ import {
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../auth/session.guard';
-import { SessionGuard } from '../auth/session.guard';
 import { PassagePhotoStorage } from '../devices/events/passage-photo-storage';
-import { PermissionsGuard } from '../permissions/permissions.guard';
 import { PermissionsService } from '../permissions/permissions.service';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { JournalService } from './journal.service';
@@ -35,7 +33,6 @@ export class JournalController {
 
   /** Newest first, by pages of 50; the period is a day unless `from` says otherwise. */
   @Get()
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('journal.view')
   async list(
     @Query(new ZodValidationPipe(journalQuerySchema)) query: JournalQueryDto,
@@ -47,7 +44,6 @@ export class JournalController {
 
   /** Outcomes of accesses by the door sensor in the last minutes (ADR-0024) — the live feed's marks. */
   @Get('passage-outcomes')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('journal.view')
   passageOutcomes(): Promise<PassageOutcomeMark[]> {
     return this.journal.getRecentPassageOutcomes();
@@ -55,7 +51,6 @@ export class JournalController {
 
   /** Door alarms received in the last minutes (step 105) — what the client notifies operators about. */
   @Get('door-alarms')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('journal.view')
   doorAlarms(): Promise<AccessJournalEntry[]> {
     return this.journal.getDoorAlarms();
@@ -74,7 +69,6 @@ export class JournalController {
    * one at a time from the journal.
    */
   @Get(':deviceId/:serialNo/:time/photo')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('journal.view')
   async photo(
     @Param(new ZodValidationPipe(journalPhotoParamsSchema)) params: JournalPhotoParamsDto,

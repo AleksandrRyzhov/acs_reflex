@@ -1,10 +1,7 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
 import { assignCardSchema, entityIdSchema, type AssignCardDto, type PersonaCardInfo } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
-import { SessionGuard } from '../../auth/session.guard';
-import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaCardsService } from './persona-cards.service';
 
@@ -13,7 +10,6 @@ export class PersonaCardsController {
   constructor(private readonly cards: PersonaCardsService) {}
 
   @Post()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   assign(
     @Param('id', new ZodValidationPipe(entityIdSchema)) personaId: string,
@@ -24,7 +20,6 @@ export class PersonaCardsController {
   }
 
   @Delete(':cardId')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   revoke(

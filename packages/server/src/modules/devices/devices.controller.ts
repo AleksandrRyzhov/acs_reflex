@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import {
   adoptDeviceSchema,
   copyDeviceSchema,
@@ -40,10 +40,7 @@ import {
 } from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../auth/session.guard';
-import { SessionGuard } from '../auth/session.guard';
-import { PermissionsGuard } from '../permissions/permissions.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DeviceCaptureService } from './capture/device-capture.service';
@@ -78,7 +75,6 @@ export class DevicesController {
   ) {}
 
   @Get()
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   list(): Promise<DeviceItem[]> {
     return this.devices.list();
@@ -89,7 +85,6 @@ export class DevicesController {
    * Declared before `:id`, or the router would take `statuses` for an id.
    */
   @Get('statuses')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   statuses(): Promise<DeviceStatus[]> {
     return this.connections.statuses();
@@ -102,7 +97,6 @@ export class DevicesController {
    * `devices.view` holders. Declared before `:id`.
    */
   @Get('clock')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   clock(): ServerClockStatus {
     return this.clocks.serverStatus();
@@ -113,7 +107,6 @@ export class DevicesController {
    * terminal's clock — a change to devices, not a view.
    */
   @Post('clock/confirm')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   confirmClock(@Req() request: AuthenticatedRequest): Promise<ServerClockStatus> {
@@ -127,7 +120,6 @@ export class DevicesController {
    * itself stays under `personas.update`. Declared before `:id`.
    */
   @Get('capture/sources')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('personas.view')
   captureSources(): Promise<DeviceCaptureSource[]> {
     return this.capture.sources();
@@ -135,14 +127,12 @@ export class DevicesController {
 
   /** Cards refused as unknown lately (0x5/0x09) — the fallback of the card capture (step 124). */
   @Get('capture/unknown-cards')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('personas.update')
   unknownCards(): Promise<UnknownCard[]> {
     return this.capture.unknownCards();
   }
 
   @Get(':id')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   get(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceItem> {
     return this.devices.get(id);
@@ -153,7 +143,6 @@ export class DevicesController {
    * the device for it, so `devices.view` is enough.
    */
   @Get(':id/status')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   status(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceStatus> {
     return this.connections.status(id);
@@ -164,14 +153,12 @@ export class DevicesController {
    * event stream. From the server's memory, like the status — `devices.view`.
    */
   @Get(':id/diagnostics')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   diagnostics(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceDiagnostics> {
     return this.diagnosticsService.diagnostics(id);
   }
 
   @Post()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   create(
     @Body(new ZodValidationPipe(saveDeviceSchema)) dto: SaveDeviceDto,
@@ -181,7 +168,6 @@ export class DevicesController {
   }
 
   @Put(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   update(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -193,7 +179,6 @@ export class DevicesController {
 
   /** A new device set up like this one: own name, address and password, the rest copied. */
   @Post(':id/copy')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   copy(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -206,7 +191,6 @@ export class DevicesController {
 
   /** Connection parameters (step 92). The password is write-only. */
   @Put(':id/connection')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   updateConnection(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -222,7 +206,6 @@ export class DevicesController {
    * toward the terminal's IP lock) and may pin a certificate.
    */
   @Post(':id/probe')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   probe(
@@ -235,7 +218,6 @@ export class DevicesController {
 
   /** Enable / disable (step 96): maintenance, nothing is revoked on the terminal. */
   @Put(':id/enabled')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   setEnabled(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -250,7 +232,6 @@ export class DevicesController {
    * follows on the next tick.
    */
   @Put(':id/passage-photos')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   setPassagePhotos(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -266,7 +247,6 @@ export class DevicesController {
    * terminal went. Nothing is sent to the terminal.
    */
   @Get(':id/settings')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   getSettings(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSettingsView> {
     return this.settings.get(id);
@@ -278,7 +258,6 @@ export class DevicesController {
    * `devices.view`: it only reads, and the page is open to that right.
    */
   @Post(':id/settings/read')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.view')
   @HttpCode(HttpStatus.OK)
   readSettings(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSettingsReading> {
@@ -290,7 +269,6 @@ export class DevicesController {
    * `null` only where the terminal does not have the setting.
    */
   @Put(':id/settings')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   saveSettings(
     @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
@@ -302,7 +280,6 @@ export class DevicesController {
 
   /** The quarantined device is now another terminal — confirmed by the operator (step 96). */
   @Post(':id/confirm-replacement')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   confirmReplacement(
@@ -318,7 +295,6 @@ export class DevicesController {
    * confirms deleting.
    */
   @Post(':id/adoption/inspect')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   inspectForAdoption(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceAdoptionInspection> {
@@ -327,7 +303,6 @@ export class DevicesController {
 
   /** Adopt: wipe the terminal as inspected and hand it to the sync (step 116). */
   @Post(':id/adoption')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   adopt(
@@ -345,7 +320,6 @@ export class DevicesController {
    * sync slot.
    */
   @Post(':id/deep-reconcile')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.ACCEPTED)
   deepReconcile(
@@ -363,7 +337,6 @@ export class DevicesController {
    * people the device admits.
    */
   @Get(':id/sync')
-  @UseGuards(SessionGuard, PermissionsGuard)
   @RequirePermissions('devices.view')
   syncOverview(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceSyncOverview> {
     return this.sync.overview(id);
@@ -374,7 +347,6 @@ export class DevicesController {
    * included. 202 — queued in the device's sync slot.
    */
   @Post(':id/sync')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.ACCEPTED)
   syncNow(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<void> {
@@ -387,7 +359,6 @@ export class DevicesController {
    * one (plan: 30–40 min for 5000 people without photos).
    */
   @Post(':id/full-resync')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.ACCEPTED)
   fullResync(
@@ -403,7 +374,6 @@ export class DevicesController {
    * (plan, «Права»). 204 — the terminal accepted the command.
    */
   @Post(':id/door')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.control')
   @HttpCode(HttpStatus.NO_CONTENT)
   controlDoor(
@@ -420,7 +390,6 @@ export class DevicesController {
    * server keeps nothing. `no-store`: a face, and a new one each time.
    */
   @Post(':id/capture/face')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.OK)
   async captureFace(
@@ -441,7 +410,6 @@ export class DevicesController {
    * views employees must be able to find the owner of a card in hand.
    */
   @Post(':id/capture/card')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.view')
   @HttpCode(HttpStatus.OK)
   async captureCard(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<CapturedCard> {
@@ -450,7 +418,6 @@ export class DevicesController {
 
   /** Reboot the terminal (step 120). 204 — it accepted and is going down. */
   @Post(':id/reboot')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   reboot(
@@ -466,7 +433,6 @@ export class DevicesController {
    * adoption's inspect (step 116).
    */
   @Post(':id/network/inspect')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.OK)
   inspectNetwork(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<DeviceNetworkView> {
@@ -479,7 +445,6 @@ export class DevicesController {
    * its course and outcome in the device status (`network`).
    */
   @Post(':id/network')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.ACCEPTED)
   changeNetwork(
@@ -495,7 +460,6 @@ export class DevicesController {
    * `?detachAccessGroups=true` — take the device out of its access groups as part of the delete.
    */
   @Delete(':id')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('devices.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

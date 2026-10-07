@@ -3,6 +3,7 @@ import type { DevicesHealth } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnostics.service';
 import { DeviceClocks } from '../devices/runtime/device-clocks';
+import { Public } from '../access/access.decorators';
 import { AllowWithoutLicense } from '../license/allow-without-license.decorator';
 
 interface HealthResponse {
@@ -42,6 +43,7 @@ export class HealthController {
   // что процесс жив, в том числе до активации.
   @Get()
   @AllowWithoutLicense()
+  @Public()
   async check(): Promise<HealthResponse> {
     const clock = this.clocks.serverStatus();
     return {

@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DomainEventsModule } from './common/events/domain-events.module';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { AccessGroupsModule } from './modules/access-groups/access-groups.module';
+import { AccessGuard } from './modules/access/access.guard';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DepartmentsModule } from './modules/departments/departments.module';
@@ -44,6 +45,12 @@ import { UsersModule } from './modules/users/users.module';
     PhotoControlModule,
   ],
   providers: [
+    {
+      // Единственный глобальный guard: лицензия → сессия → CSRF → права.
+      // Маршрут без объявленного доступа закрыт (modules/access/access.guard.ts).
+      provide: APP_GUARD,
+      useClass: AccessGuard,
+    },
     {
       provide: APP_FILTER,
       useClass: AllExceptionsFilter,

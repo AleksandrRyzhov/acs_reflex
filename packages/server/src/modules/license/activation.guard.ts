@@ -9,9 +9,9 @@ import { ALLOW_WITHOUT_LICENSE } from './allow-without-license.decorator';
  * Пока система не готова к работе, доступны только эндпоинты
  * активации, настройки и проверки состояния.
  *
- * Guard глобальный: новый эндпоинт закрыт по умолчанию, и о защите
- * не нужно помнить отдельно. Открыть его можно только явно —
- * декоратором @AllowWithoutLicense.
+ * Первая проверка глобального AccessGuard: новый эндпоинт закрыт по
+ * умолчанию, и о защите не нужно помнить отдельно. Открыть его можно только
+ * явно — декоратором @AllowWithoutLicense.
  */
 @Injectable()
 export class ActivationGuard implements CanActivate {

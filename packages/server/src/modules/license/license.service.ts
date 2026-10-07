@@ -10,7 +10,6 @@ import { LicenseFormatError, loadPublicKey, verifyLicense } from './license.form
 /** Состояние лицензии, каким его видит остальное приложение. */
 export interface LicenseState {
   activated: boolean;
-  organization?: string;
   /** Оборудование частично заменено — работаем, но предупреждаем. */
   degraded: boolean;
   /** Какие компоненты отпечатка изменились. */
@@ -95,7 +94,6 @@ export class LicenseService implements OnModuleInit {
       activated: true,
       degraded: false,
       changedComponents: [],
-      ...(license.organization ? { organization: license.organization } : {}),
     };
 
     return this.state;
@@ -137,23 +135,6 @@ export class LicenseService implements OnModuleInit {
       changedComponents,
       graceDaysLeft: daysLeft,
     };
-  }
-
-  /**
-   * Меняет название организации.
-   *
-   * Название живёт в БД, а не в подписанном ключе: переименование
-   * не должно требовать обращения к поставщику.
-   */
-  async setOrganization(organization: string): Promise<void> {
-    const trimmed = organization.trim();
-
-    await this.prisma.license.update({
-      where: { id: 1 },
-      data: { organization: trimmed === '' ? null : trimmed },
-    });
-
-    await this.refresh();
   }
 
   /**

@@ -28,9 +28,6 @@ model License {
   /// Идентификатор лицензии из ключа (LIC-2026-XXXXXX) — для учёта у вендора.
   licenseId String @map("license_id")
 
-  /// Организация-заказчик. В ключе её нет: задаётся отдельно (LicenseService.setOrganization). Показывается в интерфейсе.
-  organization String? @map("organization")
-
   /// Компоненты HWID на момент активации — раздельно, чтобы поддержать
   /// нечёткое сравнение «2 из 3» при замене части оборудования.
   hwidCpuSerial String @map("hwid_cpu_serial")

@@ -64,7 +64,7 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 
 | Компонент | Роль |
 |---|---|
-| `SseController` `GET /api/sse` | Сессия (без `@RequirePermissions`, `@SharedStream`), регистрирует соединение с эффективными правами, догон по `Last-Event-ID` |
+| `SseController` `GET /api/sse` | `@SessionOnly` (без права: события фильтруются по правам внутри потока), регистрирует соединение с эффективными правами, догон по `Last-Event-ID` |
 | `SseHub` | Реестр соединений (≤ 10 на пользователя, ≤ 100 всего), `broadcast` с фильтром по правам |
 | `OutboxDispatcher` | Опрос `event_outbox` 500 мс + `poke()`; `replay` ≤ 500, иначе `sse.resyncRequired`; очистка outbox раз в минуту, граница — `event_outbox_cursor` |
 | `TransientEventsPublisher` | Транзитные кадры без БД, троттлинг по ключу (последний сигнал в окне обязательно доходит) |

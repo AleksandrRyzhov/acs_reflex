@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { Controller, Get, Headers, Inject, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Headers, Inject, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { SessionGuard, type AuthenticatedRequest } from '../auth/session.guard';
+import { type AuthenticatedRequest } from '../auth/session.guard';
+import { SessionOnly } from '../access/access.decorators';
 import { PermissionsService } from '../permissions/permissions.service';
 import { OutboxDispatcher, type ReplayResult } from './outbox.dispatcher';
-import { SharedStream } from './shared-stream.decorator';
 import { DEFAULT_SSE_HEARTBEAT_INTERVAL_MS, SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
 
 /**
  * Общий поток событий приложения.
  *
- * `@RequirePermissions` здесь намеренно нет — см. `SharedStream`.
+ * Только сессия, без `@RequirePermissions`: поток общий на всё приложение, а не
+ * на один ресурс, и единого права у него нет — события фильтруются по правам
+ * соединения внутри потока (OutboxDispatcher, шаг 39).
  */
 @Controller('sse')
 export class SseController {
@@ -23,8 +25,7 @@ export class SseController {
   ) {}
 
   @Get()
-  @UseGuards(SessionGuard)
-  @SharedStream()
+  @SessionOnly()
   async stream(
     @Req() request: AuthenticatedRequest,
     @Res() response: Response,

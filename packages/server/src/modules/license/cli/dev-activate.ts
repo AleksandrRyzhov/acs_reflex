@@ -14,8 +14,7 @@
  *
  *   bun packages/server/src/modules/license/cli/dev-activate.ts \
  *     --login admin \
- *     --password admin123 \
- *     --org "Тестовая организация"
+ *     --password admin123
  */
 
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -73,7 +72,6 @@ async function main(): Promise<void> {
       hwidMac: hwid.mac,
       hwidSdCid: hwid.sdCid,
       degradedSince: null,
-      organization: args.org ?? 'Разработка',
     },
   });
 
@@ -104,7 +102,6 @@ async function main(): Promise<void> {
 
   ID лицензии: ${payload.id}
   HWID:        ${hwid.cpuSerial}|${hwid.mac}|${hwid.sdCid}
-  Организация: ${args.org ?? 'Разработка'}
 
 Готово. Запустите: bun run dev
 `);
@@ -160,7 +157,6 @@ async function loadOrGeneratePrivateKey(): Promise<string> {
 interface Args {
   login?: string;
   password?: string;
-  org?: string;
 }
 
 function parseArgs(argv: string[]): Args {

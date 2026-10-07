@@ -6,16 +6,11 @@ import { PermissionsService } from './permissions.service';
 import { REQUIRE_PERMISSIONS } from './require-permissions.decorator';
 
 /**
- * Проверка прав на защищённых эндпоинтах.
+ * Проверка прав. Вызывается из AccessGuard последней, после сессии и CSRF,
+ * на каждом маршруте, кроме `@Public()` и `@SessionOnly()`.
  *
- * Регистрируется точечно: `@UseGuards(SessionGuard, PermissionsGuard)` —
- * порядок обязателен, PermissionsGuard работает только вслед за
- * SessionGuard и полагается на `request.user`.
- *
- * В отличие от CsrfGuard, здесь отсутствие метаданных — это не легальный
- * случай «эндпоинт не требует проверки», а ошибка разработчика: guard
- * вешается на эндпоинт точечно и намеренно, и без @RequirePermissions
- * рядом с ним запрос пропускать нельзя — это молча открыло бы маршрут.
+ * Отсутствие `@RequirePermissions` — не «маршрут открыт», а отказ: забытый
+ * декоратор закрывает маршрут, а не открывает его всем вошедшим.
  */
 @Injectable()
 export class PermissionsGuard implements CanActivate {

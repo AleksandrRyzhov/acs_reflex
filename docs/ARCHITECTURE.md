@@ -97,7 +97,7 @@ flowchart LR
 
 | Модуль | Ответственность | Описание |
 |---|---|---|
-| `license` | HWID, проверка ключа, активация, сидирование, глобальный `ActivationGuard` | [license](modules/license.md) |
+| `license` | HWID, проверка ключа, активация, сидирование, `ActivationGuard` | [license](modules/license.md) |
 | `auth`, `permissions`, `users` | Сессии, CSRF, rate limit, права, операторы | [auth-permissions](modules/auth-permissions.md) |
 | `audit`, `events`, `journal`, `sse` | Запись аудита, партиции `events`, чтение журнала, SSE | [journal-sse](modules/journal-sse.md) |
 | `positions`, `departments`, `schedules`, `access-groups` | Справочники | [directories](modules/directories.md) |
@@ -114,11 +114,12 @@ flowchart LR
 |---|---|---|
 | Ошибки | `shared/errors/codes.ts`, `AppException`, `AllExceptionsFilter` | Один формат `{code, message, params, fieldErrors}` для UI и внешнего API |
 | Валидация | `ZodValidationPipe` + схемы из `shared` | Ошибки полей → `fieldErrors` с точечными путями |
-| Доступ | `ActivationGuard` (глобальный) → `SessionGuard` → `CsrfGuard` → `PermissionsGuard` | Сессия, CSRF и права вешаются на маршрут явно через `@UseGuards` |
+| Доступ | Глобальный `AccessGuard` (`modules/access/`): лицензия → сессия → CSRF → права | Закрыто по умолчанию: маршрут объявляет `@RequirePermissions`, `@SessionOnly` или `@Public`; проверяет матричный тест |
 | Аудит | `AuditWriter.write(tx, …)` внутри транзакции бизнес-операции | Пишет `events` + `event_outbox` |
 | После коммита | `withDomainEvents` — единственная точка | Доменные события, `outbox.poke()`, `audit.committed` ([ADR-0006](adr/0006-poke-in-with-domain-events.md), [ADR-0020](adr/0020-audit-committed-signal.md)) |
 | Живое обновление UI | SSE `/api/sse` + `invalidateQueries` | Один поток на вкладку, фильтр по правам, `Last-Event-ID` |
 | Фон устройств | `DeviceSupervisor` + `DeviceLane` на устройство | Один таймер, одна очередь с приоритетами на терминал |
+| Остановка | `installGracefulShutdown` (`common/lifecycle/graceful-shutdown.ts`) | `SIGTERM`/`SIGINT` → `app.close()` ≤ 20 с → код 0; повторный сигнал или зависание — принудительный выход |
 
 ## Инварианты (нарушение — ошибка ревью)
 

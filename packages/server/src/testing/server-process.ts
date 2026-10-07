@@ -76,22 +76,29 @@ export class ServerProcess {
 
   /**
    * SIGTERM, as systemd stops the service; resolves with how long the process
-   * took to exit. On Windows the signal would terminate the process outright,
-   * so the server is asked over stdin to raise the same handler
-   * (server-process.main.ts).
+   * took to exit.
    */
   async terminate(): Promise<number> {
+    return (await this.signal('SIGTERM')).ms;
+  }
+
+  /**
+   * Sends a stop signal and waits for the exit. On Windows the signal would
+   * terminate the process outright, so the server is asked over stdin to
+   * raise the same handler (server-process.main.ts).
+   */
+  async signal(signal: 'SIGTERM' | 'SIGINT'): Promise<{ ms: number; exitCode: number }> {
     this.stopMark = this.lines.length;
     const asked = performance.now();
     if (process.platform === 'win32') {
       const stdin = this.child.stdin as import('bun').FileSink;
-      stdin.write('SIGTERM\n');
+      stdin.write(`${signal}\n`);
       await stdin.flush();
     } else {
-      this.child.kill('SIGTERM');
+      this.child.kill(signal);
     }
-    await this.exited;
-    return performance.now() - asked;
+    const exitCode = await this.exited;
+    return { ms: performance.now() - asked, exitCode };
   }
 
   private async drain(stream: ReadableStream<Uint8Array>): Promise<void> {

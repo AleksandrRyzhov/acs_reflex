@@ -1,10 +1,7 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Put, Req } from '@nestjs/common';
 import { entityIdSchema, setPinSchema, type SetPinDto } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
-import { SessionGuard } from '../../auth/session.guard';
-import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaPinsService } from './persona-pins.service';
 
@@ -18,7 +15,6 @@ export class PersonaPinsController {
   constructor(private readonly pins: PersonaPinsService) {}
 
   @Put()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   set(
@@ -30,7 +26,6 @@ export class PersonaPinsController {
   }
 
   @Delete()
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   clear(

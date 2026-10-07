@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import {
   bulkDeleteRequestSchema,
   bulkPreviewRequestSchema,
@@ -10,10 +10,7 @@ import {
   type BulkUpdateDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { CsrfGuard } from '../../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
-import { SessionGuard } from '../../auth/session.guard';
-import { PermissionsGuard } from '../../permissions/permissions.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaBulkService } from './persona-bulk.service';
 
@@ -28,7 +25,6 @@ export class PersonaBulkController {
    * ничего не меняет, право на удаление проверит применение (шаг 76).
    */
   @Post('preview')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.bulk')
   @HttpCode(HttpStatus.OK)
   preview(@Body(new ZodValidationPipe(bulkPreviewRequestSchema)) dto: BulkPreviewDto): Promise<BulkPreview> {
@@ -36,7 +32,6 @@ export class PersonaBulkController {
   }
 
   @Post('update')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.bulk')
   @HttpCode(HttpStatus.OK)
   update(
@@ -52,7 +47,6 @@ export class PersonaBulkController {
    * матричный тест прав (шаг 79).
    */
   @Post('delete')
-  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions('personas.bulk', 'personas.delete')
   @HttpCode(HttpStatus.OK)
   remove(
