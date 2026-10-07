@@ -12,7 +12,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
-import { PasswordService } from '../auth/password.service';
+import { testPasswordHash } from '../../testing/test-password';
 
 setupZodLocale();
 
@@ -40,7 +40,6 @@ describe('UsersController (e2e)', () => {
   let baseUrl: string;
   let superadminId: string;
   let database: E2eDatabase;
-  const passwordService = new PasswordService();
 
   beforeAll(async () => {
     // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
@@ -120,7 +119,7 @@ describe('UsersController (e2e)', () => {
     const user = await prisma.user.create({
       data: {
         login: `operator-users-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый оператор',
         isActive: true,
       },

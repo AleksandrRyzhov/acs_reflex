@@ -9,9 +9,9 @@ import { configureApp } from '../app.setup';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../database/prisma.service';
 import { signLicense, type LicensePayload } from '../modules/license/license.format';
-import { PasswordService } from '../modules/auth/password.service';
 import { createE2eDatabase, type E2eDatabase } from './e2e-database';
 import { createTestAppConfig, type TestAppConfig } from './test-app-config';
+import { testPasswordHash } from './test-password';
 
 /** Отпечаток совпадает с .hwid.dev.json, который читает HwidService в режиме разработки. */
 const DEV_HWID = {
@@ -74,8 +74,6 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
   // Русские сообщения валидации по умолчанию, как в main.ts — иначе
   // fieldErrors в e2e будут английскими, а в боевом сервере русскими.
   setupZodLocale();
-
-  const passwordService = new PasswordService();
 
   // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
   // существуют в единственном экземпляре и не могут делиться между файлами.
@@ -219,7 +217,7 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
       const user = await prisma.user.create({
         data: {
           login: `operator-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          passwordHash: await passwordService.hash('Passw0rd!'),
+          passwordHash: await testPasswordHash(),
           displayName: 'Тестовый оператор',
           isActive: true,
         },

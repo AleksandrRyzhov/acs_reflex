@@ -5,7 +5,7 @@ import { isAppException } from '@reflex/shared';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
-import { PasswordService } from './password.service';
+import { testPasswordHash } from '../../testing/test-password';
 import { SessionCacheService } from './session-cache.service';
 import type { AuthenticatedRequest } from './session.guard';
 import { SessionGuard } from './session.guard';
@@ -16,7 +16,6 @@ import { SessionGuard } from './session.guard';
  */
 describe('SessionGuard', () => {
   let prisma: PrismaClient;
-  const passwordService = new PasswordService();
   let sessionCache: SessionCacheService;
   let guard: SessionGuard;
   let database: IsolatedPrisma;
@@ -43,7 +42,7 @@ describe('SessionGuard', () => {
     return prisma.user.create({
       data: {
         login: `operator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый оператор',
         isActive: true,
       },

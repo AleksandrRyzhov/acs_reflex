@@ -10,7 +10,7 @@ import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
-import { PasswordService } from '../auth/password.service';
+import { testPasswordHash } from '../../testing/test-password';
 import { SessionGuard } from '../auth/session.guard';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { createTestAppConfig } from '../../testing/test-app-config';
@@ -73,7 +73,6 @@ describe('PermissionsGuard (e2e)', () => {
   let prisma: PrismaService;
   let baseUrl: string;
   let database: E2eDatabase;
-  const passwordService = new PasswordService();
 
   beforeAll(async () => {
     // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
@@ -149,7 +148,7 @@ describe('PermissionsGuard (e2e)', () => {
     return prisma.user.create({
       data: {
         login: `operator-perm-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый оператор',
         isActive: true,
       },

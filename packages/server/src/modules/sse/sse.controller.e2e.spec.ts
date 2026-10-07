@@ -16,7 +16,7 @@ import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database'
 import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { AuditWriter } from '../audit/audit.writer';
-import { PasswordService } from '../auth/password.service';
+import { testPasswordHash } from '../../testing/test-password';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
@@ -56,7 +56,6 @@ describe('SseController (e2e)', () => {
   let database: E2eDatabase;
   let adminId: string;
   const audit = new AuditWriter();
-  const passwordService = new PasswordService();
   const openReaders: ReadableStreamDefaultReader[] = [];
 
   beforeAll(async () => {
@@ -144,7 +143,7 @@ describe('SseController (e2e)', () => {
     return prisma.user.create({
       data: {
         login: `operator-sse-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый оператор',
         isActive: true,
       },

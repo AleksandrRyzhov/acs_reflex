@@ -6,6 +6,7 @@ import type { OutboxPoker } from '../../common/events/outbox-poker';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
+import { testPasswordHash } from '../../testing/test-password';
 import { SessionCacheService } from '../auth/session-cache.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import { UsersRepository } from './users.repository';
@@ -68,7 +69,7 @@ describe('UsersService', () => {
     return prisma.user.create({
       data: {
         login: `actor-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый актёр',
         isActive: true,
         ...overrides,

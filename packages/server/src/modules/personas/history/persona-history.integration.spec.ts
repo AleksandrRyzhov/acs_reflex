@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { normalizePersonaName, PERSONA_HISTORY_PAGE_SIZE, type PersonaFieldChange } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
-import { PasswordService } from '../../auth/password.service';
+import { testPasswordHash } from '../../../testing/test-password';
 import { PersonasRepository } from '../personas.repository';
 import { PersonaHistoryRepository } from './persona-history.repository';
 import { PersonaHistoryService } from './persona-history.service';
@@ -51,7 +51,7 @@ describe('История изменений сотрудника — прави�
     return prisma.user.create({
       data: {
         login: `${prefix}-persona-history-${counter}`,
-        passwordHash: await new PasswordService().hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: `Оператор ${counter}`,
         isActive: true,
       },

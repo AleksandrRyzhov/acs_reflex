@@ -8,6 +8,7 @@ import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { AuditWriter } from '../audit/audit.writer';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
+import { testPasswordHash } from '../../testing/test-password';
 import { SessionCacheService } from './session-cache.service';
 import { expectRejects } from '../../testing/expect-rejects';
 
@@ -58,7 +59,7 @@ describe('AuthService', () => {
     return prisma.user.create({
       data: {
         login: `operator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        passwordHash: await passwordService.hash('Passw0rd!'),
+        passwordHash: await testPasswordHash(),
         displayName: 'Тестовый оператор',
         isActive: overrides.isActive ?? true,
       },
