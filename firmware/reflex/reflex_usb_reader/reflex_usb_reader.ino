@@ -37,13 +37,25 @@
  *
  * Встроенные кнопки платы (KEY/PA0, BOOT0, NRST) прошивкой не используются.
  *
+ * ── Синий светодиод (PC13) — диагностика ──
+ *   красный горит, синий не мигает вообще     — прошивка не запущена (см. «Сборка»)
+ *   вспышка на 1 с через ~2 с после включения  — прошивка запущена, RC522 ответил
+ *   короткая вспышка раз в 3 с                 — прошивка работает, ждёт карту
+ *   серии по 3 быстрые вспышки без остановки   — RC522 не отвечает по SPI: проводка,
+ *                                                питание 3.3 В, пайка штырей модуля
+ *   короткая вспышка при карте                 — номер отправлен на ПК
+ *
  * ── Сборка (Arduino IDE) ──
  *   Ядро:      STM32duino «STM32 MCU based boards» (Boards Manager)
  *   Плата:     Generic STM32F4 series → Board part number: BlackPill F401CC / F411CE
  *   USB support:  HID (keyboard and mouse)        ← без этого Keyboard не заработает
  *   U(S)ART support: Enabled (generic 'Serial') — по умолчанию; библиотеке MFRC522 нужен
  *                    объект Serial, иначе ошибка сборки (сам Serial не запускается)
- *   Upload method: STM32CubeProgrammer (DFU) — зажать BOOT0, нажать NRST, отпустить BOOT0
+ *   Board part number должен совпадать с надписью на чипе: прошивка под F411CE на F401CC
+ *                    не запустится (другая настройка тактирования) — синий не мигнёт.
+ *   Upload method: STM32CubeProgrammer (DFU) — зажать BOOT0, нажать NRST, отпустить BOOT0.
+ *                    После загрузки нажать NRST ещё раз (BOOT0 отпущен), иначе плата
+ *                    останется в загрузчике.
  *   Библиотека: MFRC522 (GithubCommunity / miguelbalboa) — через Library Manager.
  */
 
@@ -59,12 +71,19 @@
 
 // Повтор той же карты раньше этого срока не печатается (карта лежит на считывателе)
 #define REPEAT_GUARD_MS 1500
+#define HEARTBEAT_MS    3000
+// Как часто перепроверять RC522, пока он не отвечает
+#define READER_RETRY_MS 1000
 
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 byte lastUid[10];
 byte lastUidSize = 0;
 unsigned long lastReadAt = 0;
+
+bool readerOk = false;
+unsigned long lastHeartbeatAt = 0;
+unsigned long lastReaderCheckAt = 0;
 
 void setup() {
   pinMode(LED_PIN, OUTPUT);
@@ -73,17 +92,41 @@ void setup() {
   pinMode(DECIMAL_PIN, INPUT_PULLUP);
 
   SPI.begin();
-  mfrc522.PCD_Init();
 
   Keyboard.begin();
   // Даём хосту время опознать USB-клавиатуру
   delay(2000);
 
-  blink(100);
+  readerOk = initReader();
+  if (readerOk) {
+    blink(1000);
+  }
 }
 
 void loop() {
+  unsigned long now = millis();
+
+  if (!readerOk) {
+    if (now - lastReaderCheckAt >= READER_RETRY_MS) {
+      lastReaderCheckAt = now;
+      readerOk = initReader();
+      if (!readerOk) {
+        blinkError();
+      }
+    }
+    return;
+  }
+
+  if (now - lastHeartbeatAt >= HEARTBEAT_MS) {
+    lastHeartbeatAt = now;
+    blink(15);
+  }
+
   if (!mfrc522.PICC_IsNewCardPresent() || !mfrc522.PICC_ReadCardSerial()) {
+    // Модуль мог отвалиться (контакт, просадка питания) — тогда снова ждём его с индикацией ошибки
+    if (!readerResponds()) {
+      readerOk = false;
+    }
     delay(20);
     return;
   }
@@ -115,6 +158,26 @@ void loop() {
   lastReadAt = millis();
 
   stopCard();
+}
+
+bool initReader() {
+  mfrc522.PCD_Init();
+  return readerResponds();
+}
+
+// Регистр версии: оригинал отдаёт 0x91/0x92, клоны — 0x88, 0x12, 0xB2 и др.
+// 0x00 или 0xFF — по SPI никто не отвечает (нет контакта, нет питания, перепутаны MISO/MOSI).
+bool readerResponds() {
+  byte version = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
+  return version != 0x00 && version != 0xFF;
+}
+
+// 3 быстрые вспышки — RC522 не отвечает
+void blinkError() {
+  for (byte i = 0; i < 3; i++) {
+    blink(80);
+    delay(80);
+  }
 }
 
 // Та же карта в пределах REPEAT_GUARD_MS — не печатаем повторно
