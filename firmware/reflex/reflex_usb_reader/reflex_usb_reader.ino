@@ -162,6 +162,9 @@ void loop() {
 
 bool initReader() {
   mfrc522.PCD_Init();
+  // Максимальное усиление приёма: у клонов RC522 со слабой антенной по умолчанию
+  // карта читается только вплотную или не читается вовсе
+  mfrc522.PCD_SetAntennaGain(MFRC522::RxGain_max);
   return readerResponds();
 }
 
