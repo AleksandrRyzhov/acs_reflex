@@ -16,10 +16,11 @@
 | **Перед шагом [UI]** | [docs/ui/DESIGN.md](docs/ui/DESIGN.md) |
 | Почему решено так | [docs/adr/README.md](docs/adr/README.md), [docs/plan/README.md](docs/plan/README.md) |
 | Задание и статус шага | `docs/plan/steps/NNN-*.md` или [stage2-devices.md «Шаги»](docs/plan/stage2-devices.md#шаги); [PROGRESS.md](docs/plan/PROGRESS.md) |
+| Этап 3: зоны, направления, доступ по зонам | [docs/plan/stage3-territories.md](docs/plan/stage3-territories.md), ADR-0025, ADR-0026 |
 
 ## Работа по шагам
 
-Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
+Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–139) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
 **ровно один шаг** за раз и ровно то, что в нём написано.
 
 - Не забегай вперёд: не создавай файлы будущих шагов, даже если «логично сразу».

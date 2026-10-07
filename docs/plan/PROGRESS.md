@@ -209,6 +209,26 @@
 - [ ] 129. **[GATE]** Приёмка на живом терминале
 - [ ] Вне плана (по запросу заказчика): доступ закрыт по умолчанию, cookie `SameSite=Strict`, аккуратная остановка по Ctrl+C, удалено название организации — см. [progress-log](progress-log.md); отметить вместе с 79
 
+---
+
+# Этап 3 — территории
+
+План и решения — [stage3-territories.md](stage3-territories.md), ADR [0025](../adr/0025-territories-and-door-placement.md)
+и [0026](../adr/0026-access-by-zones.md); задания — файлы `steps/130…139`. Отчёты — следующий этап, после 139.
+
+## Фаза P. Зоны, направления, доступ по зонам
+
+- [ ] 130. [Зоны: справочник](steps/130-territories.md)
+- [ ] 131. [Размещение устройства](steps/131-device-placement.md)
+- [ ] 132. **[UI]** [Экран «Территории» и окно размещения](steps/132-territories-ui.md)
+- [ ] 133. **[UI]** [Размещение в карточке и списке устройств](steps/133-device-placement-ui.md)
+- [ ] 134. [Направление в событиях](steps/134-event-direction.md)
+- [ ] 135. **[UI]** [Направление в журнале](steps/135-event-direction-ui.md)
+- [ ] 136. [Единая точка «кто куда допущен»](steps/136-effective-grants.md)
+- [ ] 137. **[UI]** [Доступ по зонам](steps/137-access-by-zones.md)
+- [ ] 138. **[UI]** [Последствия изменений](steps/138-placement-impact.md)
+- [ ] 139. **[GATE]** [Приёмка на живом терминале](steps/139-acceptance.md)
+
 
 ## Открытые хвосты
 
