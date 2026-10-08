@@ -72,6 +72,7 @@ erDiagram
 | Нельзя удалить подразделение/группу с сотрудниками, расписание/устройство в группе | FK `Restrict` |
 | Пин не попадает в историю | CHECK `persona_changes_pin_without_value` |
 | Строка `events` — либо аудит, либо событие терминала | CHECK `events_kind` (`type` задан ⇔ аудит) |
+| Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |
 | Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 
@@ -90,6 +91,10 @@ erDiagram
 - Хранение **бессрочное**, ротации нет.
 - Дедупликация событий терминала: unique `(device_id, occurred_at, serial_no)`.
 - Частичные индексы (только в миграции): по `persona_id`, `type`, `actor_user_id`.
+- `from_territory_id`, `to_territory_id` (`INT?`, без FK) — откуда и куда прошёл, по размещению двери на момент
+  приёма (шаг 134, ADR-0025, п. 5). `NULL` у одной стороны — снаружи; оба `NULL` — направления нет (не проход,
+  дверь не размещена, строки до шага 134). CHECK `events_movement` (только в миграции): у записи аудита оба
+  `NULL`; оба `NULL` или `from IS DISTINCT FROM to`. Индексов по зонам нет (ADR-0025, п. 9).
 
 **`territories`** — зона объекта (этап 3, [ADR-0025](adr/0025-territories-and-door-placement.md)).
 - `id` — `INT` из последовательности (`SERIAL`), а не UUID: номер пишется в строки проходов (шаг 134).

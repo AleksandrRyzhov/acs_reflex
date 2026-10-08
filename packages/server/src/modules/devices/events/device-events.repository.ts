@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { PlacementDirection, PlacementForMovement } from '@reflex/shared';
 import type { DeviceEventCursor, Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 
@@ -17,6 +18,9 @@ export type TerminalEventRow = Prisma.EventCreateManyInput & {
   major: number;
   minor: number;
   receivedAt: Date;
+  /** Direction by the door's placement (ADR-0025, п. 5); both null — none. */
+  fromTerritoryId: number | null;
+  toTerritoryId: number | null;
 };
 
 /**
@@ -93,6 +97,25 @@ export class DeviceEventsRepository {
       create: { deviceId, resumeFrom: detectedAt },
       update: { epoch: { increment: 1 }, lastSerialNo: 0n, resumeFrom: detectedAt },
     });
+  }
+
+  /**
+   * The door's placement as it is now (ADR-0025, п. 4): one row of `devices`,
+   * read once per page. `null` — the device is gone.
+   */
+  async findPlacement(db: PrismaLike, deviceId: string): Promise<PlacementForMovement | null> {
+    const row = await db.device.findUnique({
+      where: { id: deviceId },
+      select: { territoryId: true, outerTerritoryId: true, terminalDirection: true, buttonDirection: true },
+    });
+    if (row === null) return null;
+    // CHECK devices_placement keeps the directions to 'in' / 'out'.
+    return {
+      territoryId: row.territoryId,
+      outerTerritoryId: row.outerTerritoryId,
+      terminalDirection: row.terminalDirection as PlacementDirection | null,
+      buttonDirection: row.buttonDirection as PlacementDirection | null,
+    };
   }
 
   /**

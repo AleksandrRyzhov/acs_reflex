@@ -1104,6 +1104,11 @@ model Event {
   /// записано received_at. Обычно NULL.
   deviceReportedAt DateTime? @map("device_reported_at")
 
+  /// Откуда и куда прошёл (ADR-0025, п. 5): номера зон по размещению двери на момент
+  /// приёма. NULL у одного — снаружи; оба NULL — направления нет. Без FK, как всё здесь.
+  fromTerritoryId Int? @map("from_territory_id")
+  toTerritoryId   Int? @map("to_territory_id")
+
   // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
   // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.
   // Файл находится по (device_id, serial_no, время устройства).

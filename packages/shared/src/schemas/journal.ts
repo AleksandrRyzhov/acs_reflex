@@ -4,6 +4,7 @@ import { isEventType, isTransientEventType, type JournalEventType } from '../eve
 import { EVENT_SEVERITIES, type EventSeverity } from '../events/severity';
 import { entityIdSchema } from './common';
 import type { PassageOutcome } from './device';
+import type { TerritoryMovement } from './territory';
 
 /**
  * Период по умолчанию, когда оператор не задал `from` явно (шаг 43).
@@ -121,6 +122,8 @@ const journalTypeSchema = z.custom<JournalType>((value) => typeof value === 'str
  * подразделениями. Фильтры по сотруднику, устройству,
  * подразделению касаются обоих видов строк: у записи аудита это сущность, о
  * которой она («изменён сотрудник», «потеряна связь с устройством»).
+ * `territories` — только события терминала, где зона — откуда или куда;
+ * записи аудита при этом фильтре не выводятся (ADR-0025, п. 8).
  */
 export const journalQuerySchema = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
@@ -131,6 +134,8 @@ export const journalQuerySchema = z.object({
   personas: listParam(entityIdSchema),
   devices: listParam(entityIdSchema),
   departments: listParam(entityIdSchema),
+  /** Номера зон (ADR-0025, п. 2 — `INT`, не UUID). */
+  territories: listParam(z.string().regex(/^\d{1,9}$/, 'Некорректный идентификатор').transform(Number)),
   /** Операторы, совершившие действие. */
   actors: listParam(entityIdSchema),
   /** Описание записи аудита, номер карты или имя с терминала. */
@@ -249,6 +254,11 @@ export interface AccessJournalEntry extends JournalEntryBase {
    * проход по предъявлению или итог ещё не известен.
    */
   passageOutcome: PassageOutcome | null;
+  /**
+   * Откуда и куда по размещению двери на момент приёма (ADR-0025, п. 5);
+   * имена зон — текущие, скрытая зона — с пометкой. `null` — направления нет.
+   */
+  movement: TerritoryMovement | null;
 }
 
 export type JournalEntry = AuditJournalEntry | AccessJournalEntry;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { describeAccessEvent, formatErrorMessage, isDoorAlarm, type ErrorCode } from '@reflex/shared';
+import { describeAccessEvent, eventMovement, formatErrorMessage, isDoorAlarm, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
@@ -721,9 +721,12 @@ export class DeviceEvents {
       return no === null ? [] : [no];
     });
     const personas = await this.personas.findIdsByTerminalNosIncludingDeleted(tx, terminalNos);
+    // Размещение на момент приёма, не события: истории нет (ADR-0025, п. 6).
+    const placement = await this.repository.findPlacement(tx, device.id);
     return events.map((event) => {
       const no = terminalNoOf(event.employeeNo);
       const persona = no === null ? undefined : personas.get(no);
+      const movement = eventMovement(event.major, event.minor, placement);
       return {
         deviceId: device.id,
         serialNo: event.serialNo,
@@ -742,6 +745,8 @@ export class DeviceEvents {
         readerNo: event.readerNo,
         receivedAt: event.receivedAt,
         deviceReportedAt: event.deviceReportedAt,
+        fromTerritoryId: movement?.from ?? null,
+        toTerritoryId: movement?.to ?? null,
       };
     });
   }

@@ -32,6 +32,8 @@ export interface JournalFilter {
   readonly personaIds: readonly string[] | undefined;
   readonly deviceIds: readonly string[] | undefined;
   readonly departmentIds: readonly string[] | undefined;
+  /** Terminal events whose direction is from or to one of these zones (ADR-0025, п. 8). */
+  readonly territoryIds: readonly number[] | undefined;
   readonly actorIds: readonly string[] | undefined;
   readonly search: string | undefined;
   readonly cursor: JournalCursor | undefined;
@@ -60,7 +62,7 @@ export class JournalRepository {
     // A filter that selects nothing (no visible type, an empty subtree) is a
     // legal empty answer, not "no filter".
     if (kinds.length === 0) return [];
-    for (const list of [filter.personaIds, filter.deviceIds, filter.departmentIds, filter.actorIds]) {
+    for (const list of [filter.personaIds, filter.deviceIds, filter.departmentIds, filter.territoryIds, filter.actorIds]) {
       if (list?.length === 0) return [];
     }
 
@@ -71,6 +73,11 @@ export class JournalRepository {
     if (filter.personaIds) and.push({ personaId: { in: [...filter.personaIds] } });
     if (filter.deviceIds) and.push({ deviceId: { in: [...filter.deviceIds] } });
     if (filter.departmentIds) and.push({ departmentId: { in: [...filter.departmentIds] } });
+    if (filter.territoryIds) {
+      const ids = [...filter.territoryIds];
+      // No index (ADR-0025, п. 9): the period bounds the scan backwards along the PK.
+      and.push({ OR: [{ fromTerritoryId: { in: ids } }, { toTerritoryId: { in: ids } }] });
+    }
     if (filter.actorIds) and.push({ actorUserId: { in: [...filter.actorIds] } });
     if (filter.search) and.push(searchCondition(filter.search));
     if (filter.cursor) and.push(...keysetCondition(filter.cursor, 'lt'));

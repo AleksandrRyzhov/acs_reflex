@@ -10,6 +10,7 @@
 - Только чтение `events` (события терминала, `type IS NULL`) и файлов кадров / фото.
 - Всё под одним правом `photoControl.view`: у охранника нет ни журнала, ни списка сотрудников, поэтому кадры и
   фото сотрудников отдаются здесь, со своей проверкой прав (не статикой).
+- Проход отдаёт направление `movement` (тот же тип, что в журнале, шаг 134): окно охраны видит «Снаружи → Офис».
 - Обновление: транзитный SSE `photoControl.passage` с `deviceId` → клиент перечитывает одно окно.
 - Клиент: окна устройств можно перетаскивать и менять в размере (`desk-geometry.ts`, `useDeskDrag.ts`), раскладка
   хранится в браузере.
@@ -25,4 +26,5 @@
 
 ## Зависимости
 
-`DevicesModule` (кадры — `PassagePhotoStorage`), `DepartmentsModule`, `PersonasModule` (ФИО, фото).
+`DevicesModule` (кадры — `PassagePhotoStorage`), `DepartmentsModule`, `PersonasModule` (ФИО, фото),
+`TerritoriesModule` (имена зон направления).

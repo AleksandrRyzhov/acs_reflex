@@ -14,6 +14,8 @@ import { DeviceConnections } from '../devices/connection/device-connections';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
 import { PersonasRepository } from '../personas/personas.repository';
+import { TerritoriesRepository } from '../territories/territories.repository';
+import { movementTerritoryIds, toTerritoryMovement } from '../territories/territory-movement';
 import { PhotoControlRepository } from './photo-control.repository';
 
 const MINUTE_MS = 60_000;
@@ -35,6 +37,7 @@ export class PhotoControlService {
     private readonly personas: PersonasRepository,
     private readonly departments: DepartmentsRepository,
     private readonly photos: PassagePhotoStorage,
+    private readonly territories: TerritoriesRepository,
   ) {}
 
   /** Every device, sorted by name — the picker of windows. */
@@ -72,11 +75,12 @@ export class PhotoControlService {
     if (row === null) return { passage: null };
 
     const personaIds = row.personaId === null ? [] : [row.personaId];
-    const [personas, personaPhotos, departments, frame] = await Promise.all([
+    const [personas, personaPhotos, departments, frame, territories] = await Promise.all([
       this.personas.findNamesByIdsIncludingDeleted(this.prisma, personaIds),
       this.personas.findActivePhotoShasByIds(this.prisma, personaIds),
       this.departments.findNamesByIds(this.prisma, row.departmentId === null ? [] : [row.departmentId]),
       this.photos.find(passagePhotoKeyOfRow(row)),
+      this.territories.findNamesByIdsIncludingDeleted(this.prisma, movementTerritoryIds([row])),
     ]);
 
     const definition = describeAccessEvent(row.major, row.minor);
@@ -100,6 +104,7 @@ export class PhotoControlService {
         verifyMode: row.verifyMode,
         photoUrl: frame ? passageFrameUrl(passagePhotoKeyOfRow(row)) : null,
         personaPhotoUrl: row.personaId !== null && sha ? personaPhotoUrl(row.personaId, sha) : null,
+        movement: toTerritoryMovement(row, territories),
         receivedAgoMs: Math.max(0, now - row.receivedAt.getTime()),
       },
     };

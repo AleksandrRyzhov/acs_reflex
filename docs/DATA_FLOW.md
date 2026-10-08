@@ -99,7 +99,7 @@ sequenceDiagram
   L->>TERM: POST /ISAPI/AccessControl/AcsEvent
   TERM-->>EV: страница (сортировка по ВРЕМЕНИ, не по номеру)
   EV->>EV: ContiguousWindow: курсор = непрерывный префикс номеров
-  EV->>DB: одна tx: INSERT events (type NULL, skipDuplicates) + UPDATE device_event_cursors
+  EV->>DB: одна tx: SELECT размещения двери + INSERT events (type NULL, откуда-куда, skipDuplicates) + UPDATE device_event_cursors
   EV->>PC: режим doorSensor → сопоставить проход с «дверь открыта»
   PC->>DB: INSERT passage_outcomes (confirmed / abandoned)
   EV-->>UI: transient SSE journal.appended / photoControl.passage / journal.doorAlarm
@@ -109,6 +109,11 @@ sequenceDiagram
   ([ADR-0016](adr/0016-event-ingestion-protocol.md)): после обрыва или `kill -9` нет ни потерь, ни дублей.
 - Время терминала неправдоподобно → `occurred_at = received_at`, исходное время сохраняется в `device_reported_at`.
 - Сотрудник по `employeeNo = terminal_no`, включая удалённых; ФИО при чтении берётся текущее.
+- Направление (шаг 134, [ADR-0025](adr/0025-territories-and-door-placement.md), п. 5–6): в транзакции страницы —
+  один `SELECT` размещения двери (`DeviceEventsRepository.findPlacement`), затем `eventMovement` на каждую строку →
+  `from_territory_id`/`to_territory_id`. Проход и отказ — по направлению терминала, «нажата кнопка выхода»
+  (`0x5/0x17`) — по направлению кнопки, остальное — без направления. Размещение — на момент приёма, не события:
+  истории нет, догон после офлайна берёт текущее. Смена размещения записанные строки не меняет.
 - Транзитные SSE-кадры (`device.*`, `journal.*`, `photoControl.passage`) в БД не пишутся, троттлинг в памяти
   ([ADR-0013](adr/0013-transient-sse.md)).
 

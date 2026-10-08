@@ -53,6 +53,14 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 поиску. Видимые типы пересекаются с правами оператора. Имена разрешаются при чтении одним запросом на вид (текущие
 или снимок). Параметр `after` — живой хвост ленты.
 
+Направление (шаг 134, [ADR-0025](../adr/0025-territories-and-door-placement.md), п. 8): строка терминала отдаёт
+`movement: { from: TerritoryRef | null, to: TerritoryRef | null } | null` — `null` у стороны значит «снаружи»,
+`movement: null` — направления нет. Имена зон — текущие, скрытая зона — `deleted: true`; одним запросом на страницу
+(`TerritoriesRepository.findNamesByIdsIncludingDeleted`). Номер, которого нет в таблице, — `#<номер>`, `deleted: true`.
+Фильтр `territories` (номера через запятую) — строки терминала, где зона — откуда или куда; записи аудита при нём не
+выводятся (у них нет «где»). Индекса по зонам нет: запрос ограничен периодом и идёт обратным проходом по PK
+(замер — `journal-territory.load.spec.ts`).
+
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
 | `GET /api/events` | `journal.view` | `journalQuerySchema` | `JournalPage` (записи `kind: 'audit' \| 'access'`) |

@@ -4,6 +4,7 @@ import type { EventSeverity } from '../events/severity';
 import { entityIdSchema } from './common';
 import type { DeviceConnectionState } from './device';
 import { photoVariantQuerySchema } from './persona-photo';
+import type { TerritoryMovement } from './territory';
 
 /**
  * Фотоконтроль — живые кадры проходов по окну на устройство (право
@@ -56,6 +57,8 @@ export interface PhotoControlPassage {
   photoUrl: string | null;
   /** Фото сотрудника из базы; `null` — фото нет или сотрудник удалён. */
   personaPhotoUrl: string | null;
+  /** Откуда и куда — «Снаружи → Офис» (ADR-0025, п. 8); `null` — направления нет. */
+  movement: TerritoryMovement | null;
   /**
    * Сколько миллисекунд назад сервер принял проход — на момент ответа. От
    * этого, а не от `occurredAt`, считается время показа: часы браузера и

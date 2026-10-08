@@ -31,6 +31,8 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
 import { PassageOutcomesRepository, passageKeyString } from '../devices/passages/passage-outcomes.repository';
 import { PersonasRepository } from '../personas/personas.repository';
+import { TerritoriesRepository } from '../territories/territories.repository';
+import { movementTerritoryIds, toTerritoryMovement } from '../territories/territory-movement';
 import { JournalRepository, type AuditSelection, type JournalFilter } from './journal.repository';
 
 /** Door alarms received within this are "fresh" (step 105, `getDoorAlarms`). */
@@ -68,6 +70,7 @@ export class JournalService {
     private readonly devices: DevicesRepository,
     private readonly photos: PassagePhotoStorage,
     private readonly outcomes: PassageOutcomesRepository,
+    private readonly territories: TerritoriesRepository,
   ) {}
 
   async getPage(query: JournalQueryDto, operatorPermissions: ReadonlySet<Permission>): Promise<JournalPage> {
@@ -82,6 +85,7 @@ export class JournalService {
       personaIds: query.personas,
       deviceIds: query.devices,
       departmentIds,
+      territoryIds: query.territories,
       actorIds: query.actors,
       search: query.search,
       cursor: query.cursor,
@@ -140,7 +144,7 @@ export class JournalService {
 
   private async toEntries(rows: readonly Event[]): Promise<JournalEntry[]> {
     const ids = (pick: (row: Event) => string | null) => rows.flatMap((row) => pick(row) ?? []);
-    const [personas, departments, devices, photos, outcomes] = await Promise.all([
+    const [personas, departments, devices, photos, outcomes, territories] = await Promise.all([
       this.personas.findNamesByIdsIncludingDeleted(this.prisma, ids((row) => row.personaId)),
       this.departments.findNamesByIds(this.prisma, ids((row) => row.departmentId)),
       this.devices.findNamesByIds(this.prisma, ids((row) => row.deviceId)),
@@ -151,6 +155,8 @@ export class JournalService {
         this.prisma,
         rows.filter(isAccessRow).filter((row) => describeAccessEvent(row.major, row.minor).category === 'passage'),
       ),
+      // Hidden zones too: a row refers to its zone forever (ADR-0025, п. 3).
+      this.territories.findNamesByIdsIncludingDeleted(this.prisma, movementTerritoryIds(rows)),
     ]);
 
     return rows.map((row, index) => {
@@ -198,6 +204,7 @@ export class JournalService {
         photoUrl: photos[index] ? journalPhotoUrl(key) : null,
         photoExpired: !photos[index] && this.photos.isPastRetention(key),
         passageOutcome: outcomes.get(passageKeyString(row)) ?? null,
+        movement: toTerritoryMovement(row, territories),
       };
       return entry;
     });
@@ -263,7 +270,8 @@ function selectKinds(
   let audit: AuditSelection | null = null;
   const operator = !sources || sources.has('operator');
   const system = !sources || sources.has('system');
-  if (operator || system) {
+  // An audit entry has no "where" (ADR-0025, п. 8): the zone filter is terminal events alone.
+  if ((operator || system) && !query.territories) {
     let types = journalEventTypes(permissions);
     if (requestedAudit) types = types.filter((type) => requestedAudit.includes(type));
     if (severities) types = types.filter((type) => severities.has(eventSeverity(type)));

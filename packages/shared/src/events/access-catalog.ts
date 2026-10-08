@@ -369,8 +369,13 @@ type AccessEventCode = { readonly major: number; readonly minor: number };
  * открыть дверь: открытие после них принадлежит им, а не проходу перед ними.
  */
 export const DOOR_OPENED_CODE: AccessEventCode = { major: 0x5, minor: 0x19 };
+/**
+ * «Нажата кнопка выхода» — единственный код кнопки, дающий направление (ADR-0025, п. 5):
+ * «отпущена» (0x18) дала бы второй выход, «не открыла дверь» (0x82) — прохода нет.
+ */
+export const EXIT_BUTTON_PRESSED_CODE: AccessEventCode = { major: 0x5, minor: 0x17 };
 export const DOOR_UNLOCK_CAUSE_CODES: readonly AccessEventCode[] = [
-  { major: 0x5, minor: 0x17 },
+  EXIT_BUTTON_PRESSED_CODE,
   { major: 0x3, minor: 0x400 },
 ];
 

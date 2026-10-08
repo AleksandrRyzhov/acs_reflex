@@ -222,7 +222,7 @@
 - [x] 131. [Размещение устройства](steps/131-device-placement.md)
 - [x] 132. **[UI]** [Экран «Территории» и окно размещения](steps/132-territories-ui.md)
 - [x] 133. **[UI]** [Размещение в карточке и списке устройств](steps/133-device-placement-ui.md)
-- [ ] 134. [Направление в событиях](steps/134-event-direction.md)
+- [x] 134. [Направление в событиях](steps/134-event-direction.md)
 - [ ] 135. **[UI]** [Направление в журнале](steps/135-event-direction-ui.md)
 - [ ] 136. [Единая точка «кто куда допущен»](steps/136-effective-grants.md)
 - [ ] 137. **[UI]** [Доступ по зонам](steps/137-access-by-zones.md)

@@ -105,3 +105,12 @@ export interface DevicePlacementReference {
   /** Нескрытые зоны, по имени. */
   territories: Array<{ id: number; name: string }>;
 }
+
+/**
+ * Откуда и куда прошёл — в журнале и фотоконтроле (ADR-0025, п. 8). Сторона
+ * `null` — снаружи; у события без направления вместо объекта `null`.
+ */
+export interface TerritoryMovement {
+  from: TerritoryRef | null;
+  to: TerritoryRef | null;
+}
