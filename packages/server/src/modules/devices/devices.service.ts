@@ -4,11 +4,14 @@ import {
   formatErrorMessage,
   type DeviceAdoptionState,
   type DeviceItem,
+  type DevicePlacement,
   type DeviceScheme,
   type PassageConfirmationMode,
   type PassageKind,
+  type PlacementDirection,
   type SaveDeviceDto,
   type SetPassagePhotosDto,
+  type TerritoryRef,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
@@ -17,7 +20,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
-import { DevicesRepository, type DeviceWithAccessGroupCount } from './devices.repository';
+import { DevicesRepository, type DevicePlacementZone, type DeviceWithAccessGroupCount } from './devices.repository';
 import { certificateFingerprint } from './isapi/peer-certificate';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
 
@@ -253,6 +256,7 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     // Written only by the runtime and confirmation: new / adopted / replaced.
     adoptionState: device.adoptionState as DeviceAdoptionState,
     certificateFingerprint: device.tlsCertificatePem === null ? null : certificateFingerprint(device.tlsCertificatePem),
+    placement: toDevicePlacement(device),
     model: device.model,
     serialNumber: device.serialNumber,
     macAddress: device.macAddress,
@@ -260,4 +264,20 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     createdAt: device.createdAt.toISOString(),
     updatedAt: device.updatedAt.toISOString(),
   };
+}
+
+/** Размещение двери (шаг 131); `null` — не размещено. */
+function toDevicePlacement(device: DeviceWithAccessGroupCount): DevicePlacement | null {
+  if (device.territory === null) return null;
+  return {
+    territory: toTerritoryRef(device.territory),
+    outer: device.outerTerritory === null ? null : toTerritoryRef(device.outerTerritory),
+    // CHECK devices_placement: in / out / NULL.
+    terminalDirection: device.terminalDirection as PlacementDirection | null,
+    buttonDirection: device.buttonDirection as PlacementDirection | null,
+  };
+}
+
+function toTerritoryRef(zone: DevicePlacementZone): TerritoryRef {
+  return { id: zone.id, name: zone.name, deleted: zone.deletedAt !== null };
 }

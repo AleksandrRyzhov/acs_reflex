@@ -164,6 +164,11 @@ model Territory {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
+  /// Двери, стоящие в зоне (шаг 131).
+  doors      Device[] @relation("DeviceTerritory")
+  /// Двери, у которых зона — вторая сторона.
+  outerDoors Device[] @relation("DeviceOuterTerritory")
+
   @@map("territories")
 }
 
@@ -311,6 +316,17 @@ model Device {
   /// «связь потеряна» заново, а «восстановлена» не знала бы длительности.
   connectionLostAt DateTime? @map("connection_lost_at")
 
+  /// Размещение двери (этап 3, ADR-0025, п. 4). territoryId NULL — не размещено.
+  territoryId       Int?       @map("territory_id")
+  territory         Territory? @relation("DeviceTerritory", fields: [territoryId], references: [id], onDelete: Restrict)
+  /// Вторая сторона двери; NULL — снаружи.
+  outerTerritoryId  Int?       @map("outer_territory_id")
+  outerTerritory    Territory? @relation("DeviceOuterTerritory", fields: [outerTerritoryId], references: [id], onDelete: Restrict)
+  /// Куда пускает терминал относительно зоны двери: in / out; NULL — не учитывать. CHECK в миграции.
+  terminalDirection String?    @map("terminal_direction")
+  /// То же для кнопки выхода.
+  buttonDirection   String?    @map("button_direction")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -324,6 +340,8 @@ model Device {
   rejectedPhotos   PersonaPhoto[]
   discardedPhotos  PersonaPhotoDiscard[]
 
+  @@index([territoryId])
+  @@index([outerTerritoryId])
   @@map("devices")
 }
 

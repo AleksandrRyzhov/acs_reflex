@@ -357,6 +357,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» ещё не принято — сначала примите его',
   },
+  // Шаг 131: размещение двери. Поле — в fieldErrors.territoryId или outerTerritoryId.
+  'device.placementZoneMissing': {
+    status: ErrorStatus.unprocessable,
+    template: 'Зона не найдена или скрыта — обновите страницу',
+  },
   // Шаг 123: смена IP-адреса терминала. Адрес — в fieldErrors.host.
   'device.networkIpVersion': {
     status: ErrorStatus.unprocessable,

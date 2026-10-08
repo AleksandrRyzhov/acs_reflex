@@ -18,6 +18,7 @@ import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceClients } from './connection/device-clients';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
 import { DeviceExchangeLog } from './diagnostics/device-exchange-log';
+import { DevicePlacementService } from './placement/device-placement.service';
 import {
   DEFAULT_DEVICE_CONNECTION_SETTINGS,
   DEVICE_CONNECTION_SETTINGS,
@@ -195,6 +196,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // Снятие терминалом (шаг 124): DeviceCaptureService — снятие лица и карты и «недавние неизвестные
 // карты»; DeviceCaptures — снятия в полёте (одно на терминал; SyncTrigger не начинает раунд, пока
 // терминал снимает). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
+// Размещение (шаг 131): DevicePlacementService — зона двери, вторая сторона и направления; только БД.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
   controllers: [DevicesController, PersonaDevicesController],
@@ -203,6 +205,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DevicesService,
     DeviceConnectionService,
     DeviceCopyService,
+    DevicePlacementService,
     DeviceAdoptionService,
     DeviceClients,
     DeviceExchangeLog,

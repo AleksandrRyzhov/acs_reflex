@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
-import { isAppException } from '@reflex/shared';
+import { isAppException, type ErrorCode } from '@reflex/shared';
 import type { PrismaClient, User } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import type { OutboxPoker } from '../../common/events/outbox-poker';
@@ -55,7 +55,7 @@ describe('TerritoriesService', () => {
     await prisma.territory.deleteMany();
   });
 
-  async function expectCode(run: () => unknown, code: string): Promise<unknown> {
+  async function expectCode(run: () => unknown, code: ErrorCode): Promise<unknown> {
     const error = await expectRejects(run);
     expect(isAppException(error)).toBe(true);
     if (isAppException(error)) expect(error.code).toBe(code);

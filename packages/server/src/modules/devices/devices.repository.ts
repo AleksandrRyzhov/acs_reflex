@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind } from '@reflex/shared';
+import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind, PlacementDirection } from '@reflex/shared';
 import type { Device, DeviceCapabilities, DeviceDoorSettings, DeviceSettings } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -12,10 +12,28 @@ export type RuntimeDevice = Device & { capabilities: DeviceCapabilities | null }
 /** A device of the supervisor's tick: with its door and terminal settings (step 121). */
 export type SupervisedDevice = RuntimeDevice & { settings: DeviceSettings | null; doorSettings: DeviceDoorSettings[] };
 
-/** Устройство со счётчиком групп доступа, в которых оно используется. */
+/** Зона размещения в строке устройства: скрытая тоже — дверь ссылается на неё (ADR-0025, п. 3). */
+export interface DevicePlacementZone {
+  id: number;
+  name: string;
+  deletedAt: Date | null;
+}
+
+/** Устройство со счётчиком групп доступа, в которых оно используется, и зонами размещения. */
 export interface DeviceWithAccessGroupCount extends Device {
   accessGroupCount: number;
+  territory: DevicePlacementZone | null;
+  outerTerritory: DevicePlacementZone | null;
 }
+
+/** Колонки зоны для размещения — одним запросом с устройством, не N+1 (шаг 131). */
+const PLACEMENT_ZONE_SELECT = { select: { id: true, name: true, deletedAt: true } } as const;
+
+const DEVICE_ITEM_INCLUDE = {
+  _count: { select: { accessGroupItems: true } },
+  territory: PLACEMENT_ZONE_SELECT,
+  outerTerritory: PLACEMENT_ZONE_SELECT,
+} as const;
 
 /**
  * Доступ к таблице devices.
@@ -27,19 +45,33 @@ export interface DeviceWithAccessGroupCount extends Device {
 @Injectable()
 export class DevicesRepository {
   async findAll(db: PrismaLike): Promise<DeviceWithAccessGroupCount[]> {
-    const devices = await db.device.findMany({
-      orderBy: { name: 'asc' },
-      include: { _count: { select: { accessGroupItems: true } } },
-    });
+    const devices = await db.device.findMany({ orderBy: { name: 'asc' }, include: DEVICE_ITEM_INCLUDE });
     return devices.map(toDeviceWithCount);
   }
 
   async findById(db: PrismaLike, id: string): Promise<DeviceWithAccessGroupCount | null> {
-    const device = await db.device.findUnique({
-      where: { id },
-      include: { _count: { select: { accessGroupItems: true } } },
-    });
+    const device = await db.device.findUnique({ where: { id }, include: DEVICE_ITEM_INCLUDE });
     return device ? toDeviceWithCount(device) : null;
+  }
+
+  /** Зоны размещения по номерам, скрытые тоже — одним запросом (шаг 131). */
+  async findPlacementZones(db: PrismaLike, ids: readonly number[]): Promise<DevicePlacementZone[]> {
+    if (ids.length === 0) return [];
+    return db.territory.findMany({ where: { id: { in: [...new Set(ids)] } }, ...PLACEMENT_ZONE_SELECT });
+  }
+
+  /** Размещение двери (шаг 131). Снятие с зоны — все четыре колонки `null` (CHECK `devices_placement`). */
+  async updatePlacement(
+    db: PrismaLike,
+    id: string,
+    placement: {
+      territoryId: number | null;
+      outerTerritoryId: number | null;
+      terminalDirection: PlacementDirection | null;
+      buttonDirection: PlacementDirection | null;
+    },
+  ): Promise<void> {
+    await db.device.update({ where: { id }, data: placement });
   }
 
   /** Current names by id — the journal of passages (step 103); a deleted device is absent. */
@@ -367,7 +399,13 @@ export class DevicesRepository {
   }
 }
 
-function toDeviceWithCount(device: Device & { _count: { accessGroupItems: number } }): DeviceWithAccessGroupCount {
+function toDeviceWithCount(
+  device: Device & {
+    _count: { accessGroupItems: number };
+    territory: DevicePlacementZone | null;
+    outerTerritory: DevicePlacementZone | null;
+  },
+): DeviceWithAccessGroupCount {
   const { _count, ...rest } = device;
   return { ...rest, accessGroupCount: _count.accessGroupItems };
 }

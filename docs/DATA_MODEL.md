@@ -46,6 +46,8 @@ erDiagram
   devices ||--o| device_event_cursors : has
   devices ||--o{ device_templates : "template_no"
   devices ||--o{ device_personas : applied
+  territories |o--o{ devices : "territory_id, Restrict"
+  territories |o--o{ devices : "outer_territory_id, Restrict"
   personas ||--o{ device_personas : applied
   device_templates |o--o{ device_personas : "applied_template_no"
   access_groups |o--o{ device_templates : "SetNull"
@@ -63,6 +65,7 @@ erDiagram
 | Номер карты, автономер (нормализованный), пин — уникальны глобально | unique `number` / `lookup_hmac` |
 | Табельный номер уникален среди неудалённых | частичный unique `WHERE deleted_at IS NULL` |
 | Имя зоны уникально среди нескрытых | частичный unique `territories_name_active_key` `WHERE deleted_at IS NULL` |
+| Размещение двери: без зоны нет второй стороны и направлений; вторая сторона ≠ зона; направления `in`/`out` | CHECK `devices_placement`; FK `territory_id`, `outer_territory_id` → `territories` (`Restrict`) |
 | Имя подразделения уникально среди соседей | два частичных unique (корень / не корень) + CHECK `parent_id <> id` |
 | ≤ 8 интервалов на день расписания | `slot 1..8` + unique `(schedule_id, weekday, slot)` |
 | ≤ 128 групп доступа | `slot 1..128` unique |
@@ -93,6 +96,15 @@ erDiagram
 - Не удаляется физически — `deleted_at` (скрыта); имя уникально среди нескрытых — частичный unique
   `territories_name_active_key` (`WHERE deleted_at IS NULL`, только в миграции).
 - Плоский список: ни `parent_id`, ни ручного порядка.
+
+**`devices` — размещение двери** (шаг 131, ADR-0025, п. 4). Четыре колонки, истории нет — новое размещение
+действует с момента сохранения:
+- `territory_id INT?` → `territories` (`Restrict`) — зона двери; `NULL` — не размещено;
+- `outer_territory_id INT?` → `territories` (`Restrict`) — вторая сторона; `NULL` — снаружи;
+- `terminal_direction`, `button_direction` (`in` / `out` / `NULL`) — куда пускает терминал и кнопка выхода
+  относительно зоны двери: `in` — со второй стороны в зону, `out` — из зоны; `NULL` — не учитывать.
+- CHECK `devices_placement` (только в миграции): при `territory_id IS NULL` остальные три `NULL`;
+  `outer_territory_id <> territory_id`; направления — только `in`/`out`. Индексы по обеим колонкам зон.
 
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 

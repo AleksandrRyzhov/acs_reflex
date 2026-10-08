@@ -6,7 +6,7 @@ import {
   type SaveTerritoryDto,
   type TerritoryItem,
 } from '@reflex/shared';
-import type { Territory, User } from '../../../generated/prisma/client';
+import type { User } from '../../../generated/prisma/client';
 import { ADVISORY_LOCKS, takeAdvisoryLock } from '../../common/database/advisory-locks';
 import { isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
@@ -14,7 +14,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
-import { TerritoriesRepository } from './territories.repository';
+import { TerritoriesRepository, type TerritoryWithDoorCount } from './territories.repository';
 
 /**
  * Справочник зон (шаг 130, ADR-0025). Отличия от должностей: номер — `Int`,
@@ -170,14 +170,13 @@ export class TerritoriesService {
   }
 }
 
-function toTerritoryItem(territory: Territory): TerritoryItem {
+function toTerritoryItem(territory: TerritoryWithDoorCount): TerritoryItem {
   return {
     id: territory.id,
     name: territory.name,
     description: territory.description,
     deleted: territory.deletedAt !== null,
-    // Двери в зонах появятся на шаге 131.
-    deviceCount: 0,
+    deviceCount: territory.doorCount,
     createdAt: territory.createdAt.toISOString(),
     updatedAt: territory.updatedAt.toISOString(),
   };

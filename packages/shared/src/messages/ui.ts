@@ -20,6 +20,7 @@ import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
+import type { PlacementDirection } from '../schemas/territory';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -36,6 +37,15 @@ const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
   holdClosed: 'дверь заблокирована закрытой',
   normal: 'дверь возвращена в обычный режим',
 };
+
+/** Направление источника прохода в описании размещения (шаг 131). */
+const PLACEMENT_DIRECTION_LABELS: Record<PlacementDirection, string> = {
+  in: 'вход',
+  out: 'выход',
+};
+
+/** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
+const OUTSIDE = 'Снаружи';
 
 /**
  * Заголовки колонок списка сотрудников — они же пункты меню «Колонки» и
@@ -841,6 +851,27 @@ export const UI_MESSAGES = {
     deleted: 'Должность удалена',
     confirmDeleteMessage: (name: string) =>
       `Должность «${name}» будет удалена. У сотрудников с этой должностью поле «Должность» будет очищено`,
+  },
+
+  /** Зоны объекта и размещение дверей (этап 3, шаги 131–132). */
+  territories: {
+    outside: OUTSIDE,
+    /** «Снаружи → Офис»; `null` — снаружи. */
+    movement: (from: string | null, to: string | null): string => `${from ?? OUTSIDE} → ${to ?? OUTSIDE}`,
+    /**
+     * {placement} события device.placementChanged. Имя зоны не склоняется (как ФИО):
+     * «дверь зоны «Офис» со стороны «Снаружи»: терминал — вход, кнопка — выход».
+     */
+    placementSummary: (p: {
+      zone: string | null;
+      outer: string | null;
+      terminal: PlacementDirection | null;
+      button: PlacementDirection | null;
+    }): string => {
+      if (p.zone === null) return 'не размещено';
+      const direction = (value: PlacementDirection | null) => (value === null ? 'не учитывается' : PLACEMENT_DIRECTION_LABELS[value]);
+      return `дверь зоны «${p.zone}» со стороны «${p.outer ?? OUTSIDE}»: терминал — ${direction(p.terminal)}, кнопка — ${direction(p.button)}`;
+    },
   },
 
   /** Дерево подразделений (шаг 50). */

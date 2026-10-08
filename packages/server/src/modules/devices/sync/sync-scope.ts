@@ -91,6 +91,9 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'device.rebooted': 'none',
   'device.networkChanged': 'none',
   'device.settingsChanged': 'none',
+  // С шага 137 зона двери решает, кого она пускает (ADR-0026); до него — лишний
+  // раунд одного устройства, безвредно.
+  'device.placementChanged': 'device',
   'device.fullResyncRequested': 'device',
 
   'persona.created': 'persona',

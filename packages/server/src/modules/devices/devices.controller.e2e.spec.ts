@@ -8,6 +8,7 @@ interface DeviceItemBody {
   name: string;
   accessGroupCount: number;
   configured: boolean;
+  placement: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -128,6 +129,7 @@ describe('DevicesController (e2e)', () => {
         'enabled',
         'adoptionState',
         'certificateFingerprint',
+        'placement',
         'model',
         'serialNumber',
         'macAddress',
@@ -137,6 +139,8 @@ describe('DevicesController (e2e)', () => {
       ].sort(),
     );
     expect(created.body.accessGroupCount).toBe(0);
+    // Новое устройство не размещено (шаг 131).
+    expect(created.body.placement).toBeNull();
     // Новое устройство — «не настроено», пока нет адреса, логина и пароля.
     expect(created.body.configured).toBe(false);
 

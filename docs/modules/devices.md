@@ -38,6 +38,7 @@
 | `settings/` | `DeviceSettingsService`, `DeviceTerminalSettings`, `DeviceControlService`, `DeviceNetworkService`, `recognition-settings.ts` | Параметры двери/терминала/распознавания, дверь и перезагрузка, смена IP ([ADR-0022](../adr/0022-device-settings-and-network.md)) |
 | `capture/` | `DeviceCaptureService`, `DeviceCaptures` | Снятие лица и карты терминалом (одно на устройство, синхронизация ждёт) |
 | `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
+| `placement/` | `DevicePlacementService` | [Размещение двери](#размещение-двери): зона, вторая сторона, направления — только БД |
 | `diagnostics/` | `DeviceDiagnosticsService`, `DeviceExchangeLog` | Health и диагностика из памяти, без запросов к терминалу |
 | `cli/` | `isapi-recon.ts` | Разведка живого терминала — не часть сервера |
 
@@ -92,6 +93,7 @@ stateDiagram-v2
 | `POST /:id/probe` | `devices.manage` | `probeDeviceSchema` | `DeviceProbeResult` |
 | `PUT /:id/enabled` | `devices.manage` | `setDeviceEnabledSchema` | `DeviceItem` |
 | `PUT /:id/passage-photos` | `devices.manage` | `setPassagePhotosSchema` | `DeviceItem` |
+| `PUT /:id/placement` | `devices.manage` | `saveDevicePlacementSchema` | `DeviceItem` ([размещение](#размещение-двери)) |
 | `GET /:id/settings` | `devices.view` | — | `DeviceSettingsView` |
 | `POST /:id/settings/read` | `devices.view` | — | `DeviceSettingsReading` (чтение с терминала) |
 | `PUT /:id/settings` | `devices.manage` | `saveDeviceSettingsSchema` | `DeviceSettingsView` (сначала терминал, потом БД) |
@@ -110,6 +112,29 @@ stateDiagram-v2
 
 <a id="health"></a>`GET /api/health` (модуль `health`, без сессии и лицензии): `status`, `uptimeSeconds`, признаки
 часов (`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id.
+
+## Размещение двери
+
+Шаг 131, [ADR-0025](../adr/0025-territories-and-door-placement.md), п. 4. Устройство — одна дверь; проход идёт из двух
+источников: терминал (лицо, карта, QR, пин) и кнопка выхода (без человека). Размещение — четыре колонки `devices`:
+зона двери, вторая сторона (`NULL` — снаружи) и куда пускает каждый источник относительно зоны двери: `in` — со
+второй стороны в зону, `out` — из зоны, `NULL` — не учитывать. Зоны — [territories](territories.md).
+
+- `PUT /:id/placement` (`devices.manage`, `saveDevicePlacementSchema`) → `DeviceItem`. `territoryId: null` — снять
+  с зоны, тогда и остальные поля `null` (иначе 400, `fieldErrors.territoryId`); вторая сторона = зона — 400
+  (`fieldErrors.outerTerritoryId`). То же держит CHECK `devices_placement`.
+- `DevicePlacementService` (`placement/`): одна транзакция `withDomainEvents` под `ADVISORY_LOCKS.accessLayout`
+  (та же блокировка, что у скрытия зоны): устройство (`common.notFound`) и зоны из тела одним запросом; зоны нет
+  или она скрыта — 422 `device.placementZoneMissing` с `fieldErrors` на своё поле. Без изменений — ни записи, ни
+  события. Иначе `update` и запись журнала `device.placementChanged` — «Изменено размещение устройства {name}:
+  {placement}», `{placement}` — `UI_MESSAGES.territories.placementSummary` («дверь зоны «Офис» со стороны «Снаружи»:
+  терминал — вход, кнопка — выход» / «не размещено»).
+- `DeviceItem.placement: DevicePlacement | null` — зоны как `TerritoryRef { id, name, deleted }` (скрытая — с
+  пометкой); `findAll` / `findById` подтягивают обе зоны одним запросом (`include`).
+- `SYNC_RULES['device.placementChanged'] = 'device'`: с шага 137 зона двери решает, кого она пускает
+  ([ADR-0026](../adr/0026-access-by-zones.md)); до него — лишний раунд одного устройства.
+- Истории размещений нет: новое действует с момента сохранения; направление в события пишет шаг 134. Копия
+  устройства размещение не копирует — новая дверь не размещена.
 
 ## Ловушки терминала
 

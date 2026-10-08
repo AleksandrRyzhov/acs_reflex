@@ -8,6 +8,8 @@ import {
   probeDeviceSchema,
   removeDeviceQuerySchema,
   saveDeviceConnectionSchema,
+  saveDevicePlacementSchema,
+  type SaveDevicePlacementDto,
   saveDeviceSchema,
   saveDeviceSettingsSchema,
   changeDeviceNetworkSchema,
@@ -49,6 +51,7 @@ import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
+import { DevicePlacementService } from './placement/device-placement.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeviceControlService } from './settings/device-control.service';
 import { DeviceNetworkService } from './settings/device-network.service';
@@ -72,6 +75,7 @@ export class DevicesController {
     private readonly diagnosticsService: DeviceDiagnosticsService,
     private readonly capture: DeviceCaptureService,
     private readonly copier: DeviceCopyService,
+    private readonly placement: DevicePlacementService,
   ) {}
 
   @Get()
@@ -239,6 +243,20 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
     return this.devices.setPassagePhotos(id, dto, request.user);
+  }
+
+  /**
+   * Door placement (step 131, ADR-0025, п. 4): zone, other side and the
+   * directions of the terminal and the exit button. Database only.
+   */
+  @Put(':id/placement')
+  @RequirePermissions('devices.manage')
+  savePlacement(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(saveDevicePlacementSchema)) dto: SaveDevicePlacementDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DeviceItem> {
+    return this.placement.save(id, dto, request.user);
   }
 
   /**

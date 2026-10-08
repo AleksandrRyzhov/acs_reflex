@@ -408,6 +408,13 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Изменены настройки устройства {name}',
   },
+  // {placement} — UI_MESSAGES.territories.placementSummary: зона, вторая сторона, направления (шаг 131).
+  'device.placementChanged': {
+    group: 'devices',
+    title: 'Изменение размещения устройства',
+    requiredPermission: 'devices.view',
+    template: 'Изменено размещение устройства {name}: {placement}',
+  },
   'device.fullResyncRequested': {
     group: 'devices',
     title: 'Полная пересинхронизация устройства',

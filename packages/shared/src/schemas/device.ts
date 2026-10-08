@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { directoryNameSchema } from './common';
+import { PLACEMENT_DIRECTIONS, type DevicePlacement } from './territory';
 
 /**
  * Создание и изменение устройства — одна схема на оба случая.
@@ -54,6 +55,32 @@ export const setPassagePhotosSchema = z.object({
 });
 
 export type SetPassagePhotosDto = z.infer<typeof setPassagePhotosSchema>;
+
+/** Номер зоны в теле: верхняя граница — `INT` Postgres, больше — 400, а не 500 от базы. */
+const placementTerritoryIdSchema = z.number().int().positive().max(2_147_483_647);
+
+/**
+ * Размещение двери (шаг 131, ADR-0025, п. 4). `territoryId: null` — снять с
+ * зоны: тогда и остальные три поля `null` (то же требует CHECK `devices_placement`).
+ */
+export const saveDevicePlacementSchema = z
+  .object({
+    territoryId: placementTerritoryIdSchema.nullable(),
+    outerTerritoryId: placementTerritoryIdSchema.nullable(),
+    terminalDirection: z.enum(PLACEMENT_DIRECTIONS).nullable(),
+    buttonDirection: z.enum(PLACEMENT_DIRECTIONS).nullable(),
+  })
+  .superRefine((placement, ctx) => {
+    const { territoryId, outerTerritoryId, terminalDirection, buttonDirection } = placement;
+    if (territoryId === null && (outerTerritoryId !== null || terminalDirection !== null || buttonDirection !== null)) {
+      ctx.addIssue({ code: 'custom', path: ['territoryId'], message: 'Выберите зону двери' });
+    }
+    if (territoryId !== null && outerTerritoryId === territoryId) {
+      ctx.addIssue({ code: 'custom', path: ['outerTerritoryId'], message: 'Вторая сторона совпадает с зоной двери' });
+    }
+  });
+
+export type SaveDevicePlacementDto = z.infer<typeof saveDevicePlacementSchema>;
 
 /**
  * Принятие устройства: `new` → `adopted` (шаг 116); `replaced` — карантин:
@@ -279,6 +306,8 @@ export interface DeviceItem {
   adoptionState: DeviceAdoptionState;
   /** Отпечаток закреплённого сертификата; `null` — HTTP или ещё не подтверждён. */
   certificateFingerprint: string | null;
+  /** Размещение двери (ADR-0025, п. 4); `null` — не размещено. */
+  placement: DevicePlacement | null;
 
   /** Идентичность, прочитанная при последней успешной проверке связи. */
   model: string | null;

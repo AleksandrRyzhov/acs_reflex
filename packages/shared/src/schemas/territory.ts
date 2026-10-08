@@ -46,8 +46,33 @@ export interface TerritoryItem {
   description: string | null;
   /** Скрыта (ADR-0025, п. 3): в списке не видна, события ссылаются на неё по-прежнему. */
   deleted: boolean;
-  /** Сколько дверей стоит в зоне. До размещения устройств (шаг 131) всегда 0. */
+  /** Сколько дверей стоит в зоне (зона двери, а не вторая сторона). */
   deviceCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Куда пускает источник прохода относительно зоны двери (ADR-0025, п. 4):
+ * `in` — со второй стороны в зону, `out` — из зоны на вторую сторону.
+ */
+export const PLACEMENT_DIRECTIONS = ['in', 'out'] as const;
+export type PlacementDirection = (typeof PLACEMENT_DIRECTIONS)[number];
+
+/** Зона в ответах: скрытая — с пометкой (события и двери ссылаются на неё навсегда). */
+export interface TerritoryRef {
+  id: number;
+  name: string;
+  deleted: boolean;
+}
+
+/** Размещение двери (шаг 131): зона, вторая сторона и направления терминала и кнопки выхода. */
+export interface DevicePlacement {
+  territory: TerritoryRef;
+  /** null — снаружи. */
+  outer: TerritoryRef | null;
+  /** null — проходы через терминал не учитываются (например, терминал регистрации). */
+  terminalDirection: PlacementDirection | null;
+  /** То же для кнопки выхода. */
+  buttonDirection: PlacementDirection | null;
 }
