@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { IntervalLike } from '@reflex/shared';
 import { Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
+import { effectiveGrantsSql } from '../../access-groups/effective-grants.sql';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { payloadProfileKey, type TerminalPayloadProfile } from '../payload/payload-profile';
 import { FACE_PROFILE_VERSION, PAYLOAD_VERSION } from '../payload/payload-versions';
@@ -314,18 +315,18 @@ export class DeviceSyncRepository {
     versions: ReconciliationVersions = CURRENT_VERSIONS,
   ): Promise<TemplateDivergence[]> {
     const rows = await db.$queryRaw<TemplateDiffRow[]>`
-      SELECT t.template_no, t.access_group_id, t.state, t.applied_hash, i.schedule_id,
-        CASE WHEN i.schedule_id IS NULL THEN NULL
+      SELECT t.template_no, t.access_group_id, t.state, t.applied_hash, g.schedule_id,
+        CASE WHEN g.schedule_id IS NULL THEN NULL
           ELSE md5(jsonb_build_array(${versions.payload}::int, coalesce(s.intervals, '[]'::jsonb))::text) END AS desired_hash,
         EXISTS (
           SELECT 1 FROM device_personas dp WHERE dp.device_id = t.device_id AND dp.applied_template_no = t.template_no
         ) AS referenced
       FROM device_templates t
-      LEFT JOIN access_group_items i ON i.access_group_id = t.access_group_id AND i.device_id = t.device_id
+      LEFT JOIN (${effectiveGrantsSql({ deviceId })}) g ON g.access_group_id = t.access_group_id
       LEFT JOIN LATERAL (
         SELECT jsonb_agg(jsonb_build_array(si.weekday, si.start_minute, si.end_minute)
           ORDER BY si.weekday, si.start_minute, si.end_minute) AS intervals
-        FROM schedule_intervals si WHERE si.schedule_id = i.schedule_id
+        FROM schedule_intervals si WHERE si.schedule_id = g.schedule_id
       ) s ON true
       WHERE t.device_id = ${deviceId}::uuid
       ORDER BY t.template_no`;
@@ -615,8 +616,9 @@ export class DeviceSyncRepository {
 
   /** Devices of an access group — where its people are to be (step 118). */
   async findGroupDeviceIds(db: PrismaLike, accessGroupId: string): Promise<string[]> {
-    const rows = await db.accessGroupItem.findMany({ where: { accessGroupId }, select: { deviceId: true } });
-    return rows.map((row) => row.deviceId);
+    const rows = await db.$queryRaw<Array<{ device_id: string }>>`
+      SELECT g.device_id FROM (${effectiveGrantsSql({ accessGroupId })}) g`;
+    return rows.map((row) => row.device_id);
   }
 
   /** One person's rows on every device (step 118, the card's «на устройствах»). */

@@ -3,6 +3,7 @@ import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind
 import type { Device, DeviceCapabilities, DeviceDoorSettings, DeviceSettings } from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
+import { effectiveGrantsSql } from '../access-groups/effective-grants.sql';
 import { CAPABILITIES_READ_VERSION, type DeviceCapabilitiesRow } from './connection/device-capabilities';
 import type { EncryptedDeviceSecret } from './credentials/device-secret-cipher';
 
@@ -30,7 +31,6 @@ export interface DeviceWithAccessGroupCount extends Device {
 const PLACEMENT_ZONE_SELECT = { select: { id: true, name: true, deletedAt: true } } as const;
 
 const DEVICE_ITEM_INCLUDE = {
-  _count: { select: { accessGroupItems: true } },
   territory: PLACEMENT_ZONE_SELECT,
   outerTerritory: PLACEMENT_ZONE_SELECT,
 } as const;
@@ -46,12 +46,13 @@ const DEVICE_ITEM_INCLUDE = {
 export class DevicesRepository {
   async findAll(db: PrismaLike): Promise<DeviceWithAccessGroupCount[]> {
     const devices = await db.device.findMany({ orderBy: { name: 'asc' }, include: DEVICE_ITEM_INCLUDE });
-    return devices.map(toDeviceWithCount);
+    const counts = await countAccessGroups(db);
+    return devices.map((device) => toDeviceWithCount(device, counts));
   }
 
   async findById(db: PrismaLike, id: string): Promise<DeviceWithAccessGroupCount | null> {
     const device = await db.device.findUnique({ where: { id }, include: DEVICE_ITEM_INCLUDE });
-    return device ? toDeviceWithCount(device) : null;
+    return device ? toDeviceWithCount(device, await countAccessGroups(db, id)) : null;
   }
 
   /** Зоны размещения по номерам, скрытые тоже — одним запросом (шаг 131). */
@@ -349,13 +350,16 @@ export class DevicesRepository {
     return db.device.count({ where: { passwordKeyId: { not: keyId } } });
   }
 
-  /** Группы доступа, в которые входит устройство — для сообщения об отказе в удалении. */
+  /**
+   * Группы доступа, которые пускают через устройство (`effectiveGrantsSql`) — для
+   * распределителя номеров шаблонов и сообщения об отказе в удалении.
+   */
   async findAccessGroupsUsing(db: PrismaLike, deviceId: string): Promise<Array<{ id: string; name: string }>> {
-    const items = await db.accessGroupItem.findMany({
-      where: { deviceId },
-      select: { accessGroup: { select: { id: true, name: true } } },
-    });
-    return items.map((item) => item.accessGroup);
+    return db.$queryRaw<Array<{ id: string; name: string }>>`
+      SELECT ag.id, ag.name
+      FROM (${effectiveGrantsSql({ deviceId })}) g
+      JOIN access_groups ag ON ag.id = g.access_group_id
+      ORDER BY ag.name`;
   }
 
   /** The device's places in access groups with their schedules — what a copy repeats. */
@@ -404,15 +408,21 @@ export class DevicesRepository {
   }
 }
 
+/**
+ * Число групп, пускающих через каждое устройство, — одним запросом на список, а не
+ * на каждое устройство. `deviceId` — только для одного. Устройства без групп в карте нет.
+ */
+async function countAccessGroups(db: PrismaLike, deviceId?: string): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ device_id: string; count: number }>>`
+    SELECT g.device_id, count(*)::int AS count FROM (${effectiveGrantsSql({ deviceId })}) g GROUP BY g.device_id`;
+  return new Map(rows.map((row) => [row.device_id, row.count]));
+}
+
 function toDeviceWithCount(
-  device: Device & {
-    _count: { accessGroupItems: number };
-    territory: DevicePlacementZone | null;
-    outerTerritory: DevicePlacementZone | null;
-  },
+  device: Device & { territory: DevicePlacementZone | null; outerTerritory: DevicePlacementZone | null },
+  counts: ReadonlyMap<string, number>,
 ): DeviceWithAccessGroupCount {
-  const { _count, ...rest } = device;
-  return { ...rest, accessGroupCount: _count.accessGroupItems };
+  return { ...device, accessGroupCount: counts.get(device.id) ?? 0 };
 }
 
 /** The mode with its start (CHECK devices_passage_confirmation_since): set only when the door sensor mode is on. */

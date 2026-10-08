@@ -3,6 +3,7 @@ import type { PhotoMimeType } from '@reflex/shared';
 import { Prisma, type Persona, type PersonaPhoto, type PersonaPhotoDiscard } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
+import { effectiveGrantsSql } from '../access-groups/effective-grants.sql';
 
 export interface PersonaWithReferences extends Persona {
   department: { id: string; name: string };
@@ -372,7 +373,7 @@ export class PersonasRepository {
         md5(jsonb_build_array(${params.payloadVersion}::int, coalesce(c.nums, '[]'::jsonb))::text) AS cards_hash,
         CASE WHEN ph.sha256 IS NULL THEN NULL ELSE ph.sha256 || ':' || ${params.faceProfileVersion}::int::text END AS face_key
       FROM personas p
-      JOIN access_group_items i ON i.access_group_id = p.access_group_id AND i.device_id = ${params.deviceId}::uuid
+      JOIN (${effectiveGrantsSql({ deviceId: params.deviceId })}) g ON g.access_group_id = p.access_group_id
       JOIN device_templates t
         ON t.device_id = ${params.deviceId}::uuid AND t.access_group_id = p.access_group_id AND t.state = 'active'
       LEFT JOIN persona_pins pin ON pin.persona_id = p.id
