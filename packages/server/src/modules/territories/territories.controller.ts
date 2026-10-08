@@ -7,6 +7,7 @@ import {
   type SaveTerritoryDto,
   type TerritoryIdParam,
   type TerritoryItem,
+  type TerritoryLayout,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -23,6 +24,14 @@ export class TerritoriesController {
   @RequirePermissions('territories.view')
   list(@Query(new ZodValidationPipe(listTerritoriesQuerySchema)) query: ListTerritoriesQuery): Promise<TerritoryItem[]> {
     return this.territories.list(query);
+  }
+
+  /** Экран «Территории» одним запросом (шаг 132): зоны и все двери. */
+  // Раньше `:id`: иначе `layout` ушёл бы в разбор номера и получил 400 (как `reference` у групп доступа, шаг 54).
+  @Get('layout')
+  @RequirePermissions('territories.view')
+  layout(): Promise<TerritoryLayout> {
+    return this.territories.layout();
   }
 
   @Get(':id')

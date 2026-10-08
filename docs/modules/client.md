@@ -18,7 +18,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `lib/forms.ts` | `zodFormValidator`, `applyServerFieldErrors` для `@mantine/form` |
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
 | `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport` |
-| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess` |
+| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения) |
 | `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `nav-items.ts` — **единственный** список пунктов меню |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
@@ -41,6 +41,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/photo-control` | Фотоконтроль | `photoControl.view` |
 | `/remote` | Двери и перезагрузка терминалов | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
+| `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
 
@@ -56,3 +57,25 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
 - Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
+
+## Экран «Территории» (шаг 132)
+
+`routes/territories.tsx` + `components/territories/`. Данные — один запрос `GET /territories/layout`
+(`queryKeys.territories.layout`): зоны и все двери. Отдельный маршрут, потому что у оператора с `territories.view`
+может не быть `devices.view`; переключение зоны — без запросов.
+
+- Выбранная зона — в URL: `?zone=<номер>` или `?zone=none` («Без зоны»); без параметра на широком экране показана
+  первая зона, на узком (< md) — только список, с параметром — только правая часть и «Все зоны» над ней.
+- `ZoneList` — `NavLink` со счётчиком дверей, поиск при > 8 зонах (`normalizeSearchText`: регистр, «ё» = «е»),
+  «Без зоны» с оранжевым бейджем неразмещённых, «Скрытые зоны» — список грузится только при раскрытии
+  (`queryKeys.territories.hidden`), число в кнопке — после загрузки.
+- `MovementBadge` — направление «Снаружи → Офис» (`UI_MESSAGES.territories.movement`), `null` — «не учитывается».
+  Его же возьмёт журнал (шаг 135).
+- `DevicePlacementModal` — окно размещения: `zones`, `doors?` (режим «Добавить дверь» — первым полем устройство),
+  `device?` (режим «Изменить»), `initialZoneId?`, `onClose`. Данные не грузит само — работает при любом наборе прав;
+  карточка устройства (шаг 133) передаёт их из своего маршрута. Монтируется только открытым. Валидация —
+  `saveDevicePlacementSchema`, сохранение — `devicesApi.setPlacement`. «Убрать из зоны» — то же `PUT` со всеми `null`.
+- Права: «Новая зона», «Изменить», «Скрыть», «Восстановить» — `territories.manage`; «Добавить дверь», «Изменить
+  размещение», «Убрать из зоны», «Разместить» — `devices.manage`; имя устройства — ссылка, только при `devices.view`.
+- SSE: `territory.*` → `territories.all`, `devices.all`, `journal.all`; `device.placementChanged` → `devices.all`,
+  `territories.all`.

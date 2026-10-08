@@ -24,11 +24,17 @@
 |---|---|---|---|
 | `GET /api/territories` | `territories.view` | `listTerritoriesQuerySchema` | `TerritoryItem[]` — нескрытые, по имени |
 | `GET /api/territories?deleted=true` | `territories.view` | — | `TerritoryItem[]` — только скрытые |
+| `GET /layout` | `territories.view` | — | `TerritoryLayout` (шаг 132): `territories` — нескрытые `TerritoryItem[]` по имени; `doors` — **все** устройства по имени: `{ deviceId, deviceName, placement }`, `placement` — `DevicePlacement` или `null` |
 | `GET /:id` | `territories.view` | `territoryIdParamSchema` | `TerritoryItem` (и скрытая) |
 | `POST` | `territories.manage` | `saveTerritorySchema` | `TerritoryItem` |
 | `PUT /:id` | `territories.manage` | `saveTerritorySchema` | `TerritoryItem`; скрытая — 404 `territory.notFound` |
 | `DELETE /:id` | `territories.manage` | — | 204 — **скрыть** |
 | `POST /:id/restore` | `territories.manage` | — | `TerritoryItem`; имя занято нескрытой — 409 `territory.nameTaken` |
+
+`GET /layout` — данные экрана «Территории» ([client](client.md#экран-территории-шаг-132)) одним запросом: у оператора
+с `territories.view` может не быть `devices.view` (та же проблема, что у справочника групп доступа, шаг 54). Два
+запроса к БД — зоны с `_count` и устройства с `territory`/`outerTerritory` (`findLayoutDoors`), без N+1. Объявлен
+раньше `/:id`, иначе `layout` разбирался бы как номер (400). Размещение — та же форма, что `DeviceItem.placement`.
 
 `TerritoryItem`: `id` (число), `name`, `description`, `deleted`, `deviceCount` — число дверей, у которых зона — зона двери (вторая сторона не считается),
 `createdAt`, `updatedAt`.

@@ -76,3 +76,23 @@ export interface DevicePlacement {
   /** То же для кнопки выхода. */
   buttonDirection: PlacementDirection | null;
 }
+
+/** Дверь на экране «Территории» (шаг 132): устройство и его размещение. */
+export interface TerritoryLayoutDoor {
+  deviceId: string;
+  deviceName: string;
+  /** null — не размещена («Без зоны»). */
+  placement: DevicePlacement | null;
+}
+
+/**
+ * Экран «Территории» одним запросом (шаг 132): зоны и все двери. Отдельный
+ * маршрут под `territories.view` — у оператора может не быть `devices.view`
+ * (та же проблема прав, что у справочника групп доступа, шаг 54).
+ */
+export interface TerritoryLayout {
+  /** Нескрытые зоны, по имени. */
+  territories: TerritoryItem[];
+  /** Все устройства, по имени. */
+  doors: TerritoryLayoutDoor[];
+}

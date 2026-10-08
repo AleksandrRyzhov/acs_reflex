@@ -20,6 +20,7 @@ import { rootRoute } from './routes/root';
 import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
 import { schedulesRoute } from './routes/schedules';
 import { sessionsRoute } from './routes/sessions';
+import { territoriesRoute } from './routes/territories';
 import { setupRoute } from './routes/setup';
 import { usersRoute } from './routes/users';
 
@@ -42,6 +43,7 @@ const routeTree = rootRoute.addChildren([
   remoteRoute,
   devicesRoute,
   deviceRoute,
+  territoriesRoute,
   positionsRoute,
   departmentsRoute,
   schedulesRoute,

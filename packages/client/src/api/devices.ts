@@ -11,6 +11,7 @@ import type {
   DeviceSettingsView,
   ProbeDeviceDto,
   SaveDeviceSettingsDto,
+  SaveDevicePlacementDto,
   SetPassagePhotosDto,
   SaveDeviceConnectionDto,
   SaveDeviceDto,
@@ -68,6 +69,8 @@ export const devicesApi = {
   // Параметры, как их сейчас отдаёт терминал: страница показывает их, а не базу.
   readSettings: (id: string) => api.post<DeviceSettingsReading>(`/devices/${id}/settings/read`, {}),
   setPassagePhotos: (id: string, dto: SetPassagePhotosDto) => api.put<DeviceItem>(`/devices/${id}/passage-photos`, dto),
+  // Размещение двери (шаг 131): зона, вторая сторона, направления терминала и кнопки.
+  setPlacement: (id: string, dto: SaveDevicePlacementDto) => api.put<DeviceItem>(`/devices/${id}/placement`, dto),
   // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
   inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),
   changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),

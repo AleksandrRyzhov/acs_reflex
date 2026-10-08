@@ -3,8 +3,12 @@ import {
   AppException,
   formatErrorMessage,
   type ListTerritoriesQuery,
+  type DevicePlacement,
+  type PlacementDirection,
   type SaveTerritoryDto,
   type TerritoryItem,
+  type TerritoryLayout,
+  type TerritoryRef,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
 import { ADVISORY_LOCKS, takeAdvisoryLock } from '../../common/database/advisory-locks';
@@ -14,7 +18,12 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
-import { TerritoriesRepository, type TerritoryWithDoorCount } from './territories.repository';
+import {
+  TerritoriesRepository,
+  type LayoutDoorRow,
+  type LayoutZone,
+  type TerritoryWithDoorCount,
+} from './territories.repository';
 
 /**
  * Справочник зон (шаг 130, ADR-0025). Отличия от должностей: номер — `Int`,
@@ -33,6 +42,22 @@ export class TerritoriesService {
   async list(query: ListTerritoriesQuery): Promise<TerritoryItem[]> {
     const territories = await this.repository.findAll(this.prisma, query.deleted === 'true');
     return territories.map(toTerritoryItem);
+  }
+
+  /**
+   * Экран «Территории» (шаг 132): нескрытые зоны и все двери — два запроса.
+   * Не через DevicesService: экрану хватает `territories.view`, а модуль зон
+   * не тянет за собой модуль устройств.
+   */
+  async layout(): Promise<TerritoryLayout> {
+    const [territories, doors] = await Promise.all([
+      this.repository.findAll(this.prisma, false),
+      this.repository.findLayoutDoors(this.prisma),
+    ]);
+    return {
+      territories: territories.map(toTerritoryItem),
+      doors: doors.map((door) => ({ deviceId: door.id, deviceName: door.name, placement: toPlacement(door) })),
+    };
   }
 
   /** Скрытая тоже читается: на неё ведут ссылки из журнала. */
@@ -180,4 +205,20 @@ function toTerritoryItem(territory: TerritoryWithDoorCount): TerritoryItem {
     createdAt: territory.createdAt.toISOString(),
     updatedAt: territory.updatedAt.toISOString(),
   };
+}
+
+/** Размещение двери — та же форма, что `DeviceItem.placement` (шаг 131). */
+function toPlacement(door: LayoutDoorRow): DevicePlacement | null {
+  if (door.territory === null) return null;
+  return {
+    territory: toTerritoryRef(door.territory),
+    outer: door.outerTerritory === null ? null : toTerritoryRef(door.outerTerritory),
+    // CHECK devices_placement: in / out / NULL.
+    terminalDirection: door.terminalDirection as PlacementDirection | null,
+    buttonDirection: door.buttonDirection as PlacementDirection | null,
+  };
+}
+
+function toTerritoryRef(zone: LayoutZone): TerritoryRef {
+  return { id: zone.id, name: zone.name, deleted: zone.deletedAt !== null };
 }

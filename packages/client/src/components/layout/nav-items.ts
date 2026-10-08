@@ -7,6 +7,7 @@ import {
   IconCamera,
   IconFaceId,
   IconHistory,
+  IconMapPin,
   IconRemote,
   IconShieldCheck,
   IconSitemap,
@@ -50,6 +51,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: UI_MESSAGES.nav.directories,
     items: [
       { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId },
+      { to: '/territories', label: UI_MESSAGES.nav.territories, permission: 'territories.view', icon: IconMapPin },
       { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view', icon: IconBriefcase },
       { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view', icon: IconSitemap },
       { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view', icon: IconCalendar },

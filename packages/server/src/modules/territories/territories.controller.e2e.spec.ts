@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { ErrorResponse, TerritoryItem } from '@reflex/shared';
+import type { ErrorResponse, TerritoryItem, TerritoryLayout } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 
 describe('TerritoriesController (e2e)', () => {
@@ -17,6 +17,7 @@ describe('TerritoriesController (e2e)', () => {
   const routes: Array<{ name: string; call: (client: E2eClient) => Promise<{ status: number; body: unknown }> }> = [
     { name: 'GET /territories', call: (client) => client.get('/territories') },
     { name: 'GET /territories?deleted=true', call: (client) => client.get('/territories', { deleted: 'true' }) },
+    { name: 'GET /territories/layout', call: (client) => client.get('/territories/layout') },
     { name: 'GET /territories/:id', call: (client) => client.get('/territories/1') },
     { name: 'POST /territories', call: (client) => client.post('/territories', { name: 'Офис' }) },
     { name: 'PUT /territories/:id', call: (client) => client.put('/territories/1', { name: 'Офис' }) },
@@ -103,5 +104,49 @@ describe('TerritoriesController (e2e)', () => {
     const restored = await manager.post<TerritoryItem>(`/territories/${id}/restore`);
     expect(restored.status).toBe(200);
     expect(restored.body.deleted).toBe(false);
+  });
+
+  describe('GET /territories/layout', () => {
+    it('оператор только с territories.view — 200, а GET /devices ему — 403', async () => {
+      const viewer = await e2e.operator(['territories.view']);
+
+      expect((await viewer.get('/territories/layout')).status).toBe(200);
+
+      const devices = await viewer.get<ErrorResponse>('/devices');
+      expect(devices.status).toBe(403);
+      expect(devices.body.code).toBe('permission.denied');
+    });
+
+    it('нескрытые зоны и все двери по имени; размещение — с именами зон, неразмещённая — null', async () => {
+      const zone = await e2e.prisma.territory.create({ data: { name: 'Схема-офис', description: 'Второй этаж' } });
+      const hidden = await e2e.prisma.territory.create({ data: { name: 'Схема-скрытая', deletedAt: new Date() } });
+      const placed = await e2e.prisma.device.create({
+        data: { name: 'Схема Б', territoryId: zone.id, terminalDirection: 'in', buttonDirection: 'out' },
+      });
+      const free = await e2e.prisma.device.create({ data: { name: 'Схема А' } });
+      const viewer = await e2e.operator(['territories.view']);
+
+      const res = await viewer.get<TerritoryLayout>('/territories/layout');
+
+      expect(res.status).toBe(200);
+      expect(res.body.territories.some((item) => item.id === hidden.id)).toBe(false);
+      const office = res.body.territories.find((item) => item.id === zone.id);
+      expect(office?.deviceCount).toBe(1);
+      expect(office?.description).toBe('Второй этаж');
+
+      const names = res.body.doors.map((door) => door.deviceName);
+      expect(names.indexOf('Схема А')).toBeLessThan(names.indexOf('Схема Б'));
+      expect(res.body.doors.find((door) => door.deviceId === free.id)).toEqual({
+        deviceId: free.id,
+        deviceName: 'Схема А',
+        placement: null,
+      });
+      expect(res.body.doors.find((door) => door.deviceId === placed.id)?.placement).toEqual({
+        territory: { id: zone.id, name: 'Схема-офис', deleted: false },
+        outer: null,
+        terminalDirection: 'in',
+        buttonDirection: 'out',
+      });
+    });
   });
 });

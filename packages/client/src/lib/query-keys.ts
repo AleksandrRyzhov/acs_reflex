@@ -20,6 +20,8 @@ export const queryKeys = {
   currentUser: ['auth', 'currentUser'] as const,
   activationStatus: ['activation', 'status'] as const,
   journal: {
+    /** Всё под 'journal': имена зон в строках журнала (шаг 135) — territory.* перечитывает их. */
+    all: ['journal'] as const,
     /**
      * Страницы журнала (ADR-0023) — бесконечная прокрутка вниз. SSE их не
      * трогает: новые события приходят хвостом (`newer`).
@@ -78,6 +80,14 @@ export const queryKeys = {
   unknownCards: ['unknownCards'] as const,
   positions: {
     all: ['positions'] as const,
+  },
+  territories: {
+    all: ['territories'] as const,
+    // Под 'territories' (шаг 132): зоны и двери экрана одним запросом — у оператора
+    // может не быть devices.view, поэтому не под 'devices'.
+    layout: ['territories', 'layout'] as const,
+    // Грузится только при раскрытии «Скрытые зоны».
+    hidden: ['territories', 'hidden'] as const,
   },
   departments: {
     all: ['departments'] as const,

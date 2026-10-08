@@ -15,6 +15,25 @@ export interface TerritoryUsage {
   groups: string[];
 }
 
+/** Зона размещения в строке двери: скрытая тоже — дверь ссылается на неё. */
+export interface LayoutZone {
+  id: number;
+  name: string;
+  deletedAt: Date | null;
+}
+
+/** Дверь экрана «Территории» (шаг 132): устройство с зонами размещения. */
+export interface LayoutDoorRow {
+  id: string;
+  name: string;
+  terminalDirection: string | null;
+  buttonDirection: string | null;
+  territory: LayoutZone | null;
+  outerTerritory: LayoutZone | null;
+}
+
+const LAYOUT_ZONE_SELECT = { select: { id: true, name: true, deletedAt: true } } as const;
+
 /** Счётчик дверей — одним запросом с зоной (шаг 131). */
 const DOOR_COUNT_INCLUDE = { _count: { select: { doors: true } } } as const;
 
@@ -74,6 +93,24 @@ export class TerritoriesRepository {
       orderBy: { name: 'asc' },
     });
     return { devices: doors.map((door) => door.name), groups: [] };
+  }
+
+  /**
+   * Все устройства с размещением, по имени — экран «Территории» (шаг 132).
+   * Зоны размещения — в том же запросе, не N+1.
+   */
+  async findLayoutDoors(db: PrismaLike): Promise<LayoutDoorRow[]> {
+    return db.device.findMany({
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        terminalDirection: true,
+        buttonDirection: true,
+        territory: LAYOUT_ZONE_SELECT,
+        outerTerritory: LAYOUT_ZONE_SELECT,
+      },
+    });
   }
 
   /**

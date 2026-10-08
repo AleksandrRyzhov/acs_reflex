@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Loader, PasswordInput, Radio, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Loader, PasswordInput, SimpleGrid, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
@@ -17,6 +17,7 @@ import { devicesApi } from '../../api/devices';
 import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
+import { OptionCards } from '../common/OptionCards';
 import { IconAlertTriangle, IconKey, IconNetwork, IconNote } from '../icons';
 import type { DeviceFormApi, DeviceFormValues } from './device-form-values';
 import { DeviceNetworkChangeButton } from './DeviceNetworkChange';
@@ -498,44 +499,5 @@ function PassageFields({ form }: { form: DeviceFormApi }) {
         </>
       )}
     </>
-  );
-}
-
-/** Выбор из нескольких вариантов, у каждого — название и описание (`rx-option-card`). */
-function OptionCards<V extends string>({
-  label,
-  value,
-  options,
-  title,
-  description,
-  onChange,
-}: {
-  label: string;
-  value: V;
-  options: readonly V[];
-  title: (option: V) => string;
-  description: (option: V) => string;
-  onChange: (option: V) => void;
-}) {
-  return (
-    <Radio.Group label={label} value={value} onChange={(next) => onChange(next as V)}>
-      <SimpleGrid cols={{ base: 1, sm: options.length }} spacing="sm" mt={6}>
-        {options.map((option) => (
-          <Radio.Card key={option} value={option} className="rx-option-card">
-            <Group wrap="nowrap" align="flex-start" gap="sm">
-              <Radio.Indicator mt={2} />
-              <Stack gap={2}>
-                <Text size="sm" fw={600}>
-                  {title(option)}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {description(option)}
-                </Text>
-              </Stack>
-            </Group>
-          </Radio.Card>
-        ))}
-      </SimpleGrid>
-    </Radio.Group>
   );
 }
