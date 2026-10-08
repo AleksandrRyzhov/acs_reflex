@@ -363,6 +363,20 @@ export class DevicesRepository {
   }
 
   /**
+   * Группы со строкой «все двери» этой зоны — кого дверь станет пускать после
+   * переноса в зону (предпросмотр, шаг 138). Выбранные двери не входят: в новой
+   * зоне переносимая дверь ещё нигде не выбрана.
+   */
+  async findAllDoorsGroups(db: PrismaLike, territoryId: number): Promise<Array<{ id: string; name: string }>> {
+    const rows = await db.accessGroupZone.findMany({
+      where: { territoryId, allDoors: true },
+      select: { accessGroup: { select: { id: true, name: true } } },
+      orderBy: { accessGroup: { name: 'asc' } },
+    });
+    return rows.map((row) => row.accessGroup);
+  }
+
+  /**
    * Строки групп, где дверь выбрана явно («выбранные двери», ADR-0026) — то, что
    * повторяет копия. Строки «все двери зоны» сюда не входят: копию в той же зоне
    * они пускают и так.

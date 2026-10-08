@@ -28,6 +28,7 @@ import {
   type DeviceItem,
   type DevicePlacementReference,
   type DeviceProbeResult,
+  type PlacementImpact,
   type DeviceStatus,
   type DeviceSyncOverview,
   type ProbeDeviceDto,
@@ -270,6 +271,21 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
     return this.placement.save(id, dto, request.user);
+  }
+
+  /**
+   * What saving this placement would change in access (step 138, ADR-0026,
+   * п. 9): the groups the door starts and stops letting in. A POST with the
+   * placement as the body; reads only.
+   */
+  @Post(':id/placement/preview')
+  @RequirePermissions('devices.manage')
+  @HttpCode(HttpStatus.OK)
+  previewPlacement(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(saveDevicePlacementSchema)) dto: SaveDevicePlacementDto,
+  ): Promise<PlacementImpact> {
+    return this.placement.preview(id, dto);
   }
 
   /**

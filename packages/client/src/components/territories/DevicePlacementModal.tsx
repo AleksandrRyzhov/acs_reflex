@@ -5,16 +5,20 @@ import {
   saveDevicePlacementSchema,
   type DevicePlacement,
   type PlacementDirection,
+  type PlacementImpact,
   type SaveDevicePlacementDto,
   type TerritoryLayout,
 } from '@reflex/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { devicesApi } from '../../api/devices';
 import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
+import { ConfirmModal } from '../common/ConfirmModal';
 import { OptionCards } from '../common/OptionCards';
 import { IconInfoCircle } from '../icons';
+import { lostPersonaCount, PlacementImpactNote, placementPreviewQuery } from './PlacementImpactNote';
 
 const T = UI_MESSAGES.territories;
 
@@ -54,6 +58,10 @@ export interface DevicePlacementModalProps {
 export function DevicePlacementModal({ zones, doors, device, initialZoneId, onClose }: DevicePlacementModalProps) {
   const queryClient = useQueryClient();
   const placement = device?.placement ?? null;
+  // Сохранение, ждущее подтверждения: дверь перестанет пускать сотрудников (шаг 138).
+  const [confirming, setConfirming] = useState<{ deviceId: string; dto: SaveDevicePlacementDto; count: number } | null>(
+    null,
+  );
 
   const form = useForm<PlacementFormValues>({
     initialValues: {
@@ -83,6 +91,7 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
       onClose();
     },
     onError: (error) => {
+      setConfirming(null);
       // Свой onError отключает общую нотификацию mutationCache, поэтому остальное — вручную.
       if (!applyServerFieldErrors(form, error)) notify.error(error);
     },
@@ -112,6 +121,42 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
     .filter((door) => initialZoneId === undefined || door.placement?.territory.id !== initialZoneId)
     .map((door) => ({ value: door.deviceId, label: door.deviceName }));
 
+  // Зона, где дверь стоит сейчас: у «Добавить дверь» — у выбранного устройства.
+  const currentZoneOf = (deviceId: string): number | null =>
+    (device?.id === deviceId ? placement : doorsById.get(deviceId)?.placement)?.territory.id ?? null;
+
+  // Последствия — только когда меняется зона: вторая сторона и направления на доступ не влияют.
+  const previewZone = values.territoryId === null ? null : Number(values.territoryId);
+  const zoneChanged =
+    values.deviceId !== null && previewZone !== null && previewZone !== currentZoneOf(values.deviceId);
+  const preview = useQuery({
+    ...placementPreviewQuery(values.deviceId ?? '', previewZone),
+    enabled: zoneChanged,
+    placeholderData: keepPreviousData,
+  });
+
+  const submit = async (submitted: PlacementFormValues) => {
+    if (submitted.deviceId === null) return;
+    const deviceId = submitted.deviceId;
+    const dto = toDto(submitted);
+    if (dto.territoryId !== currentZoneOf(deviceId)) {
+      // Тот же запрос, что у блока «Доступ»: из кэша, если он свежий.
+      let impact;
+      try {
+        impact = await queryClient.fetchQuery(placementPreviewQuery(deviceId, dto.territoryId));
+      } catch (error) {
+        notify.error(error);
+        return;
+      }
+      // Потеря доступа — только с подтверждением; не блокируется.
+      if (impact.losses.length > 0) {
+        setConfirming({ deviceId, dto, count: lostPersonaCount(impact) });
+        return;
+      }
+    }
+    save.mutate({ deviceId, dto });
+  };
+
   const zoneOptions = zones.map((zone) => ({ value: String(zone.id), label: zone.name }));
   const outerOptions = [
     { value: OUTSIDE_VALUE, label: T.outside },
@@ -119,100 +164,123 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
   ];
 
   return (
-    <Modal opened onClose={onClose} size="lg" title={selectedName ? T.placementTitleOf(selectedName) : T.placementTitle}>
-      <form
-        onSubmit={form.onSubmit((submitted) => {
-          if (submitted.deviceId) save.mutate({ deviceId: submitted.deviceId, dto: toDto(submitted) });
-        })}
-      >
-        <Stack gap="md">
-          {doors !== undefined && (
-            <Select
-              label={T.device}
-              placeholder={T.devicePlaceholder}
-              searchable
-              nothingFoundMessage={T.noDevices}
-              data={doorOptions}
-              renderOption={({ option }) => {
-                const current = doorsById.get(option.value)?.placement?.territory.name;
-                return (
-                  <Stack gap={0}>
-                    <Text size="sm">{option.label}</Text>
-                    {current !== undefined && (
-                      <Text size="xs" c="dimmed">
-                        {T.deviceCurrently(current)}
-                      </Text>
-                    )}
-                  </Stack>
-                );
-              }}
-              {...form.getInputProps('deviceId')}
+    <>
+      <Modal opened onClose={onClose} size="lg" title={selectedName ? T.placementTitleOf(selectedName) : T.placementTitle}>
+        <form onSubmit={form.onSubmit((submitted) => void submit(submitted))}>
+          <Stack gap="md">
+            {doors !== undefined && (
+              <Select
+                label={T.device}
+                placeholder={T.devicePlaceholder}
+                searchable
+                nothingFoundMessage={T.noDevices}
+                data={doorOptions}
+                renderOption={({ option }) => {
+                  const current = doorsById.get(option.value)?.placement?.territory.name;
+                  return (
+                    <Stack gap={0}>
+                      <Text size="sm">{option.label}</Text>
+                      {current !== undefined && (
+                        <Text size="xs" c="dimmed">
+                          {T.deviceCurrently(current)}
+                        </Text>
+                      )}
+                    </Stack>
+                  );
+                }}
+                {...form.getInputProps('deviceId')}
+              />
+            )}
+
+            <SimpleGrid cols={{ base: 1, xs: 2 }}>
+              <Select
+                label={T.zone}
+                placeholder={T.zonePlaceholder}
+                searchable
+                nothingFoundMessage={T.nothingFound}
+                data={zoneOptions}
+                {...form.getInputProps('territoryId')}
+                onChange={(value) => {
+                  form.setFieldValue('territoryId', value);
+                  // Вторая сторона не может совпасть с зоной двери.
+                  if (value !== null && form.getValues().outerTerritoryId === value) {
+                    form.setFieldValue('outerTerritoryId', OUTSIDE_VALUE);
+                  }
+                }}
+              />
+              <Select
+                label={T.outer}
+                searchable
+                allowDeselect={false}
+                nothingFoundMessage={T.nothingFound}
+                data={outerOptions}
+                {...form.getInputProps('outerTerritoryId')}
+              />
+            </SimpleGrid>
+
+            {/* Минимальная высота — под одно предупреждение: ответ не сдвигает форму. */}
+            <Stack gap={6} mih={82}>
+              <Text size="sm" fw={500}>
+                {T.impactTitle}
+              </Text>
+              <PlacementImpactNote
+                impact={zoneChanged ? preview.data : NO_IMPACT}
+                error={zoneChanged ? preview.error : null}
+              />
+            </Stack>
+
+            <OptionCards
+              label={T.terminal}
+              value={values.terminalDirection}
+              options={DIRECTION_OPTIONS}
+              title={directionTitle}
+              description={directionDescription}
+              onChange={(option) => form.setFieldValue('terminalDirection', option)}
             />
-          )}
 
-          <SimpleGrid cols={{ base: 1, xs: 2 }}>
-            <Select
-              label={T.zone}
-              placeholder={T.zonePlaceholder}
-              searchable
-              nothingFoundMessage={T.nothingFound}
-              data={zoneOptions}
-              {...form.getInputProps('territoryId')}
-              onChange={(value) => {
-                form.setFieldValue('territoryId', value);
-                // Вторая сторона не может совпасть с зоной двери.
-                if (value !== null && form.getValues().outerTerritoryId === value) {
-                  form.setFieldValue('outerTerritoryId', OUTSIDE_VALUE);
-                }
-              }}
+            <OptionCards
+              label={T.button}
+              value={values.buttonDirection}
+              options={DIRECTION_OPTIONS}
+              title={directionTitle}
+              description={directionDescription}
+              onChange={(option) => form.setFieldValue('buttonDirection', option)}
             />
-            <Select
-              label={T.outer}
-              searchable
-              allowDeselect={false}
-              nothingFoundMessage={T.nothingFound}
-              data={outerOptions}
-              {...form.getInputProps('outerTerritoryId')}
-            />
-          </SimpleGrid>
 
-          <OptionCards
-            label={T.terminal}
-            value={values.terminalDirection}
-            options={DIRECTION_OPTIONS}
-            title={directionTitle}
-            description={directionDescription}
-            onChange={(option) => form.setFieldValue('terminalDirection', option)}
-          />
+            {values.buttonDirection !== 'none' && (
+              <Alert variant="light" color="orange" icon={<IconInfoCircle size={16} />}>
+                {T.buttonHint}
+              </Alert>
+            )}
 
-          <OptionCards
-            label={T.button}
-            value={values.buttonDirection}
-            options={DIRECTION_OPTIONS}
-            title={directionTitle}
-            description={directionDescription}
-            onChange={(option) => form.setFieldValue('buttonDirection', option)}
-          />
+            <Group justify="flex-end" mt="xs">
+              <Button variant="default" onClick={onClose}>
+                {UI_MESSAGES.common.cancel}
+              </Button>
+              <Button type="submit" loading={save.isPending}>
+                {UI_MESSAGES.common.save}
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
 
-          {values.buttonDirection !== 'none' && (
-            <Alert variant="light" color="orange" icon={<IconInfoCircle size={16} />}>
-              {T.buttonHint}
-            </Alert>
-          )}
-
-          <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={onClose}>
-              {UI_MESSAGES.common.cancel}
-            </Button>
-            <Button type="submit" loading={save.isPending}>
-              {UI_MESSAGES.common.save}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
+      <ConfirmModal
+        opened={confirming !== null}
+        title={T.confirmLossTitle}
+        message={confirming ? T.confirmLossMessage(confirming.count, selectedName ?? '') : ''}
+        confirmLabel={T.confirmLossSave}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={save.isPending}
+        onConfirm={() => confirming && save.mutate({ deviceId: confirming.deviceId, dto: confirming.dto })}
+        onClose={() => setConfirming(null)}
+      />
+    </>
   );
 }
+
+/** Зона не меняется — доступ тоже. */
+const NO_IMPACT: PlacementImpact = { gains: [], losses: [] };
 
 function toZoneValue(id: number | null): string | null {
   return id === null ? null : String(id);

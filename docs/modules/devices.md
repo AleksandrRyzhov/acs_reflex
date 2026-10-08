@@ -101,6 +101,7 @@ stateDiagram-v2
 | `PUT /:id/enabled` | `devices.manage` | `setDeviceEnabledSchema` | `DeviceItem` |
 | `PUT /:id/passage-photos` | `devices.manage` | `setPassagePhotosSchema` | `DeviceItem` |
 | `PUT /:id/placement` | `devices.manage` | `saveDevicePlacementSchema` | `DeviceItem` ([размещение](#размещение-двери)) |
+| `POST /:id/placement/preview` | `devices.manage` | `saveDevicePlacementSchema` | `PlacementImpact` (кого дверь начнёт и перестанет пускать, только чтение, [шаг 138](#размещение-двери)) |
 | `GET /devices/placement-reference` | `devices.manage` | — | `DevicePlacementReference` (нескрытые зоны для окна размещения) |
 | `GET /:id/settings` | `devices.view` | — | `DeviceSettingsView` |
 | `POST /:id/settings/read` | `devices.view` | — | `DeviceSettingsReading` (чтение с терминала) |
@@ -145,6 +146,14 @@ stateDiagram-v2
 - Дверь сменила зону — в той же транзакции удаляются её строки «выбранные двери» старой зоны
   (`removeSelectedDoor`) и пишется `accessGroup.updated` каждой затронутой группе (ADR-0026, п. 5): иначе при
   возврате двери доступ воскрес бы без действия оператора.
+- **Предпросмотр** (шаг 138, ADR-0026, п. 9): `POST /:id/placement/preview` (`devices.manage`, то же тело) →
+  `PlacementImpact { gains, losses }`, элементы `{ accessGroupId, name, personaCount }` по имени группы.
+  `DevicePlacementService.preview` — только чтение, без транзакции и блокировки. Зона та же (меняются вторая сторона
+  и направления) — оба списка пустые. «Сейчас» — `findAccessGroupsUsing` (`effectiveGrantsSql`); «станет» — группы
+  со строкой новой зоны и `all_doors` (`findAllDoorsGroups`): выбранные двери старой зоны при переносе удаляются, а
+  в новой дверь ещё нигде не выбрана; снять с зоны — пусто. Скрытая/несуществующая новая зона —
+  `device.placementZoneMissing`. `personaCount` — `PersonasRepository.countByAccessGroups` (без удалённых; не
+  `_count.personas`), группа без сотрудников — 0.
 - Истории размещений нет: новое действует с момента сохранения; направление в события пишет шаг 134.
 - **Копия** с флагом `accessGroups` («В ту же зону и группы доступа», шаг 137) встаёт в размещение образца (зона,
   вторая сторона, направления; журнал `device.placementChanged`) и добавляется в `access_group_zone_doors` рядом с

@@ -49,7 +49,15 @@ describe('DevicePlacementService', () => {
       domainEvents,
       outbox,
     );
-    placementService = new DevicePlacementService(prisma as never, repository, devicesService, audit, domainEvents, outbox);
+    placementService = new DevicePlacementService(
+      prisma as never,
+      repository,
+      devicesService,
+      new PersonasRepository(),
+      audit,
+      domainEvents,
+      outbox,
+    );
     territoriesService = new TerritoriesService(prisma as never, new TerritoriesRepository(), audit, domainEvents, outbox);
 
     actor = await prisma.user.create({
@@ -251,5 +259,138 @@ describe('DevicePlacementService', () => {
       placementService.save('00000000-0000-4000-8000-000000000000', UNPLACED, actor),
       'common.notFound',
     );
+  });
+
+  /** Предпросмотр последствий (шаг 138, ADR-0026, п. 9). */
+  describe('preview', () => {
+    let schedule: string;
+    let department: string;
+    let slot = 0;
+
+    beforeAll(async () => {
+      schedule = (await prisma.schedule.create({ data: { name: 'Круглосуточно' } })).id;
+      department = (await prisma.department.create({ data: { name: 'Цех', parentId: null, depth: 0 } })).id;
+    });
+
+    afterEach(async () => {
+      await prisma.persona.deleteMany();
+      await prisma.accessGroupZone.deleteMany();
+      await prisma.accessGroup.deleteMany();
+    });
+
+    async function accessGroup(name: string, people = 0): Promise<string> {
+      const id = (await prisma.accessGroup.create({ data: { name, slot: ++slot } })).id;
+      for (let i = 0; i < people; i++) {
+        await prisma.persona.create({
+          data: { lastName: 'Иванов', firstName: 'Иван', searchName: 'иванов иван', departmentId: department, accessGroupId: id },
+        });
+      }
+      return id;
+    }
+
+    async function allDoors(accessGroupId: string, territoryId: number): Promise<void> {
+      await prisma.accessGroupZone.create({ data: { accessGroupId, territoryId, scheduleId: schedule, allDoors: true } });
+    }
+
+    it('предпросмотр не пишет в БД', async () => {
+      const office = await zone('Офис');
+      const warehouse = await zone('Склад');
+      const deviceId = await door('Вход');
+      await placementService.save(deviceId, { ...UNPLACED, territoryId: office, terminalDirection: 'in' }, actor);
+      await allDoors(await accessGroup('Склад', 2), warehouse);
+
+      const before = { events: await prisma.event.count(), devices: await prisma.device.count() };
+      const deviceBefore = await prisma.device.findUniqueOrThrow({ where: { id: deviceId } });
+
+      const impact = await placementService.preview(deviceId, { ...UNPLACED, territoryId: warehouse, terminalDirection: 'in' });
+
+      expect(impact.gains).toHaveLength(1);
+      expect({ events: await prisma.event.count(), devices: await prisma.device.count() }).toEqual(before);
+      expect(await prisma.device.findUniqueOrThrow({ where: { id: deviceId } })).toEqual(deviceBefore);
+    });
+
+    it('смена только направлений — без последствий', async () => {
+      const office = await zone('Офис');
+      const hall = await zone('Холл');
+      const deviceId = await door('Вход');
+      await placementService.save(deviceId, { ...UNPLACED, territoryId: office, terminalDirection: 'in' }, actor);
+      // Дверь пускает группу — но зона не меняется, поэтому и доступ тоже.
+      await allDoors(await accessGroup('Офис', 3), office);
+
+      expect(
+        await placementService.preview(deviceId, {
+          territoryId: office,
+          outerTerritoryId: hall,
+          terminalDirection: 'out',
+          buttonDirection: 'in',
+        }),
+      ).toEqual({ gains: [], losses: [] });
+    });
+
+    it('перенос в зону с группой на все двери — gains с числом сотрудников', async () => {
+      const office = await zone('Офис');
+      const warehouse = await zone('Склад');
+      const deviceId = await door('Вход');
+      await placementService.save(deviceId, { ...UNPLACED, territoryId: office, terminalDirection: 'in' }, actor);
+      // Группа уже пускает через дверь в старой зоне — её в gains нет.
+      const staff = await accessGroup('Сотрудники', 1);
+      await allDoors(staff, office);
+      await allDoors(staff, warehouse);
+      const cleaning = await accessGroup('Уборка', 4);
+      await allDoors(cleaning, warehouse);
+      const storekeepers = await accessGroup('Кладовщики', 2);
+      await allDoors(storekeepers, warehouse);
+
+      const impact = await placementService.preview(deviceId, { ...UNPLACED, territoryId: warehouse });
+
+      expect(impact).toEqual({
+        gains: [
+          { accessGroupId: storekeepers, name: 'Кладовщики', personaCount: 2 },
+          { accessGroupId: cleaning, name: 'Уборка', personaCount: 4 },
+        ],
+        losses: [],
+      });
+
+      // Неразмещённая дверь — «сейчас» пусто.
+      const unplaced = await door('Ворота');
+      expect((await placementService.preview(unplaced, { ...UNPLACED, territoryId: warehouse })).gains).toHaveLength(3);
+    });
+
+    it('уход из зоны, где дверь выбрана явно, — losses', async () => {
+      const office = await zone('Офис');
+      const warehouse = await zone('Склад');
+      const deviceId = await door('Вход');
+      await placementService.save(deviceId, { ...UNPLACED, territoryId: warehouse, terminalDirection: 'in' }, actor);
+      const storekeepers = await accessGroup('Кладовщики', 30);
+      await prisma.accessGroupZone.create({
+        data: { accessGroupId: storekeepers, territoryId: warehouse, scheduleId: schedule, allDoors: false },
+      });
+      await prisma.accessGroupZoneDoor.create({ data: { accessGroupId: storekeepers, territoryId: warehouse, deviceId } });
+
+      const expected = { gains: [], losses: [{ accessGroupId: storekeepers, name: 'Кладовщики', personaCount: 30 }] };
+      expect(await placementService.preview(deviceId, { ...UNPLACED, territoryId: office })).toEqual(expected);
+      // Снять с зоны — «станет» пусто.
+      expect(await placementService.preview(deviceId, UNPLACED)).toEqual(expected);
+    });
+
+    it('удалённые сотрудники не считаются', async () => {
+      const warehouse = await zone('Склад');
+      const deviceId = await door('Вход');
+      const storekeepers = await accessGroup('Кладовщики', 3);
+      await allDoors(storekeepers, warehouse);
+      const [first] = await prisma.persona.findMany({ where: { accessGroupId: storekeepers }, take: 1 });
+      await prisma.persona.update({ where: { id: first!.id }, data: { deletedAt: new Date() } });
+      // Группа, где все удалены, — в списке с нулём.
+      const empty = await accessGroup('Уволенные', 1);
+      await allDoors(empty, warehouse);
+      await prisma.persona.updateMany({ where: { accessGroupId: empty }, data: { deletedAt: new Date() } });
+
+      const impact = await placementService.preview(deviceId, { ...UNPLACED, territoryId: warehouse });
+
+      expect(impact.gains).toEqual([
+        { accessGroupId: storekeepers, name: 'Кладовщики', personaCount: 2 },
+        { accessGroupId: empty, name: 'Уволенные', personaCount: 0 },
+      ]);
+    });
   });
 });

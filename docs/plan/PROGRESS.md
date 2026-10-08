@@ -226,7 +226,7 @@
 - [x] 135. **[UI]** [Направление в журнале](steps/135-event-direction-ui.md)
 - [x] 136. [Единая точка «кто куда допущен»](steps/136-effective-grants.md)
 - [x] 137. **[UI]** [Доступ по зонам](steps/137-access-by-zones.md)
-- [ ] 138. **[UI]** [Последствия изменений](steps/138-placement-impact.md)
+- [x] 138. **[UI]** [Последствия изменений](steps/138-placement-impact.md)
 - [ ] 139. **[GATE]** [Приёмка на живом терминале](steps/139-acceptance.md)
 
 

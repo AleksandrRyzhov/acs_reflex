@@ -8,6 +8,7 @@ import type {
   DeviceItem,
   DevicePlacementReference,
   DeviceProbeResult,
+  PlacementImpact,
   DeviceSettingsReading,
   DeviceSettingsView,
   ProbeDeviceDto,
@@ -74,6 +75,9 @@ export const devicesApi = {
   setPlacement: (id: string, dto: SaveDevicePlacementDto) => api.put<DeviceItem>(`/devices/${id}/placement`, dto),
   // Зоны для окна размещения в карточке (шаг 133): под devices.manage, без territories.view.
   placementReference: () => api.get<DevicePlacementReference>('/devices/placement-reference'),
+  // Кого дверь начнёт и перестанет пускать (шаг 138): только чтение, тело — то же размещение.
+  placementPreview: (id: string, dto: SaveDevicePlacementDto) =>
+    api.post<PlacementImpact>(`/devices/${id}/placement/preview`, dto),
   // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
   inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),
   changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),

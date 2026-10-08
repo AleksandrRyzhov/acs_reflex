@@ -20,7 +20,7 @@ import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
-import type { PlacementDirection } from '../schemas/territory';
+import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -933,6 +933,24 @@ export const UI_MESSAGES = {
     directionNoneHint: 'Проходы попадут в журнал без направления',
     buttonHint: 'Кнопка не знает, кто вышел: в журнале будет выход без сотрудника, в учёт времени он не попадёт.',
     placementSaved: 'Размещение сохранено',
+    /** Последствия размещения до сохранения (шаг 138). */
+    impactTitle: 'Доступ',
+    impactNone: 'Доступ через эту дверь не изменится',
+    impactLoading: 'Считаем, кого затронет…',
+    impactGains: (groups: readonly PlacementImpactGroup[]) => `Начнёт пускать: ${impactList(groups)}`,
+    impactLosses: (groups: readonly PlacementImpactGroup[]) => `Перестанет пускать: ${impactList(groups)}`,
+    /** Подтверждение «Убрать из зоны»: «Дверь перестанет пускать: Склад (30 чел.)». */
+    removeImpactLosses: (groups: readonly PlacementImpactGroup[]) => `Дверь перестанет пускать: ${impactList(groups)}`,
+    confirmLossTitle: 'Сотрудники потеряют доступ',
+    /** «30 сотрудников перестанут проходить через «Главный вход». …» */
+    confirmLossMessage: (count: number, device: string) => {
+      const single = count % 10 === 1 && count % 100 !== 11;
+      return (
+        `${count} ${pluralizeEmployees(count)} ${single ? 'перестанет' : 'перестанут'} проходить через «${device}». ` +
+        'Терминал получит изменения в течение нескольких секунд'
+      );
+    },
+    confirmLossSave: 'Сохранить',
     outside: OUTSIDE,
     /** «Снаружи → Офис»; `null` — снаружи. */
     movement: (from: string | null, to: string | null): string => `${from ?? OUTSIDE} → ${to ?? OUTSIDE}`,
@@ -1691,6 +1709,11 @@ export function pluralizeEmployees(count: number): string {
   if (last === 1) return 'сотрудник';
   if (last >= 2 && last <= 4) return 'сотрудника';
   return 'сотрудников';
+}
+
+/** «Уборка (4 чел.), Офис (120 чел.)» — группы в предпросмотре размещения (шаг 138). */
+function impactList(groups: readonly PlacementImpactGroup[]): string {
+  return groups.map((group) => `${group.name} (${group.personaCount} чел.)`).join(', ');
 }
 
 /** Склоняет слово «дверь» по числу (винительный падеж): через 1 дверь, 2 двери, 5 дверей. */

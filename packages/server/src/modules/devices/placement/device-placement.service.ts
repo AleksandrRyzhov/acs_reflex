@@ -5,6 +5,8 @@ import {
   UI_MESSAGES,
   type DeviceItem,
   type DevicePlacementReference,
+  type PlacementImpact,
+  type PlacementImpactGroup,
   type SaveDevicePlacementDto,
 } from '@reflex/shared';
 import type { User } from '../../../../generated/prisma/client';
@@ -14,6 +16,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonasRepository } from '../../personas/personas.repository';
 import { DevicesRepository, type DevicePlacementZone } from '../devices.repository';
 import { DevicesService } from '../devices.service';
 
@@ -29,6 +32,7 @@ export class DevicePlacementService {
     private readonly prisma: PrismaService,
     private readonly repository: DevicesRepository,
     private readonly devices: DevicesService,
+    private readonly personas: PersonasRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -37,6 +41,41 @@ export class DevicePlacementService {
   /** Нескрытые зоны для окна размещения в карточке устройства (шаг 133). */
   async reference(): Promise<DevicePlacementReference> {
     return { territories: await this.repository.findActiveZones(this.prisma) };
+  }
+
+  /**
+   * Кого дверь начнёт и перестанет пускать, если сохранить это размещение (шаг 138,
+   * ADR-0026, п. 9). Только чтение, вне транзакции: предпросмотр ничего не пишет.
+   * «Станет» — только группы со строкой «все двери» новой зоны: выбранные двери
+   * старой зоны при переносе удаляются (ADR-0026, п. 5), а в новой эта дверь ещё
+   * нигде не выбрана.
+   */
+  async preview(id: string, dto: SaveDevicePlacementDto): Promise<PlacementImpact> {
+    const device = await this.repository.findById(this.prisma, id);
+    if (!device) throw new AppException('common.notFound');
+
+    // Зона та же — меняются вторая сторона и направления, доступ от них не зависит.
+    if (device.territoryId === dto.territoryId) return { gains: [], losses: [] };
+
+    if (dto.territoryId !== null) {
+      const zones = await this.repository.findPlacementZones(this.prisma, [dto.territoryId]);
+      activeZone(new Map(zones.map((zone) => [zone.id, zone])), dto.territoryId, 'territoryId');
+    }
+
+    const now = await this.repository.findAccessGroupsUsing(this.prisma, id);
+    const next = dto.territoryId === null ? [] : await this.repository.findAllDoorsGroups(this.prisma, dto.territoryId);
+
+    const nowIds = new Set(now.map((group) => group.id));
+    const nextIds = new Set(next.map((group) => group.id));
+    const gained = next.filter((group) => !nowIds.has(group.id));
+    const lost = now.filter((group) => !nextIds.has(group.id));
+
+    const counts = await this.personas.countByAccessGroups(this.prisma, [...gained, ...lost].map((group) => group.id));
+    const toImpact = (groups: Array<{ id: string; name: string }>): PlacementImpactGroup[] =>
+      groups.map((group) => ({ accessGroupId: group.id, name: group.name, personaCount: counts.get(group.id) ?? 0 }));
+
+    // Оба списка уже по имени группы: так их отдают репозитории.
+    return { gains: toImpact(gained), losses: toImpact(lost) };
   }
 
   async save(id: string, dto: SaveDevicePlacementDto, actor: User): Promise<DeviceItem> {

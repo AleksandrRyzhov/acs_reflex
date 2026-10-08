@@ -106,6 +106,23 @@ export interface DevicePlacementReference {
   territories: Array<{ id: number; name: string }>;
 }
 
+/** Группа доступа в предпросмотре размещения: сколько неудалённых сотрудников затронет. */
+export interface PlacementImpactGroup {
+  accessGroupId: string;
+  name: string;
+  personaCount: number;
+}
+
+/**
+ * Последствия размещения до сохранения (шаг 138, ADR-0026, п. 9): какие группы
+ * дверь начнёт и перестанет пускать. Смена только второй стороны и направлений —
+ * оба списка пустые: доступ от них не зависит.
+ */
+export interface PlacementImpact {
+  gains: PlacementImpactGroup[];
+  losses: PlacementImpactGroup[];
+}
+
 /**
  * Откуда и куда прошёл — в журнале и фотоконтроле (ADR-0025, п. 8). Сторона
  * `null` — снаружи; у события без направления вместо объекта `null`.

@@ -15,6 +15,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { IconDots, IconDoor, IconMapPin } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { DevicePlacementModal } from '../components/territories/DevicePlacementModal';
+import { PlacementImpactNote, placementPreviewQuery } from '../components/territories/PlacementImpactNote';
 import { MovementBadge, placementMovement } from '../components/territories/MovementBadge';
 import { TerritoryForm } from '../components/territories/TerritoryForm';
 import { HiddenZones, ZoneList, type ZoneSelection } from '../components/territories/ZoneList';
@@ -53,6 +54,12 @@ function TerritoriesPage() {
   const [hiding, setHiding] = useState<TerritoryItem | null>(null);
   const [placing, setPlacing] = useState<PlacementTarget | null>(null);
   const [removing, setRemoving] = useState<Door | null>(null);
+
+  // Кого дверь перестанет пускать, если убрать её из зоны (шаг 138) — тот же расчёт, что в окне размещения.
+  const removalImpact = useQuery({
+    ...placementPreviewQuery(removing?.deviceId ?? '', null),
+    enabled: removing !== null,
+  });
 
   const hide = useMutation({
     mutationFn: (id: number) => territoriesApi.hide(id),
@@ -186,7 +193,13 @@ function TerritoriesPage() {
         loading={removeFromZone.isPending}
         onConfirm={() => removing && removeFromZone.mutate(removing.deviceId)}
         onClose={() => setRemoving(null)}
-      />
+      >
+        <PlacementImpactNote
+          impact={removalImpact.data}
+          error={removalImpact.error}
+          lossesText={T.removeImpactLosses}
+        />
+      </ConfirmModal>
     </Stack>
   );
 }

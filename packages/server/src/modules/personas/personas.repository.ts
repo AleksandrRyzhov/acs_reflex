@@ -664,6 +664,21 @@ export class PersonasRepository {
     return new Set(rows.map((row) => row.accessGroupId));
   }
 
+  /**
+   * Число неудалённых сотрудников по группам доступа (шаг 138, предпросмотр размещения).
+   * Не `_count.personas` у группы: он считает и удалённых. Группы без сотрудников в
+   * ответе нет — вызывающий берёт 0.
+   */
+  async countByAccessGroups(db: PrismaLike, groupIds: readonly string[]): Promise<Map<string, number>> {
+    if (groupIds.length === 0) return new Map();
+    const rows = await db.persona.groupBy({
+      by: ['accessGroupId'],
+      where: { deletedAt: null, accessGroupId: { in: [...new Set(groupIds)] } },
+      _count: { _all: true },
+    });
+    return new Map(rows.map((row) => [row.accessGroupId, row._count._all]));
+  }
+
   /** Число активных сотрудников по подразделению — только прямые, без учёта поддерева. */
   async countActiveByDepartment(db: PrismaLike): Promise<Map<string, number>> {
     const rows = await db.persona.groupBy({
