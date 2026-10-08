@@ -7,8 +7,9 @@ import {
   useDepartmentOptions,
   useDeviceOptions,
   usePersonaNames,
+  useTerritoryOptions,
 } from './JournalFilterFields';
-import { splitList, splitTypes, type JournalSearch } from './journal-search';
+import { splitList, splitTerritories, splitTypes, type JournalSearch } from './journal-search';
 
 const T = UI_MESSAGES.journal;
 
@@ -35,10 +36,17 @@ function listText(labels: readonly string[]): string {
   return T.filterChipMore(labels[0] ?? '', labels.length - 1);
 }
 
-function labelsOf(ids: readonly string[], options: readonly { value: string; label: string }[]): string[] {
+function labelsOf(
+  ids: readonly string[],
+  options: readonly { value: string; label: string }[],
+  fallback: (id: string) => string = (id) => id,
+): string[] {
   const byId = new Map(options.map((option) => [option.value, option.label]));
-  return ids.map((id) => byId.get(id) ?? id);
+  return ids.map((id) => byId.get(id) ?? fallback(id));
 }
+
+/** Зона без имени (нет `territories.view` или скрыта) — номером: голое число в плашке непонятно. */
+const territoryNumber = (id: string) => `#${id}`;
 
 /**
  * Заданные условия фильтра плашками над лентой — видно, почему журнал
@@ -56,12 +64,14 @@ export function JournalActiveFilters({
   const deviceIds = splitList(search.device);
   const departmentIds = splitList(search.dep);
   const actorIds = splitList(search.actor);
+  const territoryIds = splitTerritories(search.territories);
   const types = splitTypes(search.types);
 
   const personas = usePersonaNames(personaIds);
   const devices = useDeviceOptions();
   const departments = useDepartmentOptions();
   const actors = useActorOptions();
+  const territories = useTerritoryOptions();
 
   const period = periodText(search);
   const chips: { key: string; text: string; clear: Partial<JournalSearch> }[] = [];
@@ -71,6 +81,12 @@ export function JournalActiveFilters({
     chips.push({ key: 'dep', text: T.filterChip(T.filterDepartments, listText(labelsOf(departmentIds, departments.options))), clear: { dep: undefined } });
   if (actorIds.length) chips.push({ key: 'actor', text: T.filterChip(T.filterActors, listText(labelsOf(actorIds, actors.options))), clear: { actor: undefined } });
   if (deviceIds.length) chips.push({ key: 'device', text: T.filterChip(T.filterDevices, listText(labelsOf(deviceIds, devices.options))), clear: { device: undefined } });
+  if (territoryIds.length)
+    chips.push({
+      key: 'territories',
+      text: T.filterChip(T.filterTerritories, listText(labelsOf(territoryIds, territories.options, territoryNumber))),
+      clear: { territories: undefined },
+    });
   if (types.length) chips.push({ key: 'types', text: T.filterChip(T.filterTypes, listText(types.map(journalTypeLabel))), clear: { types: undefined } });
   if (search.q) chips.push({ key: 'q', text: T.filterChip(T.search, T.filterChipQuoted(search.q)), clear: { q: undefined } });
 

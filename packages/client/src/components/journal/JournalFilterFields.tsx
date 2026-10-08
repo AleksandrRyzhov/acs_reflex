@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react';
 import { departmentsApi } from '../../api/departments';
 import { devicesApi } from '../../api/devices';
 import { personasApi } from '../../api/personas';
+import { territoriesApi } from '../../api/territories';
 import { usersApi } from '../../api/users';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
 import { queryKeys } from '../../lib/query-keys';
@@ -27,6 +28,7 @@ import {
   joinList,
   periodBounds,
   splitList,
+  splitTerritories,
   splitTypes,
   toLocalValue,
   type JournalPeriod,
@@ -216,6 +218,17 @@ export function useDepartmentOptions() {
   return { allowed, options };
 }
 
+/** Зоны — нескрытые; номер приходит числом, значение `MultiSelect` — строка. */
+export function useTerritoryOptions() {
+  const allowed = usePermission('territories.view');
+  const territories = useQuery({ queryKey: queryKeys.territories.all, queryFn: () => territoriesApi.list(), enabled: allowed });
+  const options = useMemo(
+    () => (territories.data ?? []).map((territory) => ({ value: String(territory.id), label: territory.name })),
+    [territories.data],
+  );
+  return { allowed, options };
+}
+
 /** Операторы — пользователи системы; список под `users.view`, как и их действия в журнале. */
 export function useActorOptions() {
   const allowed = usePermission('users.view');
@@ -278,6 +291,27 @@ export function DepartmentFilter({ value, onChange }: FieldProps) {
       searchable
       clearable
       renderOption={renderDepartmentOption}
+    />
+  );
+}
+
+/** Зона — откуда или куда; у записи аудита «где» нет, и сервер их при этом фильтре не отдаёт. */
+export function TerritoryFilter({ value, onChange }: FieldProps) {
+  const { allowed, options } = useTerritoryOptions();
+  if (!allowed) return null;
+
+  const selected = splitTerritories(value);
+  return (
+    <MultiSelect
+      label={T.filterTerritories}
+      description={T.filterTerritoriesHint}
+      inputWrapperOrder={['label', 'input', 'description']}
+      placeholder={selected.length ? undefined : T.filterAny}
+      data={options}
+      value={selected}
+      onChange={(ids) => onChange(joinList(ids))}
+      searchable
+      clearable
     />
   );
 }

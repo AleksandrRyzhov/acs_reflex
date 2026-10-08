@@ -1079,7 +1079,7 @@ table.rx-table .rx-col-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  height: 78px;
+  height: 98px;
   box-sizing: border-box;
   padding: 8px 12px;
 
@@ -1087,6 +1087,18 @@ table.rx-table .rx-col-text {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* Строка направления (шаг 135): место под бейдж есть и в ожидании — окно не прыгает. */
+.rx-pc-movement {
+  display: flex;
+  flex: none;
+  height: 20px;
+  align-items: center;
+
+  & > * {
+    max-width: 100%;
   }
 }
 

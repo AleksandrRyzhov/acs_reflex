@@ -19,6 +19,8 @@ export interface JournalListParams {
   devices?: string[];
   departments?: string[];
   actors?: string[];
+  /** Номера зон (шаг 135): только события терминала, где зона — откуда или куда. */
+  territories?: string[];
   search?: string;
   cursor?: string;
   /** Только строки новее этого ключа — хвост живой ленты. */
@@ -40,6 +42,7 @@ export const journalApi = {
         devices: list(params.devices),
         departments: list(params.departments),
         actors: list(params.actors),
+        territories: list(params.territories),
         search: params.search,
         cursor: params.cursor,
         after: params.after,

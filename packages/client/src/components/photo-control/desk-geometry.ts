@@ -6,7 +6,7 @@ import type { PhotoControlWindowLayout, WindowGeometry } from './usePhotoControl
  * подпись фиксированной высоты (`rx-pc-head`, `rx-pc-info` в theme.css).
  */
 const HEAD_PX = 42;
-const INFO_PX = 78;
+const INFO_PX = 98;
 const BORDERS_PX = 2;
 const STAGE_GAP_PX = 2;
 

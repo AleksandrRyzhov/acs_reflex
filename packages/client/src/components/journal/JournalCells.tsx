@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useNearViewport, usePageVisible } from '../../hooks/useNearViewport';
 import { formatDateTime } from '../../lib/format';
 import { IconAlertTriangle, IconCamera, IconCheck, IconFaceId, IconUser, IconX } from '../icons';
+import { MovementBadge, recordedMovement } from '../territories/MovementBadge';
 
 const T = UI_MESSAGES.journal;
 
@@ -47,7 +48,8 @@ export function TimeCell({ entry }: { entry: JournalEntry }) {
 
 /**
  * Что случилось: название — цветом и значком важности (не только цветом,
- * DESIGN.md), ниже — описание записи аудита или подробности прохода.
+ * DESIGN.md), ниже — итог прохода и направление «Снаружи → Офис» (отказ —
+ * серым: это направление попытки), описание записи аудита или подробности.
  * Текст, а не Badge: бейдж обрезает длинные названия каталога многоточием.
  */
 export function EventCell({ entry }: { entry: JournalEntry }) {
@@ -70,7 +72,20 @@ export function EventCell({ entry }: { entry: JournalEntry }) {
           {entry.title}
         </Text>
       </Group>
-      {entry.kind === 'access' && entry.passageOutcome !== null && <PassageOutcomeLine outcome={entry.passageOutcome} />}
+      {entry.kind === 'access' && (entry.passageOutcome !== null || entry.movement !== null) && (
+        // Итог прохода и направление — одной строкой на месте второй, а не стопкой: строка не растёт.
+        <Group gap={6} wrap="wrap">
+          {entry.passageOutcome !== null && <PassageOutcomeLine outcome={entry.passageOutcome} />}
+          {entry.movement !== null && (
+            <MovementBadge
+              movement={recordedMovement(entry.movement)}
+              size="sm"
+              wrap
+              color={entry.category === 'denied' ? 'gray' : undefined}
+            />
+          )}
+        </Group>
+      )}
       {details && (
         <Text size="xs" c="dimmed" lineClamp={2}>
           {details}

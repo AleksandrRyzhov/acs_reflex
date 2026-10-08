@@ -307,6 +307,9 @@ export const UI_MESSAGES = {
     filterDevices: 'Двери и терминалы',
     filterActors: 'Операторы',
     filterActorsHint: 'Пользователи системы, совершившие действие',
+    /** Фильтр по зоне (шаг 135): откуда или куда; у записей аудита зоны нет. */
+    filterTerritories: 'Зоны',
+    filterTerritoriesHint: 'Только проходы, отказы и кнопка — записи о действиях операторов скрываются',
     filterAny: 'Все',
 
     /** Важность — не только цветом (DESIGN.md, «Тексты и доступность»). */
@@ -932,6 +935,8 @@ export const UI_MESSAGES = {
     outside: OUTSIDE,
     /** «Снаружи → Офис»; `null` — снаружи. */
     movement: (from: string | null, to: string | null): string => `${from ?? OUTSIDE} → ${to ?? OUTSIDE}`,
+    /** Скрытая зона в направлении журнала и фотоконтроля (шаг 135). */
+    hiddenZoneName: (name: string) => `${name} (скрыта)`,
     /**
      * {placement} события device.placementChanged. Имя зоны не склоняется (как ФИО):
      * «дверь зоны «Офис» со стороны «Снаружи»: терминал — вход, кнопка — выход».

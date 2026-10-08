@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clearFilters, filterCount, journalSearchSchema, periodBounds, toLocalValue } from './journal-search';
+import { clearFilters, filterCount, journalParams, journalSearchSchema, periodBounds, toLocalValue } from './journal-search';
 
 // 06.10.2026 13:30 по местному времени — расчёт календарных суток идёт в нём же.
 const NOW = new Date(2026, 9, 6, 13, 30).getTime();
@@ -56,5 +56,16 @@ describe('условия фильтра', () => {
 
   test('испорченная граница периода отбрасывается, а не ломает экран', () => {
     expect(journalSearchSchema.parse({ period: 'custom', from: 'вчера' }).from).toBeUndefined();
+  });
+
+  test('зоны из ссылки: одна зона числом не теряется, испорченный список отбрасывается', () => {
+    expect(journalSearchSchema.parse({ territories: 3 }).territories).toBe('3');
+    expect(journalSearchSchema.parse({ territories: '3,12' }).territories).toBe('3,12');
+    expect(journalSearchSchema.parse({ territories: '3,офис' }).territories).toBeUndefined();
+  });
+
+  test('зоны — условие фильтра и уходят в запрос номерами', () => {
+    expect(filterCount({ territories: '3' })).toBe(1);
+    expect(journalParams({ territories: '3,12' }, NOW).territories).toEqual(['3', '12']);
   });
 });

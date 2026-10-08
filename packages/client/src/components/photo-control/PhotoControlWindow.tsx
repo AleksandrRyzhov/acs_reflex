@@ -8,6 +8,7 @@ import { usePageVisible } from '../../hooks/useNearViewport';
 import { formatEventTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
 import { STATE_COLORS } from '../devices/DeviceStatusBadge';
+import { MovementBadge, recordedMovement } from '../territories/MovementBadge';
 import {
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize,
@@ -227,6 +228,7 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
             <Text size="md" fw={600} c="dimmed">
               {T.waiting}
             </Text>
+            <div className="rx-pc-movement" />
             <Text size="xs" c="dimmed">
               {passage ? T.lastPassage(formatEventTime(passage.occurredAt)) : UI_MESSAGES.common.emptyValue}
             </Text>
@@ -286,6 +288,15 @@ function PassageInfo({ passage, personaLinks }: { passage: PhotoControlPassage; 
           <Badge size="xs" color="gray" ml={6}>
             {T.personaDeleted}
           </Badge>
+        )}
+      </div>
+      <div className="rx-pc-movement">
+        {passage.movement && (
+          <MovementBadge
+            movement={recordedMovement(passage.movement)}
+            size="sm"
+            color={passage.category === 'denied' ? 'gray' : undefined}
+          />
         )}
       </div>
       <Text size="xs" c="dimmed">

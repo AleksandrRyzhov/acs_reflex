@@ -14,6 +14,7 @@ import {
   PeriodFilter,
   PersonaFilter,
   SearchFilter,
+  TerritoryFilter,
   TypeFilter,
 } from '../components/journal/JournalFilterFields';
 import { clearFilters, filterCount, journalSearchSchema, type JournalSearch } from '../components/journal/journal-search';
@@ -68,7 +69,10 @@ function JournalFilterPage() {
             </Section>
 
             <Section icon={<IconDoor size={16} />} title={T.sectionWhere}>
-              <DeviceFilter value={draft.device} onChange={(device) => change({ device })} />
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                <DeviceFilter value={draft.device} onChange={(device) => change({ device })} />
+                <TerritoryFilter value={draft.territories} onChange={(territories) => change({ territories })} />
+              </SimpleGrid>
             </Section>
 
             <Section icon={<IconHistory size={16} />} title={T.sectionWhat}>

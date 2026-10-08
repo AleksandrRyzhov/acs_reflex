@@ -22,6 +22,10 @@ const ROLLING_DAYS = { week: 7, month: 30 } as const;
 /** Граница своего периода в URL: местное время `ГГГГ-ММ-ДДTЧЧ:ММ`. */
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
+/** Зоны — номера (ADR-0025, п. 2), а не UUID, как у остальных списков. */
+const TERRITORY_ID = /^\d{1,9}$/;
+const TERRITORY_LIST = /^\d{1,9}(,\d{1,9})*$/;
+
 /**
  * Параметры URL журнала — всё состояние фильтра: ссылку можно переслать,
  * «Назад» возвращает прежний фильтр, перезагрузка его не сбрасывает. Им же
@@ -45,6 +49,10 @@ export const journalSearchSchema = z.object({
   dep: z.string().optional().catch(undefined),
   device: z.string().optional().catch(undefined),
   actor: z.string().optional().catch(undefined),
+  /** Номера зон (шаг 135). Одно число роутер разбирает как JSON — возвращается строкой, как `q`. */
+  territories: z
+    .preprocess((value) => (typeof value === 'number' ? String(value) : value), z.string().regex(TERRITORY_LIST).optional())
+    .catch(undefined),
 });
 
 export type JournalSearch = z.infer<typeof journalSearchSchema>;
@@ -52,6 +60,11 @@ export type JournalSearch = z.infer<typeof journalSearchSchema>;
 /** Значения списка из URL; чужие и испорченные отбрасываются. */
 export function splitList(value: string | undefined): string[] {
   return value ? value.split(',').filter((id) => entityIdSchema.safeParse(id).success) : [];
+}
+
+/** Номера зон из URL — строками, как значения `MultiSelect`. */
+export function splitTerritories(value: string | undefined): string[] {
+  return value ? value.split(',').filter((id) => TERRITORY_ID.test(id)) : [];
 }
 
 export function splitTypes(value: string | undefined): JournalType[] {
@@ -75,7 +88,7 @@ function hasPeriod(search: JournalSearch): boolean {
  * источника не считается: она на виду над лентой и сбрасывается сама.
  */
 export function filterCount(search: JournalSearch): number {
-  return [hasPeriod(search), search.q, search.types, search.persona, search.dep, search.device, search.actor].filter(
+  return [hasPeriod(search), search.q, search.types, search.persona, search.dep, search.device, search.actor, search.territories].filter(
     Boolean,
   ).length;
 }
@@ -141,6 +154,7 @@ export function journalParams(search: JournalSearch, now: number): JournalListPa
     devices: splitList(search.device),
     departments: splitList(search.dep),
     actors: splitList(search.actor),
+    territories: splitTerritories(search.territories),
     search: search.q,
   };
 }

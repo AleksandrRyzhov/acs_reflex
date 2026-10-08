@@ -69,8 +69,9 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - `ZoneList` — `NavLink` со счётчиком дверей, поиск при > 8 зонах (`normalizeSearchText`: регистр, «ё» = «е»),
   «Без зоны» с оранжевым бейджем неразмещённых, «Скрытые зоны» — список грузится только при раскрытии
   (`queryKeys.territories.hidden`), число в кнопке — после загрузки.
-- `MovementBadge` — направление «Снаружи → Офис» (`UI_MESSAGES.territories.movement`), `null` — «не учитывается».
-  Его же возьмёт журнал (шаг 135).
+- `MovementBadge` — направление «Снаружи → Офис» (`UI_MESSAGES.territories.movement`), `null` — «не учитывается»;
+  пропсы `size`, `color`, `wrap`. Направление записанного события (`TerritoryMovement` журнала и фотоконтроля) —
+  через `recordedMovement`: скрытая зона — «Архив (скрыта)».
 - `DevicePlacementModal` — окно размещения: `zones`, `doors?` (режим «Добавить дверь» — первым полем устройство),
   `device?` (режим «Изменить»), `initialZoneId?`, `onClose`. Данные не грузит само — работает при любом наборе прав;
   карточка устройства (шаг 133) передаёт их из своего маршрута. Монтируется только открытым. Валидация —
@@ -79,3 +80,15 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   размещение», «Убрать из зоны», «Разместить» — `devices.manage`; имя устройства — ссылка, только при `devices.view`.
 - SSE: `territory.*` → `territories.all`, `devices.all`, `journal.all`; `device.placementChanged` → `devices.all`,
   `territories.all`.
+
+## Направление в журнале и фотоконтроле (шаг 135)
+
+- `EventCell` (`components/journal/JournalCells.tsx`; ею же рисуют `RecentEvents` в карточках): у строки терминала с
+  `movement` под названием — `MovementBadge size="sm"`, у отказа — `gray` (направление попытки). Итог прохода по датчику
+  и направление — одной строкой (`Group gap={6} wrap="wrap"`); строки без них не выше прежнего. Отдельной колонки нет.
+- Фильтр «Зоны» — `TerritoryFilter` / `useTerritoryOptions` (`JournalFilterFields.tsx`): нескрытые зоны из
+  `territoriesApi.list()` под `queryKeys.territories.all`, поле есть только при `territories.view`. URL — `?territories=1,3`
+  (номера; одно число роутер отдаёт числом — приводится к строке), запрос — `territories` в `GET /events`. Чип над
+  лентой «Зоны: Офис»; зона без имени (нет права или скрыта) — «#<номер>». При фильтре сервер не отдаёт записи аудита.
+- Фотоконтроль: под ФИО — строка направления `rx-pc-movement` (20 px), пустая и в ожидании; высота `rx-pc-info` и
+  `INFO_PX` в `desk-geometry.ts` — 98 px, окно не меняет высоту при показе прохода.
