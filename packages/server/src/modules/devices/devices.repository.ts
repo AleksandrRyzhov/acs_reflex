@@ -60,6 +60,11 @@ export class DevicesRepository {
     return db.territory.findMany({ where: { id: { in: [...new Set(ids)] } }, ...PLACEMENT_ZONE_SELECT });
   }
 
+  /** Нескрытые зоны по имени — справочник окна размещения (шаг 133). */
+  async findActiveZones(db: PrismaLike): Promise<Array<{ id: number; name: string }>> {
+    return db.territory.findMany({ where: { deletedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
+  }
+
   /** Размещение двери (шаг 131). Снятие с зоны — все четыре колонки `null` (CHECK `devices_placement`). */
   async updatePlacement(
     db: PrismaLike,

@@ -4,6 +4,7 @@ import {
   formatErrorMessage,
   UI_MESSAGES,
   type DeviceItem,
+  type DevicePlacementReference,
   type SaveDevicePlacementDto,
 } from '@reflex/shared';
 import type { User } from '../../../../generated/prisma/client';
@@ -32,6 +33,11 @@ export class DevicePlacementService {
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
+
+  /** Нескрытые зоны для окна размещения в карточке устройства (шаг 133). */
+  async reference(): Promise<DevicePlacementReference> {
+    return { territories: await this.repository.findActiveZones(this.prisma) };
+  }
 
   async save(id: string, dto: SaveDevicePlacementDto, actor: User): Promise<DeviceItem> {
     await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {

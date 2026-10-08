@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import {
   UI_MESSAGES,
   formatClockMoment,
@@ -7,9 +7,10 @@ import {
   type DeviceClockStatus,
   type DeviceItem,
   type DeviceStatus,
+  type TerritoryRef,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, createRoute, useNavigate, useParams } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { devicesApi } from '../api/devices';
@@ -26,6 +27,9 @@ import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { DeviceSyncPanel } from '../components/devices/DeviceSyncPanel';
 import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
+import { DevicePlacementModal } from '../components/territories/DevicePlacementModal';
+import { MovementBadge, placementMovement } from '../components/territories/MovementBadge';
+import { usePermission } from '../hooks/usePermission';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
@@ -38,7 +42,7 @@ import { rootRoute } from './root';
  * сообщил о себе; все настройки — одним блоком с одной формой (DeviceSettingsPanel); включить / выключить, подтвердить замену;
  * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
- * параметры и направление (шаг 122); смена IP (шаг 123). Дверь и перезагрузка (шаг 120) —
+ * параметры и направление (шаг 122); смена IP (шаг 123); размещение двери по зонам (шаг 133). Дверь и перезагрузка (шаг 120) —
  * на «Виртуальном пульте» (routes/remote.tsx).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
@@ -187,7 +191,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
 
-      <SimpleGrid cols={{ base: 1, md: 3 }}>
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
         <Section title={UI_MESSAGES.devices.statusTitle}>
           <DeviceFields
             rows={[
@@ -237,6 +241,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
           <DeviceClockFields clock={status?.clock ?? null} />
         </Section>
 
+        <DevicePlacementSection device={device} />
       </SimpleGrid>
 
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
@@ -283,14 +288,121 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Блок страницы; `footer` прижат к низу — блоки ряда одной высоты, кнопка не прыгает от данных. */
+function Section({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
   return (
     <Paper withBorder p="md">
-      <Stack gap="sm">
+      <Stack gap="sm" h="100%">
         <Title order={4}>{title}</Title>
         {children}
+        {footer && <Group mt="auto">{footer}</Group>}
       </Stack>
     </Paper>
+  );
+}
+
+/**
+ * Размещение двери (шаг 133): зона, вторая сторона, направления терминала и
+ * кнопки. Окно — то же, что на экране «Территории» (шаг 132); зоны для него —
+ * справочным маршрутом под devices.manage и только при открытом окне.
+ */
+function DevicePlacementSection({ device }: { device: DeviceItem }) {
+  const [opened, setOpened] = useState(false);
+  const canViewZones = usePermission('territories.view');
+  const reference = useQuery({
+    queryKey: queryKeys.devices.placementReference,
+    queryFn: devicesApi.placementReference,
+    enabled: opened,
+  });
+  const placement = device.placement;
+  const close = () => setOpened(false);
+
+  return (
+    <Section
+      title={UI_MESSAGES.devices.placementTitle}
+      footer={
+        <GatedButton
+          permission="devices.manage"
+          variant="default"
+          size="xs"
+          loading={opened && reference.isPending}
+          onClick={() => setOpened(true)}
+        >
+          {placement ? UI_MESSAGES.common.edit : UI_MESSAGES.territories.place}
+        </GatedButton>
+      }
+    >
+      {placement ? (
+        <DeviceFields
+          rows={[
+            [
+              UI_MESSAGES.territories.zone,
+              <PlacementZoneName key="zone" zone={placement.territory} link={canViewZones} />,
+            ],
+            [
+              UI_MESSAGES.territories.outer,
+              placement.outer ? (
+                <PlacementZoneName key="outer" zone={placement.outer} link={false} />
+              ) : (
+                UI_MESSAGES.territories.outside
+              ),
+            ],
+            [
+              UI_MESSAGES.territories.columnTerminal,
+              <MovementBadge key="terminal" wrap movement={placementMovement(placement, 'terminalDirection')} />,
+            ],
+            [
+              UI_MESSAGES.territories.columnButton,
+              <MovementBadge key="button" wrap movement={placementMovement(placement, 'buttonDirection')} />,
+            ],
+          ]}
+        />
+      ) : (
+        <Text size="sm" c="dimmed">
+          {UI_MESSAGES.devices.notPlaced}
+        </Text>
+      )}
+
+      {opened && reference.isSuccess && (
+        <DevicePlacementModal zones={reference.data.territories} device={device} onClose={close} />
+      )}
+      {opened && reference.isError && (
+        <Modal opened onClose={close} title={UI_MESSAGES.territories.placementTitleOf(device.name)}>
+          <Alert color="red" title={reference.error.message}>
+            <Button variant="light" onClick={() => reference.refetch()}>
+              {UI_MESSAGES.common.retry}
+            </Button>
+          </Alert>
+        </Modal>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Имя зоны в блоке размещения. Скрытая — с бейджем и без ссылки: экран
+ * «Территории» скрытую зону не открывает.
+ */
+function PlacementZoneName({ zone, link }: { zone: TerritoryRef; link: boolean }) {
+  if (zone.deleted) {
+    return (
+      <Group gap={6} wrap="nowrap">
+        <Text size="sm" c="dimmed">
+          {zone.name}
+        </Text>
+        <Badge color="gray">{UI_MESSAGES.devices.zoneHiddenBadge}</Badge>
+      </Group>
+    );
+  }
+  if (!link) return zone.name;
+  return (
+    <Anchor
+      size="sm"
+      // renderRoot, а не component={Link}: полиморфный component теряет типы search маршрута.
+      renderRoot={(props) => <Link {...props} to="/territories" search={{ zone: zone.id }} />}
+    >
+      {zone.name}
+    </Anchor>
   );
 }
 

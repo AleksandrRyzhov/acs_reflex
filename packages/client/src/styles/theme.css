@@ -161,6 +161,19 @@ h3 {
   letter-spacing: 0;
 }
 
+/* Бейдж в узком блоке (направление в карточке устройства): переносится, а не обрезается многоточием. */
+.rx-badge-wrap {
+  height: auto;
+  min-height: var(--badge-height);
+  padding-block: 2px;
+}
+
+.rx-badge-wrap-label {
+  white-space: normal;
+  overflow: visible;
+  text-align: start;
+}
+
 /* ── Таблицы: таблица — это карточка ─────────────────────────────────── */
 
 table.rx-table {

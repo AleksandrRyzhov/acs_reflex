@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Group, Loader, Modal, Stack, Table, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
@@ -116,11 +116,12 @@ function DevicesPage() {
       )}
 
       {devices.isSuccess && devices.data.length > 0 && (
-        <Table.ScrollContainer minWidth={900} type="native">
+        <Table.ScrollContainer minWidth={1000} type="native">
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.columnZone}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnStatus}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnAccessGroupCount}</Table.Th>
@@ -138,6 +139,9 @@ function DevicesPage() {
                     >
                       {device.name}
                     </Anchor>
+                  </Table.Td>
+                  <Table.Td>
+                    <DeviceZone device={device} />
                   </Table.Td>
                   <Table.Td>
                     {/* Пока статусы грузятся или не загрузились — пусто: состояние не угадываем. */}
@@ -246,6 +250,23 @@ function DevicesPage() {
 }
 
 type RemoveRequest = { id: string; notCleared?: boolean; detachAccessGroups?: boolean };
+
+/**
+ * Зона двери (шаг 133). Неразмещённая — «—» без подсветки: до доступа по
+ * зонам (шаг 137) это не ошибка. Скрытая — приглушённо, с подсказкой.
+ */
+function DeviceZone({ device }: { device: DeviceItem }) {
+  const zone = device.placement?.territory;
+  if (!zone) return <Text size="sm">—</Text>;
+  if (!zone.deleted) return <Text size="sm">{zone.name}</Text>;
+  return (
+    <Tooltip label={UI_MESSAGES.devices.zoneHiddenHint}>
+      <Text size="sm" c="dimmed" span>
+        {zone.name}
+      </Text>
+    </Tooltip>
+  );
+}
 
 export const devicesRoute = createRoute({
   getParentRoute: () => rootRoute,

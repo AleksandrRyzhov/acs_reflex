@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { DeviceItem, ErrorResponse, TerritoryItem } from '@reflex/shared';
+import type { DeviceItem, DevicePlacementReference, ErrorResponse, TerritoryItem } from '@reflex/shared';
 import { createE2eApp, type E2eApp } from '../../../testing/e2e-app';
 
-describe('PUT /devices/:id/placement (e2e)', () => {
+describe('PUT /devices/:id/placement, GET /devices/placement-reference (e2e)', () => {
   let e2e: E2eApp;
   let deviceId: string;
   let office: number;
@@ -13,6 +13,7 @@ describe('PUT /devices/:id/placement (e2e)', () => {
     deviceId = (await e2e.prisma.device.create({ data: { name: 'Вход' } })).id;
     office = (await e2e.prisma.territory.create({ data: { name: 'Офис' } })).id;
     hall = (await e2e.prisma.territory.create({ data: { name: 'Холл' } })).id;
+    await e2e.prisma.territory.create({ data: { name: 'Архив', deletedAt: new Date() } });
   });
 
   afterAll(async () => {
@@ -69,5 +70,28 @@ describe('PUT /devices/:id/placement (e2e)', () => {
 
     const counts = Object.fromEntries(res.body.map((territory) => [territory.name, territory.deviceCount]));
     expect(counts).toEqual({ Офис: 1, Холл: 0 });
+  });
+
+  it('справочник зон: devices.manage без territories.view — 200, нескрытые по имени', async () => {
+    const manager = await e2e.operator(['devices.manage']);
+
+    const res = await manager.get<DevicePlacementReference>('/devices/placement-reference');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      territories: [
+        { id: office, name: 'Офис' },
+        { id: hall, name: 'Холл' },
+      ],
+    });
+  });
+
+  it('справочник зон без devices.manage — 403', async () => {
+    const viewer = await e2e.operator(['devices.view', 'territories.manage']);
+
+    const res = await viewer.get<ErrorResponse>('/devices/placement-reference');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('permission.denied');
   });
 });

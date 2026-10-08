@@ -96,3 +96,12 @@ export interface TerritoryLayout {
   /** Все устройства, по имени. */
   doors: TerritoryLayoutDoor[];
 }
+
+/**
+ * Справочник окна размещения в карточке устройства (шаг 133). Под `devices.manage`:
+ * у установщика может не быть `territories.view` (приём шага 54).
+ */
+export interface DevicePlacementReference {
+  /** Нескрытые зоны, по имени. */
+  territories: Array<{ id: number; name: string }>;
+}

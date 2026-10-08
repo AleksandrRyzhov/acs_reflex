@@ -70,6 +70,9 @@ export const queryKeys = {
     // Под 'devices' (шаг 124): терминалы для снятия — те, что на связи;
     // device.statusChanged обновляет список в открытом диалоге.
     captureSources: ['devices', 'captureSources'] as const,
+    // Под 'devices' (шаг 133): зоны меняются редко, а territory.* и так
+    // инвалидирует devices.all (шаг 132). Грузится только при открытом окне.
+    placementReference: ['devices', 'placementReference'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.

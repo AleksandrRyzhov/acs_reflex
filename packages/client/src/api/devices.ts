@@ -6,6 +6,7 @@ import type {
   DeviceNetworkView,
   DeviceAdoptionInspection,
   DeviceItem,
+  DevicePlacementReference,
   DeviceProbeResult,
   DeviceSettingsReading,
   DeviceSettingsView,
@@ -71,6 +72,8 @@ export const devicesApi = {
   setPassagePhotos: (id: string, dto: SetPassagePhotosDto) => api.put<DeviceItem>(`/devices/${id}/passage-photos`, dto),
   // Размещение двери (шаг 131): зона, вторая сторона, направления терминала и кнопки.
   setPlacement: (id: string, dto: SaveDevicePlacementDto) => api.put<DeviceItem>(`/devices/${id}/placement`, dto),
+  // Зоны для окна размещения в карточке (шаг 133): под devices.manage, без territories.view.
+  placementReference: () => api.get<DevicePlacementReference>('/devices/placement-reference'),
   // Смена IP (шаг 123): сеть терминала — запрос к нему, поэтому POST; сама смена — 202, ход — в статусе.
   inspectNetwork: (id: string) => api.post<DeviceNetworkView>(`/devices/${id}/network/inspect`, {}),
   changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),

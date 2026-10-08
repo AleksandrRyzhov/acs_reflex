@@ -94,6 +94,7 @@ stateDiagram-v2
 | `PUT /:id/enabled` | `devices.manage` | `setDeviceEnabledSchema` | `DeviceItem` |
 | `PUT /:id/passage-photos` | `devices.manage` | `setPassagePhotosSchema` | `DeviceItem` |
 | `PUT /:id/placement` | `devices.manage` | `saveDevicePlacementSchema` | `DeviceItem` ([размещение](#размещение-двери)) |
+| `GET /devices/placement-reference` | `devices.manage` | — | `DevicePlacementReference` (нескрытые зоны для окна размещения) |
 | `GET /:id/settings` | `devices.view` | — | `DeviceSettingsView` |
 | `POST /:id/settings/read` | `devices.view` | — | `DeviceSettingsReading` (чтение с терминала) |
 | `PUT /:id/settings` | `devices.manage` | `saveDeviceSettingsSchema` | `DeviceSettingsView` (сначала терминал, потом БД) |
@@ -135,6 +136,17 @@ stateDiagram-v2
   ([ADR-0026](../adr/0026-access-by-zones.md)); до него — лишний раунд одного устройства.
 - Истории размещений нет: новое действует с момента сохранения; направление в события пишет шаг 134. Копия
   устройства размещение не копирует — новая дверь не размещена.
+- `GET /devices/placement-reference` (шаг 133, `devices.manage`, объявлен раньше `/:id`) →
+  `DevicePlacementReference { territories: { id, name }[] }` — нескрытые зоны по имени
+  (`DevicesRepository.findActiveZones`). Справочник окна в карточке устройства: у установщика может не быть
+  `territories.view` (приём шага 54, как `/access-groups/reference`).
+- **Клиент.** Карточка устройства — четвёртый блок «Размещение» в ряду «Связь / Терминал / Время»
+  (`SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}`): зона двери (ссылка на `/territories?zone=<id>` при
+  `territories.view`; скрытая — бейдж «скрыта», без ссылки), вторая сторона или «Снаружи», `MovementBadge` терминала
+  и кнопки. Не размещено — «Дверь не размещена: направление проходов не записывается». Кнопка «Изменить» /
+  «Разместить» (`devices.manage`) прижата к низу блока и открывает `DevicePlacementModal` (шаг 132); справочник
+  грузится ключом `queryKeys.devices.placementReference` только при открытом окне. Список устройств — колонка
+  «Зона» после «Название» (скрытая — приглушённо, подсказка «Зона скрыта»; неразмещённая — «—» без подсветки).
 
 ## Ловушки терминала
 

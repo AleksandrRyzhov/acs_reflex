@@ -1,7 +1,8 @@
 import { Table } from '@mantine/core';
+import type { ReactNode } from 'react';
 
-/** Подпись — значение; `null` — «—». Блоки страницы устройства. */
-export function DeviceFields({ rows }: { rows: Array<[string, string | null]> }) {
+/** Подпись — значение; `null` — «—». Блоки страницы устройства; значение — текст или элемент (ссылка, бейдж). */
+export function DeviceFields({ rows }: { rows: Array<[string, ReactNode]> }) {
   return (
     <Table withRowBorders={false} verticalSpacing={4}>
       <Table.Tbody>

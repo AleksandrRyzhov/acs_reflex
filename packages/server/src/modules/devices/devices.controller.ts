@@ -26,6 +26,7 @@ import {
   type DeviceAdoptionInspection,
   type DeviceDiagnostics,
   type DeviceItem,
+  type DevicePlacementReference,
   type DeviceProbeResult,
   type DeviceStatus,
   type DeviceSyncOverview,
@@ -134,6 +135,18 @@ export class DevicesController {
   @RequirePermissions('personas.update')
   unknownCards(): Promise<UnknownCard[]> {
     return this.capture.unknownCards();
+  }
+
+  /**
+   * Zones for the placement dialog of the device page (step 133). Under
+   * `devices.manage`, not `territories.view`: the dialog is for the one who
+   * can save, and an installer may not see the zones screen (as step 54's
+   * reference of access groups). Declared before `:id`.
+   */
+  @Get('placement-reference')
+  @RequirePermissions('devices.manage')
+  placementReference(): Promise<DevicePlacementReference> {
+    return this.placement.reference();
   }
 
   @Get(':id')

@@ -15,7 +15,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { IconDots, IconDoor, IconMapPin } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { DevicePlacementModal } from '../components/territories/DevicePlacementModal';
-import { MovementBadge } from '../components/territories/MovementBadge';
+import { MovementBadge, placementMovement } from '../components/territories/MovementBadge';
 import { TerritoryForm } from '../components/territories/TerritoryForm';
 import { HiddenZones, ZoneList, type ZoneSelection } from '../components/territories/ZoneList';
 import { usePermission } from '../hooks/usePermission';
@@ -332,10 +332,10 @@ function ZonePanel({ territory, doors, onEdit, onHide, onAddDoor, onEditDoor, on
                       <DeviceName door={door} />
                     </Table.Td>
                     <Table.Td>
-                      <MovementBadge movement={directionMovement(door, 'terminalDirection')} />
+                      <MovementBadge movement={placementMovement(door.placement, 'terminalDirection')} />
                     </Table.Td>
                     <Table.Td>
-                      <MovementBadge movement={directionMovement(door, 'buttonDirection')} />
+                      <MovementBadge movement={placementMovement(door.placement, 'buttonDirection')} />
                     </Table.Td>
                     <Table.Td>
                       <Group justify="flex-end">
@@ -425,18 +425,6 @@ function DeviceName({ door }: { door: Door }) {
       {door.deviceName}
     </Anchor>
   );
-}
-
-/** Откуда и куда ведёт источник прохода; `null` — не учитывается (ADR-0025, п. 5). */
-function directionMovement(
-  door: Door,
-  source: 'terminalDirection' | 'buttonDirection',
-): { from: string | null; to: string | null } | null {
-  const placement = door.placement;
-  if (placement === null || placement[source] === null) return null;
-  const zone = placement.territory.name;
-  const outer = placement.outer?.name ?? null;
-  return placement[source] === 'in' ? { from: outer, to: zone } : { from: zone, to: outer };
 }
 
 export const territoriesRoute = createRoute({
