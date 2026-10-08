@@ -9,6 +9,7 @@ import { PasswordService } from '../auth/password.service';
 import { SchedulesRepository } from './schedules.repository';
 import { SchedulesService } from './schedules.service';
 import { expectRejects } from '../../testing/expect-rejects';
+import { grantDeviceAccess } from '../../testing/access-grants';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -48,7 +49,7 @@ describe('SchedulesService', () => {
   afterEach(async () => {
     await prisma.eventOutbox.deleteMany();
     await prisma.event.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.device.deleteMany();
     await prisma.schedule.deleteMany();
@@ -133,9 +134,7 @@ describe('SchedulesService', () => {
     );
     const device = await prisma.device.create({ data: { name: `Устройство-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
-    await prisma.accessGroupItem.create({
-      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
-    });
+    await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
 
     await expectAppException(schedulesService.remove(schedule.id, actor), 'schedule.inUse');
 
@@ -147,6 +146,43 @@ describe('SchedulesService', () => {
     }
 
     expect(await prisma.schedule.findUnique({ where: { id: schedule.id } })).not.toBeNull();
+  });
+
+  it('расписание из строки группы удалить нельзя', async () => {
+    // Строка «все двери» пустой зоны: ни одной двери, но расписание держит она.
+    const schedule = await schedulesService.create({ name: `Строка-${Date.now()}`, description: null, intervals: [] }, actor);
+    const zone = await prisma.territory.create({ data: { name: `Пустая-${Date.now()}` } });
+    const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
+    await prisma.accessGroupZone.create({
+      data: { accessGroupId: accessGroup.id, territoryId: zone.id, scheduleId: schedule.id, allDoors: true },
+    });
+
+    await expectAppException(schedulesService.remove(schedule.id, actor), 'schedule.inUse');
+    const error = (await expectRejects(() => schedulesService.remove(schedule.id, actor))) as {
+      params?: { accessGroups?: string };
+    };
+
+    expect(error.params?.accessGroups).toBe(accessGroup.name);
+    expect(await prisma.schedule.findUnique({ where: { id: schedule.id } })).not.toBeNull();
+  });
+
+  it('счётчик групп у расписания — различные группы', async () => {
+    const schedule = await schedulesService.create({ name: `Счётчик-${Date.now()}`, description: null, intervals: [] }, actor);
+    const zones = await Promise.all(
+      ['А', 'Б', 'В'].map((name) => prisma.territory.create({ data: { name: `Счётчик-${name}-${Date.now()}` } })),
+    );
+    const many = await prisma.accessGroup.create({ data: { name: `Три зоны-${Date.now()}`, slot: 1 } });
+    const one = await prisma.accessGroup.create({ data: { name: `Одна зона-${Date.now()}`, slot: 2 } });
+    // Одна группа берёт расписание в трёх зонах, другая — в одной: групп две, а не четыре.
+    await prisma.accessGroupZone.createMany({
+      data: [
+        ...zones.map((zone) => ({ accessGroupId: many.id, territoryId: zone.id, scheduleId: schedule.id, allDoors: true })),
+        { accessGroupId: one.id, territoryId: zones[0]!.id, scheduleId: schedule.id, allDoors: true },
+      ],
+    });
+
+    expect((await schedulesService.get(schedule.id)).accessGroupCount).toBe(2);
+    expect((await schedulesService.list()).find((item) => item.id === schedule.id)?.accessGroupCount).toBe(2);
   });
 
   it('удаление неиспользуемого расписания удаляет и его интервалы (каскад)', async () => {

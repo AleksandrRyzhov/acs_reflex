@@ -142,6 +142,22 @@ bun run ui:check -- --headed                       # видимый браузе
 | Правки в `shared` не перезапускают сервер | `dev:server` должен запускаться из корня, не через `--filter` |
 | `ui:check` висит 30 с (`networkidle`) | Открытый SSE не даёт сети «затихнуть»; ждать `load` + пауза |
 | Логин в `ui:check` отказывает | Лимит входов; подождать минуту или `ui:unlock` + перезапуск |
+| Миграция `access_by_zones` (шаг 137) упала на PK `access_group_zones_pkey` | В группе две двери одной зоны с разными расписаниями: после переноса у пары «группа, зона» одно расписание. Миграция в явной транзакции — база осталась как была. Найти конфликт запросом ниже, развести двери по разным зонам (экран «Территории») и повторить |
+
+Поиск конфликта для миграции `access_by_zones`:
+
+```sql
+SELECT g.name AS "группа", t.name AS "зона", string_agg(DISTINCT s.name, ', ') AS "расписания"
+FROM access_group_items i JOIN devices d ON d.id = i.device_id
+JOIN territories t ON t.id = d.territory_id JOIN access_groups g ON g.id = i.access_group_id
+JOIN schedules s ON s.id = i.schedule_id
+GROUP BY g.name, t.name HAVING count(DISTINCT i.schedule_id) > 1;
+```
+
+`prisma migrate dev` для миграции, удаляющей непустую таблицу, в неинтерактивном терминале отказывает
+(«non-interactive»). SQL — `prisma migrate diff --from-schema <старая схема> --to-schema prisma/schema.prisma --script`,
+папку миграции — руками, затем `migrate dev` применяет её. Prisma выполняет `migration.sql` без общей транзакции:
+скрипт из нескольких шагов переноса данных оборачивать в `BEGIN; … COMMIT;`.
 
 Ловушки терминала (401 без `WWW-Authenticate`, врущий `Content-Type`, `badJsonContent`, сортировка `AcsEvent`) —
 в [modules/devices.md](modules/devices.md#ловушки-терминала).

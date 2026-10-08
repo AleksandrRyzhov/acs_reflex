@@ -362,35 +362,55 @@ export class DevicesRepository {
       ORDER BY ag.name`;
   }
 
-  /** The device's places in access groups with their schedules — what a copy repeats. */
-  async findAccessGroupItems(
+  /**
+   * Строки групп, где дверь выбрана явно («выбранные двери», ADR-0026) — то, что
+   * повторяет копия. Строки «все двери зоны» сюда не входят: копию в той же зоне
+   * они пускают и так.
+   */
+  async findSelectedDoorRows(
     db: PrismaLike,
     deviceId: string,
-  ): Promise<Array<{ accessGroup: { id: string; name: string }; scheduleId: string }>> {
-    return db.accessGroupItem.findMany({
+  ): Promise<Array<{ territoryId: number; accessGroup: { id: string; name: string } }>> {
+    const rows = await db.accessGroupZoneDoor.findMany({
       where: { deviceId },
-      select: { scheduleId: true, accessGroup: { select: { id: true, name: true } } },
-      orderBy: { accessGroup: { name: 'asc' } },
+      select: { territoryId: true, zone: { select: { accessGroup: { select: { id: true, name: true } } } } },
+      orderBy: { zone: { accessGroup: { name: 'asc' } } },
     });
+    return rows.map((row) => ({ territoryId: row.territoryId, accessGroup: row.zone.accessGroup }));
   }
 
-  async addToAccessGroups(
+  /** Дверь — в «выбранные двери» этих строк групп (копия рядом с источником). */
+  async addSelectedDoor(
     db: PrismaLike,
     deviceId: string,
-    items: ReadonlyArray<{ accessGroupId: string; scheduleId: string }>,
+    rows: ReadonlyArray<{ accessGroupId: string; territoryId: number }>,
   ): Promise<void> {
-    if (items.length === 0) return;
-    await db.accessGroupItem.createMany({ data: items.map((item) => ({ deviceId, ...item })) });
+    if (rows.length === 0) return;
+    await db.accessGroupZoneDoor.createMany({ data: rows.map((row) => ({ deviceId, ...row })) });
   }
 
   /**
-   * Убирает устройство из всех групп доступа (удаление устройства с
-   * подтверждением). Возвращает затронутые группы — для записей журнала.
+   * Убирает дверь из «выбранных дверей» строк групп: всех (удаление устройства с
+   * подтверждением) или только строк зоны `territoryId` (дверь ушла из зоны).
+   * Возвращает группы, где дверь была выбрана явно, — для записей журнала; группы
+   * «все двери зоны» не меняются.
    */
-  async detachFromAccessGroups(db: PrismaLike, deviceId: string): Promise<Array<{ id: string; name: string }>> {
-    const accessGroups = await this.findAccessGroupsUsing(db, deviceId);
-    if (accessGroups.length > 0) await db.accessGroupItem.deleteMany({ where: { deviceId } });
-    return accessGroups;
+  async removeSelectedDoor(
+    db: PrismaLike,
+    deviceId: string,
+    territoryId?: number,
+  ): Promise<Array<{ id: string; name: string }>> {
+    const where = { deviceId, ...(territoryId !== undefined && { territoryId }) };
+    const rows = await db.accessGroupZoneDoor.findMany({
+      where,
+      select: { zone: { select: { accessGroup: { select: { id: true, name: true } } } } },
+      orderBy: { zone: { accessGroup: { name: 'asc' } } },
+    });
+    if (rows.length > 0) await db.accessGroupZoneDoor.deleteMany({ where });
+    // Строка на (группа, зона), а выбранная дверь — только в строках своей зоны: группа
+    // встречается один раз. Map — страховка, чтобы журнал не получил дубль.
+    const groups = new Map(rows.map((row) => [row.zone.accessGroup.id, row.zone.accessGroup]));
+    return [...groups.values()];
   }
 
   /** Загрузка ОС, в которую оператор подтвердил время сервера (шаг 97); `null` — не подтверждал. */

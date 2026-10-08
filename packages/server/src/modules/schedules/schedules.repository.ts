@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Schedule, ScheduleInterval } from '../../../generated/prisma/client';
+import { Prisma, type Schedule, type ScheduleInterval } from '../../../generated/prisma/client';
 import type { PrismaLike } from '../../database/transaction.types';
 
 /** Расписание со счётчиками интервалов и групп доступа, в которых оно используется. */
@@ -30,30 +30,31 @@ export class SchedulesRepository {
   async findAll(db: PrismaLike): Promise<ScheduleWithCounts[]> {
     const schedules = await db.schedule.findMany({
       orderBy: { name: 'asc' },
-      include: { _count: { select: { intervals: true, accessGroupItems: true } } },
+      include: { _count: { select: { intervals: true } } },
     });
-    return schedules.map(toScheduleWithCounts);
+    const counts = await countAccessGroups(db);
+    return schedules.map((schedule) => toScheduleWithCounts(schedule, counts));
   }
 
   async findById(db: PrismaLike, id: string): Promise<ScheduleWithCounts | null> {
     const schedule = await db.schedule.findUnique({
       where: { id },
-      include: { _count: { select: { intervals: true, accessGroupItems: true } } },
+      include: { _count: { select: { intervals: true } } },
     });
-    return schedule ? toScheduleWithCounts(schedule) : null;
+    return schedule ? toScheduleWithCounts(schedule, await countAccessGroups(db, id)) : null;
   }
 
   async findByIdWithIntervals(db: PrismaLike, id: string): Promise<ScheduleWithIntervals | null> {
     const schedule = await db.schedule.findUnique({
       where: { id },
       include: {
-        _count: { select: { intervals: true, accessGroupItems: true } },
+        _count: { select: { intervals: true } },
         intervals: { orderBy: [{ weekday: 'asc' }, { startMinute: 'asc' }] },
       },
     });
     if (!schedule) return null;
     const { intervals, ...rest } = schedule;
-    return { ...toScheduleWithCounts(rest), intervals };
+    return { ...toScheduleWithCounts(rest, await countAccessGroups(db, id)), intervals };
   }
 
   async create(
@@ -99,13 +100,16 @@ export class SchedulesRepository {
     await db.schedule.delete({ where: { id } });
   }
 
-  /** Группы доступа, использующие расписание — для сообщения об отказе в удалении. */
+  /**
+   * Группы доступа со строкой на это расписание — для сообщения об отказе в
+   * удалении. Каждая группа один раз, хотя бы она брала расписание в нескольких зонах.
+   */
   async findAccessGroupsUsing(db: PrismaLike, scheduleId: string): Promise<Array<{ id: string; name: string }>> {
-    const items = await db.accessGroupItem.findMany({
-      where: { scheduleId },
-      select: { accessGroup: { select: { id: true, name: true } } },
+    return db.accessGroup.findMany({
+      where: { zones: { some: { scheduleId } } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
     });
-    return items.map((item) => item.accessGroup);
   }
 }
 
@@ -132,9 +136,24 @@ function withSlots(
   return result;
 }
 
+/**
+ * Число групп, взявших расписание, — различных: группа может взять одно
+ * расписание в нескольких зонах, и `_count` связи посчитал бы её трижды.
+ * Одним запросом на список; `scheduleId` — только для одного.
+ */
+async function countAccessGroups(db: PrismaLike, scheduleId?: string): Promise<Map<string, number>> {
+  const where = scheduleId === undefined ? Prisma.empty : Prisma.sql`WHERE z.schedule_id = ${scheduleId}::uuid`;
+  const rows = await db.$queryRaw<Array<{ schedule_id: string; count: number }>>`
+    SELECT z.schedule_id, count(DISTINCT z.access_group_id)::int AS count
+    FROM access_group_zones z ${where}
+    GROUP BY z.schedule_id`;
+  return new Map(rows.map((row) => [row.schedule_id, row.count]));
+}
+
 function toScheduleWithCounts(
-  schedule: Schedule & { _count: { intervals: number; accessGroupItems: number } },
+  schedule: Schedule & { _count: { intervals: number } },
+  accessGroupCounts: ReadonlyMap<string, number>,
 ): ScheduleWithCounts {
   const { _count, ...rest } = schedule;
-  return { ...rest, intervalCount: _count.intervals, accessGroupCount: _count.accessGroupItems };
+  return { ...rest, intervalCount: _count.intervals, accessGroupCount: accessGroupCounts.get(schedule.id) ?? 0 };
 }

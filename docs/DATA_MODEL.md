@@ -13,7 +13,7 @@
 |---|---|---|
 | Система | `licenses` (1 строка), `server_clock_confirmations` (1 строка) | license, devices |
 | Операторы | `users`, `user_permissions`, `sessions`, `login_attempts` | auth, users |
-| Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_items` | directories |
+| Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_zones`, `access_group_zone_doors` | directories |
 | Территории | `territories` (номер `INT`, скрытие `deleted_at`) | territories |
 | Сотрудники | `personas`, `persona_cards`, `persona_plates`, `persona_pins`, `persona_photos`, `persona_photo_discards`, `persona_changes` | personas |
 | Устройства | `devices`, `device_capabilities`, `device_capability_options`, `device_capability_ranges`, `device_settings`, `device_door_settings` | devices |
@@ -29,9 +29,11 @@ erDiagram
   users ||--o{ sessions : has
   departments ||--o{ departments : parent
   schedules ||--|{ schedule_intervals : has
-  access_groups ||--o{ access_group_items : has
-  access_group_items }o--|| devices : "Restrict"
-  access_group_items }o--|| schedules : "Restrict"
+  access_groups ||--o{ access_group_zones : "Cascade"
+  access_group_zones }o--|| territories : "Restrict"
+  access_group_zones }o--|| schedules : "Restrict"
+  access_group_zones ||--o{ access_group_zone_doors : "Cascade"
+  access_group_zone_doors }o--|| devices : "Cascade"
   personas }o--|| departments : "Restrict"
   personas }o--|| access_groups : "Restrict"
   personas }o--o| positions : "SetNull"
@@ -69,7 +71,9 @@ erDiagram
 | Имя подразделения уникально среди соседей | два частичных unique (корень / не корень) + CHECK `parent_id <> id` |
 | ≤ 8 интервалов на день расписания | `slot 1..8` + unique `(schedule_id, weekday, slot)` |
 | ≤ 128 групп доступа | `slot 1..128` unique |
-| Нельзя удалить подразделение/группу с сотрудниками, расписание/устройство в группе | FK `Restrict` |
+| Нельзя удалить подразделение/группу с сотрудниками, расписание из строки группы | FK `Restrict` |
+| Одна строка зоны в группе → у пары «группа, дверь» одно расписание (ADR-0026) | PK `access_group_zones (access_group_id, territory_id)` |
+| Выбранная дверь — только у существующей строки группы | составной FK `access_group_zone_doors → access_group_zones` (на `@@id`) |
 | Пин не попадает в историю | CHECK `persona_changes_pin_without_value` |
 | Строка `events` — либо аудит, либо событие терминала | CHECK `events_kind` (`type` задан ⇔ аудит) |
 | Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |

@@ -12,6 +12,7 @@ import { PersonasRepository } from '../personas/personas.repository';
 import { DevicesRepository } from './devices.repository';
 import { DevicesService } from './devices.service';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
+import { grantDeviceAccess } from '../../testing/access-grants';
 
 /**
  * Интеграционный тест: реальная БД, Prisma не мокается — проверяются
@@ -60,7 +61,7 @@ describe('DevicesService', () => {
     await prisma.department.deleteMany();
     await prisma.eventOutbox.deleteMany();
     await prisma.event.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.schedule.deleteMany();
     await prisma.device.deleteMany();
@@ -149,9 +150,7 @@ describe('DevicesService', () => {
     const device = await devicesService.create({ name: `В группе-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
-    await prisma.accessGroupItem.create({
-      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
-    });
+    await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
 
     await expectAppException(devicesService.remove(device.id, actor), 'device.inUse');
 
@@ -162,15 +161,13 @@ describe('DevicesService', () => {
     const device = await devicesService.create({ name: `Из группы-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
-    await prisma.accessGroupItem.create({
-      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
-    });
+    await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
 
     await devicesService.remove(device.id, actor, { detachAccessGroups: true });
 
     expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
     expect(await prisma.accessGroup.findUnique({ where: { id: accessGroup.id } })).not.toBeNull();
-    expect(await prisma.accessGroupItem.count({ where: { accessGroupId: accessGroup.id } })).toBe(0);
+    expect(await prisma.accessGroupZoneDoor.count({ where: { accessGroupId: accessGroup.id } })).toBe(0);
     const event = await prisma.event.findFirstOrThrow({ where: { type: 'accessGroup.updated' } });
     expect(event.accessGroupId).toBe(accessGroup.id);
   });

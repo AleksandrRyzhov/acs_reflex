@@ -7,6 +7,7 @@ import { PersonasRepository } from '../../personas/personas.repository';
 import { DevicesRepository } from '../devices.repository';
 import { DeviceSyncRepository } from './device-sync.repository';
 import { DeviceTemplateAllocator } from './device-template-allocator';
+import { grantDeviceAccess } from '../../../testing/access-grants';
 
 /**
  * Step 106: sync state tables and the template number allocator on a real
@@ -39,7 +40,7 @@ describe('Состояние синхронизации и шаблоны', () =
     await prisma.devicePersona.deleteMany();
     await prisma.deviceTemplate.deleteMany();
     await prisma.persona.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.deviceCapabilities.deleteMany();
     await prisma.device.deleteMany();
@@ -62,7 +63,7 @@ describe('Состояние синхронизации и шаблоны', () =
   async function createGroup(name: string, deviceIds: readonly string[], people = 1) {
     const group = await prisma.accessGroup.create({ data: { name, slot: ++slot } });
     for (const deviceId of deviceIds) {
-      await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId } });
+      await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId, scheduleId });
     }
     for (let i = 0; i < people; i++) await createPersona(group.id);
     return group;
@@ -178,7 +179,7 @@ describe('Состояние синхронизации и шаблоны', () =
       const persona = await createPersona(group.id);
       await prisma.deviceTemplate.create({ data: { deviceId: device.id, templateNo: 3, accessGroupId: group.id } });
       await prisma.devicePersona.create({ data: { deviceId: device.id, personaId: persona.id, appliedTemplateNo: 3 } });
-      await prisma.accessGroupItem.deleteMany();
+      await prisma.accessGroupZone.deleteMany();
 
       await prisma.device.delete({ where: { id: device.id } });
 
@@ -241,14 +242,14 @@ describe('Состояние синхронизации и шаблоны', () =
       await allocate(device.id);
       await prisma.deviceTemplate.updateMany({ where: { deviceId: device.id }, data: { appliedHash: 'written' } });
 
-      await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: first.id } });
+      await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: first.id } });
       await allocate(device.id);
       expect(await templates(device.id)).toEqual([
         { templateNo: 3, accessGroupId: first.id, state: 'retiring' },
         { templateNo: 4, accessGroupId: office.id, state: 'active' },
       ]);
 
-      await prisma.accessGroupItem.create({ data: { accessGroupId: first.id, deviceId: device.id, scheduleId } });
+      await grantDeviceAccess(prisma, { accessGroupId: first.id, deviceId: device.id, scheduleId });
       const result = await allocate(device.id);
 
       expect(result.assigned.get(first.id)).toBe(3);
@@ -259,6 +260,34 @@ describe('Состояние синхронизации и шаблоны', () =
       expect(reactivated.appliedHash).toBeNull();
     });
 
+    it('смена зоны двери перераспределяет шаблоны на устройстве', async () => {
+      const office = await prisma.territory.create({ data: { name: `Офис ${slot}` } });
+      const warehouse = await prisma.territory.create({ data: { name: `Склад ${slot}` } });
+      const device = await createDevice('Перевешиваемая');
+      await prisma.device.update({ where: { id: device.id }, data: { territoryId: office.id } });
+      const officeGroup = await createGroup('Офис', []);
+      const warehouseGroup = await createGroup('Склад', []);
+      await prisma.accessGroupZone.createMany({
+        data: [
+          { accessGroupId: officeGroup.id, territoryId: office.id, scheduleId, allDoors: true },
+          { accessGroupId: warehouseGroup.id, territoryId: warehouse.id, scheduleId, allDoors: true },
+        ],
+      });
+      await allocate(device.id);
+      expect(await templates(device.id)).toEqual([{ templateNo: 3, accessGroupId: officeGroup.id, state: 'active' }]);
+      // Записанный на терминал — иначе номер не выводится, а сразу отдаётся новой группе.
+      await prisma.deviceTemplate.updateMany({ where: { deviceId: device.id }, data: { appliedHash: 'written' } });
+
+      // Дверь перевесили — группы зоны пришли и ушли без правки групп.
+      await prisma.device.update({ where: { id: device.id }, data: { territoryId: warehouse.id } });
+      await allocate(device.id);
+
+      expect(await templates(device.id)).toEqual([
+        { templateNo: 3, accessGroupId: officeGroup.id, state: 'retiring' },
+        { templateNo: 4, accessGroupId: warehouseGroup.id, state: 'active' },
+      ]);
+    });
+
     it('выводимый номер не переиспользуется, пока на него ссылается применённый человек', async () => {
       const device = await createDevice('Проходная', { first: 3, last: 3 });
       const old = await createGroup('Старая', [device.id], 0);
@@ -266,7 +295,7 @@ describe('Состояние синхронизации и шаблоны', () =
       await allocate(device.id);
       await prisma.devicePersona.create({ data: { deviceId: device.id, personaId: persona.id, appliedTemplateNo: 3 } });
 
-      await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: old.id } });
+      await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: old.id } });
       const fresh = await createGroup('Новая', [device.id]);
       const blocked = await allocate(device.id);
 

@@ -11,7 +11,6 @@ import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { DepartmentsService } from '../departments/departments.service';
-import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
 import { expectRejects } from '../../testing/expect-rejects';
 
@@ -46,7 +45,6 @@ describe('Persona — правила целостности', () => {
     accessGroupsService = new AccessGroupsService(
       prisma as never,
       new AccessGroupsRepository(),
-      new DevicesRepository(),
       new SchedulesRepository(),
       new AuditWriter(),
       domainEvents,
@@ -81,7 +79,7 @@ describe('Persona — правила целостности', () => {
   async function createDepartmentAndGroup(): Promise<{ department: Department; accessGroup: AccessGroup }> {
     const department = await departmentsService.create({ name: `Отдел-${Date.now()}-${Math.random()}`, parentId: null }, actor);
     const accessGroup = await accessGroupsService.create(
-      { name: `Группа-${Date.now()}-${Math.random()}`, description: null, items: [] },
+      { name: `Группа-${Date.now()}-${Math.random()}`, description: null, zones: [] },
       actor,
     );
     return {

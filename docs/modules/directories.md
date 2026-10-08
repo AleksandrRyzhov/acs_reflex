@@ -49,7 +49,18 @@
 
 ## access-groups — группы доступа
 
-- Группа — набор пар «устройство + расписание» (`access_group_items`, одно устройство в группе — один раз).
+- Группа — набор строк «зона + расписание + все двери / выбранные двери» (шаг 137, [ADR-0026](../adr/0026-access-by-zones.md)):
+  `access_group_zones` (PK `(access_group_id, territory_id)` — одна строка на зону) и `access_group_zone_doors`
+  (выбранные двери строки). «Все двери» пускают и через дверь, поставленную в зону позже; дверь без зоны не пускает
+  никого. Кто куда допущен читается только через `effectiveGrantsSql` (`modules/access-groups/effective-grants.sql.ts`).
+- Сохранение (полная замена строк) — под `ADVISORY_LOCKS.accessLayout` (создание: сначала `accessGroupsCreate`).
+  Проверки по полям `zones.<i>.…`: зона нескрыта и расписание есть — `accessGroup.itemReferenceMissing`;
+  выбранная дверь **сейчас** стоит в зоне строки — `accessGroup.doorNotInZone` (422); повтор зоны и «выбранные» без
+  дверей — 400 от схемы; у «всех дверей» список дверей отбрасывается. Без изменений — без записи и события.
+- Список: `zoneCount` (строк) и `doorCount` (двери по `effectiveGrantsSql`, один `GROUP BY` на список). Карточка:
+  `zones[].doors` — у «всех дверей» текущие двери зоны, у «выбранных» — выбранные.
+- Зону со строкой группы скрыть нельзя (`territory.inUse`, `{groups}`); расписание из строки — удалить нельзя
+  (`schedule.inUse`). Счётчик групп у расписания — различные группы (`count(DISTINCT access_group_id)`).
 - `slot 1..128` выдаётся при создании (наименьший свободный). **На терминал не идёт**: номер шаблона на терминале
   выделяется на каждом устройстве свой (`device_templates`, [ADR-0018](../adr/0018-terminal-mapping.md)).
 - Нельзя удалить группу с сотрудниками. Устройство, входящее в группы, удаляется только с
@@ -59,7 +70,7 @@
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
 | `GET /api/access-groups` | `accessGroups.view` | — | `AccessGroupListItem[]` |
-| `GET /reference` | `accessGroups.view` | — | `AccessGroupReference` (устройства и расписания для формы) |
+| `GET /reference` | `accessGroups.view` | — | `AccessGroupReference` (нескрытые зоны с текущими дверями и расписания для формы) |
 | `GET /:id` | `accessGroups.view` | — | `AccessGroupDetail` |
 | `POST` · `PUT /:id` | `accessGroups.manage` | `saveAccessGroupSchema` | `AccessGroupDetail` |
 | `DELETE /:id` | `accessGroups.manage` | — | 204 |

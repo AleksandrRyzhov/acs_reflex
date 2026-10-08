@@ -7,8 +7,11 @@ import {
   type DeviceItem,
   type PassageConfirmationMode,
   type PassageKind,
+  type PlacementDirection,
+  UI_MESSAGES,
 } from '@reflex/shared';
 import type { Device, User } from '../../../../generated/prisma/client';
+import { ADVISORY_LOCKS, takeAdvisoryLock } from '../../../common/database/advisory-locks';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
@@ -18,7 +21,7 @@ import { AuditWriter } from '../../audit/audit.writer';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from '../connection/device-address-policy';
 import { DeviceConnections } from '../connection/device-connections';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
-import { DevicesRepository } from '../devices.repository';
+import { DevicesRepository, type DeviceWithAccessGroupCount } from '../devices.repository';
 import { DevicesService } from '../devices.service';
 import { DeviceSettingsRepository, type TerminalSettingsDto } from '../settings/device-settings.repository';
 import { emptyRecognition } from '../settings/recognition-settings';
@@ -35,8 +38,13 @@ import { sameSettings } from '../settings/settings-support';
  * uploads the people of the copied access groups. No device call here
  * (CLAUDE.md, «Устройства», пп. 3, 4).
  *
+ * `accessGroups` — «the same zone and groups» (ADR-0026): the copy takes the
+ * source's placement, so the groups of «all doors of the zone» let in through it
+ * at once, and joins the source in every group row where the source is selected
+ * explicitly.
+ *
  * The journal gets what creating the device by hand would have written:
- * created, connection, settings, and each access group it joined.
+ * created, connection, settings, placement, and each access group it joined.
  */
 @Injectable()
 export class DeviceCopyService {
@@ -73,16 +81,20 @@ export class DeviceCopyService {
     // Encryption is CPU work — outside the transaction; the AAD is the new id.
     const password = this.cipher.encrypt(id, dto.password === '' ? this.sourcePassword(source) : dto.password);
 
-    const [stored, items] = await Promise.all([
-      this.settings.findSettings(this.prisma, sourceId),
-      dto.accessGroups ? this.repository.findAccessGroupItems(this.prisma, sourceId) : Promise.resolve([]),
-    ]);
+    const stored = await this.settings.findSettings(this.prisma, sourceId);
     // CHECKs keep the text columns to the shared lists.
     const terminalSettings = stored as TerminalSettingsDto;
     const hasSettings = !sameSettings(NO_SETTINGS, stored);
 
     try {
       await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Размещение и выбранные двери источника читаются под блокировкой
+        // (ADR-0026, п. 6): его не перевесят, пока копия встаёт рядом.
+        await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessLayout);
+        const placed = dto.accessGroups ? await this.repository.findById(tx, sourceId) : null;
+        const placement = placed && placementOf(placed);
+        const rows = placement ? await this.repository.findSelectedDoorRows(tx, sourceId) : [];
+
         const device = await this.repository.create(tx, {
           id,
           name: dto.name,
@@ -100,10 +112,11 @@ export class DeviceCopyService {
           password,
         });
         if (hasSettings) await this.settings.saveSettings(tx, id, terminalSettings);
-        await this.repository.addToAccessGroups(
+        if (placement) await this.repository.updatePlacement(tx, id, placement.columns);
+        await this.repository.addSelectedDoor(
           tx,
           id,
-          items.map((item) => ({ accessGroupId: item.accessGroup.id, scheduleId: item.scheduleId })),
+          rows.map((row) => ({ accessGroupId: row.accessGroup.id, territoryId: row.territoryId })),
         );
 
         const target = { device: { id, name: device.name } };
@@ -113,7 +126,15 @@ export class DeviceCopyService {
         if (hasSettings || source.passagePhotos !== null || source.passageConfirmation !== 'presentation') {
           await this.audit.write(tx, { type: 'device.settingsChanged', actor, target, params });
         }
-        for (const { accessGroup } of items) {
+        if (placement) {
+          await this.audit.write(tx, {
+            type: 'device.placementChanged',
+            actor,
+            target,
+            params: { ...params, placement: placement.summary },
+          });
+        }
+        for (const { accessGroup } of rows) {
           await this.audit.write(tx, {
             type: 'accessGroup.updated',
             actor,
@@ -157,6 +178,23 @@ export class DeviceCopyService {
       throw new AppException('device.credentialsKeyMismatch', { name: source.name, deviceId: source.id }, { cause: error });
     }
   }
+}
+
+/** Размещение источника для копии и его описание для журнала; `null` — источник не размещён. */
+function placementOf(source: DeviceWithAccessGroupCount) {
+  if (!source.territory) return null;
+  // CHECK devices_placement держит направления в списке shared.
+  const terminalDirection = source.terminalDirection as PlacementDirection | null;
+  const buttonDirection = source.buttonDirection as PlacementDirection | null;
+  return {
+    columns: { territoryId: source.territory.id, outerTerritoryId: source.outerTerritoryId, terminalDirection, buttonDirection },
+    summary: UI_MESSAGES.territories.placementSummary({
+      zone: source.territory.name,
+      outer: source.outerTerritory?.name ?? null,
+      terminal: terminalDirection,
+      button: buttonDirection,
+    }),
+  };
 }
 
 /** The terminals' factory login — as the connection form suggests it. */

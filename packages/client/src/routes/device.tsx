@@ -358,7 +358,7 @@ function DevicePlacementSection({ device }: { device: DeviceItem }) {
           ]}
         />
       ) : (
-        <Text size="sm" c="dimmed">
+        <Text size="sm" c="orange">
           {UI_MESSAGES.devices.notPlaced}
         </Text>
       )}

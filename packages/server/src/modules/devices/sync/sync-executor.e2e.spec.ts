@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DeviceItem, PersonaDetail, PersonaListPage, PhotoRejectionNotice, SaveDeviceConnectionDto } from '@reflex/shared';
+import { zonesPayload } from '../../../testing/access-grants';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { buildJpeg } from '../../../testing/test-images';
@@ -118,7 +119,7 @@ describe('Синхронизация на терминал (e2e)', () => {
     counter += 1;
     const res = await operator.post<{ id: string }>('/access-groups', {
       name: `Группа ${counter}`,
-      items: [{ deviceId, scheduleId }],
+      zones: await zonesPayload(e2e.prisma, [{ deviceId, scheduleId }]),
     });
     expect(res.status).toBe(201);
     return res.body.id;

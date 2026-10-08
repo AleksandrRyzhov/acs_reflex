@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { DeviceAdoptionInspection, DeviceItem, ErrorResponse, SaveDeviceConnectionDto } from '@reflex/shared';
+import { zonesPayload } from '../../../testing/access-grants';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
@@ -75,7 +76,7 @@ describe('Принятие устройства и замена (e2e)', () => {
         data: { name: 'Смена', intervals: { create: [{ weekday: 1, startMinute: 480, endMinute: 1200, slot: 1 }] } },
       })
     ).id;
-    const group = await manager.post<{ id: string }>('/access-groups', { name: 'Основная', items: [{ deviceId, scheduleId }] });
+    const group = await manager.post<{ id: string }>('/access-groups', { name: 'Основная', zones: await zonesPayload(e2e.prisma, [{ deviceId, scheduleId }]) });
     expect(group.status).toBe(201);
     accessGroupId = group.body.id;
     const persona = await manager.post<{ id: string }>('/personas', {

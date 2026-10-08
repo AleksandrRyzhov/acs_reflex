@@ -101,9 +101,9 @@ function DeviceCopyForm({ source, onCopied }: DeviceCopyFormProps) {
           autoComplete="new-password"
           {...form.getInputProps('password')}
         />
-        {source.accessGroupCount > 0 && (
+        {source.placement !== null && (
           <Checkbox
-            label={T.copyAccessGroups(source.accessGroupCount)}
+            label={T.copyAccessGroups}
             {...form.getInputProps('accessGroups', { type: 'checkbox' })}
           />
         )}

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
@@ -252,11 +252,15 @@ function DevicesPage() {
 type RemoveRequest = { id: string; notCleared?: boolean; detachAccessGroups?: boolean };
 
 /**
- * Зона двери (шаг 133). Неразмещённая — «—» без подсветки: до доступа по
- * зонам (шаг 137) это не ошибка. Скрытая — приглушённо, с подсказкой.
+ * Зона двери (шаг 133). Неразмещённая принятая дверь — оранжевый бейдж «Без зоны»:
+ * с доступом по зонам (шаг 137) она никого не пускает. Новая — «—»: её ещё
+ * настраивают. Скрытая зона — приглушённо, с подсказкой.
  */
 function DeviceZone({ device }: { device: DeviceItem }) {
   const zone = device.placement?.territory;
+  if (!zone && device.adoptionState === 'adopted') {
+    return <Badge color="orange">{UI_MESSAGES.territories.noZone}</Badge>;
+  }
   if (!zone) return <Text size="sm">—</Text>;
   if (!zone.deleted) return <Text size="sm">{zone.name}</Text>;
   return (

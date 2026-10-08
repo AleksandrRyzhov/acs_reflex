@@ -13,6 +13,7 @@ import { DEFAULT_SYNC_ROUND_BUDGET } from './round-planner';
 import { SyncRoundPreparer } from './sync-round-preparer';
 import type { SyncRequest } from './sync-runner';
 import { TerminalPins } from './terminal-pins';
+import { grantDeviceAccess } from '../../../testing/access-grants';
 
 /**
  * Step 111: the database part of a round — template numbers and both
@@ -53,7 +54,7 @@ describe('Подготовка раунда синхронизации', () => {
     await prisma.devicePersona.deleteMany();
     await prisma.deviceTemplate.deleteMany();
     await prisma.persona.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.deviceCapabilities.deleteMany();
     await prisma.device.deleteMany();
@@ -79,7 +80,7 @@ describe('Подготовка раунда синхронизации', () => {
 
   async function createGroup(name: string, deviceId: string) {
     const group = await prisma.accessGroup.create({ data: { name, slot: ++slot } });
-    await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId } });
+    await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId, scheduleId });
     return group;
   }
 

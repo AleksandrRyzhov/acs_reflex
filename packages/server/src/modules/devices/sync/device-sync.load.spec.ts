@@ -21,6 +21,7 @@ import { DeviceSyncRepository } from './device-sync.repository';
 import { deviceProfileOf, SyncRoundPreparer } from './sync-round-preparer';
 import type { SyncRequest } from './sync-runner';
 import { SyncTrigger } from './sync-trigger';
+import { grantDeviceAccess } from '../../../testing/access-grants';
 
 const MINUTE = 60_000;
 
@@ -176,7 +177,7 @@ describe('Синхронизация под нагрузкой (e2e, load)', () 
 
   async function createGroup(name: string, slot: number, devices: readonly string[], scheduleId: string): Promise<string> {
     const group = await e2e.prisma.accessGroup.create({ data: { name, slot } });
-    for (const deviceId of devices) await e2e.prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId } });
+    for (const deviceId of devices) await grantDeviceAccess(e2e.prisma, { accessGroupId: group.id, deviceId, scheduleId });
     return group.id;
   }
 
@@ -385,7 +386,7 @@ describe('Синхронизация под нагрузкой (e2e, load)', () 
     const schedule = await e2e.prisma.schedule.create({
       data: { name: 'Новая смена', intervals: { create: [{ weekday: 2, startMinute: 480, endMinute: 1200, slot: 1 }] } },
     });
-    await e2e.prisma.accessGroupItem.create({ data: { accessGroupId: target.id, deviceId: first, scheduleId: schedule.id } });
+    await grantDeviceAccess(e2e.prisma, { accessGroupId: target.id, deviceId: first, scheduleId: schedule.id });
     const moved = await e2e.prisma.persona.findMany({ where: { departmentId: movedDepartmentId }, select: { terminalNo: true } });
     expect(moved).toHaveLength(2 * GROUP_SIZE);
     const g0OnLast = Object.keys(await fleet.templates(DEVICES - 1)).filter((no) => moved.some((item) => String(item.terminalNo) === no));

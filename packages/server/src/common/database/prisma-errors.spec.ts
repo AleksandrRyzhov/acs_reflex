@@ -42,19 +42,19 @@ describe('prisma-errors', () => {
     expect(violatedConstraint(error)).toBe('departments_unique_root_name');
   });
 
-  it('удаление устройства, на которое ссылается access_group_items — FK Restrict', async () => {
-    const device = await prisma.device.create({ data: { name: 'Устройство с FK' } });
+  it('удаление расписания, на которое ссылается access_group_zones — FK Restrict', async () => {
+    const territory = await prisma.territory.create({ data: { name: 'Зона с FK' } });
     const schedule = await prisma.schedule.create({ data: { name: 'Расписание' } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: 'Группа', slot: 1 } });
-    await prisma.accessGroupItem.create({
-      data: { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id },
+    await prisma.accessGroupZone.create({
+      data: { accessGroupId: accessGroup.id, territoryId: territory.id, scheduleId: schedule.id, allDoors: true },
     });
 
-    const error = await captureError(() => prisma.device.delete({ where: { id: device.id } }));
+    const error = await captureError(() => prisma.schedule.delete({ where: { id: schedule.id } }));
 
     expect(isForeignKeyViolation(error)).toBe(true);
     expect(isUniqueViolation(error)).toBe(false);
-    expect(violatedConstraint(error)).toBe('access_group_items_device_id_fkey');
+    expect(violatedConstraint(error)).toBe('access_group_zones_schedule_id_fkey');
   });
 });
 

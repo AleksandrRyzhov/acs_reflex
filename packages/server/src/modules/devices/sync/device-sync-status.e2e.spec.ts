@@ -3,6 +3,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DeviceItem, DeviceSyncOverview, PersonaDeviceSync, SaveDeviceConnectionDto } from '@reflex/shared';
+import { zonesPayload } from '../../../testing/access-grants';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { buildJpeg } from '../../../testing/test-images';
@@ -96,7 +97,7 @@ describe('Статус синхронизации (e2e)', () => {
     await tick();
     await settled();
 
-    const group = await operator.post<{ id: string }>('/access-groups', { name: 'Группа статуса', items: [{ deviceId, scheduleId }] });
+    const group = await operator.post<{ id: string }>('/access-groups', { name: 'Группа статуса', zones: await zonesPayload(e2e.prisma, [{ deviceId, scheduleId }]) });
     expect(group.status).toBe(201);
     groupId = group.body.id;
     await settled();
@@ -277,10 +278,10 @@ describe('Статус синхронизации (e2e)', () => {
     expect(other.status).toBe(201);
     const updated = await operator.put(`/access-groups/${groupId}`, {
       name: 'Группа статуса',
-      items: [
+      zones: await zonesPayload(e2e.prisma, [
         { deviceId, scheduleId },
         { deviceId: other.body.id, scheduleId },
-      ],
+      ]),
     });
     expect(updated.status).toBe(200);
     const persona = await createPersona('Двойнов');

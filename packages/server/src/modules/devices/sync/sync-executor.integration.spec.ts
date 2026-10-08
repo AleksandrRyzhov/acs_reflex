@@ -37,6 +37,7 @@ import { DEFAULT_SYNC_EXECUTOR_SETTINGS, type SyncExecutorSettings } from './syn
 import { SyncRoundPreparer } from './sync-round-preparer';
 import type { SyncOutcome, SyncRequest } from './sync-runner';
 import { TerminalPins } from './terminal-pins';
+import { grantDeviceAccess } from '../../../testing/access-grants';
 
 /**
  * Step 112: the sync executor on a real database and a terminal in memory —
@@ -167,7 +168,7 @@ describe('Исполнитель синхронизации', () => {
     await prisma.devicePersona.deleteMany();
     await prisma.deviceTemplate.deleteMany();
     await prisma.persona.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.deviceCapabilities.deleteMany();
     await prisma.device.deleteMany();
@@ -247,7 +248,7 @@ describe('Исполнитель синхронизации', () => {
 
   async function createGroup(name: string, deviceId: string) {
     const group = await prisma.accessGroup.create({ data: { name, slot: ++slot } });
-    await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId } });
+    await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId, scheduleId });
     return group;
   }
 
@@ -343,7 +344,7 @@ describe('Исполнитель синхронизации', () => {
     await createPersona(group.id);
     await converge(device);
 
-    await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: group.id } });
+    await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: group.id } });
     await converge(device);
 
     expect(onTerminal()).toEqual([]);
@@ -912,7 +913,7 @@ describe('Исполнитель синхронизации', () => {
         const refusing = await createDevice();
         const accepting = await createDevice(true, 'Проходная 2');
         const group = await createGroup('Офис', refusing.id);
-        await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId: accepting.id, scheduleId } });
+        await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId: accepting.id, scheduleId });
         const persona = await createPersona(group.id);
         await setPhoto(persona.id);
 
@@ -933,7 +934,7 @@ describe('Исполнитель синхронизации', () => {
         const accepting = await createDevice(true, 'Проходная 2');
         const refusing = await createDevice();
         const group = await createGroup('Офис', accepting.id);
-        await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId: refusing.id, scheduleId } });
+        await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId: refusing.id, scheduleId });
         const persona = await createPersona(group.id);
         await setPhoto(persona.id);
 

@@ -165,9 +165,11 @@ model Territory {
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   /// Двери, стоящие в зоне (шаг 131).
-  doors      Device[] @relation("DeviceTerritory")
+  doors            Device[]          @relation("DeviceTerritory")
   /// Двери, у которых зона — вторая сторона.
-  outerDoors Device[] @relation("DeviceOuterTerritory")
+  outerDoors       Device[]          @relation("DeviceOuterTerritory")
+  /// Строки групп доступа с этой зоной (шаг 137).
+  accessGroupZones AccessGroupZone[]
 
   @@map("territories")
 }
@@ -215,7 +217,7 @@ model Schedule {
   description String?
 
   intervals        ScheduleInterval[]
-  accessGroupItems AccessGroupItem[]
+  accessGroupZones AccessGroupZone[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -330,15 +332,15 @@ model Device {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  capabilities     DeviceCapabilities?
-  settings         DeviceSettings?
-  doorSettings     DeviceDoorSettings[]
-  eventCursor      DeviceEventCursor?
-  templates        DeviceTemplate[]
-  personas         DevicePersona[]
-  accessGroupItems AccessGroupItem[]
-  rejectedPhotos   PersonaPhoto[]
-  discardedPhotos  PersonaPhotoDiscard[]
+  capabilities         DeviceCapabilities?
+  settings             DeviceSettings?
+  doorSettings         DeviceDoorSettings[]
+  eventCursor          DeviceEventCursor?
+  templates            DeviceTemplate[]
+  personas             DevicePersona[]
+  accessGroupZoneDoors AccessGroupZoneDoor[]
+  rejectedPhotos       PersonaPhoto[]
+  discardedPhotos      PersonaPhotoDiscard[]
 
   @@index([territoryId])
   @@index([outerTerritoryId])
@@ -637,7 +639,7 @@ model DevicePersona {
   @@map("device_personas")
 }
 
-/// Группы доступа: набор пар «устройство + расписание».
+/// Группы доступа: набор строк «зона + расписание» (ADR-0026).
 /// Максимум 128 — ограничение устройств Hikvision.
 model AccessGroup {
   id String @id @default(uuid()) @db.Uuid
@@ -651,7 +653,7 @@ model AccessGroup {
   /// CHECK + уникальный индекс, а не проверка COUNT в коде.
   slot Int @unique
 
-  items           AccessGroupItem[]
+  zones           AccessGroupZone[]
   personas        Persona[]
   /// Номера шаблонов этой группы на терминалах (шаг 106).
   deviceTemplates DeviceTemplate[]
@@ -662,25 +664,39 @@ model AccessGroup {
   @@map("access_groups")
 }
 
-/// Пара «устройство + расписание» внутри группы доступа.
-model AccessGroupItem {
-  id String @id @default(uuid()) @db.Uuid
-
-  accessGroupId String      @map("access_group_id") @db.Uuid
-  accessGroup   AccessGroup @relation(fields: [accessGroupId], references: [id], onDelete: Cascade)
-
-  deviceId String @map("device_id") @db.Uuid
-  device   Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
-
-  scheduleId String   @map("schedule_id") @db.Uuid
+/// Строка группы доступа (ADR-0026): зона + расписание; все двери зоны или выбранные.
+/// Одна строка на зону в группе — дверь стоит в одной зоне, у пары «группа, дверь» одно расписание.
+/// «У строки с all_doors нет дверей» проверяет сервис: CHECK между таблицами невозможен.
+model AccessGroupZone {
+  accessGroupId String                @map("access_group_id") @db.Uuid
+  accessGroup   AccessGroup           @relation(fields: [accessGroupId], references: [id], onDelete: Cascade)
+  territoryId   Int                   @map("territory_id")
+  territory     Territory             @relation(fields: [territoryId], references: [id], onDelete: Restrict)
+  scheduleId    String                @map("schedule_id") @db.Uuid
   // Restrict: расписание, использованное в группе, удалить нельзя.
-  schedule   Schedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  schedule      Schedule              @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  allDoors      Boolean               @map("all_doors")
+  doors         AccessGroupZoneDoor[]
 
-  /// Устройство встречается в группе не более одного раза:
-  /// два расписания на одно устройство не имели бы смысла.
-  @@unique([accessGroupId, deviceId])
+  /// @@id, а не @@unique: на него ссылается составной FK дверей, а снимок тестовой
+  /// схемы (testing/e2e-database.ts) создаёт ограничения раньше индексов.
+  @@id([accessGroupId, territoryId])
+  @@index([territoryId])
   @@index([scheduleId])
-  @@map("access_group_items")
+  @@map("access_group_zones")
+}
+
+/// Выбранные двери строки группы (all_doors = false).
+model AccessGroupZoneDoor {
+  accessGroupId String          @map("access_group_id") @db.Uuid
+  territoryId   Int             @map("territory_id")
+  zone          AccessGroupZone @relation(fields: [accessGroupId, territoryId], references: [accessGroupId, territoryId], onDelete: Cascade)
+  deviceId      String          @map("device_id") @db.Uuid
+  device        Device          @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([accessGroupId, territoryId, deviceId])
+  @@index([deviceId])
+  @@map("access_group_zone_doors")
 }
 
 /// Сотрудник — человек, которому выдаётся доступ. Не путать с User (оператор системы).

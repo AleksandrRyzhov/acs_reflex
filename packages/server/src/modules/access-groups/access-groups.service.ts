@@ -6,6 +6,7 @@ import {
   type AccessGroupDetail,
   type AccessGroupListItem,
   type AccessGroupReference,
+  type AccessGroupZoneDto,
   type SaveAccessGroupDto,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
@@ -16,14 +17,14 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { firstFreeSlot } from '../../common/slots/first-free-slot';
 import { PrismaService } from '../../database/prisma.service';
-import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
 import { AuditWriter } from '../audit/audit.writer';
+import type { PrismaLike } from '../../database/transaction.types';
 import {
   AccessGroupsRepository,
-  type AccessGroupItemInput,
   type AccessGroupWithCount,
-  type AccessGroupWithItems,
+  type AccessGroupWithZones,
+  type StoredAccessGroupZone,
 } from './access-groups.repository';
 
 @Injectable()
@@ -31,7 +32,6 @@ export class AccessGroupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: AccessGroupsRepository,
-    private readonly devices: DevicesRepository,
     private readonly schedules: SchedulesRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
@@ -44,23 +44,24 @@ export class AccessGroupsService {
   }
 
   /**
-   * Справочник для формы: только `id`/`name` устройств и расписаний,
-   * под правом `accessGroups.view` — независимо от того, есть ли у оператора
-   * `devices.view`/`schedules.view`. См. «Проблема прав в форме» в задании шага.
+   * Справочник для формы: нескрытые зоны с текущими дверями и `id`/`name`
+   * расписаний, под правом `accessGroups.view` — независимо от того, есть ли у
+   * оператора `territories.view`/`schedules.view`. Двери без зоны в форме не нужны:
+   * они никого не пускают (ADR-0026, п. 3).
    */
   async reference(): Promise<AccessGroupReference> {
-    const [devices, schedules] = await Promise.all([
-      this.devices.findAll(this.prisma),
+    const [territories, schedules] = await Promise.all([
+      this.repository.findReferenceZones(this.prisma),
       this.schedules.findAll(this.prisma),
     ]);
     return {
-      devices: devices.map((device) => ({ id: device.id, name: device.name })),
+      territories,
       schedules: schedules.map((schedule) => ({ id: schedule.id, name: schedule.name })),
     };
   }
 
   async get(id: string): Promise<AccessGroupDetail> {
-    const group = await this.repository.findByIdWithItems(this.prisma, id);
+    const group = await this.repository.findByIdWithZones(this.prisma, id);
     if (!group) throw new AppException('common.notFound');
     return toAccessGroupDetail(group);
   }
@@ -70,10 +71,13 @@ export class AccessGroupsService {
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         // Блокировка выстраивает параллельные создания в очередь — иначе
         // два запроса могли бы прочитать одни и те же занятые номера
-        // и выбрать один и тот же свободный slot.
+        // и выбрать один и тот же свободный slot. Затем — accessLayout, в этом
+        // порядке (ADR-0026, п. 6): проверка «дверь в зоне строки» против
+        // одновременного размещения.
         await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessGroupsCreate);
+        await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessLayout);
 
-        await this.assertItemsReferenceExisting(tx, dto.items);
+        await this.assertZonesValid(tx, dto.zones);
 
         const usedSlots = await this.repository.findUsedSlots(tx);
         const slot = firstFreeSlot(usedSlots, ACCESS_GROUPS_LIMIT);
@@ -85,8 +89,8 @@ export class AccessGroupsService {
           name: dto.name,
           description: dto.description,
           slot,
-          items: dto.items,
         });
+        await this.repository.replaceZones(tx, group.id, dto.zones);
 
         await this.audit.write(tx, {
           type: 'accessGroup.created',
@@ -103,26 +107,26 @@ export class AccessGroupsService {
   }
 
   async update(id: string, dto: SaveAccessGroupDto, actor: User): Promise<AccessGroupDetail> {
-    const existing = await this.repository.findByIdWithItems(this.prisma, id);
-    if (!existing) throw new AppException('common.notFound');
-
-    if (isUnchanged(existing, dto)) {
-      // Без изменений — без записи в БД и без события: лишняя запись
-      // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
-      return toAccessGroupDetail(existing);
-    }
-
     await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        // Сначала `update` самой группы — блокировка строки на случай
-        // двух параллельных сохранений (см. приём с расписаниями, шаг 51).
-        await this.assertItemsReferenceExisting(tx, dto.items);
+        // Под блокировкой (ADR-0026, п. 6): дверь не перевесят между проверкой
+        // «дверь в зоне строки» и коммитом.
+        await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessLayout);
 
-        const updated = await this.repository.replace(tx, id, {
-          name: dto.name,
-          description: dto.description,
-          items: dto.items,
-        });
+        const existing = await this.repository.findById(tx, id);
+        if (!existing) throw new AppException('common.notFound');
+
+        await this.assertZonesValid(tx, dto.zones);
+
+        const stored = await this.repository.findStoredZones(tx, id);
+        if (existing.name === dto.name && existing.description === dto.description && sameZones(stored, dto.zones)) {
+          // Без изменений — без записи в БД и без события: лишняя запись
+          // на SD-карту и мусор в журнале ради операции, которая ничего не меняет.
+          return { result: undefined };
+        }
+
+        const updated = await this.repository.update(tx, id, { name: dto.name, description: dto.description });
+        await this.repository.replaceZones(tx, id, dto.zones);
 
         await this.audit.write(tx, {
           type: 'accessGroup.updated',
@@ -131,7 +135,7 @@ export class AccessGroupsService {
           params: { name: updated.name },
         });
 
-        return { result: updated };
+        return { result: undefined };
       }),
     );
 
@@ -168,36 +172,43 @@ export class AccessGroupsService {
   }
 
   /**
-   * Проверяет, что все устройства и расписания из состава существуют,
-   * до вставки — так сообщение об ошибке указывает на конкретный элемент.
-   * P2003 вокруг транзакции (в create/update) страхует от гонки, когда
-   * ссылка исчезла между этой проверкой и коммитом.
+   * Проверяет строки до вставки, чтобы ошибка указала на конкретное поле:
+   * зоны нескрыты, расписания есть, каждая выбранная дверь **сейчас** стоит в
+   * зоне строки. Зоны и расписания — одним запросом на таблицу. P2003 вокруг
+   * транзакции (в create/update) страхует от гонки с удалением расписания.
    */
-  private async assertItemsReferenceExisting(
-    tx: Parameters<AccessGroupsRepository['findExistingDeviceIds']>[0],
-    items: AccessGroupItemInput[],
-  ): Promise<void> {
-    if (items.length === 0) return;
+  private async assertZonesValid(tx: PrismaLike, zones: readonly AccessGroupZoneDto[]): Promise<void> {
+    if (zones.length === 0) return;
 
-    const deviceIds = [...new Set(items.map((item) => item.deviceId))];
-    const scheduleIds = [...new Set(items.map((item) => item.scheduleId))];
-    const [existingDeviceIds, existingScheduleIds] = await Promise.all([
-      this.repository.findExistingDeviceIds(tx, deviceIds),
-      this.repository.findExistingScheduleIds(tx, scheduleIds),
+    const [activeZones, existingScheduleIds, doors] = await Promise.all([
+      this.repository.findActiveZones(tx, [...new Set(zones.map((zone) => zone.territoryId))]),
+      this.repository.findExistingScheduleIds(tx, [...new Set(zones.map((zone) => zone.scheduleId))]),
+      this.repository.findDoors(tx, [...new Set(zones.flatMap((zone) => zone.deviceIds))]),
     ]);
 
+    const missing = formatErrorMessage('accessGroup.itemReferenceMissing');
     const fieldErrors: Record<string, string> = {};
-    items.forEach((item, index) => {
-      if (!existingDeviceIds.has(item.deviceId)) {
-        fieldErrors[`items.${index}.deviceId`] = formatErrorMessage('accessGroup.itemReferenceMissing');
-      }
-      if (!existingScheduleIds.has(item.scheduleId)) {
-        fieldErrors[`items.${index}.scheduleId`] = formatErrorMessage('accessGroup.itemReferenceMissing');
-      }
+    zones.forEach((zone, index) => {
+      if (!activeZones.has(zone.territoryId)) fieldErrors[`zones.${index}.territoryId`] = missing;
+      if (!existingScheduleIds.has(zone.scheduleId)) fieldErrors[`zones.${index}.scheduleId`] = missing;
     });
-
     if (Object.keys(fieldErrors).length > 0) {
       throw new AppException('accessGroup.itemReferenceMissing', {}, { fieldErrors });
+    }
+
+    for (const [index, zone] of zones.entries()) {
+      const field = `zones.${index}.deviceIds`;
+      for (const deviceId of zone.deviceIds) {
+        const door = doors.get(deviceId);
+        // Дверь удалили, пока форма была открыта.
+        if (!door) throw new AppException('accessGroup.itemReferenceMissing', {}, { fieldErrors: { [field]: missing } });
+        if (door.territoryId !== zone.territoryId) {
+          const params = { name: door.name, zone: activeZones.get(zone.territoryId)!, deviceId, territoryId: zone.territoryId };
+          throw new AppException('accessGroup.doorNotInZone', params, {
+            fieldErrors: { [field]: formatErrorMessage('accessGroup.doorNotInZone', params) },
+          });
+        }
+      }
     }
   }
 
@@ -218,7 +229,7 @@ export class AccessGroupsService {
         );
       }
       if (isForeignKeyViolation(error)) {
-        // Устройство/расписание удалили между проверкой и вставкой.
+        // Расписание или дверь удалили между проверкой и вставкой.
         throw new AppException('accessGroup.itemReferenceMissing', {}, { cause: error });
       }
       throw error;
@@ -226,21 +237,13 @@ export class AccessGroupsService {
   }
 }
 
-function isUnchanged(existing: AccessGroupWithItems, dto: SaveAccessGroupDto): boolean {
-  if (existing.name !== dto.name) return false;
-  if (existing.description !== dto.description) return false;
-  return sameItems(existing.items, dto.items);
-}
-
-function sameItems(
-  a: AccessGroupWithItems['items'],
-  b: AccessGroupItemInput[],
-): boolean {
-  if (a.length !== b.length) return false;
-  const sortKey = (item: { deviceId: string; scheduleId: string }) => `${item.deviceId}:${item.scheduleId}`;
-  const sortedA = a.map(sortKey).sort();
-  const sortedB = b.map(sortKey).sort();
-  return sortedA.every((key, index) => key === sortedB[index]);
+/** Множества строк и выбранных дверей совпадают — порядок не важен. */
+function sameZones(stored: readonly StoredAccessGroupZone[], zones: readonly AccessGroupZoneDto[]): boolean {
+  const key = (zone: StoredAccessGroupZone | AccessGroupZoneDto) =>
+    `${zone.territoryId}:${zone.scheduleId}:${zone.allDoors}:${[...zone.deviceIds].sort().join(',')}`;
+  const a = stored.map(key).sort();
+  const b = zones.map(key).sort();
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 function toAccessGroupListItem(group: AccessGroupWithCount): AccessGroupListItem {
@@ -249,18 +252,19 @@ function toAccessGroupListItem(group: AccessGroupWithCount): AccessGroupListItem
     name: group.name,
     description: group.description,
     slot: group.slot,
-    itemCount: group.itemCount,
+    zoneCount: group.zoneCount,
+    doorCount: group.doorCount,
     updatedAt: group.updatedAt.toISOString(),
   };
 }
 
-function toAccessGroupDetail(group: AccessGroupWithItems): AccessGroupDetail {
+function toAccessGroupDetail(group: AccessGroupWithZones): AccessGroupDetail {
   return {
     id: group.id,
     name: group.name,
     description: group.description,
     slot: group.slot,
-    items: group.items,
+    zones: group.zones,
     createdAt: group.createdAt.toISOString(),
     updatedAt: group.updatedAt.toISOString(),
   };

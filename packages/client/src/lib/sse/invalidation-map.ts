@@ -81,15 +81,17 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'territory.updated': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
   'territory.deleted': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
   'territory.restored': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
-  'device.placementChanged': [queryKeys.devices.all, queryKeys.territories.all],
+  // Двери строк «все двери» изменились — состав и счётчики групп (шаг 137).
+  'device.placementChanged': [queryKeys.devices.all, queryKeys.territories.all, queryKeys.accessGroups.all],
 
   'schedule.created':[queryKeys.schedules.all, queryKeys.accessGroups.all],
   'schedule.updated': [queryKeys.schedules.all, queryKeys.accessGroups.all],
   'schedule.deleted': [queryKeys.schedules.all, queryKeys.accessGroups.all],
 
-  'accessGroup.created': [queryKeys.accessGroups.all, queryKeys.personas.all],
-  'accessGroup.updated': [queryKeys.accessGroups.all, queryKeys.personas.all],
-  'accessGroup.deleted': [queryKeys.accessGroups.all, queryKeys.personas.all],
+  // Устройства — счётчик групп у двери; территории — «зона в группах» (шаг 137).
+  'accessGroup.created': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
+  'accessGroup.updated': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
+  'accessGroup.deleted': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
 
   'persona.created': [queryKeys.personas.all],
   'persona.updated': [queryKeys.personas.all],

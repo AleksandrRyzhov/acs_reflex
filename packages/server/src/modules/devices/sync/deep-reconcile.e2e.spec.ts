@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
+import { zonesPayload } from '../../../testing/access-grants';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
@@ -85,7 +86,7 @@ describe('Глубокая сверка (e2e)', () => {
     await tick();
     await settled();
 
-    const group = await operator.post<{ id: string }>('/access-groups', { name: 'Группа сверки', items: [{ deviceId, scheduleId }] });
+    const group = await operator.post<{ id: string }>('/access-groups', { name: 'Группа сверки', zones: await zonesPayload(e2e.prisma, [{ deviceId, scheduleId }]) });
     expect(group.status).toBe(201);
     groupId = group.body.id;
     await settled();

@@ -16,6 +16,7 @@ import { signLicense } from '../license/license.format';
 import { photoRelativePath } from '../personas/photo/photo-storage';
 import { PinCipher } from '../personas/pin/pin-cipher';
 import { DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS } from './runtime/device-runtime.constants';
+import { grantDeviceAccess } from '../../testing/access-grants';
 
 /** Отпечаток из .hwid.dev.json — его читает HwidService сервера в режиме test. */
 const DEV_HWID = { cpuSerial: '10000000abcd1234', mac: 'dc:a6:32:11:22:33', sdCid: '035344534c33324780a1b2c3d400e1f2' };
@@ -272,7 +273,7 @@ describe('Устойчивость к остановке и падению (се
       data: { name: 'Смена', intervals: { create: [{ weekday: 1, startMinute: 480, endMinute: 1200, slot: 1 }] } },
     });
     const group = await prisma.accessGroup.create({ data: { name: 'Заливка', slot: 100 } });
-    await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId, scheduleId: schedule.id } });
+    await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId, scheduleId: schedule.id });
     const department = await prisma.department.create({ data: { name: 'Цех', parentId: null, depth: 0 } });
     const cipher = new PinCipher(TEST_PIN_MASTER_KEY);
 

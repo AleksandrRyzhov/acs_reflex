@@ -78,6 +78,19 @@ export class DevicePlacementService {
         },
       });
 
+      // Дверь ушла из зоны — её строки «выбранные двери» старой зоны удаляются
+      // (ADR-0026, п. 5): иначе при возврате двери доступ воскреснет без действия оператора.
+      if (device.territoryId !== null && device.territoryId !== dto.territoryId) {
+        for (const group of await this.repository.removeSelectedDoor(tx, id, device.territoryId)) {
+          await this.audit.write(tx, {
+            type: 'accessGroup.updated',
+            actor,
+            target: { accessGroup: group },
+            params: { name: group.name },
+          });
+        }
+      }
+
       return { result: undefined };
     });
 

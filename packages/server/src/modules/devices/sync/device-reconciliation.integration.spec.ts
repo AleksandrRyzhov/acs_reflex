@@ -7,6 +7,7 @@ import { PersonasRepository } from '../../personas/personas.repository';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import { FACE_PROFILE_VERSION, PAYLOAD_VERSION } from '../payload/payload-versions';
 import { DeviceSyncRepository, type PersonaDivergence, type ReconciliationVersions } from './device-sync.repository';
+import { grantDeviceAccess } from '../../../testing/access-grants';
 
 /**
  * Step 108: the SQL reconciliation of the desired state with `device_personas`
@@ -47,7 +48,7 @@ describe('Сверка желаемого состояния', () => {
     await prisma.devicePersona.deleteMany();
     await prisma.deviceTemplate.deleteMany();
     await prisma.persona.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.device.deleteMany();
   });
@@ -65,7 +66,7 @@ describe('Сверка желаемого состояния', () => {
   async function createGroup(name: string, devices: ReadonlyArray<{ id: string; templateNo: number }>, schedule = scheduleId) {
     const group = await prisma.accessGroup.create({ data: { name, slot: ++groupSlot } });
     for (const device of devices) {
-      await prisma.accessGroupItem.create({ data: { accessGroupId: group.id, deviceId: device.id, scheduleId: schedule } });
+      await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId: device.id, scheduleId: schedule });
       await prisma.deviceTemplate.create({
         data: { deviceId: device.id, templateNo: device.templateNo, accessGroupId: group.id },
       });
@@ -226,7 +227,7 @@ describe('Сверка желаемого состояния', () => {
       const persona = await createPersona(group.id);
       await applyAll(device.id);
 
-      await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: group.id, deviceId: device.id } });
+      await prisma.accessGroupZoneDoor.deleteMany({ where: { accessGroupId: group.id, deviceId: device.id } });
 
       expect(only(await reconcile(device.id))).toMatchObject({ kind: 'delete', personaId: persona.id });
     });
@@ -585,10 +586,10 @@ describe('Сверка желаемого состояния', () => {
       const same = await createSchedule('Копия', [{ weekday: 1, startMinute: 480, endMinute: 1080 }]);
       const other = await createSchedule('Выходные', [{ weekday: 6, startMinute: 0, endMinute: 1440 }]);
 
-      await prisma.accessGroupItem.updateMany({ where: { accessGroupId: group.id }, data: { scheduleId: same.id } });
+      await prisma.accessGroupZone.updateMany({ where: { accessGroupId: group.id }, data: { scheduleId: same.id } });
       expect(await sync.reconcileTemplates(db, device.id)).toEqual([]);
 
-      await prisma.accessGroupItem.updateMany({ where: { accessGroupId: group.id }, data: { scheduleId: other.id } });
+      await prisma.accessGroupZone.updateMany({ where: { accessGroupId: group.id }, data: { scheduleId: other.id } });
       expect(await sync.reconcileTemplates(db, device.id)).toMatchObject([{ kind: 'write', scheduleId: other.id }]);
     });
 
@@ -629,7 +630,7 @@ describe('Сверка желаемого состояния', () => {
       const persona = await createPersona(group.id);
       await applyTemplates(device.id);
       await applyAll(device.id);
-      await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: group.id } });
+      await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: group.id } });
       await prisma.deviceTemplate.update({
         where: { deviceId_templateNo: { deviceId: device.id, templateNo: 3 } },
         data: { state: 'retiring' },
@@ -649,7 +650,7 @@ describe('Сверка желаемого состояния', () => {
       const device = await prisma.device.create({ data: { name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
 
-      await prisma.accessGroupItem.deleteMany({ where: { accessGroupId: group.id } });
+      await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: group.id } });
 
       expect(await sync.reconcileTemplates(db, device.id)).toEqual([]);
     });

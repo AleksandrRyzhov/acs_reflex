@@ -435,7 +435,12 @@ export const ERROR_CATALOG = {
   },
   'accessGroup.itemReferenceMissing': {
     status: ErrorStatus.unprocessable,
-    template: 'Устройство или расписание не найдено — обновите страницу',
+    template: 'Зона или расписание не найдены — обновите страницу',
+  },
+  // Дверь перевесили в другую зону, пока форма группы была открыта (ADR-0026, п. 6).
+  'accessGroup.doorNotInZone': {
+    status: ErrorStatus.unprocessable,
+    template: 'Дверь «{name}» уже не в зоне «{zone}» — обновите страницу',
   },
   'accessGroup.limitReached': {
     status: ErrorStatus.conflict,

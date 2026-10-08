@@ -6,7 +6,6 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-dat
 import { expectAppException } from '../../testing/expect-app-exception';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
-import { DevicesRepository } from '../devices/devices.repository';
 import { SchedulesRepository } from '../schedules/schedules.repository';
 import { AccessGroupsRepository } from './access-groups.repository';
 import { AccessGroupsService } from './access-groups.service';
@@ -32,7 +31,6 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
     service = new AccessGroupsService(
       prisma as never,
       new AccessGroupsRepository(),
-      new DevicesRepository(),
       new SchedulesRepository(),
       new AuditWriter(),
       domainEvents,
@@ -57,7 +55,7 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
   beforeEach(async () => {
     await prisma.eventOutbox.deleteMany();
     await prisma.event.deleteMany();
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
   });
 
@@ -74,7 +72,7 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
     await fillAllSlots();
 
     await expectAppException(
-      service.create({ name: `Лишняя-${Date.now()}`, description: null, items: [] }, actor),
+      service.create({ name: `Лишняя-${Date.now()}`, description: null, zones: [] }, actor),
       'accessGroup.limitReached',
     );
   });
@@ -102,7 +100,7 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
     const freed = await prisma.accessGroup.findFirstOrThrow({ where: { slot: 5 } });
     await prisma.accessGroup.delete({ where: { id: freed.id } });
 
-    const created = await service.create({ name: `Освобождённый-${Date.now()}`, description: null, items: [] }, actor);
+    const created = await service.create({ name: `Освобождённый-${Date.now()}`, description: null, zones: [] }, actor);
 
     const stored = await prisma.accessGroup.findUniqueOrThrow({ where: { id: created.id } });
     expect(stored.slot).toBe(5);
@@ -111,7 +109,7 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
   it('параллельные создания получают разные номера', async () => {
     const results = await Promise.all(
       Array.from({ length: 5 }, (_, index) =>
-        service.create({ name: `Параллельная-${index}-${Date.now()}`, description: null, items: [] }, actor),
+        service.create({ name: `Параллельная-${index}-${Date.now()}`, description: null, zones: [] }, actor),
       ),
     );
 
@@ -125,10 +123,10 @@ describe('AccessGroupsService — лимит 128 (slot)', () => {
   });
 
   it('изменение группы номер не меняет', async () => {
-    const created = await service.create({ name: `Исходная-${Date.now()}`, description: null, items: [] }, actor);
+    const created = await service.create({ name: `Исходная-${Date.now()}`, description: null, zones: [] }, actor);
     const before = await prisma.accessGroup.findUniqueOrThrow({ where: { id: created.id } });
 
-    await service.update(created.id, { name: `Переименована-${Date.now()}`, description: null, items: [] }, actor);
+    await service.update(created.id, { name: `Переименована-${Date.now()}`, description: null, zones: [] }, actor);
 
     const after = await prisma.accessGroup.findUniqueOrThrow({ where: { id: created.id } });
     expect(after.slot).toBe(before.slot);

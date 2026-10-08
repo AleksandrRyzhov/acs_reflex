@@ -6,9 +6,11 @@ import type {
   SaveDeviceConnectionDto,
   SaveDeviceSettingsDto,
 } from '@reflex/shared';
+import { zonesPayload } from '../../../testing/access-grants';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
+import { effectiveGrantsSql } from '../../access-groups/effective-grants.sql';
 import { DeviceConnections } from '../connection/device-connections';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
 import { DeviceEvents } from '../events/device-events';
@@ -128,7 +130,8 @@ describe('Копия устройства (e2e)', () => {
     await e2e.prisma.device.update({ where: { id }, data: { adoptionState: 'adopted' } });
     await tick();
     expect((await manager.put(`/devices/${id}/settings`, SOURCE_SETTINGS)).status).toBe(200);
-    const group = await manager.post('/access-groups', { name: `Группа образца ${counter}`, items: [{ deviceId: id, scheduleId }] });
+    const zones = await zonesPayload(e2e.prisma, [{ deviceId: id, scheduleId }]);
+    const group = await manager.post('/access-groups', { name: `Группа образца ${counter}`, zones });
     expect(group.status).toBe(201);
 
     await e2e.prisma.device.update({ where: { id }, data: { host: '127.0.0.9', enabled: false, serialNumber: null } });
@@ -201,10 +204,45 @@ describe('Копия устройства (e2e)', () => {
     const { body: withoutGroups } = await copy(source.id, copyDto({ host: '127.0.0.3', accessGroups: false }));
 
     const items = (deviceId: string) =>
-      e2e.prisma.accessGroupItem.findMany({ where: { deviceId }, select: { accessGroupId: true, scheduleId: true } });
+      e2e.prisma.$queryRaw<Array<{ accessGroupId: string; scheduleId: string }>>`
+        SELECT g.access_group_id AS "accessGroupId", g.schedule_id AS "scheduleId"
+        FROM (${effectiveGrantsSql({ deviceId })}) g ORDER BY 1`;
     expect(await items(withGroups.id)).toEqual(await items(source.id));
     expect(await items(withGroups.id)).toEqual([expect.objectContaining({ scheduleId })]);
     expect(await items(withoutGroups.id)).toEqual([]);
+  });
+
+  it('копия устройства встаёт в ту же зону и в те же выбранные двери', async () => {
+    const source = await configuredSource();
+    const outer = await e2e.prisma.territory.create({ data: { name: `Улица копии ${counter}` } });
+    const placed = await e2e.prisma.device.update({
+      where: { id: source.id },
+      data: { outerTerritoryId: outer.id, terminalDirection: 'in', buttonDirection: 'out' },
+    });
+    // Вторая группа — «все двери зоны»: копию она пускает и без строки дверей.
+    const allDoors = await manager.post<{ id: string }>('/access-groups', {
+      name: `Вся зона образца ${counter}`,
+      zones: [{ territoryId: placed.territoryId, scheduleId, allDoors: true }],
+    });
+    expect(allDoors.status).toBe(201);
+
+    const { body: copied } = await copy(source.id, copyDto());
+
+    const row = await e2e.prisma.device.findUniqueOrThrow({ where: { id: copied.id } });
+    expect(row).toMatchObject({
+      territoryId: placed.territoryId,
+      outerTerritoryId: outer.id,
+      terminalDirection: 'in',
+      buttonDirection: 'out',
+    });
+    const doors = (deviceId: string) =>
+      e2e.prisma.accessGroupZoneDoor.findMany({ where: { deviceId }, select: { accessGroupId: true, territoryId: true } });
+    expect(await doors(copied.id)).toEqual(await doors(source.id));
+    expect(await doors(copied.id)).toHaveLength(1);
+    const groups = await e2e.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT g.access_group_id AS id FROM (${effectiveGrantsSql({ deviceId: copied.id })}) g`;
+    expect(groups.map((group) => group.id)).toContain(allDoors.body.id);
+    expect(groups).toHaveLength(2);
   });
 
   it('пустой пароль — тот же, что у образца; заданный — свой', async () => {
@@ -233,8 +271,8 @@ describe('Копия устройства (e2e)', () => {
     const { body: copied } = await copy(source.id, copyDto({ name: 'Проходная журнала' }));
 
     const types = (await e2e.prisma.event.findMany({ where: { deviceId: copied.id, type: { not: null } } })).map((event) => event.type);
-    expect(types.sort()).toEqual(['device.connectionChanged', 'device.created', 'device.settingsChanged']);
-    const [groupId] = (await e2e.prisma.accessGroupItem.findMany({ where: { deviceId: copied.id } })).map((item) => item.accessGroupId);
+    expect(types.sort()).toEqual(['device.connectionChanged', 'device.created', 'device.placementChanged', 'device.settingsChanged']);
+    const [groupId] = (await e2e.prisma.accessGroupZoneDoor.findMany({ where: { deviceId: copied.id } })).map((item) => item.accessGroupId);
     const groupEvents = await e2e.prisma.event.findMany({ where: { type: 'accessGroup.updated', accessGroupId: groupId } });
     expect(groupEvents.length).toBeGreaterThanOrEqual(1);
   });

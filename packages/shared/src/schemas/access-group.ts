@@ -4,12 +4,20 @@ import { directoryNameSchema, entityIdSchema } from './common';
 /** Ограничение терминалов Hikvision: не более 128 групп доступа. */
 export const ACCESS_GROUPS_LIMIT = 128;
 
-export const accessGroupItemSchema = z.object({
-  deviceId: entityIdSchema,
-  scheduleId: entityIdSchema,
-});
+/**
+ * Строка группы (ADR-0026): зона + расписание; все двери зоны или выбранные.
+ * У «всех дверей» список дверей очищается: дверь, добавленная в зону позже, пускает и так.
+ */
+export const accessGroupZoneSchema = z
+  .object({
+    territoryId: z.number({ error: 'Выберите зону' }).int().positive('Выберите зону'),
+    scheduleId: entityIdSchema,
+    allDoors: z.boolean(),
+    deviceIds: z.array(entityIdSchema).max(100).default([]),
+  })
+  .transform((zone) => (zone.allDoors ? { ...zone, deviceIds: [] } : { ...zone, deviceIds: [...new Set(zone.deviceIds)] }));
 
-export type AccessGroupItemDto = z.infer<typeof accessGroupItemSchema>;
+export type AccessGroupZoneDto = z.infer<typeof accessGroupZoneSchema>;
 
 /**
  * Создание и изменение группы доступа — одна схема на оба случая:
@@ -24,20 +32,18 @@ export const saveAccessGroupSchema = z
       .max(500)
       .nullish()
       .transform((value) => value || null),
-    items: z.array(accessGroupItemSchema).max(200),
+    // .default([]) — нарочно: тесты сотрудников создают группы без состава.
+    zones: z.array(accessGroupZoneSchema).max(200).default([]),
   })
   .superRefine((group, ctx) => {
-    const seen = new Map<string, number>();
-    group.items.forEach((item, index) => {
-      const firstIndex = seen.get(item.deviceId);
-      if (firstIndex !== undefined) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['items', index, 'deviceId'],
-          message: 'Устройство уже есть в группе',
-        });
-      } else {
-        seen.set(item.deviceId, index);
+    const seen = new Set<number>();
+    group.zones.forEach((zone, index) => {
+      if (seen.has(zone.territoryId)) {
+        ctx.addIssue({ code: 'custom', path: ['zones', index, 'territoryId'], message: 'Зона уже есть в группе' });
+      }
+      seen.add(zone.territoryId);
+      if (!zone.allDoors && zone.deviceIds.length === 0) {
+        ctx.addIssue({ code: 'custom', path: ['zones', index, 'deviceIds'], message: 'Выберите двери' });
       }
     });
   });
@@ -51,16 +57,24 @@ export interface AccessGroupListItem {
   description: string | null;
   /** Номер группы (1..128) для терминалов. Наружу — для диагностики, экран не показывает. */
   slot: number;
-  itemCount: number;
+  /** Строк «зона + расписание». */
+  zoneCount: number;
+  /** Дверей, через которые группа пускает сейчас (effectiveGrantsSql). */
+  doorCount: number;
   updatedAt: string;
 }
 
-/** Элемент состава группы доступа с именами для отображения. */
-export interface AccessGroupDetailItem {
-  deviceId: string;
-  deviceName: string;
+/**
+ * Строка группы с именами для отображения. `doors` у «всех дверей» — текущие двери
+ * зоны (через них группа пускает), у «выбранных» — выбранные.
+ */
+export interface AccessGroupDetailZone {
+  territoryId: number;
+  territoryName: string;
   scheduleId: string;
   scheduleName: string;
+  allDoors: boolean;
+  doors: Array<{ deviceId: string; deviceName: string }>;
 }
 
 /** Группа доступа с составом (карточка/форма). */
@@ -70,13 +84,15 @@ export interface AccessGroupDetail {
   description: string | null;
   /** Номер группы (1..128) для терминалов. Наружу — для диагностики, экран не показывает. */
   slot: number;
-  items: AccessGroupDetailItem[];
+  /** По имени зоны. */
+  zones: AccessGroupDetailZone[];
   createdAt: string;
   updatedAt: string;
 }
 
 /** Справочные данные для формы группы доступа — только то, что нужно для выбора. */
 export interface AccessGroupReference {
-  devices: Array<{ id: string; name: string }>;
+  /** Нескрытые зоны с текущими дверями; дверь без зоны в группу не попадает (ADR-0026, п. 3). */
+  territories: Array<{ id: number; name: string; doors: Array<{ id: string; name: string }> }>;
   schedules: Array<{ id: string; name: string }>;
 }

@@ -105,7 +105,7 @@ describe('Активация системы (e2e)', () => {
   });
 
   async function cleanup(): Promise<void> {
-    await prisma.accessGroupItem.deleteMany();
+    await prisma.accessGroupZone.deleteMany();
     await prisma.accessGroup.deleteMany();
     await prisma.scheduleInterval.deleteMany();
     await prisma.schedule.deleteMany();

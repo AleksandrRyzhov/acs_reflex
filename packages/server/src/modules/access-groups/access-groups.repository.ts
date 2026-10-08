@@ -1,30 +1,30 @@
 import { Injectable } from '@nestjs/common';
+import type { AccessGroupDetailZone, AccessGroupReference, AccessGroupZoneDto } from '@reflex/shared';
 import type { AccessGroup } from '../../../generated/prisma/client';
 import type { PrismaLike } from '../../database/transaction.types';
+import { effectiveGrantsSql } from './effective-grants.sql';
 
-/** Группа доступа со счётчиком элементов состава. */
+/** Группа доступа со счётчиками: строки «зона + расписание» и двери, через которые она пускает. */
 export interface AccessGroupWithCount extends AccessGroup {
-  itemCount: number;
+  zoneCount: number;
+  doorCount: number;
 }
 
-export interface AccessGroupDetailItemRow {
-  deviceId: string;
-  deviceName: string;
+export interface AccessGroupWithZones extends AccessGroup {
+  zones: AccessGroupDetailZone[];
+}
+
+/** Строка группы как она хранится: выбранные двери, а не те, через которые она пускает. */
+export interface StoredAccessGroupZone {
+  territoryId: number;
   scheduleId: string;
-  scheduleName: string;
-}
-
-export interface AccessGroupWithItems extends AccessGroupWithCount {
-  items: AccessGroupDetailItemRow[];
-}
-
-export interface AccessGroupItemInput {
-  deviceId: string;
-  scheduleId: string;
+  allDoors: boolean;
+  deviceIds: string[];
 }
 
 /**
- * Доступ к таблицам access_groups/access_group_items.
+ * Доступ к таблицам access_groups, access_group_zones, access_group_zone_doors.
+ * «Через какие двери пускает группа» — только `effectiveGrantsSql`.
  *
  * Методы принимают `PrismaLike` первым параметром, а не берут `this.prisma`:
  * границу транзакции задаёт вызывающий сервис — см. «Транзакции и аудит»
@@ -35,41 +35,81 @@ export class AccessGroupsRepository {
   async findAll(db: PrismaLike): Promise<AccessGroupWithCount[]> {
     const groups = await db.accessGroup.findMany({
       orderBy: { name: 'asc' },
-      include: { _count: { select: { items: true } } },
+      include: { _count: { select: { zones: true } } },
     });
-    return groups.map(toAccessGroupWithCount);
+    // Двери — одним запросом на список, а не на каждую группу.
+    const doors = await db.$queryRaw<Array<{ access_group_id: string; count: number }>>`
+      SELECT g.access_group_id, count(*)::int AS count FROM (${effectiveGrantsSql()}) g GROUP BY g.access_group_id`;
+    const doorCounts = new Map(doors.map((row) => [row.access_group_id, row.count]));
+    return groups.map(({ _count, ...group }) => ({
+      ...group,
+      zoneCount: _count.zones,
+      doorCount: doorCounts.get(group.id) ?? 0,
+    }));
   }
 
-  async findById(db: PrismaLike, id: string): Promise<AccessGroupWithCount | null> {
-    const group = await db.accessGroup.findUnique({
-      where: { id },
-      include: { _count: { select: { items: true } } },
-    });
-    return group ? toAccessGroupWithCount(group) : null;
+  async findById(db: PrismaLike, id: string): Promise<AccessGroup | null> {
+    return db.accessGroup.findUnique({ where: { id } });
   }
 
-  async findByIdWithItems(db: PrismaLike, id: string): Promise<AccessGroupWithItems | null> {
+  /**
+   * Группа со строками по имени зоны. `doors` у «всех дверей» — текущие двери
+   * зоны (то, через что группа пускает), у «выбранных» — выбранные.
+   */
+  async findByIdWithZones(db: PrismaLike, id: string): Promise<AccessGroupWithZones | null> {
+    const doorSelect = { select: { id: true, name: true }, orderBy: { name: 'asc' } } as const;
     const group = await db.accessGroup.findUnique({
       where: { id },
       include: {
-        _count: { select: { items: true } },
-        items: {
-          include: { device: { select: { id: true, name: true } }, schedule: { select: { id: true, name: true } } },
-          orderBy: { device: { name: 'asc' } },
+        zones: {
+          orderBy: { territory: { name: 'asc' } },
+          include: {
+            territory: { select: { name: true, doors: doorSelect } },
+            schedule: { select: { name: true } },
+            doors: { select: { device: { select: { id: true, name: true } } }, orderBy: { device: { name: 'asc' } } },
+          },
         },
       },
     });
     if (!group) return null;
-    const { items, ...rest } = group;
+    const { zones, ...rest } = group;
     return {
-      ...toAccessGroupWithCount(rest),
-      items: items.map((item) => ({
-        deviceId: item.device.id,
-        deviceName: item.device.name,
-        scheduleId: item.schedule.id,
-        scheduleName: item.schedule.name,
+      ...rest,
+      zones: zones.map((zone) => ({
+        territoryId: zone.territoryId,
+        territoryName: zone.territory.name,
+        scheduleId: zone.scheduleId,
+        scheduleName: zone.schedule.name,
+        allDoors: zone.allDoors,
+        doors: (zone.allDoors ? zone.territory.doors : zone.doors.map((door) => door.device)).map((door) => ({
+          deviceId: door.id,
+          deviceName: door.name,
+        })),
       })),
     };
+  }
+
+  /** Строки группы как они хранятся — сравнение «ничего не изменилось» при сохранении. */
+  async findStoredZones(db: PrismaLike, id: string): Promise<StoredAccessGroupZone[]> {
+    const zones = await db.accessGroupZone.findMany({
+      where: { accessGroupId: id },
+      include: { doors: { select: { deviceId: true } } },
+    });
+    return zones.map((zone) => ({
+      territoryId: zone.territoryId,
+      scheduleId: zone.scheduleId,
+      allDoors: zone.allDoors,
+      deviceIds: zone.doors.map((door) => door.deviceId),
+    }));
+  }
+
+  /** Справочник формы: нескрытые зоны с текущими дверями, по имени. */
+  async findReferenceZones(db: PrismaLike): Promise<AccessGroupReference['territories']> {
+    return db.territory.findMany({
+      where: { deletedAt: null },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, doors: { select: { id: true, name: true }, orderBy: { name: 'asc' } } },
+    });
   }
 
   /** Занятые номера групп — для выбора наименьшего свободного при создании. */
@@ -78,53 +118,52 @@ export class AccessGroupsRepository {
     return groups.map((group) => group.slot);
   }
 
-  async create(
-    db: PrismaLike,
-    data: { name: string; description: string | null; slot: number; items: AccessGroupItemInput[] },
-  ): Promise<AccessGroup> {
-    const group = await db.accessGroup.create({
-      data: { name: data.name, description: data.description, slot: data.slot },
-    });
-    if (data.items.length > 0) {
-      await db.accessGroupItem.createMany({
-        data: data.items.map((item) => ({ ...item, accessGroupId: group.id })),
-      });
-    }
-    return group;
+  async create(db: PrismaLike, data: { name: string; description: string | null; slot: number }): Promise<AccessGroup> {
+    return db.accessGroup.create({ data });
+  }
+
+  async update(db: PrismaLike, id: string, data: { name: string; description: string | null }): Promise<AccessGroup> {
+    return db.accessGroup.update({ where: { id }, data });
   }
 
   /**
-   * Полная замена: сначала `update` группы (блокирует строку — второй
-   * параллельный PUT ждёт коммита первого), затем `deleteMany` + `createMany`
-   * элементов состава. Порядок повторяет замену интервалов расписания (шаг 51).
+   * Полная замена строк группы: `deleteMany` строк (двери уйдут каскадом),
+   * `createMany` строк, `createMany` дверей.
    */
-  async replace(
-    db: PrismaLike,
-    id: string,
-    data: { name: string; description: string | null; items: AccessGroupItemInput[] },
-  ): Promise<AccessGroup> {
-    const group = await db.accessGroup.update({
-      where: { id },
-      data: { name: data.name, description: data.description },
+  async replaceZones(db: PrismaLike, id: string, zones: readonly AccessGroupZoneDto[]): Promise<void> {
+    await db.accessGroupZone.deleteMany({ where: { accessGroupId: id } });
+    if (zones.length === 0) return;
+    await db.accessGroupZone.createMany({
+      data: zones.map(({ territoryId, scheduleId, allDoors }) => ({ accessGroupId: id, territoryId, scheduleId, allDoors })),
     });
-    await db.accessGroupItem.deleteMany({ where: { accessGroupId: id } });
-    if (data.items.length > 0) {
-      await db.accessGroupItem.createMany({
-        data: data.items.map((item) => ({ ...item, accessGroupId: id })),
-      });
-    }
-    return group;
+    const doors = zones.flatMap(({ territoryId, deviceIds }) =>
+      deviceIds.map((deviceId) => ({ accessGroupId: id, territoryId, deviceId })),
+    );
+    if (doors.length > 0) await db.accessGroupZoneDoor.createMany({ data: doors });
   }
 
   async deleteById(db: PrismaLike, id: string): Promise<void> {
     await db.accessGroup.delete({ where: { id } });
   }
 
-  /** Существующие устройства из переданного набора — для проверки ссылок перед сохранением. */
-  async findExistingDeviceIds(db: PrismaLike, ids: string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const devices = await db.device.findMany({ where: { id: { in: ids } }, select: { id: true } });
-    return new Set(devices.map((device) => device.id));
+  /** Нескрытые зоны из переданного набора — проверка ссылок перед сохранением. */
+  async findActiveZones(db: PrismaLike, ids: number[]): Promise<Map<number, string>> {
+    if (ids.length === 0) return new Map();
+    const zones = await db.territory.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    return new Map(zones.map((zone) => [zone.id, zone.name]));
+  }
+
+  /** Двери из переданного набора с их зоной сейчас — проверка «выбранная дверь стоит в зоне строки». */
+  async findDoors(db: PrismaLike, ids: string[]): Promise<Map<string, { name: string; territoryId: number | null }>> {
+    if (ids.length === 0) return new Map();
+    const devices = await db.device.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, territoryId: true },
+    });
+    return new Map(devices.map((device) => [device.id, { name: device.name, territoryId: device.territoryId }]));
   }
 
   /** Существующие расписания из переданного набора — для проверки ссылок перед сохранением. */
@@ -133,11 +172,4 @@ export class AccessGroupsRepository {
     const schedules = await db.schedule.findMany({ where: { id: { in: ids } }, select: { id: true } });
     return new Set(schedules.map((schedule) => schedule.id));
   }
-}
-
-function toAccessGroupWithCount(
-  group: AccessGroup & { _count: { items: number } },
-): AccessGroupWithCount {
-  const { _count, ...rest } = group;
-  return { ...rest, itemCount: _count.items };
 }

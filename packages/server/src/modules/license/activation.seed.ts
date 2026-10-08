@@ -80,8 +80,8 @@ async function createPositions(tx: TransactionClient): Promise<void> {
 /**
  * Расписание «24/7» и группа доступа «Всегда».
  *
- * Группа создаётся без устройств: их ещё нет. После добавления
- * устройства оператор включает его в группу.
+ * Группа создаётся без строк: зон ещё нет. После разметки объекта
+ * оператор добавляет в группу зоны с расписаниями (ADR-0026).
  */
 async function createDefaultAccessGroup(tx: TransactionClient): Promise<void> {
   await tx.schedule.create({

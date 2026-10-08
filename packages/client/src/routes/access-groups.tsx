@@ -26,7 +26,7 @@ function AccessGroupsPage() {
     queryFn: () => accessGroupsApi.list(),
   });
 
-  // Справочник грузим сразу — нужен и списку (лимит), и форме (устройства/расписания).
+  // Справочник грузим сразу — нужен форме (зоны с дверями и расписания).
   const reference = useQuery({
     queryKey: queryKeys.accessGroups.reference,
     queryFn: () => accessGroupsApi.reference(),
@@ -107,48 +107,52 @@ function AccessGroupsPage() {
       )}
 
       {accessGroups.isSuccess && accessGroups.data.length > 0 && (
-        <Table striped highlightOnHover verticalSpacing="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{UI_MESSAGES.accessGroups.columnName}</Table.Th>
-              <Table.Th>{UI_MESSAGES.accessGroups.columnDescription}</Table.Th>
-              <Table.Th>{UI_MESSAGES.accessGroups.columnItemCount}</Table.Th>
-              <Table.Th>{UI_MESSAGES.accessGroups.columnUpdatedAt}</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {accessGroups.data.map((group) => (
-              <Table.Tr key={group.id}>
-                <Table.Td>{group.name}</Table.Td>
-                <Table.Td>{group.description ?? UI_MESSAGES.accessGroups.emptyDescription}</Table.Td>
-                <Table.Td>{group.itemCount}</Table.Td>
-                <Table.Td>{formatDateTime(group.updatedAt)}</Table.Td>
-                <Table.Td>
-                  <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
-                    <GatedButton
-                      permission="accessGroups.manage"
-                      size="compact-sm"
-                      variant="subtle"
-                      onClick={() => setEditingId(group.id)}
-                    >
-                      {UI_MESSAGES.common.edit}
-                    </GatedButton>
-                    <GatedButton
-                      permission="accessGroups.manage"
-                      size="compact-sm"
-                      color="red"
-                      variant="subtle"
-                      onClick={() => setDeleting(group)}
-                    >
-                      {UI_MESSAGES.common.delete}
-                    </GatedButton>
-                  </Group>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={760} type="native">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{UI_MESSAGES.accessGroups.columnName}</Table.Th>
+                <Table.Th>{UI_MESSAGES.accessGroups.columnDescription}</Table.Th>
+                <Table.Th>{UI_MESSAGES.accessGroups.columnZoneCount}</Table.Th>
+                <Table.Th>{UI_MESSAGES.accessGroups.columnDoorCount}</Table.Th>
+                <Table.Th>{UI_MESSAGES.accessGroups.columnUpdatedAt}</Table.Th>
+                <Table.Th />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {accessGroups.data.map((group) => (
+                <Table.Tr key={group.id}>
+                  <Table.Td>{group.name}</Table.Td>
+                  <Table.Td>{group.description ?? UI_MESSAGES.accessGroups.emptyDescription}</Table.Td>
+                  <Table.Td>{group.zoneCount}</Table.Td>
+                  <Table.Td>{group.doorCount}</Table.Td>
+                  <Table.Td>{formatDateTime(group.updatedAt)}</Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify="flex-end" wrap="nowrap" w="100%">
+                      <GatedButton
+                        permission="accessGroups.manage"
+                        size="compact-sm"
+                        variant="subtle"
+                        onClick={() => setEditingId(group.id)}
+                      >
+                        {UI_MESSAGES.common.edit}
+                      </GatedButton>
+                      <GatedButton
+                        permission="accessGroups.manage"
+                        size="compact-sm"
+                        color="red"
+                        variant="subtle"
+                        onClick={() => setDeleting(group)}
+                      >
+                        {UI_MESSAGES.common.delete}
+                      </GatedButton>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
 
       <Modal

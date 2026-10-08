@@ -14,7 +14,8 @@ import {
   type TerritoryRef,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
-import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
+import { ADVISORY_LOCKS, takeAdvisoryLock } from '../../common/database/advisory-locks';
+import { isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
@@ -139,6 +140,9 @@ export class DevicesService {
    *
    * A device still in access groups goes only with `detachAccessGroups`: the
    * operator confirmed it, and it leaves every group in the delete's transaction.
+   * «In groups» — `effectiveGrantsSql` (ADR-0026): a group of «all doors of the
+   * zone» lets in through it too. The journal gets only the groups where the door
+   * was selected explicitly: the rows of «all doors» do not change.
    */
   async remove(
     id: string,
@@ -155,45 +159,38 @@ export class DevicesService {
       if (count > 0) throw new AppException('device.notCleared', { name: existing.name, deviceId: existing.id, count });
     }
 
-    try {
-      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        // Событие пишется до удаления: после delete строки device уже
-        // нет, и вставка события с deviceId упала бы на FK. До удаления
-        // SetNull ещё не применился — deviceId ссылается на существующую
-        // строку, а снапшот имени сохранится и после того, как её не станет.
-        await this.audit.write(tx, {
-          type: 'device.deleted',
-          actor,
-          target: { device: { id: existing.id, name: existing.name } },
-          params: { name: existing.name },
-        });
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+      // Состав групп меняется — та же блокировка, что у размещения (ADR-0026, п. 6).
+      await takeAdvisoryLock(tx, ADVISORY_LOCKS.accessLayout);
 
-        if (options.detachAccessGroups) {
-          // Groups read inside the transaction: one added a moment ago is detached too.
-          for (const group of await this.repository.detachFromAccessGroups(tx, id)) {
-            await this.audit.write(tx, {
-              type: 'accessGroup.updated',
-              actor,
-              target: { accessGroup: group },
-              params: { name: group.name },
-            });
-          }
-        }
-
-        await this.repository.deleteById(tx, id);
-
-        return { result: undefined };
+      // Событие пишется до удаления: после delete строки device уже
+      // нет, и вставка события с deviceId упала бы на FK. До удаления
+      // SetNull ещё не применился — deviceId ссылается на существующую
+      // строку, а снапшот имени сохранится и после того, как её не станет.
+      await this.audit.write(tx, {
+        type: 'device.deleted',
+        actor,
+        target: { device: { id: existing.id, name: existing.name } },
+        params: { name: existing.name },
       });
-    } catch (error) {
-      if (isForeignKeyViolation(error)) {
-        // Устройство включили в группу между проверкой и удалением —
-        // перечитываем группы заново, иначе в сообщении останется
-        // плейсхолдер {accessGroups} без значения.
-        const fresh = await this.repository.findById(this.prisma, id);
-        if (fresh) await this.assertNotInUse(fresh);
+
+      if (options.detachAccessGroups) {
+        // Groups read inside the transaction: one added a moment ago is detached too.
+        for (const group of await this.repository.removeSelectedDoor(tx, id)) {
+          await this.audit.write(tx, {
+            type: 'accessGroup.updated',
+            actor,
+            target: { accessGroup: group },
+            params: { name: group.name },
+          });
+        }
       }
-      throw error;
-    }
+
+      // Выбранные двери уходят каскадом; защиту терминала держит countAppliedPersonas выше.
+      await this.repository.deleteById(tx, id);
+
+      return { result: undefined };
+    });
   }
 
   private async assertNotInUse(device: DeviceWithAccessGroupCount): Promise<void> {
