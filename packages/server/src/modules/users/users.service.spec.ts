@@ -3,6 +3,7 @@ import { isAppException, type CreateUserDto, type ErrorCode } from '@reflex/shar
 import type { PrismaClient, User } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import type { OutboxPoker } from '../../common/events/outbox-poker';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { AuditWriter } from '../audit/audit.writer';
 import { PasswordService } from '../auth/password.service';
@@ -47,6 +48,8 @@ describe('UsersService', () => {
       passwordService,
       permissionsService,
       sessionCache,
+      // Без Prisma и конфигурации — лимит попыток в памяти, боевой (как в unit-тестах RateLimitService).
+      new RateLimitService(),
       new AuditWriter(),
       domainEvents,
       outbox,
@@ -323,8 +326,116 @@ describe('UsersService', () => {
     expect(updated.login).toBe('new-superadmin-login');
     expect(updated.displayName).toBe('Новое имя');
 
-    await usersService.changePassword(superadmin.id, { password: 'NewPassw0rd!' }, superadmin);
-    // changePassword ничего не возвращает — успех означает отсутствие исключения.
+    // Свой пароль — через changeOwnPassword, с текущим паролем.
+    await usersService.changeOwnPassword(
+      superadmin,
+      { currentPassword: 'Passw0rd!', password: 'NewPassw0rd!' },
+      { currentTokenHash: 'нет-сессии' },
+    );
+    const reloaded = await prisma.user.findUniqueOrThrow({ where: { id: superadmin.id } });
+    expect(await passwordService.verify('NewPassw0rd!', reloaded.passwordHash)).toBe(true);
+  });
+
+  it('эскалация: оператор с users.update не меняет пароль учётке с правами шире своих', async () => {
+    const helpdesk = await createActor();
+    await grant(helpdesk, 'users.view', 'users.update');
+    const chief = await createActor();
+    await grant(chief, 'devices.control', 'users.update');
+
+    await expectAppException(
+      usersService.changePassword(chief.id, { password: 'Hacked-Passw0rd' }, helpdesk),
+      'permission.targetExceedsOwn',
+    );
+    const reloaded = await prisma.user.findUniqueOrThrow({ where: { id: chief.id } });
+    expect(await passwordService.verify('Passw0rd!', reloaded.passwordHash)).toBe(true);
+  });
+
+  it('эскалация: нельзя изменить, отключить или урезать учётку с правами шире своих', async () => {
+    const helpdesk = await createActor();
+    await grant(helpdesk, 'users.view', 'users.update');
+    const chief = await createActor();
+    await grant(chief, 'devices.control');
+
+    await expectAppException(usersService.update(chief.id, { displayName: 'Взлом' }, helpdesk), 'permission.targetExceedsOwn');
+    await expectAppException(usersService.update(chief.id, { isActive: false }, helpdesk), 'permission.targetExceedsOwn');
+    await expectAppException(usersService.update(chief.id, { permissions: [] }, helpdesk), 'permission.targetExceedsOwn');
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: chief.id } })).isActive).toBe(true);
+  });
+
+  it('эскалация: оператор с users.delete не удаляет учётку с правами шире своих', async () => {
+    const helpdesk = await createActor();
+    await grant(helpdesk, 'users.delete');
+    const chief = await createActor();
+    await grant(chief, 'devices.manage');
+
+    await expectAppException(usersService.remove(chief.id, helpdesk), 'permission.targetExceedsOwn');
+    expect(await prisma.user.count({ where: { id: chief.id } })).toBe(1);
+  });
+
+  it('учётку с правами не шире своих оператор по-прежнему меняет и удаляет', async () => {
+    const helpdesk = await createActor();
+    await grant(helpdesk, 'users.view', 'users.update', 'users.delete', 'personas.view');
+    const viewer = await createActor();
+    await grant(viewer, 'personas.view');
+
+    await usersService.changePassword(viewer.id, { password: 'Другой-Пароль-1' }, helpdesk);
+    const updated = await usersService.update(viewer.id, { displayName: 'Переименован' }, helpdesk);
+    expect(updated.displayName).toBe('Переименован');
+    await usersService.remove(viewer.id, helpdesk);
+    expect(await prisma.user.count({ where: { id: viewer.id } })).toBe(0);
+  });
+
+  it('свой пароль через changePassword не меняется — нужен текущий пароль', async () => {
+    const operator = await createActor();
+    await grant(operator, 'users.update');
+
+    await expectAppException(
+      usersService.changePassword(operator.id, { password: 'NewPassw0rd!' }, operator),
+      'user.ownPasswordViaProfile',
+    );
+  });
+
+  it('смена своего пароля: неверный текущий — отказ с ошибкой поля, пароль прежний', async () => {
+    const operator = await createActor();
+
+    try {
+      await usersService.changeOwnPassword(
+        operator,
+        { currentPassword: 'не тот пароль', password: 'NewPassw0rd!' },
+        { currentTokenHash: 'нет-сессии' },
+      );
+      throw new Error('ожидалось исключение');
+    } catch (error) {
+      expect(isAppException(error)).toBe(true);
+      if (isAppException(error)) {
+        expect(error.code).toBe('auth.currentPasswordInvalid');
+        expect(error.fieldErrors?.currentPassword).toBeDefined();
+      }
+    }
+    const reloaded = await prisma.user.findUniqueOrThrow({ where: { id: operator.id } });
+    expect(await passwordService.verify('Passw0rd!', reloaded.passwordHash)).toBe(true);
+  });
+
+  it('смена своего пароля закрывает остальные сессии и оставляет текущую', async () => {
+    const operator = await createActor();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await prisma.session.createMany({
+      data: [
+        { userId: operator.id, tokenHash: 'current-session', csrfToken: 'a', expiresAt },
+        { userId: operator.id, tokenHash: 'other-session', csrfToken: 'b', expiresAt },
+      ],
+    });
+
+    await usersService.changeOwnPassword(
+      operator,
+      { currentPassword: 'Passw0rd!', password: 'NewPassw0rd!' },
+      { currentTokenHash: 'current-session' },
+    );
+
+    const left = await prisma.session.findMany({ where: { userId: operator.id }, select: { tokenHash: true } });
+    expect(left.map((session) => session.tokenHash)).toEqual(['current-session']);
+    const event = await prisma.event.findFirstOrThrow({ where: { type: 'user.passwordChanged', userId: operator.id } });
+    expect(event.actorUserId).toBe(operator.id);
   });
 
   it('обычный пользователь по-прежнему редактируется оператором с users.update', async () => {

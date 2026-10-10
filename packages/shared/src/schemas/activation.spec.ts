@@ -42,21 +42,34 @@ describe('licenseKeySchema', () => {
 });
 
 describe('passwordSchema', () => {
-  it('принимает пароль длиной 6–15 символов', () => {
-    expect(passwordSchema.safeParse('password').success).toBe(true);
-    expect(passwordSchema.safeParse('Ab1!cd').success).toBe(true);
+  it('принимает пароль длиной 8–128 символов', () => {
+    expect(passwordSchema.safeParse('Ab1!cdef').success).toBe(true);
+    expect(passwordSchema.safeParse('Passw0rd!').success).toBe(true);
   });
 
-  it('требует не короче 6 символов', () => {
-    const result = passwordSchema.safeParse('abc12');
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.issues[0]?.message).toContain('6 символов');
+  it('принимает длинную пароль-фразу — прежний предел 15 символов её отрезал', () => {
+    expect(passwordSchema.safeParse('пропуск на склад до семи вечера').success).toBe(true);
+    expect(passwordSchema.safeParse('x'.repeat(128)).success).toBe(true);
   });
 
-  it('требует не длиннее 15 символов', () => {
-    const result = passwordSchema.safeParse('abcdefgh12345678');
+  it('требует не короче 8 символов', () => {
+    const result = passwordSchema.safeParse('Ab1!cde');
     expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.issues[0]?.message).toContain('15 символов');
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('8 символов');
+  });
+
+  it('требует не длиннее 128 символов', () => {
+    const result = passwordSchema.safeParse('x'.repeat(129));
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain('128 символов');
+  });
+
+  it('отклоняет пароль из словаря частых паролей без учёта регистра', () => {
+    for (const weak of ['password', 'QWERTY123', '12345678', 'admin123']) {
+      const result = passwordSchema.safeParse(weak);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error.issues[0]?.message).toContain('Слишком простой');
+    }
   });
 });
 

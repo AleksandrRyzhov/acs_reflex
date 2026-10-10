@@ -118,6 +118,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Сессия принадлежит другому пользователю',
   },
+  'auth.currentPasswordInvalid': {
+    status: ErrorStatus.unprocessable,
+    template: 'Текущий пароль введён неверно',
+  },
 
   // --- Права ---
   'permission.denied': {
@@ -132,11 +136,21 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Главного администратора нельзя изменить или удалить',
   },
+  // Иначе оператор с правом изменять пользователей сбросил бы пароль более
+  // сильной учётке и вошёл под ней. В params — userId цели (ссылка в UI).
+  'permission.targetExceedsOwn': {
+    status: ErrorStatus.forbidden,
+    template: 'У пользователя {login} есть права, которых нет у вас ({permissions}): изменить его нельзя',
+  },
 
   // --- Пользователи ---
   'user.loginTaken': {
     status: ErrorStatus.conflict,
     template: 'Логин {login} уже занят',
+  },
+  'user.ownPasswordViaProfile': {
+    status: ErrorStatus.unprocessable,
+    template: 'Свой пароль меняется в меню пользователя — с вводом текущего пароля',
   },
 
   // --- SSE ---

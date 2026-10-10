@@ -43,25 +43,32 @@ export class AuthService {
   ) {}
 
   async login(login: string, password: string, context: LoginContext = {}): Promise<LoginResult> {
-    // Сначала проверка лимита — иначе неудачная попытка не защитит от атаки.
+    // Сначала проверка лимитов — иначе неудачная попытка не защитит от атаки:
+    // по адресу и по учётке (её могут перебирать с разных адресов).
     await this.rateLimit.checkLogin(context.ipAddress);
+    this.rateLimit.checkAccount(login);
 
     let foundUser: Pick<User, 'id' | 'login'> | null = null;
 
     try {
       const user = await this.prisma.user.findUnique({ where: { login } });
       if (!user) {
+        // Хэш считается и для несуществующего логина: иначе по времени
+        // ответа было бы видно, какие логины есть в системе.
+        await this.passwordService.verifyAgainstNothing(password);
         throw new AppException('auth.invalidCredentials');
       }
       foundUser = user;
 
-      if (!user.isActive) {
-        throw new AppException('auth.userDeactivated');
-      }
-
       const passwordValid = await this.passwordService.verify(password, user.passwordHash);
       if (!passwordValid) {
         throw new AppException('auth.invalidCredentials');
+      }
+
+      // Отключение — после пароля: иначе ответ без пароля показывал бы,
+      // какие учётки существуют и отключены.
+      if (!user.isActive) {
+        throw new AppException('auth.userDeactivated');
       }
 
       // Случайный токен уходит клиенту (в cookie), в БД остаётся только
@@ -71,6 +78,10 @@ export class AuthService {
       const csrfToken = randomUUID();
 
       await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        // Истёкшие сессии (всех операторов) убираются здесь, а не таймером:
+        // вход редок, а без уборки строки копились бы бессрочно.
+        await tx.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+
         await tx.session.create({
           data: {
             userId: user.id,
@@ -93,12 +104,9 @@ export class AuthService {
         return { result: undefined };
       });
 
-      // Успешный вход — попытка засчитывается последней, после создания
-      // сессии: login может вызываться повторно на тех же данных
-      // (перезагрузка браузера, двойной клик), и запись попытки раньше
-      // сожгла бы лимит впустую на идемпотентном повторе успешного логина.
-      await this.rateLimit.recordAttempt(context.ipAddress);
-
+      // Успешный вход в лимит попыток не засчитывается: лимит — от подбора
+      // пароля. Иначе пост с пересменкой, терминальный сервер или NAT (все
+      // с одного адреса) на шестом верном входе за 15 минут получали отказ.
       return { sessionId: sessionToken, csrfToken };
     } catch (error) {
       // Неудачная попытка (неверный пароль/логин, отключённый пользователь)
@@ -132,6 +140,7 @@ export class AuthService {
   ): Promise<void> {
     const attemptsBefore = this.rateLimit.recentAttemptsCount(context.ipAddress);
     await this.rateLimit.recordAttempt(context.ipAddress);
+    const accountJustLocked = this.rateLimit.recordAccountFailure(login);
 
     // Актор — null: неудачная попытка не означает, что действовал именно
     // владелец этого логина (запрет ошибочно связывать чужую попытку
@@ -162,6 +171,19 @@ export class AuthService {
         return { result: undefined };
       });
     }
+
+    if (accountJustLocked) {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        await this.audit.write(tx, {
+          type: 'auth.accountLocked',
+          actor: null,
+          context,
+          target: foundUser ? { user: foundUser } : undefined,
+          params: { login },
+        });
+        return { result: undefined };
+      });
+    }
   }
 
   async logout(sessionId: string, actor: User): Promise<void> {
@@ -187,7 +209,8 @@ export class AuthService {
   /** Сессии пользователя, отсортированные по последней активности. Без tokenHash и csrfToken. */
   async listSessions(userId: string, currentSessionId: string): Promise<SessionInfo[]> {
     const sessions = await this.prisma.session.findMany({
-      where: { userId },
+      // Истёкшие не показываются: они уже не дают входа, а закрыть их нечем.
+      where: { userId, expiresAt: { gt: new Date() } },
       orderBy: { lastSeenAt: 'desc' },
     });
 

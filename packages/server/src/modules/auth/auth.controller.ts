@@ -79,7 +79,8 @@ export class AuthController {
     // Сортировка — иначе TanStack Query считал бы ответ изменившимся
     // при каждом запросе из-за произвольного порядка Set.
     const permissions = [...effective].sort();
-    return { id, login, displayName, isSuperadmin, permissions };
+    // CSRF-токен — для вкладки, открытой уже после входа: её sessionStorage пуст.
+    return { id, login, displayName, isSuperadmin, permissions, csrfToken: request.session.csrfToken };
   }
 
   /** Выход. Требует действующей сессии — иначе нечего отзывать. */

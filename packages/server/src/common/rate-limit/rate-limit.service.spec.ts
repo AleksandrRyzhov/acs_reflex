@@ -142,4 +142,37 @@ describe('RateLimitService', () => {
       nowSpy.mockRestore();
     });
   });
+
+  describe('лимит по учётке', () => {
+    it('10 неудач одного логина — блокировка с любого адреса до выхода старой неудачи из окна', () => {
+      const realNow = Date.now();
+      const nowSpy = spyOn(Date, 'now').mockReturnValue(realNow);
+
+      for (let i = 0; i < 9; i++) {
+        service.checkAccount('chief');
+        expect(service.recordAccountFailure('chief')).toBe(false);
+      }
+      service.checkAccount('chief');
+      // Десятая неудача — ровно момент блокировки (аудит пишется один раз).
+      expect(service.recordAccountFailure('Chief')).toBe(true);
+
+      try {
+        service.checkAccount('CHIEF');
+        throw new Error('ожидалась блокировка');
+      } catch (error) {
+        expect(isAppException(error)).toBe(true);
+        if (isAppException(error)) {
+          expect(error.code).toBe('auth.tooManyAttempts');
+          expect(error.params?.seconds).toBe(900);
+        }
+      }
+
+      // Другой логин не задет.
+      service.checkAccount('helpdesk');
+
+      nowSpy.mockReturnValue(realNow + 15 * 60 * 1000 + 1000);
+      service.checkAccount('chief');
+      nowSpy.mockRestore();
+    });
+  });
 });

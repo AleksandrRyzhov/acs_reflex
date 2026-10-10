@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
@@ -43,7 +43,7 @@ export class CsrfGuard implements CanActivate {
 
     const tokenHash = hashToken(sessionId);
     const expectedToken = await this.sessionCache.getCsrfToken(tokenHash);
-    if (!expectedToken || expectedToken !== providedToken) {
+    if (!expectedToken || !sameToken(expectedToken, providedToken)) {
       throw new AppException('auth.csrfTokenInvalid');
     }
 
@@ -65,6 +65,13 @@ function ownOriginOf(request: AuthenticatedRequest): string | null {
   const host = request.headers.host;
   if (typeof host !== 'string' || host.length === 0) return null;
   return `${request.protocol}://${host}`;
+}
+
+/** Сравнение за постоянное время: время отказа не подсказывает, сколько символов токена совпало. */
+function sameToken(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected);
+  const b = Buffer.from(provided);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Хэш токена сессии — как в SessionGuard: сессия ищется по хэшу, не по самому токену. */

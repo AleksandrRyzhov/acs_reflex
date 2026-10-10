@@ -113,6 +113,11 @@ export class UsersRepository {
   async deleteSessions(db: PrismaLike, userId: string): Promise<void> {
     await db.session.deleteMany({ where: { userId } });
   }
+
+  /** Закрывает все сессии пользователя, кроме одной — той, из которой он сменил свой пароль. */
+  async deleteSessionsExcept(db: PrismaLike, userId: string, keepTokenHash: string): Promise<void> {
+    await db.session.deleteMany({ where: { userId, tokenHash: { not: keepTokenHash } } });
+  }
 }
 
 function toUserWithPermissions(

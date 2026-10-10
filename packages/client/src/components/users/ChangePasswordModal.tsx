@@ -59,7 +59,9 @@ export function ChangePasswordModal({ userId, opened, onClose }: ChangePasswordM
         form.setErrors(error.fieldErrors);
         return;
       }
-      // Остальное показывается автоматически через mutationCache.
+      // Свой onError отключает общую нотификацию mutationCache — иначе отказ
+      // (например, права цели шире ваших) прошёл бы молча.
+      notify.error(error);
     },
   });
 

@@ -94,6 +94,23 @@ describe('SessionGuard', () => {
     expect(session?.lastSeenAt.getTime()).toBeGreaterThan(lastSeenAt.getTime());
   });
 
+  it('повторный запрос в пределах интервала не пишет lastSeenAt — без записи на SD на каждый запрос', async () => {
+    const user = await createUser();
+    const { sessionToken, tokenHash } = await createSession(user.id);
+
+    await guard.canActivate(contextWithCookie(sessionToken).context);
+    const first = await prisma.session.findUniqueOrThrow({ where: { tokenHash } });
+
+    for (let i = 0; i < 3; i++) {
+      const { context, request } = contextWithCookie(sessionToken);
+      expect(await guard.canActivate(context)).toBe(true);
+      expect(request.session?.tokenHash).toBe(tokenHash);
+    }
+
+    const after = await prisma.session.findUniqueOrThrow({ where: { tokenHash } });
+    expect(after.lastSeenAt.getTime()).toBe(first.lastSeenAt.getTime());
+  });
+
   it('истёкшая сессия отклоняется с auth.sessionExpired', async () => {
     const user = await createUser();
     const { sessionToken } = await createSession(user.id, {

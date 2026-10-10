@@ -92,7 +92,7 @@ export const UI_MESSAGES = {
     login: 'Логин',
     password: 'Пароль',
     passwordConfirm: 'Повторите пароль',
-    passwordHint: '6–15 символов',
+    passwordHint: '8–128 символов; можно фразу из нескольких слов',
     noConnection: 'Нет связи с сервером',
     /** Подпись главного администратора на экранах активации и настройки. */
     superadminNotice:
@@ -115,6 +115,7 @@ export const UI_MESSAGES = {
   /** Шапка приложения и меню пользователя. */
   header: {
     mySessions: 'Мои сессии',
+    changeOwnPassword: 'Сменить пароль',
     logout: 'Выйти',
     loggedOut: 'Вы вышли из системы',
     hardwareChanged: 'Обнаружена замена оборудования',
@@ -228,6 +229,11 @@ export const UI_MESSAGES = {
     changePasswordTitle: 'Смена пароля',
     passwordChanged: 'Пароль изменён',
     passwordMismatch: 'Пароли не совпадают',
+    /** Смена своего пароля (меню пользователя): с текущим паролем. */
+    changeOwnPasswordTitle: 'Смена своего пароля',
+    currentPassword: 'Текущий пароль',
+    newPassword: 'Новый пароль',
+    ownPasswordChanged: 'Пароль изменён. Остальные ваши сессии закрыты',
     /** Диалог подтверждения удаления пользователя. */
     confirmDeleteTitle: 'Удалить пользователя?',
     confirmDeleteMessage: (login: string) => `Пользователь «${login}» будет удалён без возможности восстановления.`,

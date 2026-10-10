@@ -33,12 +33,27 @@ export const updateUserSchema = createUserSchema.omit({ password: true }).partia
 
 export type UpdateUserDto = z.infer<typeof updateUserSchema>;
 
-/** Смена пароля — отдельно от остального изменения пользователя. */
+/**
+ * Смена пароля другому оператору — отдельно от остального изменения
+ * пользователя. Свой пароль меняется через `changeOwnPasswordSchema`.
+ */
 export const changePasswordSchema = z.object({
   password: passwordSchema,
 });
 
 export type ChangePasswordDto = z.infer<typeof changePasswordSchema>;
+
+/**
+ * Смена своего пароля: с текущим паролем. Без него перехваченная сессия
+ * (оставленный открытым браузер) превращалась бы в постоянный захват
+ * учётки — новый пароль знал бы только тот, кто её перехватил.
+ */
+export const changeOwnPasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Введите текущий пароль'),
+  password: passwordSchema,
+});
+
+export type ChangeOwnPasswordDto = z.infer<typeof changeOwnPasswordSchema>;
 
 /** Пользователь в списке. passwordHash не отдаётся никогда. */
 export interface UserListItem {

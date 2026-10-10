@@ -137,10 +137,11 @@ flowchart LR
 
 ## 5. Вход оператора
 
-1. `POST /api/auth/login` (без CSRF) → rate limit по IP: 5 попыток за 15 мин (в development 50 в минуту).
+1. `POST /api/auth/login` (без CSRF) → rate limit: 5 неудач за 15 мин с IP и 10 неудач одного логина с любых
+   адресов (в development ×10 за минуту); успешный вход лимит не тратит.
 2. `Bun.password.verify` → `sessions`: хэш случайного токена + `csrf_token`, TTL 24 ч.
 3. Cookie `Authorization` (HttpOnly, SameSite=Strict, Path=/; Secure — всегда в production и за HTTPS в разработке; `modules/auth/session-cookie.ts`). CSRF-токен приходит в теле ответа, клиент
-   держит его в `sessionStorage` и шлёт заголовком `x-csrf-token`.
+   держит его в `sessionStorage` и шлёт заголовком `x-csrf-token`; новая вкладка берёт его из `GET /auth/me`.
 4. Дальше `AccessGuard` вызывает `SessionGuard`: тот читает сессию через `SessionCacheService` (кэш в памяти), `CsrfGuard` сверяет токен и
    `Origin` (`ALLOWED_ORIGINS` + собственный Host).
 5. Права: `user_permissions`, раскрытые по `implies`; у суперадмина есть все права всегда.

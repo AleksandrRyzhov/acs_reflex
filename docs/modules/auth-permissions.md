@@ -8,9 +8,17 @@
 **auth** — вход и сессии.
 - `AuthService.login`: rate limit по IP → `PasswordService` (единственная точка `Bun.password`) → строка `sessions`
   (хэш токена + `csrf_token`, TTL 24 ч) → cookie `Authorization` (HttpOnly, SameSite=Strict, Secure в production; `session-cookie.ts`).
-- `SessionGuard` — сессия из `SessionCacheService` (кэш в памяти), `request.user`.
+- `SessionGuard` — сессия из `SessionCacheService` (кэш в памяти), `request.user`. `last_seen_at` пишется не чаще
+  раза в 5 минут (`LAST_SEEN_WRITE_INTERVAL_MS`): иначе каждый запрос — запись на SD.
+- Вход: пароль проверяется раньше признака «отключён» (статус без пароля не раскрывается); для несуществующего логина
+  хэш тоже считается (`PasswordService.verifyAgainstNothing`) — время ответа не выдаёт, есть ли логин. Истёкшие сессии
+  удаляются при входе, в «Моих сессиях» не показываются.
+- `/auth/me` отдаёт и `csrfToken` сессии: вкладка, открытая после входа, иначе не могла бы сохранять (её
+  `sessionStorage` пуст). CSRF-токен сравнивается за постоянное время.
 - `CsrfGuard` — заголовок `x-csrf-token` и `Origin` (`ALLOWED_ORIGINS` + собственный Host); без сессии отказывает.
-- `RateLimitService` (`common/rate-limit`): 5 попыток за 15 мин с IP; в development 50 в минуту. Источник — память,
+- `RateLimitService` (`common/rate-limit`): 5 **неудачных** попыток за 15 мин с IP (успешный вход лимит не тратит —
+  пост с пересменкой, терминальный сервер, NAT); плюс 10 неудач одного логина за 15 мин с любых адресов — вход в
+  учётку блокируется до конца окна, аудит `auth.accountLocked`. В development пределы ×10 и окно — минута. Источник — память,
   `login_attempts` — для восстановления после перезапуска.
 - `trust proxy = loopback` (`app.setup.ts`): IP берётся из `X-Forwarded-For` только от nginx на той же машине.
 
@@ -21,7 +29,12 @@
 - `@RequirePermissions(...a)` — «И» (нужны все). `PermissionsGuard` без метаданных отказывает (403).
 
 **users** — операторы.
-- Создавать можно только с подмножеством своих прав.
+- Создавать можно только с подмножеством своих прав. Менять, сбрасывать пароль, отключать и удалять — только
+  оператора, чьи права не шире своих (`permission.targetExceedsOwn`): иначе `users.update` сбросил бы пароль более
+  сильной учётке и вошёл под ней.
+- Свой пароль — только с текущим (`POST /users/me/password`, меню пользователя), любому вошедшему; остальные его
+  сессии закрываются, текущая остаётся. `POST /users/:id/password` на себя — `user.ownPasswordViaProfile`.
+- Пароль: 8–128 символов, не из словаря частых паролей (`passwordSchema`).
 - Суперадмин один (частичный unique-индекс), его нельзя удалить или отключить и нельзя менять его права; логин и
   пароль меняет только он сам (шаг 31, 6 инвариантов).
 - Отключение, удаление или смена прав отзывают сессии через доменные события `user.deactivated` / `user.deleted` /
@@ -71,6 +84,7 @@
 | `GET /api/users/:id` | `users.view` | — | `UserDetail` |
 | `POST /api/users` | `users.create` | `createUserSchema` | `UserDetail` |
 | `PATCH /api/users/:id` | `users.update` | `updateUserSchema` | `UserDetail` |
+| `POST /api/users/me/password` | сессия + CSRF | `changeOwnPasswordSchema` (текущий + новый) | 204 |
 | `POST /api/users/:id/password` | `users.update` | `changePasswordSchema` | 204 |
 | `DELETE /api/users/:id` | `users.delete` | — | 204 |
 

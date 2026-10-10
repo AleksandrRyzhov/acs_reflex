@@ -196,6 +196,30 @@ describe('AuthController (e2e)', () => {
     expect(body).not.toHaveProperty('passwordHash');
   });
 
+  it('/auth/me отдаёт CSRF-токен сессии: новая вкладка без sessionStorage может сохранять', async () => {
+    const user = await createOperator();
+
+    const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+    const { csrfToken } = (await loginResponse.json()) as { csrfToken: string };
+    const sessionCookie = readCookie(loginResponse, 'Authorization');
+
+    // «Вторая вкладка»: есть только cookie, токена нет — берёт его из /auth/me.
+    const me = (await (await fetch(`${baseUrl}/auth/me`, { headers: { cookie: `Authorization=${sessionCookie}` } })).json()) as {
+      csrfToken: string;
+    };
+    expect(me.csrfToken).toBe(csrfToken);
+
+    const logout = await fetch(`${baseUrl}/auth/logout`, {
+      method: 'POST',
+      headers: { cookie: `Authorization=${sessionCookie}`, origin: 'http://localhost:5173', 'x-csrf-token': me.csrfToken },
+    });
+    expect(logout.status).toBe(204);
+  });
+
   it('/auth/me: у оператора без прав пустой массив permissions, а не отсутствие поля', async () => {
     const user = await createOperator();
     const { sessionCookie } = await createSession(user.id);
@@ -320,6 +344,10 @@ describe('AuthController (e2e)', () => {
     const mine = await createSession(user.id);
     const myOtherSession = await createSession(user.id);
     const theirs = await createSession(other.id);
+    // Истёкшая своя сессия в списке не показывается: входа она уже не даёт.
+    await prisma.session.create({
+      data: { userId: user.id, tokenHash: hashToken(randomUUID()), csrfToken: randomUUID(), expiresAt: new Date(Date.now() - 1000) },
+    });
 
     const currentSessionId = mine.session.id;
 

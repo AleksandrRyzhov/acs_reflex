@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/auth';
 import { ApiError } from '../api/client';
+import { csrfStorage } from '../api/csrf';
 import { queryKeys } from '../lib/query-keys';
 
 export const CURRENT_USER_KEY = queryKeys.currentUser;
@@ -19,7 +20,14 @@ export const CURRENT_USER_KEY = queryKeys.currentUser;
 export function useCurrentUser(enabled = true) {
   return useQuery({
     queryKey: CURRENT_USER_KEY,
-    queryFn: () => authApi.me(),
+    queryFn: async () => {
+      const me = await authApi.me();
+      // Вкладка, открытая после входа (или браузер после перезапуска), имеет
+      // cookie сессии, но пустой sessionStorage: без токена из /auth/me она
+      // не смогла бы ничего сохранить.
+      csrfStorage.set(me.csrfToken);
+      return me;
+    },
     enabled,
     staleTime: 5 * 60 * 1000,
     retry: false,

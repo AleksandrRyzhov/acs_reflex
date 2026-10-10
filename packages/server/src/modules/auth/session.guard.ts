@@ -7,6 +7,14 @@ import { PrismaService } from '../../database/prisma.service';
 import { SessionCacheService } from './session-cache.service';
 import { SESSION_COOKIE } from './session-cookie';
 
+/**
+ * Как часто обновляется `sessions.last_seen_at`. Не на каждый запрос: экран
+ * фотоконтроля и журнал шлют запросы на каждый проход, и каждый был бы
+ * записью (и сбросом WAL) на SD-карту. Для «Моих сессий» точности в
+ * несколько минут достаточно.
+ */
+export const LAST_SEEN_WRITE_INTERVAL_MS = 5 * 60 * 1000;
+
 /** Запрос с сессией, подставленной SessionGuard. */
 export interface AuthenticatedRequest extends Request {
   user: User;
@@ -46,13 +54,18 @@ export class SessionGuard implements CanActivate {
       throw new AppException('auth.sessionExpired');
     }
 
-    const updatedSession = await this.prisma.session.update({
-      where: { tokenHash },
-      data: { lastSeenAt: new Date() },
-    });
+    let current = session;
+    if (Date.now() - session.lastSeenAt.getTime() >= LAST_SEEN_WRITE_INTERVAL_MS) {
+      current = await this.prisma.session.update({
+        where: { tokenHash },
+        data: { lastSeenAt: new Date() },
+      });
+      // Иначе до истечения кэша каждый запрос снова видел бы старое время и писал.
+      this.sessionCache.remember(tokenHash, current);
+    }
 
     request.user = user;
-    request.session = updatedSession;
+    request.session = current;
     return true;
   }
 }

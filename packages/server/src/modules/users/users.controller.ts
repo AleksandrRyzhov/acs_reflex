@@ -11,16 +11,19 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  type ChangeOwnPasswordDto,
   type ChangePasswordDto,
   type CreateUserDto,
   type UpdateUserDto,
   type UserDetail,
   type UserListItem,
+  changeOwnPasswordSchema,
   changePasswordSchema,
   createUserSchema,
   updateUserSchema,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { SessionOnly } from '../access/access.decorators';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { UsersService } from './users.service';
@@ -58,6 +61,23 @@ export class UsersController {
     @Req() request: AuthenticatedRequest,
   ): Promise<UserDetail> {
     return this.users.update(id, dto, request.user);
+  }
+
+  /**
+   * Смена своего пароля — любому вошедшему оператору, с текущим паролем.
+   * Объявлен раньше `:id/password`: иначе Express принял бы `me` за id.
+   */
+  @Post('me/password')
+  @SessionOnly()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  changeOwnPassword(
+    @Body(new ZodValidationPipe(changeOwnPasswordSchema)) dto: ChangeOwnPasswordDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.users.changeOwnPassword(request.user, dto, {
+      ipAddress: request.ip,
+      currentTokenHash: request.session.tokenHash,
+    });
   }
 
   @Post(':id/password')

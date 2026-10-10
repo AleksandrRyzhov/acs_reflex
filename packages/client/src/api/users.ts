@@ -1,4 +1,5 @@
 import type {
+  ChangeOwnPasswordDto,
   ChangePasswordDto,
   CreateUserDto,
   UpdateUserDto,
@@ -17,5 +18,7 @@ export const usersApi = {
   update: (id: string, dto: UpdateUserDto) => api.patch<UserDetail>(`/users/${id}`, dto),
   changePassword: (id: string, dto: ChangePasswordDto) =>
     api.post<void>(`/users/${id}/password`, dto),
+  /** Свой пароль — с текущим (любой вошедший оператор). */
+  changeOwnPassword: (dto: ChangeOwnPasswordDto) => api.post<void>('/users/me/password', dto),
   remove: (id: string) => api.delete<void>(`/users/${id}`),
 };

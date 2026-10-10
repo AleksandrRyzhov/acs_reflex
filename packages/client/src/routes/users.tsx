@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { USERS_KEY, usersApi } from '../api/users';
+import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
 import { ChangePasswordModal } from '../components/users/ChangePasswordModal';
 import { UserForm } from '../components/users/UserForm';
 import { PermissionGate } from '../components/PermissionGate';
@@ -100,7 +101,11 @@ function UsersPage() {
         )}
       </Modal>
 
-      {changingPasswordFor && (
+      {/* Свой пароль — только с текущим (сервер иначе откажет): та же модалка, что в меню пользователя. */}
+      {changingPasswordFor && changingPasswordFor === currentUser.data?.id && (
+        <ChangeOwnPasswordModal opened onClose={() => setChangingPasswordFor(null)} />
+      )}
+      {changingPasswordFor && changingPasswordFor !== currentUser.data?.id && (
         <ChangePasswordModal
           userId={changingPasswordFor}
           opened
@@ -175,11 +180,18 @@ function UserRow({
               </Button>
             </PermissionGate>
           )}
-          <PermissionGate permission="users.update">
+          {/* Свой пароль меняет любой оператор (с текущим паролем), чужой — с users.update. */}
+          {isSelf ? (
             <Button size="compact-sm" variant="subtle" onClick={onChangePassword}>
               {UI_MESSAGES.users.changePassword}
             </Button>
-          </PermissionGate>
+          ) : (
+            <PermissionGate permission="users.update">
+              <Button size="compact-sm" variant="subtle" onClick={onChangePassword}>
+                {UI_MESSAGES.users.changePassword}
+              </Button>
+            </PermissionGate>
+          )}
           {!user.isSuperadmin && (
             <PermissionGate permission="users.delete">
               <Button size="compact-sm" color="red" variant="subtle" onClick={onDelete}>

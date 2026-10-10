@@ -19,12 +19,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'auth.logout': [queryKeys.users.all],
   'auth.sessionRevoked': [queryKeys.users.all, queryKeys.sessions.all, queryKeys.currentUser],
   'auth.tooManyAttempts': [queryKeys.users.all],
+  'auth.accountLocked': [queryKeys.users.all],
 
   'user.created': [queryKeys.users.all],
   'user.updated': [queryKeys.users.all, queryKeys.currentUser],
   'user.deleted': [queryKeys.users.all],
   'user.permissionsChanged': [queryKeys.users.all, queryKeys.currentUser],
-  'user.passwordChanged': [queryKeys.users.all],
+  // Смена своего пароля закрывает остальные сессии оператора.
+  'user.passwordChanged': [queryKeys.users.all, queryKeys.sessions.all],
   'user.deactivated': [queryKeys.users.all, queryKeys.currentUser],
 
   'device.created': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],

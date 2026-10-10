@@ -37,6 +37,7 @@ const SESSION_ONLY_ROUTES = [
   'GET /auth/sessions',
   'POST /auth/logout',
   'GET /sse',
+  'POST /users/me/password',
 ];
 
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */

@@ -1,10 +1,30 @@
 import { z } from 'zod';
 
-/** Требования к паролю главного администратора: длина 6–15 символов. */
+/** Нижняя и верхняя граница длины пароля оператора. */
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * Пароли, которые подбираются первыми, — короткий список из словарей
+ * перебора (без внешней базы: запрет №2). Сравнение без учёта регистра.
+ * Длинную фразу не режем верхней границей в 15 символов, как раньше:
+ * пароль-фраза надёжнее короткого «сложного».
+ */
+const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
+  '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', '12341234', '11223344',
+  'password', 'password1', 'passw0rd', 'qwertyui', 'qwerty123', 'qwerty12', '1q2w3e4r', '1qaz2wsx',
+  'zaq12wsx', 'asdfghjk', 'abcd1234', 'iloveyou', 'admin123', 'admin1234', 'administrator', 'welcome1',
+  'letmein1', 'changeme', 'reflex123', 'йцукенгш', 'пароль123', 'qazwsxedc', 'superman', 'football',
+]);
+
+/** Требования к паролю оператора: 8–128 символов и не из словаря частых паролей. */
 export const passwordSchema = z
   .string()
-  .min(6, 'Пароль должен быть не короче 6 символов')
-  .max(15, 'Пароль должен быть не длиннее 15 символов');
+  .min(PASSWORD_MIN_LENGTH, `Пароль должен быть не короче ${PASSWORD_MIN_LENGTH} символов`)
+  .max(PASSWORD_MAX_LENGTH, `Пароль должен быть не длиннее ${PASSWORD_MAX_LENGTH} символов`)
+  .refine((value) => !COMMON_PASSWORDS.has(value.toLowerCase()), {
+    message: 'Слишком простой пароль: он есть в словарях подбора',
+  });
 
 export const loginSchema = z
   .string()

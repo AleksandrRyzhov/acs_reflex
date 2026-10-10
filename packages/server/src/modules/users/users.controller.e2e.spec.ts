@@ -345,4 +345,68 @@ describe('UsersController (e2e)', () => {
     expect(response.status).toBe(401);
     expect(((await response.json()) as ErrorResponse).code).toBe('auth.sessionExpired');
   });
+
+  it('эскалация закрыта: users.update не сбрасывает пароль учётке с правами шире — вход под ней не удаётся', async () => {
+    const helpdesk = await createOperator(['users.view', 'users.update']);
+    const chief = await createOperator(['devices.control', 'devices.manage', 'users.create']);
+    const { cookie, csrfToken } = await createSessionFor(helpdesk.id);
+
+    const reset = await fetch(`${baseUrl}/users/${chief.id}/password`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ password: 'Hacked-Passw0rd' }),
+    });
+    expect(reset.status).toBe(403);
+    const error = (await reset.json()) as ErrorResponse;
+    expect(error.code).toBe('permission.targetExceedsOwn');
+    expect(error.params?.userId).toBe(chief.id);
+
+    const chiefLogin = (await prisma.user.findUniqueOrThrow({ where: { id: chief.id } })).login;
+    const login = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: chiefLogin, password: 'Hacked-Passw0rd' }),
+    });
+    expect(login.status).toBe(401);
+  });
+
+  it('POST /users/me/password — любой вошедший меняет свой пароль с текущим, без users.update', async () => {
+    const operator = await createOperator();
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const wrong = await fetch(`${baseUrl}/users/me/password`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ currentPassword: 'не тот', password: 'NewPassw0rd!' }),
+    });
+    expect(wrong.status).toBe(422);
+    const error = (await wrong.json()) as ErrorResponse;
+    expect(error.code).toBe('auth.currentPasswordInvalid');
+    expect(error.fieldErrors?.currentPassword).toBeDefined();
+
+    const ok = await fetch(`${baseUrl}/users/me/password`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ currentPassword: 'Passw0rd!', password: 'NewPassw0rd!' }),
+    });
+    expect(ok.status).toBe(204);
+
+    // Текущая сессия осталась рабочей.
+    const me = await fetch(`${baseUrl}/auth/me`, { headers: { cookie: `Authorization=${cookie}` } });
+    expect(me.status).toBe(200);
+  });
+
+  it('POST /users/:id/password на себя — 422 user.ownPasswordViaProfile', async () => {
+    const operator = await createOperator(['users.update']);
+    const { cookie, csrfToken } = await createSessionFor(operator.id);
+
+    const response = await fetch(`${baseUrl}/users/${operator.id}/password`, {
+      method: 'POST',
+      headers: mutationHeaders(cookie, csrfToken),
+      body: JSON.stringify({ password: 'NewPassw0rd!' }),
+    });
+
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as ErrorResponse).code).toBe('user.ownPasswordViaProfile');
+  });
 });

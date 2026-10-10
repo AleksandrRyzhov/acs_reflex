@@ -263,6 +263,70 @@ describe('AuthService', () => {
     expect(tooManyEvents).toBe(1);
   });
 
+  it('успешные входы лимит попыток не тратят: седьмой верный вход с одного адреса проходит', async () => {
+    const user = await createUser();
+    const ipAddress = `203.0.113.${Math.floor(Math.random() * 254) + 1}`;
+
+    for (let i = 0; i < 7; i++) {
+      await authService.login(user.login, 'Passw0rd!', { ipAddress });
+    }
+
+    expect(await prisma.loginAttempt.count({ where: { ipAddress } })).toBe(0);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(7);
+  });
+
+  it('неверный пароль отключённой учётки — auth.invalidCredentials: статус без пароля не раскрывается', async () => {
+    const user = await createUser({ isActive: false });
+
+    try {
+      await authService.login(user.login, 'НеверныйПароль1!');
+      throw new Error('ожидалось исключение');
+    } catch (error) {
+      expect(isAppException(error)).toBe(true);
+      if (isAppException(error)) expect(error.code).toBe('auth.invalidCredentials');
+    }
+  });
+
+  it('перебор одной учётки с разных адресов блокирует вход в неё, и верный пароль тоже', async () => {
+    const user = await createUser();
+
+    // 10 неудач с 10 адресов: лимит по адресу (5) ни один не исчерпал.
+    for (let i = 0; i < 10; i++) {
+      await expectRejects(async () => {
+        await authService.login(user.login, 'НеверныйПароль1!', { ipAddress: `192.0.2.${i + 1}` });
+      });
+    }
+
+    try {
+      await authService.login(user.login, 'Passw0rd!', { ipAddress: '192.0.2.200' });
+      throw new Error('ожидалась блокировка учётки');
+    } catch (error) {
+      expect(isAppException(error)).toBe(true);
+      if (isAppException(error)) expect(error.code).toBe('auth.tooManyAttempts');
+    }
+
+    const locked = await prisma.event.findMany({ where: { type: 'auth.accountLocked' } });
+    expect(locked).toHaveLength(1);
+    expect(locked[0]?.userId).toBe(user.id);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('вход убирает истёкшие сессии, действующие остаются', async () => {
+    const user = await createUser();
+    const other = await createUser();
+    await prisma.session.createMany({
+      data: [
+        { userId: other.id, tokenHash: 'expired', csrfToken: 'a', expiresAt: new Date(Date.now() - 1000) },
+        { userId: other.id, tokenHash: 'alive', csrfToken: 'b', expiresAt: new Date(Date.now() + 60_000) },
+      ],
+    });
+
+    await authService.login(user.login, 'Passw0rd!');
+
+    const left = await prisma.session.findMany({ where: { userId: other.id }, select: { tokenHash: true } });
+    expect(left.map((session) => session.tokenHash)).toEqual(['alive']);
+  });
+
   it('logout пишет auth.logout с актором', async () => {
     const user = await createUser();
     const { sessionId } = await authService.login(user.login, 'Passw0rd!');

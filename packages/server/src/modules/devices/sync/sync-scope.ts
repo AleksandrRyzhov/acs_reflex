@@ -29,6 +29,7 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'auth.logout': 'none',
   'auth.sessionRevoked': 'none',
   'auth.tooManyAttempts': 'none',
+  'auth.accountLocked': 'none',
 
   'user.created': 'none',
   'user.updated': 'none',

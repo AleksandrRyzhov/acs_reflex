@@ -3,7 +3,10 @@ import { DomainEventsService, type Unsubscribe } from '../../common/events/domai
 import { PrismaService } from '../../database/prisma.service';
 import type { Session } from '../../../generated/prisma/client';
 
-/** Кэш живёт 5 минут — дольше нет смысла: lastSeenAt всё равно нужно обновлять. */
+/**
+ * Кэш живёт 5 минут: по его истечении сессия перечитывается из БД. Отзыв
+ * (выход, отключение, удаление, смена пароля) сбрасывает запись сразу.
+ */
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface CacheEntry {
@@ -62,6 +65,16 @@ export class SessionCacheService implements OnModuleInit, OnModuleDestroy {
     }
 
     return session;
+  }
+
+  /**
+   * Обновляет закэшированную сессию (SessionGuard записал новое lastSeenAt).
+   * Время кэширования не продлевается: запись по-прежнему перечитается из
+   * БД по истечении TTL.
+   */
+  remember(tokenHash: string, session: Session): void {
+    const cached = this.cache.get(tokenHash);
+    this.cache.set(tokenHash, { session, cachedAt: cached?.cachedAt ?? Date.now() });
   }
 
   /** Сбрасывает кэш одной сессии — нужно при logout, чтобы отозванный токен не жил ещё 5 минут. */

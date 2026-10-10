@@ -10,7 +10,8 @@ import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
-import { IconDeviceLaptop, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
+import { IconDeviceLaptop, IconKey, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
+import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
 import { AppNavbar } from '../components/layout/AppNavbar';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
@@ -197,10 +198,11 @@ function SseStatusIndicator() {
   );
 }
 
-/** Меню текущего пользователя в шапке: переход к сессиям и выход. */
+/** Меню текущего пользователя в шапке: сессии, смена своего пароля и выход. */
 function UserMenu({ displayName, login }: { displayName: string; login: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [passwordOpened, { open: openPassword, close: closePassword }] = useDisclosure();
 
   const logout = useMutation({
     mutationFn: () => authApi.logout(),
@@ -214,6 +216,8 @@ function UserMenu({ displayName, login }: { displayName: string; login: string }
   });
 
   return (
+    <>
+    <ChangeOwnPasswordModal opened={passwordOpened} onClose={closePassword} />
     <Menu position="bottom-end" width={240}>
       <Menu.Target>
         <UnstyledButton className="rx-user-button" aria-label={UI_MESSAGES.header.userMenu}>
@@ -241,11 +245,15 @@ function UserMenu({ displayName, login }: { displayName: string; login: string }
         <Menu.Item leftSection={<IconDeviceLaptop size={16} />} onClick={() => void navigate({ to: '/sessions' })}>
           {UI_MESSAGES.header.mySessions}
         </Menu.Item>
+        <Menu.Item leftSection={<IconKey size={16} />} onClick={openPassword}>
+          {UI_MESSAGES.header.changeOwnPassword}
+        </Menu.Item>
         <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={() => logout.mutate()}>
           {UI_MESSAGES.header.logout}
         </Menu.Item>
       </Menu.Dropdown>
     </Menu>
+    </>
   );
 }
 

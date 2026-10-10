@@ -27,6 +27,14 @@ const CLEANUP_AGE_MS = 60 * 60 * 1000;
 const PENALTY_SECONDS_PER_ATTEMPT = 60;
 
 /**
+ * Во сколько раз неудач одной учётки за окно больше, чем попыток с одного
+ * адреса: учётку пробуют с разных адресов (в локальной сети адрес меняется
+ * руками), а легитимный оператор, ошибаясь, расходует лимит адреса раньше.
+ * В production — 10 неудач одного логина за 15 минут.
+ */
+const ACCOUNT_FAILURES_FACTOR = 2;
+
+/**
  * Rate limiting на вход: не более `maxAttempts` попыток за окно с одного IP,
  * дальше — блокировка на растущий интервал. В production и тестах —
  * 5 попыток за 15 минут, в development — {@link DEVELOPMENT_LIMITS}.
@@ -36,10 +44,21 @@ const PENALTY_SECONDS_PER_ATTEMPT = 60;
  * пишутся параллельно — при первом обращении к IP после перезапуска
  * процесса (Map пуста) счётчик один раз подтягивается оттуда, дальше
  * снова читается из памяти.
+ *
+ * Засчитываются только неудачи: успешный вход лимит не тратит — иначе пост
+ * охраны с пересменкой (или терминальный сервер, NAT — все с одного адреса)
+ * на шестом входе за 15 минут получал бы отказ с верным паролем.
+ *
+ * Отдельно считаются неудачи по учётке (`checkAccount`/`recordAccountFailure`):
+ * лимит по адресу перебор одной учётки с разных адресов не видит. Только
+ * память: после перезапуска счёт начинается заново — лимит по адресу из БД
+ * остаётся первой линией.
  */
 @Injectable()
 export class RateLimitService {
   private readonly attempts = new Map<string, number[]>();
+  /** Неудачные входы по логину (в нижнем регистре) — время каждой. */
+  private readonly accountFailures = new Map<string, number[]>();
   private readonly limits: LoginLimits;
 
   // Оба необязательные: unit-тесты создают сервис без Prisma и конфигурации
@@ -76,11 +95,8 @@ export class RateLimitService {
   }
 
   /**
-   * Регистрирует попытку входа: и в памяти (источник истины для checkLogin),
-   * и в БД (для интеграционного теста и восстановления после перезапуска).
-   *
-   * Вызывать последним в `login` — после успешного создания сессии,
-   * иначе повторный клик/перезагрузка страницы сожжёт лимит впустую.
+   * Регистрирует неудачную попытку входа: и в памяти (источник истины для
+   * checkLogin), и в БД (для восстановления после перезапуска).
    */
   async recordAttempt(ipAddress: string | undefined): Promise<void> {
     if (ipAddress !== undefined) {
@@ -138,6 +154,45 @@ export class RateLimitService {
   recentAttemptsCount(ipAddress: string | undefined): number {
     if (ipAddress === undefined) return 0;
     return this.countRecent(ipAddress);
+  }
+
+  /**
+   * Бросает `auth.tooManyAttempts`, если учётку перебирают: неудач по этому
+   * логину за окно не меньше предела — с любого адреса. Блокировка до тех
+   * пор, пока самая старая неудача не выпадет из окна.
+   */
+  checkAccount(login: string): void {
+    const recent = this.recentAccountFailures(login);
+    if (recent.length < this.accountLimit()) return;
+
+    const seconds = Math.max(1, Math.ceil((recent[0]! + this.limits.windowMs - Date.now()) / 1000));
+    throw new AppException('auth.tooManyAttempts', { seconds });
+  }
+
+  /**
+   * Засчитывает неудачный вход в учётку. `true` — предел достигнут именно
+   * этой неудачей (аудит пишет блокировку один раз, как и по адресу).
+   */
+  recordAccountFailure(login: string): boolean {
+    const key = login.toLowerCase();
+    const recent = this.recentAccountFailures(login);
+    recent.push(Date.now());
+    this.accountFailures.set(key, recent);
+    return recent.length === this.accountLimit();
+  }
+
+  private accountLimit(): number {
+    return this.limits.maxAttempts * ACCOUNT_FAILURES_FACTOR;
+  }
+
+  /** Неудачи учётки за текущее окно; пустой список из памяти убирается. */
+  private recentAccountFailures(login: string): number[] {
+    const key = login.toLowerCase();
+    const now = Date.now();
+    const recent = (this.accountFailures.get(key) ?? []).filter((timestamp) => now - timestamp < this.limits.windowMs);
+    if (recent.length === 0) this.accountFailures.delete(key);
+    else this.accountFailures.set(key, recent);
+    return recent;
   }
 
   /** Число попыток этого IP за текущее окно. */
