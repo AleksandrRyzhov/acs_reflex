@@ -19,7 +19,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconFaceId } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /**
  * Список устройств. Начинался как справочник (шаг 45); с этапа 2 здесь

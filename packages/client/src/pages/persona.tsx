@@ -16,7 +16,7 @@ import { PinBlock } from '../components/personas/identifiers/PinBlock';
 import { PlatesBlock } from '../components/personas/identifiers/PlatesBlock';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /** Колонки профиля: слева данные и проходы, справа идентификаторы и устройства. */
 const MAIN_SPAN = { base: 12, md: 7, xl: 8 };

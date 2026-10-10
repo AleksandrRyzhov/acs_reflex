@@ -19,7 +19,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconArrowsMove, IconPlus, IconSitemap } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 type EditingState = { mode: 'create'; parentId: string | null } | { mode: 'rename'; item: DepartmentItem } | null;
 

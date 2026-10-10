@@ -9,7 +9,7 @@ import { PermissionGate } from '../components/PermissionGate';
 import { ScheduleEditor } from '../components/schedules/ScheduleEditor';
 import { usePermission } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /**
  * Редактор расписания — отдельная страница (шаг 53), а не модалка:

@@ -16,7 +16,7 @@ import { usePermission } from '../hooks/usePermission';
 import { usePrependScrollAnchor } from '../hooks/usePrependScrollAnchor';
 import { formatDateTime } from '../lib/format';
 import { journalEntryKey } from '../lib/journal-feed';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.journal;
 

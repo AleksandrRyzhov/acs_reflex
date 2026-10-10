@@ -8,7 +8,7 @@ import { IconArrowRight } from '../components/icons';
 import { NAV_SECTIONS } from '../components/layout/nav-items';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { usePermissions } from '../hooks/usePermission';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 interface HealthResponse {
   status: 'ok';

@@ -13,7 +13,7 @@ import { notify } from '../lib/notify';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconUserCircle } from '../components/icons';
 import { PageHeader } from '../components/common/PageHeader';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 export { USERS_KEY };
 

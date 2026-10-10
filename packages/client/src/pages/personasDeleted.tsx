@@ -24,7 +24,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconUsers } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.personaTrash;
 const DEFAULT_PAGE_SIZE = 50;

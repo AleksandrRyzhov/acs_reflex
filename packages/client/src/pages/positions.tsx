@@ -15,7 +15,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconBriefcase } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /** Справочник должностей (шаг 46) — копия структуры экрана устройств (шаг 45). */
 function PositionsPage() {

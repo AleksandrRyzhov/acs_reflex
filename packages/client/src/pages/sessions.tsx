@@ -5,7 +5,7 @@ import { createRoute } from '@tanstack/react-router';
 import { authApi } from '../api/auth';
 import { queryKeys } from '../lib/query-keys';
 import { PageHeader } from '../components/common/PageHeader';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const SESSIONS_KEY = queryKeys.sessions.all;
 

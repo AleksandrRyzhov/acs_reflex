@@ -10,7 +10,7 @@ import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
 import { IconRemote } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /**
  * Виртуальный пульт: двери и перезагрузка всех терминалов на одном экране —

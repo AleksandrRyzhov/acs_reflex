@@ -22,7 +22,7 @@ import { HiddenZones, ZoneList, type ZoneSelection } from '../components/territo
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.territories;
 

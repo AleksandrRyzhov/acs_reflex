@@ -21,7 +21,7 @@ import {
 } from '../components/photo-control/usePhotoControlLayout';
 import { usePermission } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.photoControl;
 

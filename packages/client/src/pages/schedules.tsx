@@ -14,7 +14,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconCalendar } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /** Список расписаний (шаг 53, по образцу шага 45). Редактор — на отдельной странице. */
 function SchedulesPage() {

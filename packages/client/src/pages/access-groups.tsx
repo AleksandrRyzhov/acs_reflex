@@ -15,7 +15,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconShieldCheck } from '../components/icons';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /** Справочник групп доступа (шаг 56, по образцу шага 45) — последний экран фазы F. */
 function AccessGroupsPage() {

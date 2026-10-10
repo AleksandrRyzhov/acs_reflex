@@ -35,7 +35,7 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { BackButton } from '../components/common/BackButton';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал

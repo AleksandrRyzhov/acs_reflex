@@ -45,8 +45,8 @@ import { useColumnVisibility } from '../hooks/useColumnVisibility';
 import { useFitPageSize } from '../hooks/useFitPageSize';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from './root';
-import { personaSearchSchema, type PersonaSearch } from './personas.search';
+import { rootRoute } from '../routes/root';
+import { personaSearchSchema, type PersonaSearch } from '../routes/personas.search';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_SORT: PersonaSort = 'fio';

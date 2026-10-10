@@ -18,7 +18,7 @@ import {
   TypeFilter,
 } from '../components/journal/JournalFilterFields';
 import { clearFilters, filterCount, journalSearchSchema, type JournalSearch } from '../components/journal/journal-search';
-import { rootRoute } from './root';
+import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.journal;
 
