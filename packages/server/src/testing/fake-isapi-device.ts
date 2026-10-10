@@ -73,6 +73,10 @@ export const FAKE_SAMPLE_ROUTES: Readonly<Record<string, string>> = {
   '/ISAPI/AccessControl/ClearPlansCfg/capabilities': 'users/clearPlansCfg-capabilities.json',
   '/ISAPI/AccessControl/CardInfo/capabilities': 'cards/capabilities.json',
   '/ISAPI/AccessControl/CaptureCardInfo/capabilities': 'cards/captureCardInfo-capabilities.json',
+  '/ISAPI/AccessControl/Configuration/RFCardCfg/capabilities': 'cards/rfCardCfg-capabilities.json',
+  '/ISAPI/AccessControl/Configuration/NFCCfg/capabilities': 'cards/nfcCfg-capabilities.json',
+  '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams/capabilities': 'cards/nfcEncryptionParams-capabilities.json',
+  '/ISAPI/AccessControl/M1CardEncryptCfg/capabilities': 'cards/m1CardEncryptCfg-capabilities.xml',
   '/ISAPI/Intelligent/FDLib': 'faces/fdlib.json',
   '/ISAPI/Intelligent/FDLib/capabilities': 'faces/fdlib-capabilities.json',
   '/ISAPI/AccessControl/FaceRecognizeMode': 'faces/faceRecognizeMode.json',
@@ -105,6 +109,30 @@ export const FAKE_SAMPLE_ROUTES: Readonly<Record<string, string>> = {
 
 /** FDLib without `?format=json` is 404 `notSupport` on the terminal (recon В1). */
 const FORMAT_JSON_REQUIRED = new Set(['/ISAPI/Intelligent/FDLib']);
+
+/** Объекты карт (разведка В20): типы, NFC, шифрование NFC, шифрование M1 — в этом порядке. */
+const CARD_PATHS = [
+  '/ISAPI/AccessControl/Configuration/RFCardCfg',
+  '/ISAPI/AccessControl/Configuration/NFCCfg',
+  '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams',
+  '/ISAPI/AccessControl/M1CardEncryptCfg',
+] as const;
+
+export type FakeCardSettings = {
+  cardTypes: Record<string, boolean>;
+  nfc: boolean;
+  nfcEncryption: boolean;
+  m1Encrypt: { enable: string; sectionID: string };
+};
+
+function initialCards() {
+  return {
+    rfCard: (JSON.parse(sample('cards/rfCardCfg.json')) as { RFCardCfg: Record<string, unknown>[] }).RFCardCfg,
+    nfc: (JSON.parse(sample('cards/nfcCfg.json')) as { NFCCfg: Record<string, unknown> }).NFCCfg,
+    nfcEncryption: JSON.parse(sample('cards/nfcEncryptionParams.json')) as Record<string, unknown>,
+    m1Encrypt: parseXml(sample('cards/m1CardEncryptCfg.xml')),
+  };
+}
 
 // Read once per test process: several devices and many requests share them.
 const sampleCache = new Map<string, string>();
@@ -472,6 +500,8 @@ export class FakeIsapiDevice {
   private maskDetection = (JSON.parse(sample('door/maskDetection.json')) as { MaskDetection: Record<string, unknown> }).MaskDetection;
   /** `AcsCfg` from the sample: every picture field off, as the terminal came (recon `acs/acsCfg.json`). */
   private acsCfg = (JSON.parse(sample('acs/acsCfg.json')) as { AcsCfg: Record<string, unknown> }).AcsCfg;
+  /** Типы карт, NFC, шифрование NFC и M1 — из образцов разведки В20: всё выключено. */
+  private cards = initialCards();
 
   constructor(options: FakeIsapiDeviceOptions = {}) {
     this.credentials = options.credentials ?? DEFAULT_CREDENTIALS;
@@ -532,6 +562,7 @@ export class FakeIsapiDevice {
     this.route('PUT', '/ISAPI/AccessControl/maskDetection', (request) => this.putMaskDetection(request));
     this.route('GET', '/ISAPI/System/DeviceLanguage', () => xmlResponse(this.languageXml()));
     this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
+    this.installCardRoutes();
     this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text()));
     this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', () => this.captureCard());
     this.accessRights.install(this);
@@ -664,6 +695,99 @@ export class FakeIsapiDevice {
     this.faceCompareXml = parseXml(sample('door/faceCompareCond.xml'));
     this.identityTerminalXml = parseXml(sample('door/identityTerminal.xml'));
     this.maskDetection = (JSON.parse(sample('door/maskDetection.json')) as { MaskDetection: Record<string, unknown> }).MaskDetection;
+    this.cards = initialCards();
+    this.installCardRoutes();
+  }
+
+  /** Настройки карт сейчас (разведка В20) — что записал сервер. */
+  get cardSettings(): FakeCardSettings {
+    return {
+      cardTypes: Object.fromEntries(this.cards.rfCard.map((item) => [String(item.cardType), item.enabled === true])),
+      nfc: this.cards.nfc.enable === true,
+      nfcEncryption: this.cards.nfcEncryption.enabled === true,
+      m1Encrypt: {
+        enable: this.cards.m1Encrypt.childText('enable') ?? '',
+        sectionID: this.cards.m1Encrypt.childText('sectionID') ?? '',
+      },
+    };
+  }
+
+  /** Меняет тип карты — как в веб-странице терминала. */
+  setCardType(cardType: string, enabled: boolean): void {
+    for (const item of this.cards.rfCard) if (item.cardType === cardType) item.enabled = enabled;
+  }
+
+  /** Прошивка без объектов карт: все четыре отвечают 404 `notSupport`. */
+  dropCardSettings(): void {
+    for (const path of CARD_PATHS) {
+      this.routes.delete(`GET ${path}`);
+      this.routes.delete(`PUT ${path}`);
+    }
+  }
+
+  private installCardRoutes(): void {
+    const [rfCard, nfc, nfcEncryption, m1Encrypt] = CARD_PATHS;
+    this.route('GET', rfCard, () => jsonResponse(JSON.stringify({ RFCardCfg: this.cards.rfCard }, null, 2)));
+    this.route('PUT', rfCard, (request) => this.putRfCard(request));
+    this.route('GET', nfc, () => jsonResponse(JSON.stringify({ NFCCfg: this.cards.nfc }, null, 2)));
+    this.route('PUT', nfc, (request) => this.putFlag(request, 'NFCCfg', 'enable', (value) => (this.cards.nfc = value)));
+    this.route('GET', nfcEncryption, () => jsonResponse(JSON.stringify(this.cards.nfcEncryption, null, 2)));
+    this.route('PUT', nfcEncryption, (request) =>
+      this.putFlag(request, null, 'enabled', (value) => (this.cards.nfcEncryption = value)),
+    );
+    this.route('GET', m1Encrypt, () => xmlResponse(serializeXml(this.cards.m1Encrypt)));
+    this.route('PUT', m1Encrypt, (request) => this.putM1Encrypt(request.text()));
+  }
+
+  /** `PUT RFCardCfg`: элемент — по `cardType` из списка терминала, `enabled` — булево. */
+  private putRfCard(request: FakeIsapiRequest): Response {
+    try {
+      const list = request.json<{ RFCardCfg?: unknown }>().RFCardCfg;
+      if (!Array.isArray(list)) throw new Error('no RFCardCfg');
+      for (const item of list as Record<string, unknown>[]) {
+        const held = this.cards.rfCard.find((candidate) => candidate.cardType === item.cardType);
+        if (held === undefined || typeof item.enabled !== 'boolean') throw new Error('bad card type');
+        held.enabled = item.enabled;
+      }
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
+  }
+
+  /** `PUT NFCCfg` / `NFCEncryptionParams`: одно булево поле, под корнем или на верхнем уровне. */
+  private putFlag(
+    request: FakeIsapiRequest,
+    root: string | null,
+    field: string,
+    store: (value: Record<string, unknown>) => void,
+  ): Response {
+    try {
+      const body = request.json<Record<string, unknown>>();
+      const object = (root === null ? body : body[root]) as Record<string, unknown> | undefined;
+      if (typeof object?.[field] !== 'boolean') throw new Error('bad flag');
+      store({ ...object });
+    } catch {
+      return jsonResponse(sample('behavior/acsEvent-beginSerialNo.json'), 400);
+    }
+    return jsonResponse(sample('stream/acsCfg-saveCapPic-put.json'));
+  }
+
+  /** `PUT M1CardEncryptCfg`: как `FaceCompareCond` — каждый переданный элемент заменяет хранимый. */
+  private putM1Encrypt(body: string): Response {
+    let root;
+    try {
+      root = parseXml(body);
+    } catch {
+      return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    }
+    if (root.localName !== 'M1CardEncryptCfg') return xmlResponse(BAD_XML_CONTENT_XML, 400);
+    for (const element of root.elements) {
+      const held = this.cards.m1Encrypt.child(element.localName);
+      if (held === undefined) return xmlResponse(BAD_XML_CONTENT_XML, 400);
+      this.cards.m1Encrypt.children[this.cards.m1Encrypt.children.indexOf(held)] = element;
+    }
+    return xmlResponse(OK_XML);
   }
 
   /** `CardReaderCfg/1` as the terminal holds it now. */

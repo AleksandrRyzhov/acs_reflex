@@ -45,7 +45,7 @@ import { grantDeviceAccess } from '../../../testing/access-grants';
  * HTTP, with the trigger and the fake terminal, is sync-executor.e2e.spec.ts.
  */
 
-const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
+const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 30 };
 const ALL: SyncRequest = { reason: 'signal', scope: { kind: 'all' }, hot: [] };
 /** Photos here are rows only, with no files: releasing one finds nothing to remove. */
 const NO_PHOTO_FILES = join(tmpdir(), 'reflex-sync-executor-no-photos');
@@ -96,6 +96,11 @@ class FaultyDriver extends InMemoryDriver {
   override async deleteUsers(employeeNos: readonly string[]): Promise<void> {
     if (this.refuseDelete) throw this.refuseDelete;
     return super.deleteUsers(employeeNos);
+  }
+
+  override async deleteAllUsers(options?: DriverCallOptions): Promise<void> {
+    if (this.refuseDelete) throw this.refuseDelete;
+    return super.deleteAllUsers(options);
   }
 
   /** employeeNo → the refusal of its face. */
@@ -238,7 +243,7 @@ describe('Исполнитель синхронизации', () => {
         employeeNoMaxLength: 32,
         nameMaxBytes: 128,
         userSearchPageSize: 30,
-        userDeleteBatchSize: 1500,
+        userDeleteBatchSize: 30,
         validMinDate: new Date('2000-01-01T00:00:00Z'),
         validMaxDate: new Date('2037-12-31T00:00:00Z'),
       },
@@ -473,6 +478,38 @@ describe('Исполнитель синхронизации', () => {
     expect(await executor.run(device, ALL)).toEqual({ kind: 'retry', afterMs: 1_000 });
   });
 
+  it('уходят все записанные — один mode: all, а не список (разведка В22)', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const first = await createPersona(group.id);
+    const second = await createPersona(group.id);
+    await converge(device);
+    driver.calls.length = 0;
+
+    await prisma.persona.updateMany({ where: { id: { in: [first.id, second.id] } }, data: { deletedAt: new Date() } });
+    await converge(device);
+
+    expect(driver.users.size).toBe(0);
+    expect(driver.calls.filter((call) => call.startsWith('delete'))).toEqual(['deleteAllUsers']);
+    expect(await applied(device.id)).toEqual([]);
+  });
+
+  it('уходят не все — пачками; кто остаётся, остаётся на терминале', async () => {
+    const device = await createDevice();
+    const group = await createGroup('Офис', device.id);
+    const fired = await createPersona(group.id);
+    const stays = await createPersona(group.id);
+    await converge(device);
+    driver.calls.length = 0;
+
+    await prisma.persona.update({ where: { id: fired.id }, data: { deletedAt: new Date() } });
+    await converge(device);
+
+    expect(driver.calls.filter((call) => call.startsWith('delete'))).toEqual([`deleteUsers ${fired.terminalNo}`]);
+    expect(driver.users.has(String(stays.terminalNo))).toBe(true);
+    expect(driver.users.has(String(fired.terminalNo))).toBe(false);
+  });
+
   it('отказ удаления уровня устройства — остальная работа раунда идёт', async () => {
     const device = await createDevice();
     const group = await createGroup('Офис', device.id);
@@ -498,7 +535,7 @@ describe('Исполнитель синхронизации', () => {
 
     expect(outcome).toEqual({ kind: 'done' });
     expect(driver.calls).toEqual([]);
-    expect(executor.statusOf(device.id)!.errors[0]!.params).toMatchObject({ features: 'UserInfoDetail.EmployeeNoList' });
+    expect(executor.statusOf(device.id)!.errors[0]!.params).toMatchObject({ features: 'UserInfo.UserInfoDelCond.EmployeeNoList' });
   });
 
   describe('карты (шаг 113)', () => {

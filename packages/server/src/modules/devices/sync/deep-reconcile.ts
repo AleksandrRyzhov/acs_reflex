@@ -184,7 +184,11 @@ export class DeviceDeepReconciler {
     const foreign = strangers.filter((employeeNo) => !(isTerminalNo(employeeNo) && ours.has(Number(employeeNo))));
 
     if (strangers.length > 0) {
-      await this.lanes.laneOf(device.id).run('revoke', ({ signal }) => driver.deleteUsers(strangers, { signal }));
+      // На терминале только чужие — все разом mode: all (0,3 с), иначе пачками (разведка В22).
+      const everyone = strangers.length === listed.size;
+      await this.lanes
+        .laneOf(device.id)
+        .run('revoke', ({ signal }) => (everyone ? driver.deleteAllUsers({ signal }) : driver.deleteUsers(strangers, { signal })));
     }
 
     const forgotten = await this.semaphores.database.use(() =>

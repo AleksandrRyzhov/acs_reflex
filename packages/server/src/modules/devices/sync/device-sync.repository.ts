@@ -528,6 +528,16 @@ export class DeviceSyncRepository {
   }
 
   /**
+   * Сколько записанных людей останется на терминале, если удалить `leaving`.
+   * `0` — уходят все, кого система считает записанными: раунд удаляет их
+   * `mode: all` (разведка В22). Строка с неудачной первой записью не в счёт —
+   * человека на терминале нет, а ряд добавит его снова.
+   */
+  async countWrittenStaying(db: PrismaLike, deviceId: string, leaving: readonly string[]): Promise<number> {
+    return db.devicePersona.count({ where: { deviceId, appliedUserHash: { not: null }, personaId: { notIn: [...leaving] } } });
+  }
+
+  /**
    * Every person the system has a row for on the device, with the number it
    * is on the terminal by — for the deep reconcile (step 117). `written` — the
    * user part got through (`applied_user_hash`): the system believes the

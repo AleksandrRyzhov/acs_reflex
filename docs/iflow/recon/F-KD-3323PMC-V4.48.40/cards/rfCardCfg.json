@@ -1,0 +1,24 @@
+{
+  "RFCardCfg": [
+    {
+      "cardType": "EMCard",
+      "enabled": false
+    },
+    {
+      "cardType": "M1Card",
+      "enabled": false
+    },
+    {
+      "cardType": "CPUCard",
+      "enabled": false
+    },
+    {
+      "cardType": "DesfireCard",
+      "enabled": false
+    },
+    {
+      "cardType": "FelicaCard",
+      "enabled": false
+    }
+  ]
+}

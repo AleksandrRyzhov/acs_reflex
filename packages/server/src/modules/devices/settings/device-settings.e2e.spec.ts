@@ -32,7 +32,8 @@ const FROM_TERMINAL: SaveDeviceSettingsDto = {
   language: 'Russian',
   // The sample's `maxDistance` is 2: the terminal offers it, our list does not.
   faceDistance: null,
-  door: { openDuration: 3, alarmTimeout: 30, doorSensor: 'normallyClosed', exitButton: 'normallyClosed', lock: 'normallyClosed' },
+  // В образце датчик — alwaysClose: у датчика это НО (разведка В21).
+  door: { openDuration: 3, alarmTimeout: 30, doorSensor: 'normallyOpen', exitButton: 'normallyClosed', lock: 'normallyClosed' },
   // Recon В19 samples.
   face: {
     antiSpoofing: true,
@@ -180,6 +181,15 @@ describe('Параметры двери и терминала (e2e)', () => {
     return created.body;
   }
 
+  /** Устройство выходит из среды выполнения и возвращается: новое подключение. */
+  async function reconnect(id: string): Promise<void> {
+    await e2e.prisma.device.update({ where: { id }, data: { enabled: false } });
+    await tick();
+    await e2e.prisma.device.update({ where: { id }, data: { enabled: true } });
+    await tick();
+    await tick();
+  }
+
   const save = (id: string, dto: SaveDeviceSettingsDto) => manager.put<DeviceSettingsView>(`/devices/${id}/settings`, dto);
   const read = (id: string, client: E2eClient = viewer) => client.post<DeviceSettingsReading>(`/devices/${id}/settings/read`);
 
@@ -250,7 +260,7 @@ describe('Параметры двери и терминала (e2e)', () => {
     expect((await read(created.id)).status).toBe(200);
     expect(await journal(created.id)).toHaveLength(0);
     const stored = await e2e.prisma.deviceDoorSettings.findFirst({ where: { deviceId: created.id } });
-    expect(stored).toMatchObject({ openDuration: 3, alarmTimeout: 30, doorSensor: 'normallyClosed', exitButton: 'normallyClosed' });
+    expect(stored).toMatchObject({ openDuration: 3, alarmTimeout: 30, doorSensor: 'normallyOpen', exitButton: 'normallyClosed' });
     expect((await e2e.prisma.deviceSettings.findUnique({ where: { deviceId: created.id } }))?.language).toBe('Russian');
     expect((await e2e.prisma.device.findUnique({ where: { id: created.id } }))?.passagePhotos).toBe(false);
 
@@ -273,7 +283,8 @@ describe('Параметры двери и терминала (e2e)', () => {
 
     expect(fake.doorParam('openDuration')).toBe('5');
     expect(fake.doorParam('magneticAlarmTimeout')).toBe('40');
-    expect(fake.doorParam('magneticType')).toBe('alwaysOpen');
+    // Датчик НО — alwaysClose (у датчика названия терминала обратные), кнопка НО — alwaysOpen.
+    expect(fake.doorParam('magneticType')).toBe('alwaysClose');
     expect(fake.doorParam('openButtonType')).toBe('alwaysOpen');
     expect(fake.cardReaderConfig.defaultVerifyMode).toBe('face');
     expect(fake.language).toBe('English');
@@ -358,6 +369,41 @@ describe('Параметры двери и терминала (e2e)', () => {
     fake.setIdentityTerminalField('showMode', 'concise');
     await settingsTickAt(Date.now() + HOUR + MINUTE);
     expect(parseXml(fake.identityTerminal).childText('showMode')).toBe('intercom');
+  });
+
+  it('настройки карт — при принятии и переподключении, не каждый час; пишется только разошедшийся объект; без объектов — не ошибка', async () => {
+    const created = await device({ adopted: false });
+    expect(fake.cardSettings.cardTypes.M1Card).toBe(false);
+
+    await e2e.prisma.device.update({ where: { id: created.id }, data: { adoptionState: 'adopted' } });
+    await tick();
+    expect(fake.cardSettings).toEqual({
+      cardTypes: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+      nfc: true,
+      nfcEncryption: false,
+      m1Encrypt: { enable: 'false', sectionID: '13' },
+    });
+
+    // Включили DESFire на терминале: часовая проверка карты даже не читает.
+    fake.setCardType('DesfireCard', true);
+    fake.clearJournal();
+    const cardRequests = () =>
+      fake.journal.filter((record) => record.auth === 'ok' && /RFCardCfg|NFCCfg|NFCEncryptionParams|M1CardEncryptCfg/.test(record.path));
+    await settingsTickAt(Date.now() + HOUR + MINUTE);
+    expect(fake.cardSettings.cardTypes.DesfireCard).toBe(true);
+    expect(cardRequests()).toHaveLength(0);
+
+    // Переподключение — выставляются снова; записан только разошедшийся объект.
+    await reconnect(created.id);
+    expect(fake.cardSettings.cardTypes.DesfireCard).toBe(false);
+    expect(cardRequests().filter((record) => record.method === 'PUT').map((record) => record.path)).toEqual([
+      '/ISAPI/AccessControl/Configuration/RFCardCfg?format=json',
+    ]);
+
+    // Прошивка без этих объектов (404 notSupport) — настройки карт просто не держатся.
+    fake.dropCardSettings();
+    await reconnect(created.id);
+    expect(terminalSettings().statusOf(created.id).error).toBeNull();
   });
 
   it('порог распознавания вне пределов терминала — 422 по полю, терминал не тронут', async () => {

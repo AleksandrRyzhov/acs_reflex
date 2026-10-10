@@ -6,7 +6,7 @@ const RECON = {
   templateNoLast: 128,
   employeeNoMaxLength: 32,
   userSearchPageSize: 30,
-  userDeleteBatchSize: 1500,
+  userDeleteBatchSize: 30,
 };
 
 describe('driverLimits', () => {
@@ -23,7 +23,7 @@ describe('driverLimits', () => {
         'UserRightPlanTemplate.templateNo',
         'UserInfo.employeeNo',
         'UserInfo.UserInfoSearchCond.maxResults',
-        'UserInfoDetail.EmployeeNoList',
+        'UserInfo.UserInfoDelCond.EmployeeNoList',
       ],
     });
   });

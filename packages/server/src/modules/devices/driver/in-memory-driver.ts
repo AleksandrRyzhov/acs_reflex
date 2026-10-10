@@ -159,6 +159,13 @@ export class InMemoryDriver implements AccessDeviceDriver {
     return { employeeNos: page, totalMatches: all.length, more: position + page.length < all.length };
   }
 
+  async deleteAllUsers(_options?: DriverCallOptions): Promise<void> {
+    this.users.clear();
+    this.cards.clear();
+    this.faces.clear();
+    this.done('deleteAllUsers');
+  }
+
   async clearAll(_options?: DriverCallOptions): Promise<void> {
     this.users.clear();
     this.cards.clear();

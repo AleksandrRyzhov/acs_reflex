@@ -26,7 +26,7 @@ import {
   type DoorContactType,
 } from '@reflex/shared';
 import { serializeXml, type XmlElement } from '../isapi/xml';
-import { DOOR_CONTACT_TO_ISAPI, doorContactFromIsapi } from './door-contacts';
+import { DOOR_CONTACT_TO_ISAPI, doorContactFromIsapi, type DoorContactField } from './door-contacts';
 import { recognitionFields, xmlAt, type RecognitionValues } from './recognition-settings';
 
 /** The settings' ISAPI objects. Formats are the terminal's (recon В1). */
@@ -43,6 +43,11 @@ export const SETTINGS_PATHS = {
   // Eco mode sits here, next to the camera and screen fields we do not manage (recon В19).
   identityTerminal: '/ISAPI/AccessControl/IdentityTerminal',
   maskDetection: '/ISAPI/AccessControl/maskDetection?format=json',
+  // Типы карт считывателя (разведка В20): список по `cardType`, NFC, шифрование NFC (без корневого ключа), M1 — только XML.
+  rfCard: '/ISAPI/AccessControl/Configuration/RFCardCfg?format=json',
+  nfc: '/ISAPI/AccessControl/Configuration/NFCCfg?format=json',
+  nfcEncryption: '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams?format=json',
+  m1CardEncrypt: '/ISAPI/AccessControl/M1CardEncryptCfg',
 } as const;
 
 /**
@@ -51,11 +56,17 @@ export const SETTINGS_PATHS = {
  * refused (`faceDuplicateCheckEnabled`), the main screen is the intercom one
  * (`showMode`). Written where the terminal has the field, silently left out
  * where it does not; brought on adoption, on each connection and hourly, as
- * the rest.
+ * the rest — кроме карт: те только на подключение (cardSettingsResources).
  */
 export const FIXED_TERMINAL_SETTINGS = {
   acsCfg: { faceDuplicateCheckEnabled: true },
   identityTerminal: { showMode: 'intercom' },
+  // Карты (заказчик, 2026-10-09, шаг 139): EM и M1 — по номеру, без шифрования сектора; остальные
+  // типы выключены — включённый DESFire без ключей отвечает на чужую карту `0x5/0xbc`, а не отказом.
+  cardTypes: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+  nfc: { enable: true },
+  nfcEncryption: { enabled: false },
+  m1CardEncrypt: { enable: 'false', sectionID: '13' },
 } as const;
 
 /** What the settings rows ask for; `null` — not managed, left as on the terminal. */
@@ -85,16 +96,21 @@ type FieldValue = string | number | boolean;
  * One ISAPI object with the fields we manage in it. GET and PUT go to the
  * same path. JSON objects sit under `root` (`{"AcsCfg": {…}}`), XML ones are
  * the document's root element.
+ *
+ * `optional` — у прошивки объекта может не быть: GET с отказом-статусом
+ * (404 и т. п.) — не ошибка, объект пропускается (постоянные настройки карт).
  */
 export type SettingsResource =
   | {
       key: string;
       path: string;
       format: 'json';
-      root: string;
+      /** `null` — поля лежат на верхнем уровне (`{"enabled": false}`, `NFCEncryptionParams`). */
+      root: string | null;
       fields: Readonly<Record<string, FieldValue>>;
       /** Written where the terminal has them, otherwise left out silently (passage photos «off»). */
       optionalFields?: Readonly<Record<string, FieldValue>>;
+      optional?: boolean;
     }
   | {
       key: string;
@@ -102,6 +118,23 @@ export type SettingsResource =
       format: 'xml';
       fields: Readonly<Record<string, string>>;
       optionalFields?: Readonly<Record<string, string>>;
+      optional?: boolean;
+    }
+  | {
+      key: string;
+      path: string;
+      /**
+       * JSON-массив под `root`, элементы различаются полем `match`; ключ в
+       * `fields`/`optionalFields` — значение `match`, значение — поле `value`
+       * этого элемента (`RFCardCfg`: `{"cardType": "M1Card", "enabled": true}`).
+       */
+      format: 'jsonList';
+      root: string;
+      match: string;
+      value: string;
+      fields: Readonly<Record<string, FieldValue>>;
+      optionalFields?: Readonly<Record<string, FieldValue>>;
+      optional?: boolean;
     };
 
 /**
@@ -135,8 +168,8 @@ export function settingsResources(wanted: WantedTerminalSettings): SettingsResou
     const fields: Record<string, string> = {};
     if (door.openDuration !== null) fields.openDuration = String(door.openDuration);
     if (door.alarmTimeout !== null) fields.magneticAlarmTimeout = String(door.alarmTimeout);
-    if (door.doorSensor !== null) fields.magneticType = DOOR_CONTACT_TO_ISAPI[door.doorSensor];
-    if (door.exitButton !== null) fields.openButtonType = DOOR_CONTACT_TO_ISAPI[door.exitButton];
+    if (door.doorSensor !== null) fields.magneticType = DOOR_CONTACT_TO_ISAPI.doorSensor[door.doorSensor];
+    if (door.exitButton !== null) fields.openButtonType = DOOR_CONTACT_TO_ISAPI.exitButton[door.exitButton];
     if (Object.keys(fields).length > 0) {
       resources.push({ key: `door${door.doorNo}`, path: SETTINGS_PATHS.door(door.doorNo), format: 'xml', fields });
     }
@@ -146,7 +179,7 @@ export function settingsResources(wanted: WantedTerminalSettings): SettingsResou
         path: SETTINGS_PATHS.lockType(door.doorNo),
         format: 'json',
         root: 'LockType',
-        fields: { status: DOOR_CONTACT_TO_ISAPI[door.lock] },
+        fields: { status: DOOR_CONTACT_TO_ISAPI.lock[door.lock] },
       });
     }
   }
@@ -178,6 +211,49 @@ export function settingsResources(wanted: WantedTerminalSettings): SettingsResou
     });
   }
   return resources;
+}
+
+/**
+ * Настройки карт (FIXED_TERMINAL_SETTINGS, заказчик 2026-10-09): не параметры
+ * оператора — ни в форме, ни в журнале. Выставляются один раз на подключение
+ * принятого терминала (принятие, переподключение), а не каждый час и не при
+ * сохранении параметров: DeviceTerminalSettings. Четыре GET по 5–28 мс
+ * (разведка В20) — запись только разошедшегося объекта; у прошивки без
+ * объекта или без типа карты — молча пропускается.
+ */
+export function cardSettingsResources(): SettingsResource[] {
+  const fixed = FIXED_TERMINAL_SETTINGS;
+  return [
+    {
+      key: 'rfCard',
+      path: SETTINGS_PATHS.rfCard,
+      format: 'jsonList',
+      root: 'RFCardCfg',
+      match: 'cardType',
+      value: 'enabled',
+      fields: {},
+      optionalFields: fixed.cardTypes,
+      optional: true,
+    },
+    { key: 'nfc', path: SETTINGS_PATHS.nfc, format: 'json', root: 'NFCCfg', fields: {}, optionalFields: fixed.nfc, optional: true },
+    {
+      key: 'nfcEncryption',
+      path: SETTINGS_PATHS.nfcEncryption,
+      format: 'json',
+      root: null,
+      fields: {},
+      optionalFields: fixed.nfcEncryption,
+      optional: true,
+    },
+    {
+      key: 'm1CardEncrypt',
+      path: SETTINGS_PATHS.m1CardEncrypt,
+      format: 'xml',
+      fields: {},
+      optionalFields: fixed.m1CardEncrypt,
+      optional: true,
+    },
+  ];
 }
 
 /**
@@ -232,19 +308,19 @@ export function readDoorParam(xml: XmlElement): Omit<ReadValues['door'], 'lock'>
     const text = xml.childText(name)?.trim();
     return text !== undefined && /^\d+$/.test(text) ? Number(text) : null;
   };
-  const contact = (name: string) => doorContactFromIsapi(xml.childText(name)?.trim() ?? '');
+  const contact = (field: DoorContactField, name: string) => doorContactFromIsapi(field, xml.childText(name)?.trim() ?? '');
   return {
     openDuration: int('openDuration'),
     alarmTimeout: int('magneticAlarmTimeout'),
-    doorSensor: contact('magneticType'),
-    exitButton: contact('openButtonType'),
+    doorSensor: contact('doorSensor', 'magneticType'),
+    exitButton: contact('exitButton', 'openButtonType'),
   };
 }
 
 /** `Configuration/lockType`: `{"LockType": {"status": "alwaysClose"}}`. */
 export function readLockType(body: unknown): DoorContactType | null {
   const lock = isRecord(body) && isRecord(body.LockType) ? body.LockType : {};
-  return typeof lock.status === 'string' ? doorContactFromIsapi(lock.status) : null;
+  return typeof lock.status === 'string' ? doorContactFromIsapi('lock', lock.status) : null;
 }
 
 /** `FaceCompareCond.maxDistance`: `2` is not ours — it reads as `null`. */
@@ -268,11 +344,11 @@ export type ResourcePlan = { update: string | null; unsupported: string[] };
 /** JSON: a field is ours to set only if the terminal has it, with a value of the same type. */
 export function planJsonResource(
   body: unknown,
-  root: string,
+  root: string | null,
   fields: Readonly<Record<string, FieldValue>>,
   optionalFields: Readonly<Record<string, FieldValue>> = {},
 ): ResourcePlan {
-  const current = isRecord(body) && isRecord(body[root]) ? body[root] : null;
+  const current = root === null ? (isRecord(body) ? body : null) : isRecord(body) && isRecord(body[root]) ? body[root] : null;
   if (current === null) return { update: null, unsupported: Object.keys(fields) };
   const unsupported: string[] = [];
   const changes: Record<string, FieldValue> = {};
@@ -284,7 +360,39 @@ export function planJsonResource(
     if (typeof current[field] === typeof value && current[field] !== value) changes[field] = value;
   }
   if (Object.keys(changes).length === 0) return { update: null, unsupported };
-  return { update: JSON.stringify({ [root]: { ...current, ...changes } }), unsupported };
+  const updated = { ...current, ...changes };
+  return { update: JSON.stringify(root === null ? updated : { [root]: updated }), unsupported };
+}
+
+/**
+ * JSON-массив (`RFCardCfg`): элемент — по полю `match`, меняется его поле
+ * `value`; тот же тип, что у нас, иначе — не поддерживается. Пишется весь
+ * массив: элементы, которыми не управляем, — как пришли.
+ */
+export function planJsonListResource(
+  body: unknown,
+  resource: Pick<Extract<SettingsResource, { format: 'jsonList' }>, 'root' | 'match' | 'value' | 'fields' | 'optionalFields'>,
+): ResourcePlan {
+  const { root, match, value, fields, optionalFields = {} } = resource;
+  const list = isRecord(body) && Array.isArray(body[root]) ? (body[root] as unknown[]).filter(isRecord) : null;
+  if (list === null) return { update: null, unsupported: Object.keys(fields) };
+  const unsupported: string[] = [];
+  let changed = false;
+  const items = list.map((item) => ({ ...item }));
+  const apply = (name: string, wanted: FieldValue, required: boolean) => {
+    const item = items.find((candidate) => candidate[match] === name);
+    if (item === undefined || typeof item[value] !== typeof wanted) {
+      if (required) unsupported.push(name);
+      return;
+    }
+    if (item[value] !== wanted) {
+      item[value] = wanted;
+      changed = true;
+    }
+  };
+  for (const [name, wanted] of Object.entries(fields)) apply(name, wanted, true);
+  for (const [name, wanted] of Object.entries(optionalFields)) apply(name, wanted, false);
+  return { update: changed ? JSON.stringify({ [root]: items }) : null, unsupported };
 }
 
 /**

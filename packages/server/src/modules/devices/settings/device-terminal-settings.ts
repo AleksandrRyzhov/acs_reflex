@@ -23,6 +23,8 @@ import { DeviceLanes } from '../runtime/device-lanes';
 import { recognitionOfRow, SETTINGS_DOOR_NO } from './device-settings.repository';
 import { readRecognition } from './recognition-settings';
 import {
+  cardSettingsResources,
+  planJsonListResource,
   planJsonResource,
   planXmlResource,
   readAcsCfg,
@@ -63,6 +65,8 @@ type Entry = {
   error: StatusError | null;
   /** A failure streak is logged once. */
   failing: boolean;
+  /** Подключение (`onlineSince`), на котором настройки карт уже выставлены: следующее — только после переподключения. */
+  cardsFor: number | null;
 };
 
 /** The settings rows of a device as the terminal should have them. */
@@ -141,7 +145,7 @@ export class DeviceTerminalSettings {
         entry.nextAt = 0;
       }
       if (entry.running || now < entry.nextAt) continue;
-      this.start(entry, () => this.bringTerminal(device, entry, resources));
+      this.start(entry, () => this.bringTerminal(device, entry, resources, onlineSince));
     }
   }
 
@@ -212,7 +216,7 @@ export class DeviceTerminalSettings {
       unsupported.push(...outcome.unsupported);
       if (!outcome.wrote) continue;
       entry.writtenAt = Date.now();
-      this.logger.log(`Device ${device.id}: ${pathOf(resource)} written by the operator (${Object.keys(resource.fields).join(', ')})`);
+      this.logger.log(`Device ${device.id}: ${pathOf(resource)} written by the operator (${fieldNames(resource)})`);
       if (outcome.rebootRequired) this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
     }
     entry.checkedAt = Date.now();
@@ -254,7 +258,14 @@ export class DeviceTerminalSettings {
     entry.running = running;
   }
 
-  private async bringTerminal(device: SupervisedDevice, entry: Entry, resources: readonly SettingsResource[]): Promise<void> {
+  private async bringTerminal(
+    device: SupervisedDevice,
+    entry: Entry,
+    settings: readonly SettingsResource[],
+    onlineSince: number,
+  ): Promise<void> {
+    // Карты — раз на подключение (принятие, переподключение), не каждый час.
+    const resources = entry.cardsFor === onlineSince ? settings : [...settings, ...cardSettingsResources()];
     let client: IsapiClient;
     try {
       client = this.clients.clientOf(device);
@@ -272,7 +283,7 @@ export class DeviceTerminalSettings {
         if (!outcome.wrote) continue;
         wrote = true;
         // Field names only: never values — they sit next to the terminal's passwords.
-        this.logger.log(`Device ${device.id}: ${pathOf(resource)} written (${Object.keys(resource.fields).join(', ')})`);
+        this.logger.log(`Device ${device.id}: ${pathOf(resource)} written (${fieldNames(resource)})`);
         if (outcome.rebootRequired) {
           // Our own write takes the terminal off the line: not an accident (plan, «Ожидаемый простой»).
           this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
@@ -295,6 +306,7 @@ export class DeviceTerminalSettings {
     }
 
     const now = Date.now();
+    entry.cardsFor = onlineSince;
     entry.checkedAt = now;
     if (wrote) entry.writtenAt = now;
     // Unsupported fields are not retried sooner: only a new firmware (a new connection) changes that.
@@ -314,17 +326,28 @@ export class DeviceTerminalSettings {
     resource: SettingsResource,
     signal: AbortSignal,
   ): Promise<{ wrote: boolean; rebootRequired: boolean; unsupported: string[] }> {
-    const current = await client.request({ method: 'GET', path: resource.path, signal });
+    let current: Awaited<ReturnType<IsapiClient['request']>>;
+    try {
+      current = await client.request({ method: 'GET', path: resource.path, signal });
+    } catch (error) {
+      // Объекта нет у этой прошивки — постоянную настройку просто не держим.
+      if (resource.optional && error instanceof IsapiError && error.kind === 'status') {
+        return { wrote: false, rebootRequired: false, unsupported: [] };
+      }
+      throw error;
+    }
     const plan =
       resource.format === 'json'
         ? planJsonResource(current.json(), resource.root, resource.fields, resource.optionalFields)
-        : planXmlResource(current.xml(), resource.fields, resource.optionalFields);
+        : resource.format === 'jsonList'
+          ? planJsonListResource(current.json(), resource)
+          : planXmlResource(current.xml(), resource.fields, resource.optionalFields);
     if (plan.update === null) return { wrote: false, rebootRequired: false, unsupported: plan.unsupported };
     const written = await client.request({
       method: 'PUT',
       path: resource.path,
       body: plan.update,
-      ...(resource.format === 'json' && { contentType: 'application/json' }),
+      ...(resource.format !== 'xml' && { contentType: 'application/json' }),
       signal,
     });
     return { wrote: true, rebootRequired: written.rebootRequired, unsupported: plan.unsupported };
@@ -339,7 +362,16 @@ export class DeviceTerminalSettings {
   private entryOf(deviceId: string): Entry {
     let entry = this.entries.get(deviceId);
     if (!entry) {
-      entry = { target: null, nextAt: 0, running: null, checkedAt: null, writtenAt: null, error: null, failing: false };
+      entry = {
+        target: null,
+        nextAt: 0,
+        running: null,
+        checkedAt: null,
+        writtenAt: null,
+        error: null,
+        failing: false,
+        cardsFor: null,
+      };
       this.entries.set(deviceId, entry);
     }
     return entry;
@@ -355,4 +387,9 @@ function stringParams(params: Readonly<Record<string, unknown>> | undefined): Re
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(params ?? {})) out[key] = String(value);
   return out;
+}
+
+/** Имена управляемых полей для лога — без значений: рядом с ними пароли терминала. */
+function fieldNames(resource: SettingsResource): string {
+  return [...Object.keys(resource.fields), ...Object.keys(resource.optionalFields ?? {})].join(', ');
 }

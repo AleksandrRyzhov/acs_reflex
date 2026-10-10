@@ -12,7 +12,7 @@ export interface DriverLimits {
   readonly employeeNoMaxLength: number;
   /** `UserInfo/Search` page. */
   readonly userSearchPageSize: number;
-  /** `UserInfoDetail/Delete` list. */
+  /** `UserInfo/Delete` list (`UserInfoDelCond`). */
   readonly userDeleteBatchSize: number;
 }
 
@@ -36,7 +36,7 @@ export function driverLimits(row: LimitColumns): DriverLimitsResult {
   if (row.templateNoFirst === null || row.templateNoLast === null) missing.push('UserRightPlanTemplate.templateNo');
   if (row.employeeNoMaxLength === null) missing.push('UserInfo.employeeNo');
   if (row.userSearchPageSize === null) missing.push('UserInfo.UserInfoSearchCond.maxResults');
-  if (row.userDeleteBatchSize === null) missing.push('UserInfoDetail.EmployeeNoList');
+  if (row.userDeleteBatchSize === null) missing.push('UserInfo.UserInfoDelCond.EmployeeNoList');
   if (missing.length > 0) return { limits: null, missing };
   return {
     limits: {

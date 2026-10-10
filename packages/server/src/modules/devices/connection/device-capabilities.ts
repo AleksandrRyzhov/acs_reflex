@@ -11,6 +11,7 @@ import {
   DEVICE_FACE_DISTANCES,
   DEVICE_LANGUAGES,
   DEVICE_VERIFY_MODES,
+  DOOR_CONTACT_TYPES,
   type DeviceFaceDistance,
   type DeviceLanguage,
   type DeviceRecordCounts,
@@ -32,9 +33,10 @@ import {
  * version is read again on connect though the firmware is the same: step 121
  * added the settings' options (version 1), rows before it have 0; the lock
  * contact and the face distance came with version 2, `auto` distance — 3 (ADR-0024),
- * face recognition, eco mode and mask — 4 (recon В19).
+ * face recognition, eco mode and mask — 4 (recon В19); список удаления — из
+ * `UserInfo.UserInfoDelCond` (30), а не `UserInfoDetail` (1500) — 5 (разведка В22).
  */
-export const CAPABILITIES_READ_VERSION = 4;
+export const CAPABILITIES_READ_VERSION = 5;
 
 /** A value of an enumerated setting the terminal offers — a row of `device_capability_options`. */
 export type CapabilityOption =
@@ -87,8 +89,6 @@ export type CapabilityResources = {
   accessControl: XmlElement | null;
   /** `/ISAPI/AccessControl/UserInfo/capabilities` (JSON). */
   userInfo: unknown;
-  /** `/ISAPI/AccessControl/UserInfoDetail/Delete/capabilities` (JSON). */
-  userDelete: unknown;
   /** `/ISAPI/AccessControl/CardInfo/capabilities` (JSON). */
   cardInfo: unknown;
   /** `/ISAPI/Intelligent/FDLib/capabilities` (JSON). */
@@ -176,9 +176,9 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     validMinDate: datePart(at(sources.userInfo, 'UserInfo', 'Valid', 'timeRangeBegin')),
     validMaxDate: datePart(at(sources.userInfo, 'UserInfo', 'Valid', 'timeRangeEnd')),
     userSearchPageSize: positiveInt(at(sources.userInfo, 'UserInfo', 'UserInfoSearchCond', 'maxResults', '@max')),
-    // The list of `UserInfoDetail/Delete` — what the driver deletes with — not
-    // `UserInfo.UserInfoDelCond` (30): that one belongs to `UserInfo/Delete`.
-    userDeleteBatchSize: positiveInt(at(sources.userDelete, 'UserInfoDetail', 'EmployeeNoList', 'maxSize')),
+    // Пачка `UserInfo/Delete` — чем драйвер удаляет людей (разведка В22); `UserInfoDetail/Delete`
+    // (1500) остаётся только для `mode: all`.
+    userDeleteBatchSize: positiveInt(at(sources.userInfo, 'UserInfo', 'UserInfoDelCond', 'EmployeeNoList', 'maxSize')),
     // Not reported by F-KD-3323PMC (recon В10: the limit was found by trial).
     // Without it the face profile's own budget holds (TERMINAL_FACE_PROFILE,
     // step 114); a reported limit could only lower it.
@@ -225,16 +225,17 @@ function settingOptions(sources: CapabilityResources): CapabilityOption[] {
     ['exitButton', 'openButtonType'],
   ] as const) {
     const values = optionList(sources.door?.child(field)?.attribute('opt')) ?? [];
-    const ours = new Set(values.flatMap((value) => doorContactFromIsapi(value) ?? []));
-    for (const value of ours) options.push({ setting, value });
+    const ours = new Set(values.flatMap((value) => doorContactFromIsapi(setting, value) ?? []));
+    // В порядке нашего списка: у датчика названия терминала обратные (door-contacts.ts).
+    for (const value of DOOR_CONTACT_TYPES) if (ours.has(value)) options.push({ setting, value });
   }
 
   // Ours of the terminal's `auto,0.5,1,1.5,2`.
   const distances = optionList(sources.faceCompare?.child('maxDistance')?.attribute('opt')) ?? [];
   for (const distance of DEVICE_FACE_DISTANCES) if (distances.includes(distance)) options.push({ setting: 'faceDistance', value: distance });
 
-  const locks = new Set(jsonOptions(at(sources.lockType, 'LockTypeCap', 'status')).flatMap((value) => doorContactFromIsapi(value) ?? []));
-  for (const value of locks) options.push({ setting: 'lock', value });
+  const locks = new Set(jsonOptions(at(sources.lockType, 'LockTypeCap', 'status')).flatMap((value) => doorContactFromIsapi('lock', value) ?? []));
+  for (const value of DOOR_CONTACT_TYPES) if (locks.has(value)) options.push({ setting: 'lock', value });
   return options;
 }
 
@@ -364,7 +365,6 @@ export async function readDeviceCapabilities(
 
   const accessControl = await xml('/ISAPI/AccessControl/capabilities');
   const userInfo = await json('/ISAPI/AccessControl/UserInfo/capabilities?format=json');
-  const userDelete = await json('/ISAPI/AccessControl/UserInfoDetail/Delete/capabilities?format=json');
   const cardInfo = await json('/ISAPI/AccessControl/CardInfo/capabilities?format=json');
   const faceLibrary = await json('/ISAPI/Intelligent/FDLib/capabilities?format=json');
   const weekPlan = await json('/ISAPI/AccessControl/UserRightWeekPlanCfg/capabilities?format=json');
@@ -385,7 +385,6 @@ export async function readDeviceCapabilities(
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
     userInfo,
-    userDelete,
     cardInfo,
     faceLibrary,
     weekPlan,
