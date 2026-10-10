@@ -4,6 +4,7 @@ import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaPinsService } from './persona-pins.service';
+import { AllowInRestrictedMode } from '../../license/allow-in-restricted-mode.decorator';
 
 /**
  * Пин-код сотрудника (шаг 67). Оба метода отвечают 204 без тела: о пине
@@ -26,6 +27,7 @@ export class PersonaPinsController {
   }
 
   @Delete()
+  @AllowInRestrictedMode()
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   clear(

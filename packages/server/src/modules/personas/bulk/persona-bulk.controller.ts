@@ -13,6 +13,7 @@ import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaBulkService } from './persona-bulk.service';
+import { AllowInRestrictedMode } from '../../license/allow-in-restricted-mode.decorator';
 
 @Controller('personas/bulk')
 export class PersonaBulkController {
@@ -25,6 +26,7 @@ export class PersonaBulkController {
    * ничего не меняет, право на удаление проверит применение (шаг 76).
    */
   @Post('preview')
+  @AllowInRestrictedMode()
   @RequirePermissions('personas.bulk')
   @HttpCode(HttpStatus.OK)
   preview(@Body(new ZodValidationPipe(bulkPreviewRequestSchema)) dto: BulkPreviewDto): Promise<BulkPreview> {
@@ -47,6 +49,7 @@ export class PersonaBulkController {
    * матричный тест прав (шаг 79).
    */
   @Post('delete')
+  @AllowInRestrictedMode()
   @RequirePermissions('personas.bulk', 'personas.delete')
   @HttpCode(HttpStatus.OK)
   remove(

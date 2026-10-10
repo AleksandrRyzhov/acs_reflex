@@ -157,12 +157,15 @@ flowchart TD
   K -- есть --> M{Совпадение HWID}
   M -- 3/3 --> OK[Работа]
   M -- 2/3 --> G[Работа + баннер, grace 14 дней]
-  M -- ≤1/3 --> A
+  G -- истёк --> R
+  M -- ≤1/3 --> R[Ограниченный режим ADR-0027:<br/>чтение, вход, двери, отзыв доступа]
+  R --> RK[POST /activation/replace:<br/>новый ключ, данные остаются]
   OK --> SUP[DeviceSupervisor стартует<br/>если DEVICE_WORKERS_ENABLED]
+  R --> SUP
 ```
 
 Фабричный вариант: ключ записан на производстве, у заказчика `POST /activation/setup` создаёт только
-администратора ([production.md](production.md)).
+администратора — с кодом настройки с наклейки устройства ([production.md](production.md), ADR-0027).
 
 ## 7. Очередь устройства (DeviceLane)
 

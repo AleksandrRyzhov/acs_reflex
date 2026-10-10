@@ -25,6 +25,7 @@ import { PermissionsService } from '../permissions/permissions.service';
 import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './session.guard';
 import { SESSION_COOKIE, SESSION_TTL_MS, sessionCookieOptions } from './session-cookie';
+import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
 
 @Controller('auth')
 export class AuthController {
@@ -39,6 +40,7 @@ export class AuthController {
    * и CSRF-токена) не существует.
    */
   @Post('login')
+  @AllowInRestrictedMode()
   @Public()
   @HttpCode(HttpStatus.OK)
   async login(
@@ -85,6 +87,7 @@ export class AuthController {
 
   /** Выход. Требует действующей сессии — иначе нечего отзывать. */
   @Post('logout')
+  @AllowInRestrictedMode()
   @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
@@ -107,6 +110,7 @@ export class AuthController {
 
   /** Закрывает другую свою сессию. Закрытие текущей — через /auth/logout. */
   @Delete('sessions/:id')
+  @AllowInRestrictedMode()
   @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   revokeSession(@Req() request: AuthenticatedRequest, @Param('id') id: string): Promise<void> {

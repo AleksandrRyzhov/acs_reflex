@@ -5,6 +5,8 @@ import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/
 import { ModulesContainer } from '@nestjs/core';
 import type { ErrorResponse, Permission } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { ALLOW_IN_RESTRICTED_MODE } from '../license/allow-in-restricted-mode.decorator';
+import { LicenseService } from '../license/license.service';
 import { REQUIRE_PERMISSIONS } from '../permissions/require-permissions.decorator';
 import { ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
 
@@ -25,6 +27,8 @@ import { ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
 
 const PUBLIC_ROUTES = [
   'POST /activation',
+  // ADR-0027: замена ключа — без сессии, право подтверждает сам ключ вендора.
+  'POST /activation/replace',
   'POST /activation/setup',
   'GET /activation/status',
   'POST /auth/login',
@@ -40,6 +44,25 @@ const SESSION_ONLY_ROUTES = [
   'POST /users/me/password',
 ];
 
+/**
+ * Изменения, открытые в ограниченном режиме (ADR-0027: лицензия
+ * недействительна) — вход, свой пароль, двери и отзыв доступа. Чтение
+ * открыто всё. Новый маршрут сюда — осознанно, правкой теста.
+ */
+const RESTRICTED_MODE_MUTATIONS = [
+  'POST /auth/login',
+  'POST /auth/logout',
+  'DELETE /auth/sessions/:id',
+  'POST /users/me/password',
+  'POST /devices/:id/door',
+  'DELETE /personas/:id',
+  'DELETE /personas/:id/cards/:cardId',
+  'DELETE /personas/:id/plates/:plateId',
+  'DELETE /personas/:id/pin',
+  'POST /personas/bulk/preview',
+  'POST /personas/bulk/delete',
+];
+
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */
 const ACCESS_CODES = new Set(['auth.sessionExpired', 'auth.csrfTokenInvalid', 'permission.denied', 'license.notActivated']);
 
@@ -53,6 +76,7 @@ interface Route {
   readonly sessionOnly: boolean;
   readonly permissions: readonly Permission[] | undefined;
   readonly hasUseGuards: boolean;
+  readonly allowedInRestrictedMode: boolean;
   readonly key: string;
 }
 
@@ -86,6 +110,7 @@ function collectRoutes(e2e: E2eApp): Route[] {
           sessionOnly: flag(ACCESS_SESSION_ONLY, handler),
           permissions,
           hasUseGuards: (classGuards?.length ?? 0) > 0 || (handlerGuards?.length ?? 0) > 0,
+          allowedInRestrictedMode: flag(ALLOW_IN_RESTRICTED_MODE, handler),
           key: `${method} ${pattern}`,
         });
       }
@@ -213,6 +238,38 @@ describe('матрица доступа ко всем маршрутам (шаг
     }
     expect(failures).toEqual([]);
   });
+
+  it('в ограниченном режиме открыты только эти изменения', () => {
+    expect(routes.filter((route) => route.allowedInRestrictedMode).map((route) => route.key).sort()).toEqual(
+      [...RESTRICTED_MODE_MUTATIONS].sort(),
+    );
+  });
+
+  it('ограниченный режим: чтение и объявленные изменения проходят, остальное — 403 license.restricted', async () => {
+    const license = e2e.get(LicenseService);
+    const original = await e2e.prisma.license.findUniqueOrThrow({ where: { id: 1 } });
+    // Отпечаток лицензии больше не совпадает с оборудованием — как SD-карта в чужой плате.
+    await e2e.prisma.license.update({ where: { id: 1 }, data: { hwidCpuSerial: 'other', hwidMac: 'other', hwidSdCid: 'other' } });
+    await license.refresh();
+    try {
+      expect(license.getState().restricted).toBe(true);
+      const failures: string[] = [];
+      for (const route of routes.filter((r) => !r.isPublic)) {
+        const client = await operatorWith(route.permissions ?? [], route.key === 'POST /auth/logout');
+        const { status, code } = await send(client, route);
+        const shouldPass = SAFE_METHODS.has(route.method) || route.allowedInRestrictedMode;
+        if (shouldPass && code === 'license.restricted') failures.push(`${route.key} закрыт, а должен быть открыт`);
+        if (!shouldPass && code !== 'license.restricted') failures.push(`${route.key} → ${status} ${code}, а не license.restricted`);
+      }
+      expect(failures).toEqual([]);
+    } finally {
+      await e2e.prisma.license.update({
+        where: { id: 1 },
+        data: { hwidCpuSerial: original.hwidCpuSerial, hwidMac: original.hwidMac, hwidSdCid: original.hwidSdCid },
+      });
+      await license.refresh();
+    }
+  }, 60_000);
 
   it('с нужным правом и токеном — guard пропускает', async () => {
     const failures: string[] = [];

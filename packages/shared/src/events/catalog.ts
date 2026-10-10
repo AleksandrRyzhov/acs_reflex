@@ -613,6 +613,13 @@ export const EVENT_CATALOG = {
     requiredPermission: 'users.view',
     template: 'Система активирована',
   },
+  // ADR-0027: ключ заменён после замены оборудования или окончания grace-периода.
+  'system.licenseReplaced': {
+    group: 'system',
+    title: 'Замена лицензионного ключа',
+    requiredPermission: 'users.view',
+    template: 'Установлен новый лицензионный ключ {licenseId}',
+  },
   'system.started': {
     group: 'system',
     title: 'Запуск сервера',

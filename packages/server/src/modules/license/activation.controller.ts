@@ -1,15 +1,18 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import {
   type ActivateDto,
   type ActivationStatus,
+  type ReplaceLicenseDto,
   type SetupDto,
   activateSchema,
+  replaceLicenseSchema,
   setupSchema,
 } from '@reflex/shared';
+import type { Request } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { Public } from '../access/access.decorators';
 import { AllowWithoutLicense } from './allow-without-license.decorator';
-import { ActivationService } from './activation.service';
+import { ActivationService, type ActivationRequestContext } from './activation.service';
 import { LicenseService } from './license.service';
 
 @Controller('activation')
@@ -36,12 +39,14 @@ export class ActivationController {
       stage,
       activated: state.activated,
       degraded: state.degraded,
+      restricted: state.restricted,
       ...(state.graceDaysLeft !== undefined ? { graceDaysLeft: state.graceDaysLeft } : {}),
     };
 
-    // Отпечаток нужен только для запроса ключа у вендора, поэтому
-    // активированная система его не публикует.
-    if (stage === 'activation') {
+    // Отпечаток нужен только для запроса ключа у вендора: лицензии нет,
+    // она не подходит к оборудованию или скоро перестанет (grace-период).
+    // Действующая лицензия его не публикует.
+    if (stage === 'activation' || stage === 'relicense' || state.restricted || state.degraded) {
       const hwid = await this.license.currentHwid();
       response.hwid = {
         ...hwid,
@@ -56,14 +61,15 @@ export class ActivationController {
 
   /**
    * Первоначальная настройка фабрично активированного устройства:
-   * только администратор, ключ уже записан на производстве.
+   * только администратор, ключ уже записан на производстве. Право на
+   * настройку подтверждает код с наклейки устройства.
    */
   @Post('setup')
   @AllowWithoutLicense()
   @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
-  async setup(@Body(new ZodValidationPipe(setupSchema)) dto: SetupDto): Promise<void> {
-    await this.activation.setup(dto);
+  async setup(@Body(new ZodValidationPipe(setupSchema)) dto: SetupDto, @Req() request: Request): Promise<void> {
+    await this.activation.setup(dto, contextOf(request));
   }
 
   /** Активация: ключ, учётная запись администратора, сидирование. */
@@ -71,7 +77,28 @@ export class ActivationController {
   @AllowWithoutLicense()
   @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
-  async activate(@Body(new ZodValidationPipe(activateSchema)) dto: ActivateDto): Promise<void> {
-    await this.activation.activate(dto);
+  async activate(@Body(new ZodValidationPipe(activateSchema)) dto: ActivateDto, @Req() request: Request): Promise<void> {
+    await this.activation.activate(dto, contextOf(request));
   }
+
+  /**
+   * Замена ключа (ADR-0027): оборудование заменено, grace-период истёк
+   * или SD-карта перенесена на новую плату. Без сессии: в ограниченном
+   * режиме до неё может быть не добраться, а подтверждение права — сам
+   * ключ, подписанный вендором на это оборудование.
+   */
+  @Post('replace')
+  @AllowWithoutLicense()
+  @Public()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async replace(
+    @Body(new ZodValidationPipe(replaceLicenseSchema)) dto: ReplaceLicenseDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.activation.replace(dto, contextOf(request));
+  }
+}
+
+function contextOf(request: Request): ActivationRequestContext {
+  return { ipAddress: request.ip, userAgent: request.headers['user-agent'] };
 }

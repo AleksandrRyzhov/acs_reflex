@@ -211,6 +211,8 @@ export class DeviceNetworkService {
         atOld === 'ours' ? 'device.networkNotApplied' : atNew === 'other' ? 'device.networkOtherTerminal' : 'device.networkLost';
       this.changes.finish(device.id, { code, params });
       this.logger.warn(`Device ${device.id}: IP change not confirmed (${code})`);
+      // The wait is over: from now on a silent terminal is an accident.
+      this.connections.endExpectedDowntime(device.id);
       this.connections.poke(device.id);
     } catch (error) {
       // The database, not the terminal: the terminal's answers are handled in waitFor.

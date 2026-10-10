@@ -2,9 +2,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  Code,
-  CopyButton,
   Divider,
   Group,
   PasswordInput,
@@ -21,9 +18,30 @@ import { ApiError, api } from '../api/client';
 import { ACTIVATION_STATUS_KEY, useActivationStatus } from '../hooks/useActivationStatus';
 import { notify } from '../lib/notify';
 import { AuthLayout } from '../components/layout/AuthLayout';
+import { HardwareCodeCard } from '../components/license/HardwareCodeCard';
+import { LicenseReplaceForm } from '../components/license/LicenseReplaceForm';
 import { rootRoute } from './root';
 
+/**
+ * Экран без действующей лицензии: активация (лицензии нет) или замена
+ * ключа (лицензия записана, но не подходит к оборудованию, а
+ * администратора ещё нет — ADR-0027).
+ */
 function ActivationPage() {
+  const status = useActivationStatus();
+
+  if (status.data?.stage === 'relicense') {
+    return (
+      <AuthLayout title={UI_MESSAGES.license.relicenseTitle} subtitle={UI_MESSAGES.license.relicenseSubtitle} width={600}>
+        <LicenseReplaceForm />
+      </AuthLayout>
+    );
+  }
+
+  return <ActivationForm />;
+}
+
+function ActivationForm() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const status = useActivationStatus();
@@ -66,35 +84,7 @@ function ActivationPage() {
 
   return (
     <AuthLayout title={UI_MESSAGES.activation.title} subtitle={UI_MESSAGES.activation.subtitle} width={600}>
-      {hwid && (
-        <Card padding="md" bg="var(--rx-surface-muted)" shadow="none">
-          <Stack gap="xs">
-            <Group gap="xs">
-              <Badge size="sm" variant="filled">
-                {UI_MESSAGES.activation.stepOne}
-              </Badge>
-              <Text fw={500} size="sm">
-                {UI_MESSAGES.activation.hwidTitle}
-              </Text>
-            </Group>
-            <Text size="sm" c="dimmed">
-              {UI_MESSAGES.activation.hwidHint}
-            </Text>
-            <Group gap="xs" align="flex-start" wrap="nowrap">
-              <Code block style={{ flex: 1, wordBreak: 'break-all' }}>
-                {hwid.display}
-              </Code>
-              <CopyButton value={hwid.display}>
-                {({ copied, copy }) => (
-                  <Button variant="light" size="xs" onClick={copy}>
-                    {copied ? UI_MESSAGES.activation.copied : UI_MESSAGES.activation.copy}
-                  </Button>
-                )}
-              </CopyButton>
-            </Group>
-          </Stack>
-        </Card>
-      )}
+      {hwid && <HardwareCodeCard code={hwid.display} step={UI_MESSAGES.activation.stepOne} />}
 
       <form onSubmit={form.onSubmit((values) => activate.mutate(values))}>
         <Stack gap="md">

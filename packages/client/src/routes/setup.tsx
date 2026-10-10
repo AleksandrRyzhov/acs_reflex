@@ -19,14 +19,16 @@ import { rootRoute } from './root';
  * Первоначальная настройка устройства, активированного на производстве.
  *
  * Лицензия уже внутри, поэтому ни ключа, ни кода оборудования здесь нет —
- * заказчику остаётся только создать учётную запись администратора.
+ * заказчику остаётся создать учётную запись администратора, подтвердив
+ * право кодом с наклейки устройства (без кода администратором стал бы
+ * первый, кто откроет адрес устройства в сети).
  */
 function SetupPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const form = useForm<SetupDto>({
-    initialValues: { login: '', password: '', passwordConfirm: '' },
+    initialValues: { setupCode: '', login: '', password: '', passwordConfirm: '' },
     validate: (values) => {
       const result = setupSchema.safeParse(values);
       if (result.success) return {};
@@ -64,10 +66,19 @@ function SetupPage() {
           </Alert>
 
           <TextInput
+            label={UI_MESSAGES.setup.setupCode}
+            description={UI_MESSAGES.setup.setupCodeHint}
+            placeholder="XXXX-XXXX-XXXX"
+            autoComplete="off"
+            ff="monospace"
+            data-autofocus
+            {...form.getInputProps('setupCode')}
+          />
+
+          <TextInput
             label={UI_MESSAGES.common.login}
             placeholder="admin"
             autoComplete="username"
-            data-autofocus
             {...form.getInputProps('login')}
           />
 

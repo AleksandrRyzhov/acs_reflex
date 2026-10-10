@@ -25,6 +25,7 @@ import type { AuthenticatedRequest } from '../auth/session.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { PersonaCardsService } from './cards/persona-cards.service';
 import { PersonasService } from './personas.service';
+import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
 
 @Controller('personas')
 export class PersonasController {
@@ -112,6 +113,7 @@ export class PersonasController {
   }
 
   @Delete(':id')
+  @AllowInRestrictedMode()
   @RequirePermissions('personas.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

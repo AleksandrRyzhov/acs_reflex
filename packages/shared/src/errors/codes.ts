@@ -92,6 +92,24 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Лицензионный ключ выдан для другого оборудования',
   },
+  // Ограниченный режим (ADR-0027): лицензия недействительна, но отзыв доступа,
+  // двери и журнал работают — остальное отклоняется этим кодом.
+  'license.restricted': {
+    status: ErrorStatus.forbidden,
+    template: 'Лицензия недействительна: доступны только журнал, двери и отзыв доступа. Введите новый ключ',
+  },
+  'license.notReplaceable': {
+    status: ErrorStatus.conflict,
+    template: 'Лицензия действует — заменять ключ не нужно',
+  },
+  'license.setupCodeInvalid': {
+    status: ErrorStatus.forbidden,
+    template: 'Неверный код настройки. Он указан на наклейке устройства или в паспорте изделия',
+  },
+  'license.setupCodeMissing': {
+    status: ErrorStatus.conflict,
+    template: 'Код настройки не выпущен. Выпустите его на устройстве: license/cli/setup-code.ts',
+  },
 
   // --- Аутентификация ---
   'auth.invalidCredentials': {

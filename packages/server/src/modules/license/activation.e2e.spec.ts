@@ -13,6 +13,7 @@ import { createTestAppConfig } from '../../testing/test-app-config';
 import { Public } from '../access/access.decorators';
 import { LicenseService } from './license.service';
 import { signLicense, type LicensePayload } from './license.format';
+import { issueSetupCode } from './setup-code';
 
 setupZodLocale();
 
@@ -250,7 +251,7 @@ describe('Активация системы (e2e)', () => {
       });
 
       expect(body.code).toBe('common.validation');
-      expect(body.fieldErrors?.password).toContain('6 символов');
+      expect(body.fieldErrors?.password).toContain('8 символов');
     });
 
     it('не сохраняет пароль в открытом виде', async () => {
@@ -284,7 +285,10 @@ describe('Активация системы (e2e)', () => {
   });
 
   describe('фабричное устройство (лицензия записана на производстве)', () => {
-    /** Имитирует install-license.ts: лицензия есть, администратора нет. */
+    /** Код настройки последнего installLicenseOnly — «наклейка» устройства. */
+    let setupCode = '';
+
+    /** Имитирует install-license.ts: лицензия и код настройки есть, администратора нет. */
     async function installLicenseOnly(): Promise<void> {
       await prisma.license.create({
         data: {
@@ -296,7 +300,14 @@ describe('Активация системы (e2e)', () => {
           hwidSdCid: DEV_HWID.sdCid,
         },
       });
+      const issued = await issueSetupCode(prisma);
+      if (issued.kind !== 'issued') throw new Error(`код настройки не выпущен: ${issued.kind}`);
+      setupCode = issued.code;
       await app.get(LicenseService).refresh();
+    }
+
+    function setupBody(overrides: Record<string, unknown> = {}): string {
+      return JSON.stringify({ setupCode, login: 'operator', password: 'Passw0rd!', passwordConfirm: 'Passw0rd!', ...overrides });
     }
 
     it('сообщает этап setup: нужен только администратор', async () => {
@@ -329,11 +340,7 @@ describe('Активация системы (e2e)', () => {
       const response = await fetch(`${baseUrl}/activation/setup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          login: 'operator',
-          password: 'Passw0rd!',
-          passwordConfirm: 'Passw0rd!',
-        }),
+        body: setupBody(),
       });
 
       expect(response.status).toBe(204);
@@ -357,11 +364,7 @@ describe('Активация системы (e2e)', () => {
       await fetch(`${baseUrl}/activation/setup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          login: 'operator',
-          password: 'Passw0rd!',
-          passwordConfirm: 'Passw0rd!',
-        }),
+        body: setupBody(),
       });
 
       const response = await fetch(`${baseUrl}/__guard-probe`);
@@ -371,11 +374,7 @@ describe('Активация системы (e2e)', () => {
     it('не позволяет настроить систему дважды', async () => {
       await installLicenseOnly();
 
-      const body = JSON.stringify({
-        login: 'operator',
-        password: 'Passw0rd!',
-        passwordConfirm: 'Passw0rd!',
-      });
+      const body = setupBody();
       const headers = { 'content-type': 'application/json' };
 
       await fetch(`${baseUrl}/activation/setup`, { method: 'POST', headers, body });
@@ -389,15 +388,160 @@ describe('Активация системы (e2e)', () => {
       const response = await fetch(`${baseUrl}/activation/setup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          login: 'operator',
-          password: 'Passw0rd!',
-          passwordConfirm: 'Passw0rd!',
-        }),
+        body: setupBody({ setupCode: 'ABCD-EFGH-JKMN' }),
       });
       const body = (await response.json()) as ErrorResponse;
 
       expect(body.code).toBe('license.notActivated');
+    });
+
+    it('без кода настройки администратор не создаётся — первый в сети систему не займёт', async () => {
+      await installLicenseOnly();
+
+      const missing = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ login: 'intruder', password: 'Passw0rd!', passwordConfirm: 'Passw0rd!' }),
+      });
+      expect(missing.status).toBe(400);
+      expect(((await missing.json()) as ErrorResponse).fieldErrors?.setupCode).toBeDefined();
+
+      const wrong = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: setupBody({ setupCode: 'ZZZZ-ZZZZ-ZZZZ', login: 'intruder' }),
+      });
+      const body = (await wrong.json()) as ErrorResponse;
+      expect(wrong.status).toBe(403);
+      expect(body.code).toBe('license.setupCodeInvalid');
+      expect(body.fieldErrors?.setupCode).toBeDefined();
+      expect(await prisma.user.count()).toBe(0);
+    });
+
+    it('код принимается без дефисов, в нижнем регистре, с O вместо 0 — и гасится после настройки', async () => {
+      await installLicenseOnly();
+      const typed = setupCode.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o');
+
+      const response = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: setupBody({ setupCode: typed }),
+      });
+      expect(response.status).toBe(204);
+
+      expect((await prisma.license.findUniqueOrThrow({ where: { id: 1 } })).setupCodeHash).toBeNull();
+      const activated = await prisma.event.findFirst({ where: { type: 'system.activated' } });
+      expect(activated?.actorLoginSnapshot).toBe('operator');
+    });
+
+    it('лицензия без выпущенного кода — license.setupCodeMissing', async () => {
+      await installLicenseOnly();
+      await prisma.license.update({ where: { id: 1 }, data: { setupCodeHash: null } });
+
+      const response = await fetch(`${baseUrl}/activation/setup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: setupBody(),
+      });
+      expect(((await response.json()) as ErrorResponse).code).toBe('license.setupCodeMissing');
+    });
+  });
+
+  describe('замена ключа и ограниченный режим (ADR-0027)', () => {
+    /** Оборудование сменилось целиком — как SD-карта в чужой плате. */
+    async function breakHardwareMatch(): Promise<void> {
+      await prisma.license.update({ where: { id: 1 }, data: { hwidCpuSerial: 'старая', hwidMac: 'старая', hwidSdCid: 'старая' } });
+      await app.get(LicenseService).refresh();
+    }
+
+    async function status(): Promise<ActivationStatus> {
+      return (await (await fetch(`${baseUrl}/activation/status`)).json()) as ActivationStatus;
+    }
+
+    async function replace(licenseKey: string): Promise<Response> {
+      return fetch(`${baseUrl}/activation/replace`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ licenseKey }),
+      });
+    }
+
+    it('другое оборудование — не страница активации, а ограниченный режим с кодом оборудования', async () => {
+      await activate();
+      await breakHardwareMatch();
+
+      const current = await status();
+      expect(current.stage).toBe('ready');
+      expect(current.restricted).toBe(true);
+      expect(current.hwid?.display).toBe(`${DEV_HWID.cpuSerial}|${DEV_HWID.mac}|${DEV_HWID.sdCid}`);
+
+      // Обычный маршрут на чтение открыт, изменение — license.restricted.
+      expect((await fetch(`${baseUrl}/__guard-probe`)).status).toBe(200);
+      const create = await fetch(`${baseUrl}/positions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(((await create.json()) as ErrorResponse).code).toBe('license.restricted');
+    });
+
+    it('новый ключ на это оборудование снимает ограничение, данные остаются, замена в журнале', async () => {
+      await activate();
+      await breakHardwareMatch();
+
+      const response = await replace(issueKey({ id: 'LIC-TEST-REPLACED' }));
+      expect(response.status).toBe(204);
+
+      const current = await status();
+      expect(current.restricted).toBe(false);
+      expect(current.activated).toBe(true);
+      expect(current.hwid).toBeUndefined();
+      expect(await prisma.user.count({ where: { login: 'admin', isSuperadmin: true } })).toBe(1);
+      expect((await prisma.license.findUniqueOrThrow({ where: { id: 1 } })).licenseId).toBe('LIC-TEST-REPLACED');
+      expect(await prisma.event.count({ where: { type: 'system.licenseReplaced' } })).toBe(1);
+    });
+
+    it('ключ на чужое оборудование ограничение не снимает', async () => {
+      await activate();
+      await breakHardwareMatch();
+
+      const response = await replace(issueKey({ hwid: { cpuSerial: 'чужой', mac: 'чужой', sdCid: 'чужой' } }));
+      expect(((await response.json()) as ErrorResponse).code).toBe('license.hardwareMismatch');
+      expect((await status()).restricted).toBe(true);
+    });
+
+    it('действующую лицензию заменить нельзя — license.notReplaceable', async () => {
+      await activate();
+
+      const response = await replace(issueKey({ id: 'LIC-TEST-OTHER' }));
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as ErrorResponse).code).toBe('license.notReplaceable');
+    });
+
+    it('grace-период истекает на ходу, без перезапуска: состояние считается при каждом запросе', async () => {
+      await activate();
+      // 2 из 3: сменилась SD-карта, «замена» замечена 15 дней назад.
+      await prisma.license.update({
+        where: { id: 1 },
+        data: { hwidSdCid: 'старая-карта', degradedSince: new Date(Date.now() - 15 * 86_400_000) },
+      });
+      await app.get(LicenseService).refresh();
+
+      const current = await status();
+      expect(current.degraded).toBe(true);
+      expect(current.restricted).toBe(true);
+      expect(current.hwid).toBeDefined();
+    });
+
+    it('лицензия не подходит, а администратора нет — этап relicense, после ключа — setup', async () => {
+      await prisma.license.create({
+        data: { id: 1, licenseKey: issueKey(), licenseId: 'LIC-OLD', hwidCpuSerial: 'старая', hwidMac: 'старая', hwidSdCid: 'старая' },
+      });
+      await app.get(LicenseService).refresh();
+      expect((await status()).stage).toBe('relicense');
+
+      expect((await replace(issueKey({ id: 'LIC-NEW' }))).status).toBe(204);
+      expect((await status()).stage).toBe('setup');
     });
   });
 

@@ -9,7 +9,11 @@
  *   bun packages/server/src/modules/license/cli/install-license.ts --key "eyJ2..."
  *
  * Администратор при этом НЕ создаётся: пароль задаёт заказчик
- * при первом входе, вендор его знать не должен.
+ * при первом входе, вендор его знать не должен. Зато выпускается код
+ * первичной настройки — его печатают на наклейке устройства и в паспорте
+ * изделия: без кода форму создания администратора занял бы первый, кто
+ * откроет адрес устройства в сети заказчика. Последняя строка вывода —
+ * `SETUP_CODE=…` — для provision.sh.
  */
 import { readFile } from 'node:fs/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -17,6 +21,7 @@ import { PrismaClient } from '../../../../generated/prisma/client';
 import { readHwidFromSystem } from '../hwid.reader';
 import { HWID_COMPONENTS, HWID_UNAVAILABLE, type Hwid } from '../hwid.types';
 import { LicenseFormatError, loadPublicKey, verifyLicense } from '../license.format';
+import { issueSetupCode } from '../setup-code';
 
 async function main(): Promise<void> {
   const key = parseKeyArg(process.argv.slice(2));
@@ -82,6 +87,11 @@ async function main(): Promise<void> {
     });
 
     process.stdout.write(`Лицензия ${payload.id} установлена\n`);
+
+    const setup = await issueSetupCode(prisma);
+    if (setup.kind !== 'issued') fail(`Код настройки не выпущен: ${setup.kind}`);
+    process.stdout.write(`Код настройки (наклейка на корпус и паспорт изделия): ${setup.code}\n`);
+    process.stdout.write(`SETUP_CODE=${setup.code}\n`);
   } finally {
     await prisma.$disconnect();
   }

@@ -3,7 +3,8 @@
  * Одна команда для активации в разработке.
  *
  * Генерирует тестовую лицензию и сразу активирует систему в БД,
- * минуя CLI issue/keygen. Создаёт также администратора.
+ * минуя CLI issue/keygen. Создаёт также администратора и — в пустой
+ * базе — стартовые справочники, как боевая активация.
  *
  * Работает ТОЛЬКО в development, в production выбросит ошибку.
  *
@@ -22,6 +23,7 @@ import { PrismaClient } from '../../../../generated/prisma/client';
 import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { seedDirectories } from '../activation.seed';
 import type { Hwid } from '../hwid.types';
 import { type LicensePayload, signLicense } from '../license.format';
 
@@ -94,6 +96,17 @@ async function main(): Promise<void> {
 ✓ Администратор создан
   Логин:    ${args.login}
   Пароль:   ${args.password}
+`);
+  }
+
+  // Справочники — как у боевой активации (activation.seed.ts): иначе в
+  // разработке нельзя завести сотрудника, пока не создашь подразделение,
+  // расписание и группу руками. Только в пустую базу — повторный dev:setup
+  // данные разработчика не трогает.
+  if ((await prisma.department.count()) === 0) {
+    await prisma.$transaction((tx) => seedDirectories(tx as never));
+    process.stdout.write(`
+✓ Справочники заполнены: подразделения, должности, расписание 24/7, группа «Всегда»
 `);
   }
 

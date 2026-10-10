@@ -4,6 +4,7 @@ import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { PersonaCardsService } from './persona-cards.service';
+import { AllowInRestrictedMode } from '../../license/allow-in-restricted-mode.decorator';
 
 @Controller('personas/:id/cards')
 export class PersonaCardsController {
@@ -20,6 +21,7 @@ export class PersonaCardsController {
   }
 
   @Delete(':cardId')
+  @AllowInRestrictedMode()
   @RequirePermissions('personas.update')
   @HttpCode(HttpStatus.NO_CONTENT)
   revoke(

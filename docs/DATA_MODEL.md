@@ -132,6 +132,7 @@ erDiagram
 | Токен сессии | хэш значения cookie | — |
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
+| Код первичной настройки | SHA-256 (`licenses.setup_code_hash`, CHECK на 64 hex), гасится после создания администратора | — |
 
 `key_id` / `password_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД
 восстановили без `.env`) и блокирует установку пинов, а не ломает уникальность молча.

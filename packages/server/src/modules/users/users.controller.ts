@@ -27,6 +27,7 @@ import { SessionOnly } from '../access/access.decorators';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { UsersService } from './users.service';
+import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
 
 @Controller('users')
 export class UsersController {
@@ -68,6 +69,7 @@ export class UsersController {
    * Объявлен раньше `:id/password`: иначе Express принял бы `me` за id.
    */
   @Post('me/password')
+  @AllowInRestrictedMode()
   @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   changeOwnPassword(

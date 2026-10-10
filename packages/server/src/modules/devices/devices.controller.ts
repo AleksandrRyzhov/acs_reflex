@@ -60,6 +60,7 @@ import { DeviceNetworkService } from './settings/device-network.service';
 import { DeviceSettingsService } from './settings/device-settings.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncService } from './sync/device-sync.service';
+import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
 
 @Controller('devices')
 export class DevicesController {
@@ -421,6 +422,7 @@ export class DevicesController {
    * (plan, «Права»). 204 — the terminal accepted the command.
    */
   @Post(':id/door')
+  @AllowInRestrictedMode()
   @RequirePermissions('devices.control')
   @HttpCode(HttpStatus.NO_CONTENT)
   controlDoor(

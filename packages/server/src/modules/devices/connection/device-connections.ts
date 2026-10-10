@@ -231,6 +231,18 @@ export class DeviceConnections {
     if (entry) entry.quietUntil = Math.max(entry.quietUntil, until);
   }
 
+  /**
+   * The expected downtime is over before its time: the change that caused it
+   * has finished (the IP change follow-up gave up). A device that is gone now
+   * is an accident, journaled on the next tick — not when a timer computed at
+   * the start happens to run out (it ran out a few ms after the follow-up, and
+   * the «связь потеряна» record depended on which came first).
+   */
+  endExpectedDowntime(deviceId: string): void {
+    const entry = this.entries.get(deviceId);
+    if (entry) entry.quietUntil = 0;
+  }
+
   /** The next tick attempts the device at once — after the operator changed or checked it. */
   poke(deviceId: string): void {
     const entry = this.entries.get(deviceId);

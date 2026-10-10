@@ -172,12 +172,14 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Devices are worked only with an active license and finished setup (plan,
+   * Devices are worked only with a recorded license and finished setup (plan,
    * DeviceSupervisor) — the same conditions ActivationGuard puts on requests.
-   * The license state is in memory; setup costs one query until it is done.
+   * An invalid license (restricted mode, ADR-0027) still runs them: otherwise
+   * a revocation made in that mode would never reach the terminals, and
+   * events would pile up on them unread.
    */
   private async isReady(): Promise<boolean> {
-    if (!this.license.getState().activated) return false;
+    if (!this.license.getState().licensed) return false;
     if (!this.setupDone) this.setupDone = (await this.activation.stage()) === 'ready';
     return this.setupDone;
   }

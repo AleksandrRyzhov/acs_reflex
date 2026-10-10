@@ -1,4 +1,20 @@
-import { AppShell, Alert, Avatar, Badge, Burger, Center, Group, Loader, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import {
+  AppShell,
+  Alert,
+  Avatar,
+  Badge,
+  Burger,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Menu,
+  Modal,
+  Stack,
+  Text,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
@@ -12,6 +28,7 @@ import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
 import { IconDeviceLaptop, IconKey, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
 import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
+import { LicenseReplaceForm } from '../components/license/LicenseReplaceForm';
 import { AppNavbar } from '../components/layout/AppNavbar';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
@@ -28,6 +45,8 @@ import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
  */
 const STAGE_PATH = {
   activation: '/activation',
+  // Лицензия не подходит, а администратора нет: тот же экран — с одним полем ключа.
+  relicense: '/activation',
   setup: '/setup',
   ready: '/',
 } as const;
@@ -155,6 +174,7 @@ function RootLayout() {
       <AppShell.Main>
         <div className="rx-page">
           <DegradedBanner />
+          {isAuthenticated && <RestrictedBanner />}
           {isAuthenticated && <ServerClockBanner />}
           {isAuthenticated && (
             <PermissionGate permission="journal.view">
@@ -266,8 +286,10 @@ function UserMenu({ displayName, login }: { displayName: string; login: string }
  */
 function DegradedBanner() {
   const status = useActivationStatus();
+  const [replacing, { open, close }] = useDisclosure();
 
-  if (!status.data?.degraded || status.data.graceDaysLeft === undefined) {
+  // Grace-период истёк — это уже ограниченный режим (RestrictedBanner).
+  if (!status.data?.degraded || status.data.restricted || status.data.graceDaysLeft === undefined) {
     return null;
   }
 
@@ -275,8 +297,47 @@ function DegradedBanner() {
 
   return (
     <Alert color="orange" title={UI_MESSAGES.header.hardwareChanged} mb="lg">
-      {hardwareGraceMessage(graceDaysLeft)}
+      <Stack gap="xs" align="flex-start">
+        <Text size="sm">{hardwareGraceMessage(graceDaysLeft)}</Text>
+        <Button size="compact-sm" variant="default" onClick={open}>
+          {UI_MESSAGES.license.enterKey}
+        </Button>
+      </Stack>
+      <LicenseReplaceModal opened={replacing} onClose={close} />
     </Alert>
+  );
+}
+
+/**
+ * Ограниченный режим (ADR-0027): лицензия записана, но недействительна.
+ * Вход, журнал, двери и отзыв доступа работают; остальное сервер
+ * отклоняет `license.restricted` — баннер объясняет почему и даёт
+ * ввести новый ключ, не уходя с текущего экрана.
+ */
+function RestrictedBanner() {
+  const status = useActivationStatus();
+  const [replacing, { open, close }] = useDisclosure();
+
+  if (!status.data?.restricted) return null;
+
+  return (
+    <Alert color="red" title={UI_MESSAGES.license.restrictedTitle} mb="lg">
+      <Stack gap="xs" align="flex-start">
+        <Text size="sm">{UI_MESSAGES.license.restrictedMessage}</Text>
+        <Button size="compact-sm" color="red" onClick={open}>
+          {UI_MESSAGES.license.enterKey}
+        </Button>
+      </Stack>
+      <LicenseReplaceModal opened={replacing} onClose={close} />
+    </Alert>
+  );
+}
+
+function LicenseReplaceModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={UI_MESSAGES.license.replaceTitle} size="lg">
+      {opened && <LicenseReplaceForm onSuccess={onClose} />}
+    </Modal>
   );
 }
 

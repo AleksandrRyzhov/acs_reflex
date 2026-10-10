@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { ActivationController } from './activation.controller';
 import { ActivationGuard } from './activation.guard';
@@ -14,7 +15,8 @@ import { LicenseService } from './license.service';
  */
 @Global()
 @Module({
-  imports: [AuthModule],
+  // AuthModule — PasswordService и лимит попыток (код настройки); AuditModule — журнал активации и замены ключа.
+  imports: [AuthModule, AuditModule],
   controllers: [ActivationController],
   providers: [
     HwidService,

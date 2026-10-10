@@ -19,7 +19,10 @@ import { DeviceSupervisor } from './device-supervisor';
  * list query itself runs against a real database in device-supervisor.e2e.spec.ts.
  */
 type Stubs = {
-  activated: boolean;
+  /** Лицензия записана (действует или в ограниченном режиме). */
+  licensed: boolean;
+  /** Ограниченный режим (ADR-0027): записана, но недействительна. */
+  restricted: boolean;
   stage: 'activation' | 'setup' | 'ready';
   deviceIds: string[];
   workersEnabled: boolean;
@@ -36,7 +39,8 @@ afterEach(async () => {
 
 function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: number; deadlineMs?: number } = {}) {
   const stubs: Stubs = {
-    activated: true,
+    licensed: true,
+    restricted: false,
     stage: 'ready',
     deviceIds: [],
     workersEnabled: false,
@@ -49,7 +53,16 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
   const supervisor = new DeviceSupervisor(
     { get deviceWorkersEnabled() { return stubs.workersEnabled; } } as unknown as AppConfigService,
     {} as PrismaService,
-    { getState: () => ({ activated: stubs.activated, degraded: false, changedComponents: [] }) } as unknown as LicenseService,
+    {
+      getState: () => ({
+        licensed: stubs.licensed,
+        activated: stubs.licensed && !stubs.restricted,
+        restricted: stubs.restricted,
+        degraded: false,
+        changedComponents: [],
+        hasSuperadmin: true,
+      }),
+    } as unknown as LicenseService,
     {
       stage: async () => {
         stubs.stageCalls++;
@@ -90,8 +103,8 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
 }
 
 describe('DeviceSupervisor', () => {
-  it('без активной лицензии устройства не трогаются: даже список не читается', async () => {
-    const { supervisor, stubs } = makeSupervisor({ activated: false });
+  it('без лицензии устройства не трогаются: даже список не читается', async () => {
+    const { supervisor, stubs } = makeSupervisor({ licensed: false });
     expect(await supervisor.runOnce()).toEqual({ kind: 'notReady' });
     expect(stubs.listCalls).toBe(0);
   });
@@ -110,16 +123,21 @@ describe('DeviceSupervisor', () => {
   it('тик отдаёт устройства машине состояний связи; без готовности — нет', async () => {
     const { supervisor, stubs } = makeSupervisor({ deviceIds: ['a', 'b'] });
     await supervisor.runOnce();
-    stubs.activated = false;
+    stubs.licensed = false;
     await supervisor.runOnce();
     expect(stubs.maintained).toEqual([['a', 'b']]);
   });
 
-  it('лицензия, ставшая неактивной, останавливает работу и после завершённой настройки', async () => {
+  it('лицензия, которой не стало, останавливает работу и после завершённой настройки', async () => {
     const { supervisor, stubs } = makeSupervisor();
     expect((await supervisor.runOnce()).kind).toBe('ran');
-    stubs.activated = false;
+    stubs.licensed = false;
     expect((await supervisor.runOnce()).kind).toBe('notReady');
+  });
+
+  it('ограниченный режим (ADR-0027) устройства не останавливает: отзыв доступа должен дойти до терминалов', async () => {
+    const { supervisor } = makeSupervisor({ restricted: true, deviceIds: ['a'] });
+    expect(await supervisor.runOnce()).toEqual({ kind: 'ran', deviceIds: ['a'] });
   });
 
   it('тик убирает простаивающие очереди устройств, которых больше нет в работе, и не трогает занятые', async () => {

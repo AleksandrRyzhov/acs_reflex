@@ -418,6 +418,12 @@ export class FakeIsapiDevice {
   readonly accessRights = new FakeAccessRights();
 
   private server: ReturnType<typeof Bun.serve>;
+  /**
+   * The port, kept apart from `server`: a stopped Bun server reports port 0,
+   * and a test that reads `port` after the fake vanished (step 125) must get
+   * the port it listened on, not a random one.
+   */
+  private portState = 0;
   /** The address it listens on — 127.0.0.1 until it moves (step 123). */
   private hostState = '127.0.0.1';
   /** `Network/interfaces/1/ipAddress` from the sample, with the fake's own address. */
@@ -537,6 +543,7 @@ export class FakeIsapiDevice {
     this.accessRights.install(this);
 
     this.server = this.listen('127.0.0.1', 0);
+    this.portState = this.server.port!;
   }
 
   private listen(hostname: string, port: number): ReturnType<typeof Bun.serve> {
@@ -552,7 +559,7 @@ export class FakeIsapiDevice {
   }
 
   get port(): number {
-    return this.server.port!;
+    return this.portState;
   }
 
   /** Where it listens now: 127.0.0.1, or the address it moved to (step 123). */

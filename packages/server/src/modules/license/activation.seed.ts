@@ -1,10 +1,14 @@
 
-import type { PasswordService } from '../auth/password.service';
+import type { User } from '../../../generated/prisma/client';
 import type { TransactionClient } from '../../database/transaction.types';
 
 interface SuperadminInput {
   login: string;
-  password: string;
+  /**
+   * Хэш пароля — посчитанный до транзакции: `Bun.password` — сотни
+   * миллисекунд процессора Pi, держать ради них соединение пула не нужно.
+   */
+  passwordHash: string;
 }
 
 /** Расписание «круглосуточно» — все семь дней, целиком. */
@@ -27,26 +31,28 @@ const INITIAL_CHILD_DEPARTMENTS = ['Администрация', 'Основно
  *
  * Все созданные записи обычные: их можно переименовать и удалить.
  */
-export async function seedInitialData(
-  tx: TransactionClient,
-  passwords: PasswordService,
-  superadmin: SuperadminInput,
-): Promise<void> {
-  await createSuperadmin(tx, passwords, superadmin);
+export async function seedInitialData(tx: TransactionClient, superadmin: SuperadminInput): Promise<User> {
+  const created = await createSuperadmin(tx, superadmin);
+  await seedDirectories(tx);
+  return created;
+}
+
+/**
+ * Стартовые справочники без администратора — то же, что получает боевая
+ * система при активации. Отдельно — для `dev:setup`: окружение разработчика
+ * не должно отличаться от того, что видит заказчик после активации.
+ */
+export async function seedDirectories(tx: TransactionClient): Promise<void> {
   await createDepartments(tx);
   await createPositions(tx);
   await createDefaultAccessGroup(tx);
 }
 
-async function createSuperadmin(
-  tx: TransactionClient,
-  passwords: PasswordService,
-  input: SuperadminInput,
-): Promise<void> {
-  await tx.user.create({
+async function createSuperadmin(tx: TransactionClient, input: SuperadminInput): Promise<User> {
+  return tx.user.create({
     data: {
       login: input.login,
-      passwordHash: await passwords.hash(input.password),
+      passwordHash: input.passwordHash,
       displayName: 'Главный администратор',
       isSuperadmin: true,
       isActive: true,
@@ -62,13 +68,13 @@ async function createDepartments(tx: TransactionClient): Promise<void> {
     data: { name: ROOT_DEPARTMENT, path: '', depth: 0, sortOrder: 0 },
   });
 
-  await Promise.all(
-    INITIAL_CHILD_DEPARTMENTS.map((name, index) =>
-      tx.department.create({
-        data: { name, parentId: root.id, path: root.id, depth: 1, sortOrder: index },
-      }),
-    ),
-  );
+  // По одному, а не Promise.all: у транзакции одно соединение, параллельные
+  // запросы по нему pg 9 перестанет принимать.
+  for (const [index, name] of INITIAL_CHILD_DEPARTMENTS.entries()) {
+    await tx.department.create({
+      data: { name, parentId: root.id, path: root.id, depth: 1, sortOrder: index },
+    });
+  }
 }
 
 async function createPositions(tx: TransactionClient): Promise<void> {
