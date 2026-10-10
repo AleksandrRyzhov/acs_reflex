@@ -8,7 +8,7 @@ import {
   type RestorePersonaDto,
 } from '@reflex/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -24,7 +24,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconUsers } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.personaTrash;
 const DEFAULT_PAGE_SIZE = 50;
@@ -244,12 +243,11 @@ function PersonasDeletedPage() {
   );
 }
 
-export const personasDeletedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/personas/deleted',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PersonasDeletedRouteComponent() {
+  return (
     <PermissionGate permission="personas.view" fallback={<NoAccess />}>
       <PersonasDeletedPage />
     </PermissionGate>
-  ),
-});
+  );
+}

@@ -231,7 +231,8 @@ table.rx-table:not(:has(thead)) {
   }
 }
 
-.rx-row-fresh > td {
+.rx-row-fresh > td,
+.rx-card-fresh {
   animation: rx-row-fresh 2.4s ease-out;
 }
 
@@ -245,6 +246,11 @@ table.rx-table-oneline td {
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Узкий экран: две колонки делят ширину телефона, а не по 180 px с прокруткой вбок. */
+table.rx-table-oneline.rx-table-narrow td {
+  max-width: 34vw;
 }
 
 /*
@@ -342,39 +348,6 @@ table.rx-table .rx-col-text {
   border: 1px solid var(--rx-border);
   border-radius: var(--mantine-radius-xl);
   box-shadow: var(--mantine-shadow-xl);
-}
-
-/* ── Плитки быстрого перехода на главной ─────────────────────────────── */
-
-.rx-tile {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  text-decoration: none;
-  color: inherit;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease,
-    transform 140ms ease;
-
-  &:hover {
-    border-color: color-mix(in srgb, var(--mantine-color-brand-5) 45%, var(--rx-border));
-    box-shadow: var(--mantine-shadow-md);
-    transform: translateY(-1px);
-  }
-
-  & .rx-tile-arrow {
-    margin-left: auto;
-    color: var(--rx-text-subtle);
-    transition: transform 140ms ease;
-  }
-
-  &:hover .rx-tile-arrow {
-    transform: translateX(3px);
-    color: var(--mantine-color-brand-light-color);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,6 @@
 import { Alert, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { ACCESS_GROUPS_LIMIT, UI_MESSAGES, type AccessGroupListItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { accessGroupsApi } from '../api/access-groups';
 import { AccessGroupForm } from '../components/access-groups/AccessGroupForm';
@@ -15,7 +14,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconShieldCheck } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 /** Справочник групп доступа (шаг 56, по образцу шага 45) — последний экран фазы F. */
 function AccessGroupsPage() {
@@ -192,12 +190,11 @@ function AccessGroupsPage() {
   );
 }
 
-export const accessGroupsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/access-groups',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function AccessGroupsRouteComponent() {
+  return (
     <PermissionGate permission="accessGroups.view" fallback={<NoAccess />}>
       <AccessGroupsPage />
     </PermissionGate>
-  ),
-});
+  );
+}

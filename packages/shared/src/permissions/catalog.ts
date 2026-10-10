@@ -24,6 +24,7 @@ export const PERMISSION_GROUPS = {
   users: 'Пользователи системы',
   journal: 'Журнал событий',
   photoControl: 'Фотоконтроль',
+  system: 'Система',
 } as const;
 
 export type PermissionGroup = keyof typeof PERMISSION_GROUPS;
@@ -121,6 +122,11 @@ export const PERMISSION_CATALOG = {
   // из базы на этом экране видны без personas.view — сверка лица с фото и
   // есть назначение экрана.
   'photoControl.view': { group: 'photoControl', title: 'Просмотр фотоконтроля' },
+
+  // --- Система ---
+  // Раздел «Система» (аудит 2026-10): лицензия, версия, часы и пояс сервера,
+  // резервные копии. Для администратора объекта, не для поста охраны.
+  'system.view': { group: 'system', title: 'Просмотр состояния системы' },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSION_CATALOG;

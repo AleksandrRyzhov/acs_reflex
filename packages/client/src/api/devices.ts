@@ -23,6 +23,7 @@ import type {
   UnknownCard,
   DeviceSyncOverview,
   DoorCommand,
+  DoorsCommandResult,
   ServerClockStatus,
   SetDeviceEnabledDto,
 } from '@reflex/shared';
@@ -64,6 +65,8 @@ export const devicesApi = {
   confirmClock: () => api.post<ServerClockStatus>('/devices/clock/confirm', {}),
   // Управление (шаг 120): дверь — право devices.control, перезагрузка — devices.manage.
   controlDoor: (id: string, command: DoorCommand) => api.post<void>(`/devices/${id}/door`, { command }),
+  // Все двери разом (аудит 2026-10): итог по каждому устройству.
+  controlAllDoors: (command: DoorCommand) => api.post<DoorsCommandResult>('/devices/doors', { command }),
   reboot: (id: string) => api.post<void>(`/devices/${id}/reboot`, {}),
   // Параметры (шаги 121–122): дверь и терминал; кадры проходов — своим запросом (шаг 102).
   settings: (id: string) => api.get<DeviceSettingsView>(`/devices/${id}/settings`),

@@ -1,11 +1,9 @@
 import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type SessionInfo } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { authApi } from '../api/auth';
 import { queryKeys } from '../lib/query-keys';
 import { PageHeader } from '../components/common/PageHeader';
-import { rootRoute } from '../routes/root';
 
 const SESSIONS_KEY = queryKeys.sessions.all;
 
@@ -92,8 +90,7 @@ function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('ru-RU');
 }
 
-export const sessionsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/sessions',
-  component: SessionsPage,
-});
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function SessionsRouteComponent() {
+  return <SessionsPage />;
+}

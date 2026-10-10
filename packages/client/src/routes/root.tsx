@@ -9,7 +9,6 @@ import {
   Group,
   Loader,
   Menu,
-  Modal,
   Stack,
   Text,
   Tooltip,
@@ -28,8 +27,10 @@ import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
 import { IconDeviceLaptop, IconKey, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
 import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
-import { LicenseReplaceForm } from '../components/license/LicenseReplaceForm';
+import { LicenseReplaceModal } from '../components/license/LicenseReplaceModal';
+import { AlarmSoundToggle } from '../components/layout/AlarmSoundToggle';
 import { AppNavbar } from '../components/layout/AppNavbar';
+import { ClockSkewBanner } from '../components/layout/ClockSkewBanner';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
 import { useSseStatus } from '../lib/sse/SseProvider';
@@ -161,6 +162,11 @@ function RootLayout() {
           </Group>
           <Group gap="xs" wrap="nowrap">
             {isAuthenticated && <SseStatusIndicator />}
+            {isAuthenticated && (
+              <PermissionGate permission="journal.view">
+                <AlarmSoundToggle />
+              </PermissionGate>
+            )}
             <ColorSchemeMenu />
             {isAuthenticated && (
               <UserMenu displayName={currentUser.data.displayName} login={currentUser.data.login} />
@@ -176,6 +182,7 @@ function RootLayout() {
           <DegradedBanner />
           {isAuthenticated && <RestrictedBanner />}
           {isAuthenticated && <ServerClockBanner />}
+          {isAuthenticated && <ClockSkewBanner />}
           {isAuthenticated && (
             <PermissionGate permission="journal.view">
               <DoorAlarmNotifier />
@@ -330,14 +337,6 @@ function RestrictedBanner() {
       </Stack>
       <LicenseReplaceModal opened={replacing} onClose={close} />
     </Alert>
-  );
-}
-
-function LicenseReplaceModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  return (
-    <Modal opened={opened} onClose={onClose} title={UI_MESSAGES.license.replaceTitle} size="lg">
-      {opened && <LicenseReplaceForm onSuccess={onClose} />}
-    </Modal>
   );
 }
 

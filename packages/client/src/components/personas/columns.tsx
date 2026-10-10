@@ -37,8 +37,21 @@ const EMPTY_VALUE = '—';
  */
 export function ValidityBadge({ range }: { range: ValidityRange }) {
   const status = validityStatus(range, localDateString(new Date()));
-  if (status === 'expired') return <Badge color="red">{UI_MESSAGES.personas.validityExpired}</Badge>;
-  if (status === 'pending') return <Badge color="yellow">{UI_MESSAGES.personas.validityPending}</Badge>;
+  // miw: в узкой колонке таблицы значок не сжимается до «Ис…» — сжимается текст рядом.
+  if (status === 'expired') {
+    return (
+      <Badge color="red" miw="max-content">
+        {UI_MESSAGES.personas.validityExpired}
+      </Badge>
+    );
+  }
+  if (status === 'pending') {
+    return (
+      <Badge color="yellow" miw="max-content">
+        {UI_MESSAGES.personas.validityPending}
+      </Badge>
+    );
+  }
   return null;
 }
 

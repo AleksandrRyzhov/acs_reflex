@@ -70,6 +70,7 @@
 | Устройства | `devices.view`, `devices.manage`, `devices.control` (дверь) |
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
+| Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера) |
 
 ## API
 
@@ -77,6 +78,7 @@
 |---|---|---|---|
 | `POST /api/auth/login` | `@Public` | `loginRequestSchema` | `LoginResponse` (`csrfToken`) + cookie |
 | `GET /api/auth/me` | сессия | — | `CurrentUser` (с эффективными правами) |
+| `GET /api/auth/clock` | сессия | — | `ServerClock` — время сервера для баннера расхождения часов (> 5 мин, шаг 81); публично не отдаётся (ADR-0014) |
 | `POST /api/auth/logout` | сессия + CSRF | — | 204 |
 | `GET /api/auth/sessions` | сессия | — | `SessionInfo[]` своих сессий |
 | `DELETE /api/auth/sessions/:id` | сессия + CSRF | — | 204 |

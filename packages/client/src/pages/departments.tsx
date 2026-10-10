@@ -1,7 +1,7 @@
 import { Alert, Card, Button, Center, Loader, Modal, Stack } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useBlocker } from '@tanstack/react-router';
+import { useBlocker } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { departmentsApi } from '../api/departments';
 import { personasApi } from '../api/personas';
@@ -19,7 +19,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconArrowsMove, IconPlus, IconSitemap } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 type EditingState = { mode: 'create'; parentId: string | null } | { mode: 'rename'; item: DepartmentItem } | null;
 
@@ -237,12 +236,11 @@ function DepartmentsPage() {
   );
 }
 
-export const departmentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/departments',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function DepartmentsRouteComponent() {
+  return (
     <PermissionGate permission="departments.view" fallback={<NoAccess />}>
       <DepartmentsPage />
     </PermissionGate>
-  ),
-});
+  );
+}

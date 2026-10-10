@@ -2,7 +2,6 @@ import { ActionIcon, Alert, Button, Checkbox, Group, Loader, Popover, ScrollArea
 import { useElementSize, useMediaQuery } from '@mantine/hooks';
 import { UI_MESSAGES, type PhotoControlDevice } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { photoControlApi } from '../api/photo-control';
 import { PermissionGate } from '../components/PermissionGate';
@@ -21,7 +20,6 @@ import {
 } from '../components/photo-control/usePhotoControlLayout';
 import { usePermission } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.photoControl;
 
@@ -351,12 +349,11 @@ function useFullscreen(element: HTMLElement | null) {
   return { active, toggle, supported: typeof document !== 'undefined' && document.fullscreenEnabled };
 }
 
-export const photoControlRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/photo-control',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PhotoControlRouteComponent() {
+  return (
     <PermissionGate permission="photoControl.view" fallback={<NoAccess />}>
       <PhotoControlPage />
     </PermissionGate>
-  ),
-});
+  );
+}

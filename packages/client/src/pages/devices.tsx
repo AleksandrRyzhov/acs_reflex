@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { devicesApi } from '../api/devices';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -19,7 +19,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconFaceId } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 /**
  * Список устройств. Начинался как справочник (шаг 45); с этапа 2 здесь
@@ -272,12 +271,11 @@ function DeviceZone({ device }: { device: DeviceItem }) {
   );
 }
 
-export const devicesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/devices',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function DevicesRouteComponent() {
+  return (
     <PermissionGate permission="devices.view" fallback={<NoAccess />}>
       <DevicesPage />
     </PermissionGate>
-  ),
-});
+  );
+}

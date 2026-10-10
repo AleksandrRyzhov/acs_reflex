@@ -1,6 +1,6 @@
 # Модуль photo-control — фотоконтроль
 
-`packages/server/src/modules/photo-control/` · Клиент: `routes/photo-control.tsx`, `components/photo-control/`
+`packages/server/src/modules/photo-control/` · Клиент: `pages/photo-control.tsx` (маршрут — `routes/photo-control.tsx`), `components/photo-control/`
 
 ## Что делает
 

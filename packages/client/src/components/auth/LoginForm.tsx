@@ -50,8 +50,8 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         form.setErrors(error.fieldErrors);
         return;
       }
-      // Остальное показывается автоматически через mutationCache
-      // (см. query-client.ts) — свой onError тут нужен только для полей.
+      // Остальное — в Alert под полями (ниже): свой onError отключает общую
+      // нотификацию mutationCache, а неверный пароль полей не подсвечивает.
     },
   });
 

@@ -10,7 +10,7 @@ import {
   type TerritoryRef,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, createRoute, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { devicesApi } from '../api/devices';
@@ -35,7 +35,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { BackButton } from '../components/common/BackButton';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
-import { rootRoute } from '../routes/root';
 
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
@@ -43,7 +42,7 @@ import { rootRoute } from '../routes/root';
  * принять устройство (шаг 116);
  * часы терминала (шаг 97); последние проходы (шаг 105); синхронизация (шаг 118);
  * параметры и направление (шаг 122); смена IP (шаг 123); размещение двери по зонам (шаг 133). Дверь и перезагрузка (шаг 120) —
- * на «Виртуальном пульте» (routes/remote.tsx).
+ * на «Виртуальном пульте» (pages/remote.tsx).
  *
  * Состояние — отдельным запросом: оно живёт в памяти сервера и обновляется
  * по транзитному device.statusChanged (шаг 95), а строка устройства — по
@@ -462,12 +461,11 @@ function formatCount(value: number | null): string {
   return value === null ? UI_MESSAGES.devices.capacityUnknown : String(value);
 }
 
-export const deviceRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/devices/$deviceId',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function DeviceRouteComponent() {
+  return (
     <PermissionGate permission="devices.view" fallback={<NoAccess />}>
       <DevicePage />
     </PermissionGate>
-  ),
-});
+  );
+}

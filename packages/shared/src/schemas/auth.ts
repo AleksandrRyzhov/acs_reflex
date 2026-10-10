@@ -16,6 +16,19 @@ export interface LoginResponse {
 }
 
 /** Текущий пользователь — без passwordHash. Источник истины для клиента о состоянии сессии. */
+/**
+ * Время сервера для сравнения с часами браузера (шаг 81, риск «нет RTC»):
+ * расхождение больше {@link CLOCK_SKEW_WARNING_MS} — баннер. Отдельный
+ * маршрут, а не поле `CurrentUser`: время меняется на каждом запросе, а
+ * кэш пользователя — нет.
+ */
+export interface ServerClock {
+  serverTime: string;
+}
+
+/** С какого расхождения часов сервера и браузера показывается предупреждение. */
+export const CLOCK_SKEW_WARNING_MS = 5 * 60 * 1000;
+
 export interface CurrentUser {
   id: string;
   login: string;

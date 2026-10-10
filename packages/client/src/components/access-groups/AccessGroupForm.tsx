@@ -113,7 +113,8 @@ export function AccessGroupForm({ group, reference, onSuccess }: AccessGroupForm
       onSuccess();
     },
     onError: (error) => {
-      applyServerFieldErrors(form, error);
+      // Свой onError отключает общую нотификацию mutationCache: без полей — показываем сами.
+      if (!applyServerFieldErrors(form, error)) notify.error(error);
     },
   });
 

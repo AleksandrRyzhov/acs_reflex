@@ -1,9 +1,12 @@
 import { ActionIcon, Anchor, Badge, Button, Loader, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlPassage } from '@reflex/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { devicesApi } from '../../api/devices';
 import { photoControlApi } from '../../api/photo-control';
+import { usePermission } from '../../hooks/usePermission';
+import { notify } from '../../lib/notify';
 import { usePageVisible } from '../../hooks/useNearViewport';
 import { formatEventTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
@@ -13,6 +16,7 @@ import {
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize,
   IconCamera,
+  IconDoor,
   IconGripVertical,
   IconPhotoOff,
   IconSettings,
@@ -136,6 +140,7 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
         <span className="rx-pc-name" title={device.name}>
           {device.name}
         </span>
+        <OpenDoorButton device={device} portal={portal} />
         <WindowSettingsButton
           settings={settings}
           portal={portal}
@@ -350,6 +355,33 @@ function useFreshFlash(shownId: string | null, loaded: boolean): boolean {
   }, [shownId, loaded]);
 
   return fresh;
+}
+
+/**
+ * «Открыть дверь» прямо из окна (аудит 2026-10): охранник видит лицо и решает
+ * сразу, не уходя на пульт. Разовое открытие — без подтверждения, как на
+ * пульте; удержание двери — только на пульте. Под `devices.control`, на связи.
+ */
+function OpenDoorButton({ device, portal }: { device: PhotoControlDevice; portal: { target: HTMLElement | undefined } }) {
+  const allowed = usePermission('devices.control');
+  const open = useMutation({
+    mutationFn: () => devicesApi.controlDoor(device.id, 'open'),
+    onSuccess: () => notify.success(UI_MESSAGES.devices.doorCommandDone.open),
+  });
+  if (!allowed || device.state !== 'online') return null;
+  return (
+    <Tooltip label={UI_MESSAGES.devices.doorCommands.open} withArrow portalProps={portal}>
+      <ActionIcon
+        variant="subtle"
+        color="gray"
+        loading={open.isPending}
+        onClick={() => open.mutate()}
+        aria-label={UI_MESSAGES.devices.doorCommands.open}
+      >
+        <IconDoor size={16} />
+      </ActionIcon>
+    </Tooltip>
+  );
 }
 
 /** Настройки окна: фото из базы и сколько держать проход — у каждого окна свои. */

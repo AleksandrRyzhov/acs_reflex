@@ -98,6 +98,11 @@ export class LicenseService implements OnModuleInit {
     return { licensed, activated: true, restricted: false, degraded: false, changedComponents: [], hasSuperadmin };
   }
 
+  /** Ключ и дата его установки — для раздела «Система»; `null` — лицензии нет. */
+  async details(): Promise<{ licenseId: string; activatedAt: Date } | null> {
+    return this.prisma.license.findUnique({ where: { id: 1 }, select: { licenseId: true, activatedAt: true } });
+  }
+
   /** Отпечаток текущего оборудования — показывается на странице активации. */
   async currentHwid(): Promise<Hwid> {
     return this.hwidService.current();

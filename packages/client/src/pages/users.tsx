@@ -1,7 +1,6 @@
 import { Badge, Button, Group, Modal, Stack, Table, Text } from '@mantine/core';
 import { UI_MESSAGES, type UserListItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { USERS_KEY, usersApi } from '../api/users';
 import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
@@ -13,7 +12,6 @@ import { notify } from '../lib/notify';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconUserCircle } from '../components/icons';
 import { PageHeader } from '../components/common/PageHeader';
-import { rootRoute } from '../routes/root';
 
 export { USERS_KEY };
 
@@ -205,12 +203,11 @@ function UserRow({
   );
 }
 
-export const usersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/users',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function UsersRouteComponent() {
+  return (
     <PermissionGate permission="users.view">
       <UsersPage />
     </PermissionGate>
-  ),
-});
+  );
+}

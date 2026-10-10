@@ -74,7 +74,7 @@
 - `devices`: `PersonasRepository`, `PersonaPinsRepository`, `PersonaCardsRepository` подключены провайдерами;
   `PhotoFiles` — для удаления фото после отказа терминала.
 - `journal`, `photo-control`: ФИО по `persona_id`, включая удалённых.
-- Клиент: `routes/personas*.tsx`, `routes/persona.tsx`, `components/personas/**`.
+- Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`.
 
 ## Нагрузка (цели)
 

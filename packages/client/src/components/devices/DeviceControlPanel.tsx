@@ -108,6 +108,8 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
             variant="subtle"
             color="red"
             size="compact-sm"
+            // max-content: рядом длинная подсказка, и кнопка сжималась до «Перезагру…».
+            miw="max-content"
             disabled={!online}
             onClick={() => setConfirmingReboot(true)}
           >

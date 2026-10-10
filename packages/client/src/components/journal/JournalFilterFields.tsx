@@ -37,7 +37,7 @@ import {
 
 const T = UI_MESSAGES.journal;
 
-/** Поля страницы фильтра журнала (`routes/journalFilter.tsx`): каждое — значение из URL и его замена. */
+/** Поля страницы фильтра журнала (`pages/journalFilter.tsx`): каждое — значение из URL и его замена. */
 interface FieldProps {
   value: string | undefined;
   onChange: (value: string | undefined) => void;

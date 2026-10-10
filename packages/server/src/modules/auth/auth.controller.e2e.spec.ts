@@ -196,6 +196,26 @@ describe('AuthController (e2e)', () => {
     expect(body).not.toHaveProperty('passwordHash');
   });
 
+  it('/auth/clock: время сервера — только с сессией (шаг 81, ADR-0014)', async () => {
+    const user = await createOperator();
+    const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login: user.login, password: 'Passw0rd!' }),
+    });
+    const sessionCookie = readCookie(loginResponse, 'Authorization');
+
+    expect((await fetch(`${baseUrl}/auth/clock`)).status).toBe(401);
+
+    const before = Date.now();
+    const response = await fetch(`${baseUrl}/auth/clock`, { headers: { cookie: `Authorization=${sessionCookie}` } });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { serverTime: string };
+    const serverTime = Date.parse(body.serverTime);
+    expect(serverTime).toBeGreaterThanOrEqual(before - 1000);
+    expect(serverTime).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
   it('/auth/me отдаёт CSRF-токен сессии: новая вкладка без sessionStorage может сохранять', async () => {
     const user = await createOperator();
 

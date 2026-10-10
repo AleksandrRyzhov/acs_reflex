@@ -110,6 +110,7 @@ stateDiagram-v2
 | `POST /:id/confirm-replacement` | `devices.manage` | — | `DeviceItem` |
 | `GET /:id/sync` | `devices.view` | — | `DeviceSyncOverview` |
 | `POST /:id/sync` · `/full-resync` · `/deep-reconcile` | `devices.manage` | — | 204 (ставит работу в очередь) |
+| `POST /doors` | `devices.control` | `doorCommandSchema` | `DoorsCommandResult` — команда всем включённым устройствам (пожар, блокировка, отбой; аудит 2026-10), итог по каждому; принятые пишутся в журнал как одиночные |
 | `POST /:id/door` | `devices.control` | `doorCommandSchema`: `open` \| `holdOpen` \| `holdClosed` \| `normal` | 204 |
 | `POST /:id/reboot` | `devices.manage` | — | 204 |
 | `POST /:id/network/inspect` · `POST /:id/network` | `devices.manage` | — / `changeDeviceNetworkSchema` | `DeviceNetworkView` / `DeviceNetworkChangeStatus` |

@@ -1,7 +1,6 @@
 import { Alert, Button, Center, Group, Loader, Modal, Stack, Table } from '@mantine/core';
 import { UI_MESSAGES, type PositionItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { positionsApi } from '../api/positions';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -15,7 +14,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconBriefcase } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 /** Справочник должностей (шаг 46) — копия структуры экрана устройств (шаг 45). */
 function PositionsPage() {
@@ -141,12 +139,11 @@ function PositionsPage() {
   );
 }
 
-export const positionsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/positions',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PositionsRouteComponent() {
+  return (
     <PermissionGate permission="positions.view" fallback={<NoAccess />}>
       <PositionsPage />
     </PermissionGate>
-  ),
-});
+  );
+}

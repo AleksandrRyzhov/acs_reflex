@@ -14,6 +14,7 @@ import {
   type CurrentUser,
   type LoginRequestDto,
   type LoginResponse,
+  type ServerClock,
   type SessionInfo,
   loginRequestSchema,
 } from '@reflex/shared';
@@ -83,6 +84,17 @@ export class AuthController {
     const permissions = [...effective].sort();
     // CSRF-токен — для вкладки, открытой уже после входа: её sessionStorage пуст.
     return { id, login, displayName, isSuperadmin, permissions, csrfToken: request.session.csrfToken };
+  }
+
+  /**
+   * Время сервера (шаг 81): клиент сравнивает его со своим и предупреждает
+   * о расхождении больше 5 минут — у Pi нет часов с батарейкой. Только с
+   * сессией: публично время не отдаётся (ADR-0014).
+   */
+  @Get('clock')
+  @SessionOnly()
+  clock(): ServerClock {
+    return { serverTime: new Date().toISOString() };
   }
 
   /** Выход. Требует действующей сессии — иначе нечего отзывать. */

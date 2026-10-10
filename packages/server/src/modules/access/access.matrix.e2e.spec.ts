@@ -37,6 +37,7 @@ const PUBLIC_ROUTES = [
 
 const SESSION_ONLY_ROUTES = [
   'DELETE /auth/sessions/:id',
+  'GET /auth/clock',
   'GET /auth/me',
   'GET /auth/sessions',
   'POST /auth/logout',
@@ -55,6 +56,7 @@ const RESTRICTED_MODE_MUTATIONS = [
   'DELETE /auth/sessions/:id',
   'POST /users/me/password',
   'POST /devices/:id/door',
+  'POST /devices/doors',
   'DELETE /personas/:id',
   'DELETE /personas/:id/cards/:cardId',
   'DELETE /personas/:id/plates/:plateId',

@@ -23,6 +23,7 @@ import {
   type DeviceCaptureSource,
   type UnknownCard,
   type DoorCommandDto,
+  type DoorsCommandResult,
   type DeviceAdoptionInspection,
   type DeviceDiagnostics,
   type DeviceItem,
@@ -414,6 +415,23 @@ export class DevicesController {
     @Req() request: AuthenticatedRequest,
   ): Promise<void> {
     return this.sync.fullResync(id, request.user);
+  }
+
+  /**
+   * One command to every door (audit 2026-10): fire, lockdown, back to
+   * normal. 200 with the outcome per device — some terminals may be off the
+   * line, and the operator must see which doors did not obey. Declared before
+   * `:id`, or the router would take `doors` for an id.
+   */
+  @Post('doors')
+  @AllowInRestrictedMode()
+  @RequirePermissions('devices.control')
+  @HttpCode(HttpStatus.OK)
+  controlAllDoors(
+    @Body(new ZodValidationPipe(doorCommandSchema)) dto: DoorCommandDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DoorsCommandResult> {
+    return this.control.doorAll(dto.command, request.user);
   }
 
   /**

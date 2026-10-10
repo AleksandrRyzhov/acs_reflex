@@ -18,7 +18,12 @@ export const queryKeys = {
     all: ['auth', 'sessions'] as const,
   },
   currentUser: ['auth', 'currentUser'] as const,
+  serverClockSkew: ['auth', 'clockSkew'] as const,
   activationStatus: ['activation', 'status'] as const,
+  // Состояние системы на главной (шаг 81): перечитывается по таймеру — health не событие.
+  health: ['health'] as const,
+  // Раздел «Система»: версия, лицензия, пояс — меняется заменой ключа (system.licenseReplaced).
+  system: ['system'] as const,
   journal: {
     /** Всё под 'journal': имена зон в строках журнала (шаг 135) — territory.* перечитывает их. */
     all: ['journal'] as const,

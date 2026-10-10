@@ -235,7 +235,7 @@ Prisma 7 с адаптером `PrismaPg` не задокументирован�
 
 ## Экран справочника
 
-Эталон: [`routes/positions.tsx`](../packages/client/src/routes/positions.tsx) +
+Эталон: [`pages/positions.tsx`](../packages/client/src/pages/positions.tsx) (маршрут — `routes/positions.tsx`, ленивый) +
 [`components/positions/PositionForm.tsx`](../packages/client/src/components/positions/PositionForm.tsx)
 (шаг 46, копия экрана устройств шага 45). Экран устройств эталоном больше не
 служит: с этапа 2 на нём подключение, проверка связи и живой статус (шаги 92, 96).

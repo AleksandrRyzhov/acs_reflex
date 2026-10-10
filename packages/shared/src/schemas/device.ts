@@ -147,6 +147,20 @@ export const doorCommandSchema = z.object({
 export type DoorCommandDto = z.infer<typeof doorCommandSchema>;
 
 /**
+ * Итог команды всем дверям (`POST /devices/doors`, аудит 2026-10): пожар —
+ * держать открытыми, блокировка — закрытыми, отбой — обычный режим. По
+ * устройству: `error: null` — терминал принял команду, иначе — почему нет
+ * (не на связи, отказ терминала) тем же текстом, что у одной двери.
+ */
+export interface DoorsCommandResult {
+  results: Array<{
+    deviceId: string;
+    name: string;
+    error: { code: string; message: string } | null;
+  }>;
+}
+
+/**
  * Терминал, которым можно снять лицо или считать карту прямо сейчас (шаг 124):
  * включён, на связи, не в карантине и умеет хотя бы одно из двух. Список —
  * для карточки сотрудника, под правом `personas.update`, а не `devices.view`:

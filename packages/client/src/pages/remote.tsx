@@ -1,16 +1,15 @@
 import { Alert, Button, Center, Loader, SimpleGrid, Stack } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { createRoute } from '@tanstack/react-router';
 import { devicesApi } from '../api/devices';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { AllDoorsPanel } from '../components/devices/AllDoorsPanel';
 import { DeviceControlPanel } from '../components/devices/DeviceControlPanel';
 import { IconRemote } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
 
 /**
  * Виртуальный пульт: двери и перезагрузка всех терминалов на одном экране —
@@ -55,6 +54,8 @@ function RemotePage() {
         <EmptyBlock icon={<IconRemote size={22} />} title={UI_MESSAGES.devices.remoteEmpty} />
       )}
 
+      {devices.isSuccess && devices.data.length > 1 && <AllDoorsPanel />}
+
       {devices.isSuccess && devices.data.length > 0 && (
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
           {devices.data.map((device) => (
@@ -66,12 +67,11 @@ function RemotePage() {
   );
 }
 
-export const remoteRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/remote',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function RemoteRouteComponent() {
+  return (
     <PermissionGate permission="devices.control" fallback={<NoAccess />}>
       <RemotePage />
     </PermissionGate>
-  ),
-});
+  );
+}

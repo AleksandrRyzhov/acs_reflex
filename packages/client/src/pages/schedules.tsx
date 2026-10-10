@@ -1,7 +1,7 @@
 import { Alert, Button, Center, Group, Loader, Stack, Table } from '@mantine/core';
 import { UI_MESSAGES, type ScheduleListItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { schedulesApi } from '../api/schedules';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -14,7 +14,6 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { IconCalendar } from '../components/icons';
-import { rootRoute } from '../routes/root';
 
 /** Список расписаний (шаг 53, по образцу шага 45). Редактор — на отдельной странице. */
 function SchedulesPage() {
@@ -135,12 +134,11 @@ function SchedulesPage() {
   );
 }
 
-export const schedulesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/schedules',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function SchedulesRouteComponent() {
+  return (
     <PermissionGate permission="schedules.view" fallback={<NoAccess />}>
       <SchedulesPage />
     </PermissionGate>
-  ),
-});
+  );
+}

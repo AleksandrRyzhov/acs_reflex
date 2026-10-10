@@ -12,20 +12,21 @@ import {
   Text,
   UnstyledButton,
 } from '@mantine/core';
-import { useDebouncedValue } from '@mantine/hooks';
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
 import {
   PERSONA_PAGE_SIZE_MAX,
   PERSONA_PAGE_SIZE_MIN,
   UI_MESSAGES,
   encodePersonaFilter,
   personaFilterQuerySchema,
+  type PersonaColumnId,
   type PersonaFilter,
   type PersonaListItem,
   type PersonaSearchField,
   type PersonaSort,
 } from '@reflex/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { personasApi } from '../api/personas';
 import { ConfirmModal } from '../components/common/ConfirmModal';
@@ -45,8 +46,8 @@ import { useColumnVisibility } from '../hooks/useColumnVisibility';
 import { useFitPageSize } from '../hooks/useFitPageSize';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
-import { personaSearchSchema, type PersonaSearch } from '../routes/personas.search';
+import { personasRoute } from '../routes/personas';
+import type { PersonaSearch } from '../routes/personas.search';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_SORT: PersonaSort = 'fio';
@@ -165,7 +166,13 @@ function PersonasPage() {
   // Выбор видимых колонок (шаг 61) — личная настройка рабочего места,
   // хранится в localStorage, а не в URL и не на сервере.
   const columnVisibility = useColumnVisibility('personas', PERSONA_COLUMNS);
-  const visibleColumns = PERSONA_COLUMNS.filter((column) => columnVisibility.visible.has(column.id));
+  // Узкий экран (аудит 2026-10): ФИО и подразделение без прокрутки вбок, второстепенные
+  // кнопки шапки — в меню. Настройка колонок рабочего места от этого не меняется.
+  const narrow = useMediaQuery('(max-width: 48em)') ?? false;
+  const visibleColumns = PERSONA_COLUMNS.filter(
+    (column) => columnVisibility.visible.has(column.id) && (!narrow || NARROW_COLUMNS.has(column.id)),
+  );
+  const canBulk = usePermission('personas.bulk');
 
   const queryClient = useQueryClient();
   const canUpdate = usePermission('personas.update');
@@ -215,6 +222,27 @@ function PersonasPage() {
       <PageHeader
         title={UI_MESSAGES.personas.title}
         actions={
+          narrow ? (
+            <Group gap="xs" wrap="nowrap">
+              <GatedButton permission="personas.create" onClick={() => void navigate({ to: '/personas/new', search: { departmentId: presetDepartmentId } })}>
+                {UI_MESSAGES.personas.addItem}
+              </GatedButton>
+              <Menu withinPortal position="bottom-end">
+                <Menu.Target>
+                  <ActionIcon variant="default" size="lg" aria-label={UI_MESSAGES.common.actions}>
+                    <IconDots size={18} />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item onClick={() => setCardSearchOpened(true)}>{UI_MESSAGES.cardSearch.openButton}</Menu.Item>
+                  <Menu.Item onClick={() => void navigate({ to: '/personas/deleted' })}>{UI_MESSAGES.personaTrash.openButton}</Menu.Item>
+                  <Menu.Item disabled={!canBulk} onClick={() => void navigate({ to: '/personas/bulk' })}>
+                    {UI_MESSAGES.personaBulk.openButton}
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            </Group>
+          ) : (
           <Group gap="sm">
             {/* Поиск по карте — под правом списка, как и корзина: страница уже за ним. */}
             <Button variant="default" onClick={() => setCardSearchOpened(true)}>
@@ -232,6 +260,7 @@ function PersonasPage() {
               {UI_MESSAGES.personas.addItem}
             </GatedButton>
           </Group>
+          )
         }
       />
 
@@ -277,9 +306,9 @@ function PersonasPage() {
         )}
 
         {personas.isSuccess && personas.data.items.length > 0 && (
-          <Table.ScrollContainer minWidth={960} type="native">
+          <Table.ScrollContainer minWidth={narrow ? 0 : 960} type="native">
             {/* rx-table-oneline: строка в одну линию — иначе высота строки «плавает» и подбор числа строк промахивается. */}
-            <Table striped highlightOnHover verticalSpacing="sm" className="rx-table-oneline">
+            <Table striped highlightOnHover verticalSpacing="sm" className={narrow ? 'rx-table-oneline rx-table-narrow' : 'rx-table-oneline'}>
               <Table.Thead>
                 <Table.Tr>
                   {visibleColumns.map((column) => (
@@ -368,6 +397,9 @@ function PersonasPage() {
   );
 }
 
+/** Колонки узкого экрана: кто и откуда — остальное в карточке сотрудника. */
+const NARROW_COLUMNS: ReadonlySet<PersonaColumnId> = new Set<PersonaColumnId>(['fio', 'department']);
+
 /**
  * Сырые параметры URL → PersonaFilter через personaFilterQuerySchema из
  * shared. Испорченная ссылка (`dep=xx:1`) даёт пустой фильтр целиком,
@@ -386,13 +418,11 @@ function parsePersonaFilter(search: PersonaSearch): PersonaFilter {
   return parsed.success ? parsed.data : {};
 }
 
-export const personasRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/personas',
-  validateSearch: (search): PersonaSearch => personaSearchSchema.parse(search),
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PersonasRouteComponent() {
+  return (
     <PermissionGate permission="personas.view" fallback={<NoAccess />}>
       <PersonasPage />
     </PermissionGate>
-  ),
-});
+  );
+}

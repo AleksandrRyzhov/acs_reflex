@@ -1,6 +1,7 @@
-import { Alert, Button, Group, Image, Loader, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Group, Image, Loader, Modal, Paper, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { JOURNAL_PAGE_SIZE, UI_MESSAGES, type JournalEntry, type JournalSource } from '@reflex/shared';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { memo, useMemo, useState } from 'react';
 import { PermissionGate } from '../components/PermissionGate';
 import { EmptyBlock } from '../components/common/EmptyBlock';
@@ -9,14 +10,14 @@ import { PageHeader } from '../components/common/PageHeader';
 import { IconFilter, IconHistory } from '../components/icons';
 import { EventCell, PersonaCell, PhotoCell, SourceCell, TimeCell, type JournalLinks } from '../components/journal/JournalCells';
 import { JournalActiveFilters } from '../components/journal/JournalActiveFilters';
-import { clearFilters, filterCount, journalParams, journalSearchSchema, type JournalSearch } from '../components/journal/journal-search';
+import { clearFilters, filterCount, journalParams, type JournalSearch } from '../components/journal/journal-search';
 import { useJournalFeed } from '../components/journal/useJournalFeed';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { usePermission } from '../hooks/usePermission';
 import { usePrependScrollAnchor } from '../hooks/usePrependScrollAnchor';
 import { formatDateTime } from '../lib/format';
 import { journalEntryKey } from '../lib/journal-feed';
-import { rootRoute } from '../routes/root';
+import { journalRoute } from '../routes/journal';
 
 const T = UI_MESSAGES.journal;
 
@@ -38,6 +39,9 @@ function JournalPage() {
   const navigate = useNavigate({ from: journalRoute.fullPath });
   const canViewPersonas = usePermission('personas.view');
   const canViewDevices = usePermission('devices.view');
+  // Узкий экран (телефон охранника): карточки вместо таблицы — в таблице на 390 px
+  // видно только время и обрезанное событие (аудит 2026-10).
+  const narrow = useMediaQuery('(max-width: 48em)') ?? false;
   const links: JournalLinks = useMemo(() => ({ personas: canViewPersonas, devices: canViewDevices }), [canViewPersonas, canViewDevices]);
   const [photo, setPhoto] = useState<JournalEntry | null>(null);
 
@@ -98,7 +102,21 @@ function JournalPage() {
         </Alert>
       )}
 
-      {rows.length > 0 && (
+      {rows.length > 0 && narrow && (
+        <Stack gap="xs">
+          {rows.map((entry) => (
+            <JournalCard
+              key={journalEntryKey(entry)}
+              entry={entry}
+              fresh={fresh.has(journalEntryKey(entry))}
+              links={links}
+              onPhoto={setPhoto}
+            />
+          ))}
+        </Stack>
+      )}
+
+      {rows.length > 0 && !narrow && (
         <Table.ScrollContainer minWidth={760} type="native">
           {/* Время и кадр — по содержимому; остальное делят доли: колонки расходятся по ширине равномерно, а не прижимаются влево. */}
           <Table striped highlightOnHover verticalSpacing="sm">
@@ -224,13 +242,40 @@ const JournalRow = memo(function JournalRow({
   );
 });
 
-export const journalRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/journal',
-  validateSearch: (search): JournalSearch => journalSearchSchema.parse(search),
-  component: () => (
+/** Строка журнала на узком экране: время и кадр сверху, событие, кто и где — столбиком. */
+const JournalCard = memo(function JournalCard({
+  entry,
+  fresh,
+  links,
+  onPhoto,
+}: {
+  entry: JournalEntry;
+  fresh: boolean;
+  links: JournalLinks;
+  onPhoto: (entry: JournalEntry) => void;
+}) {
+  return (
+    <Paper withBorder p="sm" className={fresh ? 'rx-card-fresh' : undefined}>
+      <Stack gap={6}>
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+          <div>
+            <TimeCell entry={entry} />
+          </div>
+          <PhotoCell entry={entry} onPhoto={onPhoto} />
+        </Group>
+        <EventCell entry={entry} />
+        <PersonaCell entry={entry} link={links.personas} empty={null} />
+        <SourceCell entry={entry} link={links.devices} />
+      </Stack>
+    </Paper>
+  );
+});
+
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function JournalRouteComponent() {
+  return (
     <PermissionGate permission="journal.view" fallback={<NoAccess />}>
       <JournalPage />
     </PermissionGate>
-  ),
-});
+  );
+}

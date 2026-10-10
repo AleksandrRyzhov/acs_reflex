@@ -1,7 +1,7 @@
 import { Anchor, Badge, Box, Group, Image, Stack, Text, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES, type EventSeverity, type JournalEntry, type PassageOutcome } from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNearViewport, usePageVisible } from '../../hooks/useNearViewport';
 import { formatDateTime } from '../../lib/format';
 import { IconAlertTriangle, IconCamera, IconCheck, IconFaceId, IconUser, IconX } from '../icons';
@@ -124,7 +124,18 @@ function accessDetails(entry: Extract<JournalEntry, { kind: 'access' }>): string
  * покажет, что он в корзине), подразделение — второй строкой. Нет в системе —
  * имя или номер с терминала.
  */
-export function PersonaCell({ entry, link, withDepartment = true }: { entry: JournalEntry; link: boolean; withDepartment?: boolean }) {
+export function PersonaCell({
+  entry,
+  link,
+  withDepartment = true,
+  empty = UI_MESSAGES.common.emptyValue,
+}: {
+  entry: JournalEntry;
+  link: boolean;
+  withDepartment?: boolean;
+  /** Что показать без сотрудника: в таблице — прочерк, в карточке узкого экрана — ничего. */
+  empty?: ReactNode;
+}) {
   const department = withDepartment && entry.departmentName && (
     <Text size="xs" c="dimmed">
       {entry.departmentName}
@@ -160,7 +171,7 @@ export function PersonaCell({ entry, link, withDepartment = true }: { entry: Jou
 
   const stranger =
     entry.kind === 'access' ? (entry.deviceUserName ?? (entry.employeeNo ? T.employeeNo(entry.employeeNo) : null)) : null;
-  if (stranger === null) return department || UI_MESSAGES.common.emptyValue;
+  if (stranger === null) return department || empty;
 
   return (
     <Text size="sm">

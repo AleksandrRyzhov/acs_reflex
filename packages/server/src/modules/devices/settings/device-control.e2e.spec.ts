@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
+import type { DeviceItem, DoorsCommandResult, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DeviceClients } from '../connection/device-clients';
@@ -158,6 +158,43 @@ describe('Управление дверью и перезагрузка (e2e)', 
       fake.route('PUT', DOOR_PATH, original);
     }
     expect(await journal('device.doorControlled')).toHaveLength(before);
+  });
+
+  it('все двери (пожар, отбой): команда каждому включённому устройству, недоступное — в итоге по устройству', async () => {
+    const second = startFakeIsapiDevice({ identity: { serialNumber: 'DS-DOOR-0121' } });
+    second.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
+    const created = await manager.post<DeviceItem>('/devices', { name: 'Ворота' });
+    const gateId = created.body.id;
+    try {
+      const connection: SaveDeviceConnectionDto = {
+        host: '127.0.0.1',
+        port: second.port,
+        scheme: 'http',
+        login: second.credentials.login,
+        password: second.credentials.password,
+      };
+      expect((await manager.put(`/devices/${gateId}/connection`, connection)).status).toBe(200);
+      await tick();
+      expect(e2e.get(DeviceConnections).onlineSince(gateId)).not.toBeNull();
+      // Ворота пропали со связи, а сервер ещё не заметил: команда до них не дойдёт.
+      await second.stop();
+
+      expect((await manager.post('/devices/doors', { command: 'holdOpen' })).status).toBe(403);
+
+      const fire = await doorman.post<DoorsCommandResult>('/devices/doors', { command: 'holdOpen' });
+      expect(fire.status).toBe(200);
+      expect(fake.doorMode).toBe('alwaysOpen');
+      const byName = new Map(fire.body.results.map((result) => [result.name, result]));
+      expect(byName.get('Проходная двери')?.error).toBeNull();
+      expect(byName.get('Ворота')?.error?.code).toStartWith('device.');
+
+      const normal = await doorman.post<DoorsCommandResult>('/devices/doors', { command: 'normal' });
+      expect(normal.status).toBe(200);
+      expect(fake.doorMode).toBe('normal');
+    } finally {
+      await second.stop();
+      await e2e.prisma.device.update({ where: { id: gateId }, data: { enabled: false } });
+    }
   });
 
   it('устройство в карантине — команда не уходит на терминал', async () => {

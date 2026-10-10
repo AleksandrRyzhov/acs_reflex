@@ -1,7 +1,7 @@
 import { Alert, Anchor, Button, Center, Grid, Loader, Stack, Text } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, createRoute, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
@@ -16,7 +16,6 @@ import { PinBlock } from '../components/personas/identifiers/PinBlock';
 import { PlatesBlock } from '../components/personas/identifiers/PlatesBlock';
 import { PermissionGate } from '../components/PermissionGate';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
 
 /** Колонки профиля: слева данные и проходы, справа идентификаторы и устройства. */
 const MAIN_SPAN = { base: 12, md: 7, xl: 8 };
@@ -129,30 +128,20 @@ function NewPersonaPage() {
   );
 }
 
-export const personaRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/personas/$personaId',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PersonaRouteComponent() {
+  return (
     <PermissionGate permission="personas.view" fallback={<NoAccess />}>
       <PersonaPage />
     </PermissionGate>
-  ),
-});
-
-interface NewPersonaSearch {
-  /** Подразделение, подставляемое в форму (список был отфильтрован по нему, шаг 64). */
-  departmentId?: string;
+  );
 }
 
-export const personaNewRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/personas/new',
-  validateSearch: (search): NewPersonaSearch => ({
-    departmentId: typeof search.departmentId === 'string' ? search.departmentId : undefined,
-  }),
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PersonaNewRouteComponent() {
+  return (
     <PermissionGate permission="personas.create" fallback={<NoAccess />}>
       <NewPersonaPage />
     </PermissionGate>
-  ),
-});
+  );
+}

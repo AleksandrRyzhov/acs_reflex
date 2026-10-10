@@ -1,6 +1,6 @@
 import { Button, Card, Group, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { PermissionGate } from '../components/PermissionGate';
 import { BackButton } from '../components/common/BackButton';
@@ -17,8 +17,8 @@ import {
   TerritoryFilter,
   TypeFilter,
 } from '../components/journal/JournalFilterFields';
-import { clearFilters, filterCount, journalSearchSchema, type JournalSearch } from '../components/journal/journal-search';
-import { rootRoute } from '../routes/root';
+import { clearFilters, filterCount, type JournalSearch } from '../components/journal/journal-search';
+import { journalFilterRoute } from '../routes/journalFilter';
 
 const T = UI_MESSAGES.journal;
 
@@ -113,13 +113,11 @@ function Section({ icon, title, children }: { icon: ReactNode; title: string; ch
   );
 }
 
-export const journalFilterRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/journal/filter',
-  validateSearch: (search): JournalSearch => journalSearchSchema.parse(search),
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function JournalFilterRouteComponent() {
+  return (
     <PermissionGate permission="journal.view" fallback={<NoAccess />}>
       <JournalFilterPage />
     </PermissionGate>
-  ),
-});
+  );
+}

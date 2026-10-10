@@ -9,6 +9,7 @@ import {
   IconHistory,
   IconMapPin,
   IconRemote,
+  IconSettings,
   IconShieldCheck,
   IconSitemap,
   IconUserCircle,
@@ -48,20 +49,28 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    title: UI_MESSAGES.nav.directories,
+    // Кто куда и когда проходит (аудит 2026-10: раньше вперемешку со справочниками).
+    title: UI_MESSAGES.nav.access,
     items: [
-      { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId },
-      { to: '/territories', label: UI_MESSAGES.nav.territories, permission: 'territories.view', icon: IconMapPin },
-      { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view', icon: IconBriefcase },
-      { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view', icon: IconSitemap },
-      { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view', icon: IconCalendar },
       { to: '/access-groups', label: UI_MESSAGES.nav.accessGroups, permission: 'accessGroups.view', icon: IconShieldCheck },
+      { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view', icon: IconCalendar },
+      { to: '/territories', label: UI_MESSAGES.nav.territories, permission: 'territories.view', icon: IconMapPin },
     ],
   },
   {
+    title: UI_MESSAGES.nav.directories,
+    items: [
+      { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view', icon: IconSitemap },
+      { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view', icon: IconBriefcase },
+    ],
+  },
+  {
+    // Оборудование, учётные записи и сам сервер — настройка, а не ежедневная работа.
     title: UI_MESSAGES.nav.administration,
     items: [
+      { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId },
       { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view', icon: IconUserCircle },
+      { to: '/system', label: UI_MESSAGES.nav.system, permission: 'system.view', icon: IconSettings },
     ],
   },
 ];

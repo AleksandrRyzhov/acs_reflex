@@ -30,6 +30,7 @@ export * from './schemas/department';
 export * from './schemas/device';
 export * from './schemas/device-diagnostics';
 export * from './schemas/health';
+export * from './schemas/system';
 export * from './schemas/device-settings';
 export * from './schemas/device-sync';
 export * from './schemas/position';

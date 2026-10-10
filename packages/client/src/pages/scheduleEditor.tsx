@@ -1,7 +1,7 @@
 import { Alert, Center, Loader, Stack } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { createRoute, useParams } from '@tanstack/react-router';
+import { useParams } from '@tanstack/react-router';
 import { schedulesApi } from '../api/schedules';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
@@ -9,7 +9,6 @@ import { PermissionGate } from '../components/PermissionGate';
 import { ScheduleEditor } from '../components/schedules/ScheduleEditor';
 import { usePermission } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
 
 /**
  * Редактор расписания — отдельная страница (шаг 53), а не модалка:
@@ -55,22 +54,20 @@ function EditSchedulePage() {
   );
 }
 
-export const scheduleNewRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/schedules/new',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function ScheduleNewRouteComponent() {
+  return (
     <PermissionGate permission="schedules.view" fallback={<NoAccess />}>
       <NewSchedulePage />
     </PermissionGate>
-  ),
-});
+  );
+}
 
-export const scheduleEditRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/schedules/$scheduleId',
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function ScheduleEditRouteComponent() {
+  return (
     <PermissionGate permission="schedules.view" fallback={<NoAccess />}>
       <EditSchedulePage />
     </PermissionGate>
-  ),
-});
+  );
+}

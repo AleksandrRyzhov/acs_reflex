@@ -105,7 +105,8 @@ flowchart LR
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
-| `health` | `GET /api/health` без сессии | [devices](modules/devices.md#health) |
+| `health` | `GET /api/health` без сессии: база, диск, ключи, vips, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
+| `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера | [client](modules/client.md) |
 
 Клиент — [modules/client.md](modules/client.md), shared — [modules/shared.md](modules/shared.md).
 

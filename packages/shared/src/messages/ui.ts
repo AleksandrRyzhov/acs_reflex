@@ -21,6 +21,7 @@ import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { DoorCommand } from '../schemas/device';
 import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
+import type { HealthProblem, HealthStatus } from '../schemas/health';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -112,6 +113,19 @@ export const UI_MESSAGES = {
     emptyValue: '—',
   },
 
+  /** Несуществующий адрес и сбой отрисовки экрана (аудит 2026-10: раньше — английские заглушки). */
+  routing: {
+    notFoundTitle: 'Страница не найдена',
+    notFoundDescription: 'Адрес набран с ошибкой или раздел больше не существует.',
+    toHome: 'На главную',
+    errorTitle: 'Экран не удалось показать',
+    errorDescription:
+      'Произошла ошибка в интерфейсе. Обновите страницу; если ошибка повторяется — сообщите администратору, что делали перед ней.',
+    reload: 'Обновить страницу',
+    /** Новая версия интерфейса на сервере — старая вкладка не может загрузить часть экрана. */
+    chunkErrorDescription: 'Интерфейс обновился на сервере. Обновите страницу, чтобы загрузить новую версию.',
+  },
+
   /** Шапка приложения и меню пользователя. */
   header: {
     mySessions: 'Мои сессии',
@@ -124,6 +138,10 @@ export const UI_MESSAGES = {
     /** Кнопка меню пользователя (aria-label). */
     userMenu: 'Меню пользователя',
     colorScheme: 'Оформление',
+    /** Выключатель звука тревог (аудит 2026-10): aria-label и подсказки. */
+    alarmSound: 'Звук тревог',
+    alarmSoundOn: 'Звук тревог включён — нажмите, чтобы выключить',
+    alarmSoundOff: 'Звук тревог выключен — нажмите, чтобы включить',
     colorSchemes: {
       light: 'Светлое',
       dark: 'Тёмное',
@@ -140,12 +158,46 @@ export const UI_MESSAGES = {
   /** Стартовая страница. */
   home: {
     title: 'Система контроля доступа',
-    serverStatus: 'Связь с сервером',
+    serverStatus: 'Состояние системы',
     checking: 'Проверка…',
     serverUnavailable: 'Сервер недоступен',
-    working: 'Работает',
-    subtitle: 'Быстрый переход к разделам системы',
-    sectionsTitle: 'Разделы',
+    subtitle: 'Что происходит на объекте сейчас',
+    /** Состояние из `/api/health` (шаг 81). */
+    statuses: {
+      ok: 'Работает',
+      degraded: 'Работает с замечаниями',
+      down: 'Не работает',
+    } satisfies Record<HealthStatus, string>,
+    problems: {
+      'database.unavailable': 'База данных не отвечает',
+      'disk.critical': 'На диске почти не осталось места — запись вот-вот остановится',
+      'disk.low': 'На диске мало места: кадры проходов уже не сохраняются',
+      'pinKey.mismatch': 'Ключ пин-кодов не совпадает с сохранёнными: установка пин-кодов отключена',
+      'deviceKey.mismatch': 'Пароли части устройств зашифрованы другим ключом — они не подключатся',
+      'photoPreview.unavailable': 'Не установлена утилита превью фото (vips) — фото отдаются оригиналами',
+      'clock.untrusted': 'Время сервера не подтверждено — терминалам оно не выставляется',
+      'clock.suspect': 'Похоже, часы сервера идут неверно',
+      'events.partitionsLow': 'Журнал событий не подготовлен на следующий месяц',
+      'license.restricted': 'Лицензия недействительна — ограниченный режим',
+      'license.grace': 'Оборудование заменено — нужен новый лицензионный ключ',
+    } satisfies Record<HealthProblem, string>,
+    version: 'Версия',
+    uptime: 'Работает без перезапуска',
+    freeSpace: 'Свободно на диске',
+    /** Место на дашборде — до десятых гигабайта. */
+    gigabytes: (bytes: number) => `${(bytes / 1024 ** 3).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ГБ`,
+    database: 'База данных',
+    databaseLatency: (ms: number) => `отвечает за ${ms} мс`,
+    devicesTitle: 'Устройства',
+    devicesOnline: (online: number, total: number) => `На связи ${online} из ${total}`,
+    devicesAllOnline: 'Все устройства на связи',
+    devicesNone: 'Устройства ещё не добавлены',
+    devicesNoneConnected: 'Ни одно устройство не подключено: задайте адрес и пароль на странице устройства',
+    devicesAll: 'Все устройства',
+    eventsTitle: 'Последние проходы',
+    eventsEmpty: 'За последние сутки проходов не было',
+    eventsAll: 'Открыть журнал',
+    actionsTitle: 'Быстрые действия',
   },
 
   /** Вход в систему. */
@@ -428,7 +480,9 @@ export const UI_MESSAGES = {
   /** Меню разделов (шаг 45) — заголовки групп и подписи пунктов. */
   nav: {
     directories: 'Справочники',
+    access: 'Доступ',
     administration: 'Администрирование',
+    system: 'Система',
     devices: 'Устройства',
     territories: 'Территории',
     positions: 'Должности',
@@ -440,6 +494,29 @@ export const UI_MESSAGES = {
     remote: 'Виртуальный пульт',
     users: 'Пользователи',
     personas: 'Сотрудники',
+  },
+
+  /** Раздел «Система» (аудит 2026-10): состояние, лицензия, часы сервера. */
+  system: {
+    title: 'Система',
+    subtitle: 'Состояние сервера, лицензия и время',
+    licenseTitle: 'Лицензия',
+    licenseId: 'Ключ',
+    activatedAt: 'Установлен',
+    licenseActive: 'Действует',
+    licenseGrace: (days: number) => `Оборудование заменено: ещё ${days} ${pluralizeDays(days)}`,
+    licenseRestricted: 'Ограниченный режим',
+    notActivated: 'Система не активирована',
+    clockTitle: 'Время сервера',
+    serverTime: 'Сейчас на сервере',
+    timeZone: 'Часовой пояс',
+    timeZoneValue: (zone: string, offsetMinutes: number) => {
+      const sign = offsetMinutes < 0 ? '−' : '+';
+      const hours = Math.floor(Math.abs(offsetMinutes) / 60);
+      const minutes = Math.abs(offsetMinutes) % 60;
+      return `${zone} (UTC${sign}${hours}${minutes > 0 ? `:${String(minutes).padStart(2, '0')}` : ''})`;
+    },
+    timeZoneHint: 'От пояса сервера зависит «сегодня» в сроках доступа. Меняется при установке (provision.sh).',
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
@@ -704,6 +781,24 @@ export const UI_MESSAGES = {
         ? `Замок двери устройства «${name}» останется открытым, пока дверь не вернут в обычный режим. Пройти сможет любой.`
         : `Замок двери устройства «${name}» останется закрытым, пока дверь не вернут в обычный режим. Терминал не пропустит сотрудников ни по карте, ни по лицу, ни по пин-коду.`,
     controlNeedsOnline: 'Управлять дверью и перезагружать терминал можно, когда устройство на связи.',
+    /** Все двери разом (аудит 2026-10): пожар, блокировка, отбой. */
+    allDoorsTitle: 'Все двери',
+    allDoorsDescription: 'Одна команда всем включённым устройствам: эвакуация, блокировка объекта и возврат в обычный режим.',
+    allDoorsCommands: {
+      holdOpen: 'Открыть все (пожар)',
+      holdClosed: 'Закрыть все (блокировка)',
+      normal: 'Все в обычный режим',
+    } satisfies Record<'holdOpen' | 'holdClosed' | 'normal', string>,
+    confirmAllDoorsTitle: (command: 'holdOpen' | 'holdClosed' | 'normal') =>
+      command === 'holdOpen' ? 'Открыть все двери?' : command === 'holdClosed' ? 'Закрыть все двери?' : 'Вернуть все двери в обычный режим?',
+    confirmAllDoorsMessage: (command: 'holdOpen' | 'holdClosed' | 'normal') =>
+      command === 'holdOpen'
+        ? 'Замки всех дверей останутся открытыми, пока их не вернут в обычный режим. Пройти сможет любой — так делают при пожаре и эвакуации.'
+        : command === 'holdClosed'
+          ? 'Замки всех дверей останутся закрытыми, пока их не вернут в обычный режим. Терминалы не пропустят никого — так блокируют объект.'
+          : 'Все двери снова будут пропускать по правам доступа.',
+    allDoorsDone: (accepted: number, total: number) => `Команду приняли ${accepted} из ${total} устройств`,
+    allDoorsFailedTitle: 'Не все двери выполнили команду',
     reboot: 'Перезагрузить',
     rebootRequested: 'Терминал перезагружается',
     confirmRebootTitle: 'Перезагрузка терминала',
@@ -869,6 +964,11 @@ export const UI_MESSAGES = {
     confirmTitle: 'Подтверждение времени сервера',
     confirmed: 'Время сервера подтверждено — терминалы получат его при следующей проверке',
     suspectTitle: 'Похоже, неверно время сервера',
+    /** Часы сервера и браузера расходятся больше 5 минут (шаг 81, риск «нет RTC»). */
+    skewTitle: 'Часы сервера и вашего компьютера расходятся',
+    skewText: (minutes: number, serverAhead: boolean) =>
+      `Часы сервера ${serverAhead ? 'спешат' : 'отстают'} на ${minutes} ${pluralizeMinutes(minutes)} относительно вашего компьютера. ` +
+      'Время проходов в журнале и сроки доступа считаются по часам сервера — проверьте их (синхронизацию по сети) или часы компьютера.',
   },
 
   /** Справочник должностей (шаг 46) — копия структуры экрана устройств. */
@@ -1751,6 +1851,17 @@ export function pluralizeDoors(count: number): string {
   return 'дверей';
 }
 
+/** Склоняет слово «минута» по числу (винительный падеж): на 1 минуту, 2 минуты, 5 минут. */
+export function pluralizeMinutes(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'минут';
+  if (last === 1) return 'минуту';
+  if (last >= 2 && last <= 4) return 'минуты';
+  return 'минут';
+}
+
 /** Склоняет слово «перемещение» по числу: 1 перемещение, 2 перемещения, 5 перемещений. */
 export function pluralizeMoves(count: number): string {
   const lastTwo = count % 100;
@@ -1773,11 +1884,6 @@ export function hardwareGraceMessage(daysLeft: number): string {
 /** Приветствие на стартовой странице. */
 export function welcomeMessage(displayName: string): string {
   return `Добро пожаловать, ${displayName}!`;
-}
-
-/** Строка состояния сервера: окружение и время работы. */
-export function serverUptimeMessage(environment: string, uptimeSeconds: number): string {
-  return `Окружение: ${environment}, аптайм: ${uptimeSeconds} с`;
 }
 
 /**

@@ -1,0 +1,55 @@
+import { Alert, Button, Center, Loader, SimpleGrid, Stack } from '@mantine/core';
+import { UI_MESSAGES } from '@reflex/shared';
+import { useQuery } from '@tanstack/react-query';
+import { systemApi } from '../api/system';
+import { NoAccess } from '../components/common/NoAccess';
+import { PageHeader } from '../components/common/PageHeader';
+import { SystemStatusCard } from '../components/home/SystemStatusCard';
+import { PermissionGate } from '../components/PermissionGate';
+import { LicenseCard } from '../components/system/LicenseCard';
+import { ServerTimeCard } from '../components/system/ServerTimeCard';
+import { queryKeys } from '../lib/query-keys';
+
+/**
+ * Раздел «Система» (аудит 2026-10): состояние сервера (health), лицензия,
+ * время и пояс. Настройки ОС (сеть, NTP, сертификат) — пока на устройстве,
+ * через установщика (docs/production.md).
+ */
+function SystemPage() {
+  const info = useQuery({ queryKey: queryKeys.system, queryFn: systemApi.info });
+
+  return (
+    <Stack gap="lg">
+      <PageHeader title={UI_MESSAGES.system.title} description={UI_MESSAGES.system.subtitle} />
+
+      {info.isPending && (
+        <Center py="xl">
+          <Loader />
+        </Center>
+      )}
+
+      {info.isError && (
+        <Alert color="red" title={UI_MESSAGES.common.noConnection}>
+          <Button variant="default" size="xs" onClick={() => void info.refetch()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Alert>
+      )}
+
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+        <SystemStatusCard />
+        {info.data && <LicenseCard license={info.data.license} />}
+        {info.data && <ServerTimeCard info={info.data} />}
+      </SimpleGrid>
+    </Stack>
+  );
+}
+
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function SystemRouteComponent() {
+  return (
+    <PermissionGate permission="system.view" fallback={<NoAccess />}>
+      <SystemPage />
+    </PermissionGate>
+  );
+}

@@ -5,6 +5,7 @@ import { journalApi } from '../../api/journal';
 import { usePermission } from '../../hooks/usePermission';
 import { formatDateTime } from '../../lib/format';
 import { journalEntryKey } from '../../lib/journal-feed';
+import { playAlarmSound } from '../../lib/alarm-sound';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -44,8 +45,10 @@ export function DoorAlarmNotifier() {
     if (previous === null) return;
 
     // Старые первыми: Mantine кладёт новую нотификацию сверху, и самая свежая тревога окажется наверху.
+    let fresh = false;
     for (const entry of [...alarms.data].reverse()) {
       if (previous.has(journalEntryKey(entry))) continue;
+      fresh = true;
       notify.alarm({
         id: journalEntryKey(entry),
         title: entry.title,
@@ -54,6 +57,8 @@ export function DoorAlarmNotifier() {
         link: canViewDevices && !entry.deviceDeleted ? { kind: 'device', id: entry.deviceId } : null,
       });
     }
+    // Один сигнал на пачку: три тревоги разом — не три сирены подряд.
+    if (fresh) playAlarmSound();
   }, [alarms.data, canViewDevices]);
 
   return null;

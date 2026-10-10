@@ -1,7 +1,7 @@
 import { Alert, Button, Center, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
 import { UI_MESSAGES, type BulkPreview, type BulkPreviewDto } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { personasApi } from '../api/personas';
@@ -25,7 +25,6 @@ import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
 
 const T = UI_MESSAGES.personaBulk;
 
@@ -234,12 +233,12 @@ function PersonasBulkPage() {
  * Статический сегмент `/personas/bulk` выигрывает у `/personas/$personaId`:
  * TanStack Router ранжирует пути по специфичности, а не по порядку в дереве.
  */
-export const personasBulkRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/personas/bulk',
-  component: () => (
+
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function PersonasBulkRouteComponent() {
+  return (
     <PermissionGate permission="personas.bulk" fallback={<NoAccess />}>
       <PersonasBulkPage />
     </PermissionGate>
-  ),
-});
+  );
+}

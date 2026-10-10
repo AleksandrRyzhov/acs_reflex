@@ -62,10 +62,12 @@ export function ScheduleEditor({ schedule, readOnly }: ScheduleEditorProps) {
       void navigate({ to: '/schedules' });
     },
     onError: (error) => {
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError && error.fieldErrors) {
         applyServerErrors(form, buildIntervals(form.values.days).locations, error);
+        return;
       }
-      // Остальное показывается автоматически через mutationCache.
+      // Свой onError отключает общую нотификацию mutationCache — показываем сами.
+      notify.error(error);
     },
   });
 

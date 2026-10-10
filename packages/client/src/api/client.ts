@@ -43,6 +43,11 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   query?: Record<string, string | number | boolean | undefined>;
   /** `blob` — ответ-файл (снимок терминала, шаг 124); ошибка — всё равно JSON нашего формата. */
   responseType?: 'json' | 'blob';
+  /**
+   * Коды, чьё тело — ответ, а не ошибка: health отвечает 503 с тем же телом
+   * состояния, когда сервер не работает (шаг 81).
+   */
+  answerStatuses?: readonly number[];
 }
 
 /**
@@ -56,7 +61,7 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
  * Компоненты не вызывают её напрямую — только через TanStack Query.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, query, headers, responseType, ...rest } = options;
+  const { body, query, headers, responseType, answerStatuses, ...rest } = options;
 
   const url = buildUrl(path, query);
   const method = (rest.method ?? 'GET').toUpperCase();
@@ -99,7 +104,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const payload: unknown = await response.json().catch(() => undefined);
 
-  if (!response.ok) {
+  if (!response.ok && !answerStatuses?.includes(response.status)) {
     throw new ApiError(
       isErrorResponse(payload)
         ? payload

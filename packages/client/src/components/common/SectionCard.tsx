@@ -19,7 +19,8 @@ export function SectionCard({ title, icon, aside, children }: SectionCardProps) 
   return (
     <Paper withBorder p="md" className="rx-section-card">
       <Stack gap="sm">
-        <Group justify="space-between" gap="xs" wrap="nowrap" mih={30}>
+        {/* wrap: на узком экране статус или ссылка уходят под заголовок, а не обрезают его до «Состояние…». */}
+        <Group justify="space-between" gap="xs" mih={30}>
           <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
             {icon && (
               <ThemeIcon variant="light" color="gray" size={30} radius="md">

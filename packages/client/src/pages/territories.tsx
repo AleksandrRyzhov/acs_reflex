@@ -1,9 +1,8 @@
 import { ActionIcon, Alert, Anchor, Button, Card, Grid, Group, Menu, Modal, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
 import { UI_MESSAGES, type TerritoryItem, type TerritoryLayout } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
-import { z } from 'zod';
 import { devicesApi } from '../api/devices';
 import { territoriesApi } from '../api/territories';
 import { BackButton } from '../components/common/BackButton';
@@ -22,18 +21,11 @@ import { HiddenZones, ZoneList, type ZoneSelection } from '../components/territo
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
-import { rootRoute } from '../routes/root';
+import { territoriesRoute } from '../routes/territories';
 
 const T = UI_MESSAGES.territories;
 
 type Door = TerritoryLayout['doors'][number];
-
-/** Выбранная зона — в URL: ссылка открывается сразу на ней, «назад» в браузере работает. */
-const territoriesSearchSchema = z.object({
-  zone: z.union([z.coerce.number().int().positive(), z.literal('none')]).optional().catch(undefined),
-});
-
-type TerritoriesSearch = z.infer<typeof territoriesSearchSchema>;
 
 /** Что открыто в окне размещения: «Добавить дверь» в зону или изменение двери. */
 type PlacementTarget = { mode: 'add'; zoneId: number } | { mode: 'edit'; door: Door };
@@ -440,13 +432,11 @@ function DeviceName({ door }: { door: Door }) {
   );
 }
 
-export const territoriesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/territories',
-  validateSearch: (search): TerritoriesSearch => territoriesSearchSchema.parse(search),
-  component: () => (
+/** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
+export function TerritoriesRouteComponent() {
+  return (
     <PermissionGate permission="territories.view" fallback={<NoAccess />}>
       <TerritoriesPage />
     </PermissionGate>
-  ),
-});
+  );
+}

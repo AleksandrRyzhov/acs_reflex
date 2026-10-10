@@ -65,6 +65,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // блок «Время» на странице устройства и баннер под ключами ['devices', …].
   'device.clockCorrected': [queryKeys.devices.all],
   'system.clockConfirmed': [queryKeys.devices.all],
+  // ADR-0027: новый ключ — баннеры лицензии и раздел «Система».
+  'system.licenseReplaced': [queryKeys.activationStatus, queryKeys.system, queryKeys.health],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.

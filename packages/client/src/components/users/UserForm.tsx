@@ -100,7 +100,9 @@ export function UserForm({ user, onSuccess }: UserFormProps) {
         form.setErrors(error.fieldErrors);
         return;
       }
-      // Остальное показывается автоматически через mutationCache.
+      // Свой onError отключает общую нотификацию mutationCache — показываем сами
+      // (например, «права цели шире ваших» приходит без полей).
+      notify.error(error);
     },
   });
 

@@ -32,8 +32,8 @@ export function PositionForm({ position, onSuccess }: PositionFormProps) {
       onSuccess();
     },
     onError: (error) => {
-      applyServerFieldErrors(form, error);
-      // Остальное показывается автоматически через mutationCache.
+      // Свой onError отключает общую нотификацию mutationCache: без полей — показываем сами.
+      if (!applyServerFieldErrors(form, error)) notify.error(error);
     },
   });
 

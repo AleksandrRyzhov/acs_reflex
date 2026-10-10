@@ -8,8 +8,9 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | Путь | Что там |
 |---|---|
 | `main.tsx` | Корень: `MantineProvider` (тема `lib/theme.ts`) → `DatesProvider` (ru) → `QueryClientProvider` → `SseProvider` → `RouterProvider` |
-| `router.ts` | Дерево маршрутов (типизированное) |
-| `routes/*.tsx` | Экраны, по файлу на маршрут: `createRoute` + компонент |
+| `router.ts` | Дерево маршрутов (типизированное); `defaultNotFoundComponent`/`defaultErrorComponent` — русские 404 и сбой экрана |
+| `routes/*.tsx` | Маршруты: `createRoute` (путь, `validateSearch`) и `lazyRouteComponent` — экран грузится отдельным файлом. Вход, активация, настройка и корень — без ленивой загрузки |
+| `pages/*.tsx` | Экраны маршрутов (аудит 2026-10: разбиение бандла); экспорт `<Name>RouteComponent` — гейт права + экран. Хуки маршрута (`xRoute.useSearch()`) — импортом из `routes/` |
 | `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
 | `lib/query-keys.ts` | **Все** ключи TanStack Query |
 | `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
@@ -19,7 +20,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
 | `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport` |
 | `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения) |
-| `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `nav-items.ts` — **единственный** список пунктов меню |
+| `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
+| `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `LatestPassagesCard`, `QuickActions` |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -31,7 +33,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 |---|---|---|
 | `/activation`, `/setup` | Активация / фабричная настройка | без входа |
 | `/login` | Вход | без входа |
-| `/` | Главная: плитки разделов | вход |
+| `/` | Главная: состояние системы, устройства не на связи, последние проходы, быстрые действия (блоки — под своими правами) | вход |
 | `/sessions` | Мои сессии | вход |
 | `/personas`, `/personas/new`, `/personas/$personaId` | Сотрудники: список, карточка | `personas.view` |
 | `/personas/bulk` | Массовые операции | `personas.bulk` |
@@ -39,11 +41,12 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный) | `journal.view` |
 | `/access-events` | Старый адрес журнала проходов → редирект в `/journal` | — |
 | `/photo-control` | Фотоконтроль | `photoControl.view` |
-| `/remote` | Двери и перезагрузка терминалов | `devices.control` |
+| `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
 | `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
+| `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс | `system.view` |
 
 ## Правила
 
@@ -53,14 +56,19 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - Русских строк в компонентах нет: всё в `UI_MESSAGES` (`shared/src/messages/ui.ts`); ошибки — готовый `message` с
   сервера, фолбэк `formatErrorMessage('common.internal')`.
 - Новый экран: `PageHeader`, `PermissionGate` + `NoAccess`, состояния загрузки/ошибки/пусто, ключ в `queryKeys`,
-  строки в `SSE_INVALIDATION_MAP` и `nav-items.ts` ([чек-лист](../PATTERNS.md#экран-справочника)).
+  строки в `SSE_INVALIDATION_MAP` и `nav-items.ts` ([чек-лист](../PATTERNS.md#экран-справочника)). Экран — в
+  `pages/<имя>.tsx`, маршрут — в `routes/<имя>.tsx` с `lazyRouteComponent`.
+- Свой `onError` у `useMutation` отключает общую нотификацию `mutationCache`: без ошибок полей показывай сам —
+  `if (!applyServerFieldErrors(form, error)) notify.error(error)`.
+- Узкий экран (≤ 48em, телефон охранника): таблицы журнала — карточками, список сотрудников — две колонки, второстепенные
+  кнопки шапки — в меню «⋯».
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
 - Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
 
 ## Экран «Территории» (шаг 132)
 
-`routes/territories.tsx` + `components/territories/`. Данные — один запрос `GET /territories/layout`
+`pages/territories.tsx` (маршрут и схема `?zone=` — `routes/territories*.ts*`) + `components/territories/`. Данные — один запрос `GET /territories/layout`
 (`queryKeys.territories.layout`): зоны и все двери. Отдельный маршрут, потому что у оператора с `territories.view`
 может не быть `devices.view`; переключение зоны — без запросов.
 

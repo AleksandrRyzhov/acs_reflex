@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AppException, UI_MESSAGES, type DoorCommand } from '@reflex/shared';
+import { AppException, UI_MESSAGES, isAppException, type DoorCommand, type DoorsCommandResult } from '@reflex/shared';
 import type { User } from '../../../../generated/prisma/client';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
@@ -67,6 +67,31 @@ export class DeviceControlService {
       target: { device },
       params: { name: device.name, command: UI_MESSAGES.devices.doorCommandSummary(command) },
     });
+  }
+
+  /**
+   * One command to every door (audit 2026-10): fire — hold all open,
+   * lockdown — hold all closed, then back to normal. Every enabled device at
+   * once, each through its own lane with the `door` priority: the doors do
+   * not wait for each other, and one silent terminal does not hold up the
+   * rest. Each accepted command is journaled like a single one; the refusals
+   * come back per device, with the same text as for one door — the operator
+   * sees which doors did not obey and goes to them.
+   */
+  async doorAll(command: DoorCommand, actor: User): Promise<DoorsCommandResult> {
+    const devices = await this.repository.findRuntimeDevices(this.prisma);
+    const results = await Promise.all(
+      devices.map(async (device) => {
+        try {
+          await this.door(device.id, command, actor);
+          return { deviceId: device.id, name: device.name, error: null };
+        } catch (error) {
+          if (!isAppException(error)) throw error;
+          return { deviceId: device.id, name: device.name, error: { code: error.code, message: error.message } };
+        }
+      }),
+    );
+    return { results: results.sort((a, b) => a.name.localeCompare(b.name, 'ru')) };
   }
 
   /**
