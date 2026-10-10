@@ -43,8 +43,11 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 ## events — партиции
 
 `EventsPartitionService`: при старте и раз в сутки создаёт месячные партиции `events_YYYY_MM` (UTC) с запасом
-вперёд на 2 месяца; `ensurePartitionsFor(dates)` — до вставки событий терминала с «далёким» временем. Хранение бессрочное,
-партиции не удаляются.
+вперёд на 2 месяца; раз в минуту `checkCoverage` сверяет запас в памяти (без запроса к БД) и обслуживает сразу, если
+наступил новый месяц или часы сервера прыгнули в месяц без партиции (вперёд — Pi без RTC после NTP, назад — ручная
+правка времени); `ensurePartitionsFor(dates)` — до вставки событий терминала с «далёким» временем. Пока партиции нет,
+запись отказывает с `common.journalUnavailable` (503), а не «внутренней ошибкой». Хранение бессрочное, партиции не
+удаляются.
 
 ## journal — чтение единого журнала
 
@@ -74,7 +77,7 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 |---|---|
 | `SseController` `GET /api/sse` | `@SessionOnly` (без права: события фильтруются по правам внутри потока), регистрирует соединение с эффективными правами, догон по `Last-Event-ID` |
 | `SseHub` | Реестр соединений (≤ 10 на пользователя, ≤ 100 всего), `broadcast` с фильтром по правам |
-| `OutboxDispatcher` | Опрос `event_outbox` 500 мс + `poke()`; `replay` ≤ 500, иначе `sse.resyncRequired`; очистка outbox раз в минуту, граница — `event_outbox_cursor` |
+| `OutboxDispatcher` | Опрос `event_outbox` 500 мс + `poke()`; `replay` ≤ 500, иначе `sse.resyncRequired`; очистка outbox раз в минуту, граница — `event_outbox_cursor`. Пропуски id за курсором (транзакция закоммичена позже соседней с бо́льшим id) ждёт до 90 с и рассылает с опозданием в обход `minBroadcastId`; догон включает такие записи и при id ≤ `Last-Event-ID` |
 | `TransientEventsPublisher` | Транзитные кадры без БД, троттлинг по ключу (последний сигнал в окне обязательно доходит) |
 
 Транзитные типы: `device.statusChanged`, `device.syncProgress`, `journal.appended`, `journal.doorAlarm`,

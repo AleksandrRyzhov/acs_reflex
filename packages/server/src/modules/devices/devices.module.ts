@@ -306,6 +306,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceDiagnosticsService,
     // Фотоконтроль: состояние связи в заголовке окна устройства.
     DeviceConnections,
+    // Health-check (шаг 81): место на диске тем же способом, что у кадров проходов.
+    FREE_DISK_SPACE,
   ],
 })
 export class DevicesModule {}

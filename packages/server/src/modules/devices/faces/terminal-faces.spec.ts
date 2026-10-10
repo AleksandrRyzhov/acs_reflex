@@ -135,7 +135,7 @@ describe('TerminalFaces', () => {
     await faces.jpegOf(photo, null);
     await writeFile(join(root, 'ab', `${JPEG_SHA}.terminal.v1.jpg`), 'old profile');
     await writeFile(join(root, 'ab', `${PNG_SHA}.terminal.v${FACE_PROFILE_VERSION}.jpg`), 'another photo');
-    const preview: PhotoPreviewGenerator = { generate: async () => false };
+    const preview: PhotoPreviewGenerator = { available: false, generate: async () => false };
 
     await new PhotoStorage({ photoStorageDir: root } as AppConfigService, preview).remove(JPEG_SHA);
 
@@ -143,7 +143,7 @@ describe('TerminalFaces', () => {
   });
 
   it('PhotoStorage.remove без каталога фото — не ошибка', async () => {
-    const preview: PhotoPreviewGenerator = { generate: async () => false };
+    const preview: PhotoPreviewGenerator = { available: false, generate: async () => false };
     await new PhotoStorage({ photoStorageDir: root } as AppConfigService, preview).remove('cd'.padEnd(64, '0'));
   });
 });

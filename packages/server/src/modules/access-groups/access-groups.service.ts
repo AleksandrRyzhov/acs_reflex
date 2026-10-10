@@ -180,11 +180,12 @@ export class AccessGroupsService {
   private async assertZonesValid(tx: PrismaLike, zones: readonly AccessGroupZoneDto[]): Promise<void> {
     if (zones.length === 0) return;
 
-    const [activeZones, existingScheduleIds, doors] = await Promise.all([
-      this.repository.findActiveZones(tx, [...new Set(zones.map((zone) => zone.territoryId))]),
-      this.repository.findExistingScheduleIds(tx, [...new Set(zones.map((zone) => zone.scheduleId))]),
-      this.repository.findDoors(tx, [...new Set(zones.flatMap((zone) => zone.deviceIds))]),
+    // Последовательно, а не Promise.all: у транзакции одно соединение.
+    const activeZones = await this.repository.findActiveZones(tx, [...new Set(zones.map((zone) => zone.territoryId))]);
+    const existingScheduleIds = await this.repository.findExistingScheduleIds(tx, [
+      ...new Set(zones.map((zone) => zone.scheduleId)),
     ]);
+    const doors = await this.repository.findDoors(tx, [...new Set(zones.flatMap((zone) => zone.deviceIds))]);
 
     const missing = formatErrorMessage('accessGroup.itemReferenceMissing');
     const fieldErrors: Record<string, string> = {};

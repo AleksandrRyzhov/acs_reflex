@@ -119,8 +119,13 @@ stateDiagram-v2
 | `POST /:id/capture/card` | `personas.view` | — | `CapturedCard` |
 | `DELETE /:id` | `devices.manage` | `?notCleared=true&detachAccessGroups=true` | 204 |
 
-<a id="health"></a>`GET /api/health` (модуль `health`, без сессии и лицензии): `status`, `uptimeSeconds`, признаки
-часов (`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id.
+<a id="health"></a>`GET /api/health` (модуль `health`, без сессии и лицензии; тип — `HealthResponse` в `shared`):
+`status` — `ok`, `degraded` (200, есть `problems`) или `down` (503: база не ответила на `SELECT 1` за 2 с или на
+диске данных меньше 256 МиБ); `problems` — коды для мониторинга (`HEALTH_PROBLEMS`: место < 1 ГиБ, чужой ключ
+пин-кодов или паролей устройств, нет `vipsthumbnail`, часы, партиции журнала меньше чем на месяц вперёд, ограниченный
+режим или grace-период лицензии); версия, `uptimeSeconds`, время ответа базы, свободное место, признаки часов
+(`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id; без базы `devices: null`. Время сервера
+health не отдаёт (ADR-0014). Ответ не кэшируется (`Cache-Control: no-store`).
 
 ## Размещение двери
 

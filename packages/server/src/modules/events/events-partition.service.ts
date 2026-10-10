@@ -1,7 +1,11 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { BackgroundWork } from '../../common/lifecycle/background-work';
 import { PrismaService } from '../../database/prisma.service';
-import { EVENTS_PARTITION_LOOKAHEAD_MONTHS, EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS } from './events-partition.constants';
+import {
+  EVENTS_PARTITION_LOOKAHEAD_MONTHS,
+  EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS,
+  EVENTS_PARTITION_WATCH_INTERVAL_MS,
+} from './events-partition.constants';
 
 /**
  * Партиционированная таблица (ADR-0008) — с ADR-0023 одна: единый журнал.
@@ -36,8 +40,9 @@ function addMonths(monthStart: Date, count: number): Date {
  *
  * Таймер раз в сутки создаёт партиции на EVENTS_PARTITION_LOOKAHEAD_MONTHS
  * месяцев вперёд — без этого вставка события в дату без партиции падает, то
- * есть проходная перестаёт писать журнал в полночь 1-го числа. Удаления
- * партиций нет: журнал бессрочный (ADR-0023, п. 7).
+ * есть проходная перестаёт писать журнал в полночь 1-го числа. Раз в минуту —
+ * проверка запаса в памяти (`checkCoverage`): прыжок часов вперёд не ждёт
+ * суточного тика. Удаления партиций нет: журнал бессрочный (ADR-0023, п. 7).
  *
  * По требованию — партиции прошлых месяцев для догона событий устройства
  * после долгого офлайна (ensurePartitionsFor).
@@ -46,6 +51,9 @@ function addMonths(monthStart: Date, count: number): Date {
 export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventsPartitionService.name);
   private timer: ReturnType<typeof setInterval> | undefined;
+  private watchTimer: ReturnType<typeof setInterval> | undefined;
+  /** Обслуживание по проверке запаса уже идёт — следующая проверка его не дублирует. */
+  private coverageRun: Promise<void> | null = null;
   /** A timer-started maintain() in flight — onModuleDestroy waits for it (see BackgroundWork). */
   private readonly work = new BackgroundWork();
   /**
@@ -63,6 +71,12 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
    * запас тает с календарём.
    */
   private coveredUntil: Date | null = null;
+  /**
+   * Партиции, о которых сервис знает, что они есть (создал или видел в
+   * каталоге). Проверка запаса смотрит сюда: часы, ушедшие назад в месяц без
+   * партиции, `coveredUntil` не заметит — он далеко впереди.
+   */
+  private readonly knownPartitions = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -75,10 +89,12 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     // мог бы обнаружить недостающую партицию раньше первого maintain().
     await this.maintain();
     this.timer = setInterval(() => void this.work.run(() => this.maintain()), this.intervalMs);
+    this.watchTimer = setInterval(() => void this.checkCoverage(), EVENTS_PARTITION_WATCH_INTERVAL_MS);
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    if (this.watchTimer) clearInterval(this.watchTimer);
     // Дождаться начатого по таймеру обслуживания: иначе его следующий запрос
     // уйдёт уже после закрытия приложения.
     await this.work.stop();
@@ -90,12 +106,32 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
    * Публичный: интеграционные тесты вызывают его напрямую, тот же приём,
    * что у OutboxDispatcher.cleanup() — не ждать реальные сутки таймера.
    */
-  async maintain(): Promise<void> {
+  async maintain(now: Date = new Date()): Promise<void> {
     try {
-      await this.serialized(() => this.ensureUpcomingPartitions());
+      await this.serialized(() => this.ensureUpcomingPartitions(now));
     } catch (error) {
       this.logger.error('Partition maintenance failed', error instanceof Error ? error.stack : String(error));
     }
+  }
+
+  /**
+   * Запас меньше положенного — обслуживание сейчас, а не на суточном тике:
+   * наступил новый месяц, часы прыгнули вперёд (Pi без RTC после NTP) или
+   * назад в месяц без партиции, прошлое обслуживание не удалось. Сама
+   * проверка — в памяти, без запроса к БД. Возвращает начатое обслуживание;
+   * `undefined` — запаса хватает.
+   */
+  checkCoverage(now: Date = new Date()): Promise<void> | undefined {
+    const ahead = this.monthsAhead(now);
+    const currentKnown = this.knownPartitions.has(partitionName(monthStartOf(now)));
+    if (currentKnown && ahead !== null && ahead >= EVENTS_PARTITION_LOOKAHEAD_MONTHS) return undefined;
+    if (this.coverageRun) return this.coverageRun;
+    const run = this.work.run(() => this.maintain(now));
+    if (!run) return undefined;
+    this.coverageRun = run.finally(() => {
+      this.coverageRun = null;
+    });
+    return this.coverageRun;
   }
 
   /**
@@ -119,6 +155,7 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
 
     await this.serialized(async () => {
       const existing = new Set((await this.listPartitions()).map((partition) => partition.name));
+      for (const name of existing) this.knownPartitions.add(name);
       for (const start of months.values()) {
         if (!existing.has(partitionName(start))) await this.createPartition(start);
       }
@@ -158,8 +195,8 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     return run;
   }
 
-  private async ensureUpcomingPartitions(): Promise<void> {
-    const currentMonthStart = monthStartOf(new Date());
+  private async ensureUpcomingPartitions(now: Date): Promise<void> {
+    const currentMonthStart = monthStartOf(now);
     for (let i = 0; i <= EVENTS_PARTITION_LOOKAHEAD_MONTHS; i++) {
       await this.createPartition(addMonths(currentMonthStart, i));
     }
@@ -179,6 +216,7 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$executeRawUnsafe(
       `CREATE TABLE IF NOT EXISTS "${partitionName(from)}" PARTITION OF "${TABLE}" FOR VALUES FROM ('${from.toISOString()}') TO ('${to.toISOString()}')`,
     );
+    this.knownPartitions.add(partitionName(from));
   }
 
   /**

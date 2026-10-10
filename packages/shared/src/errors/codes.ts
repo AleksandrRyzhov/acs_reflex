@@ -70,6 +70,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.badRequest,
     template: 'Тело запроса не является корректным JSON',
   },
+  // Часы сервера ушли в месяц без партиции журнала (ADR-0008): запись встанет
+  // сама в течение минуты, когда сервер создаст партицию.
+  'common.journalUnavailable': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Журнал событий не принимает запись с текущей датой сервера. Проверьте часы сервера и повторите через минуту',
+  },
 
   // --- Лицензия и активация ---
   'license.notActivated': {
@@ -566,6 +572,12 @@ export const ERROR_CATALOG = {
     // «пин 1234 у Иванова» раскрыл бы чужой пин. Факт «занят» скрыть нельзя —
     // этого требует уникальность (ADR-0009).
     template: 'Такой пин-код уже используется — выберите другой',
+  },
+  // Перебор: отказ «занят» подсказывает, что такой пин у кого-то есть, и в
+  // режиме «только пин» по нему можно пройти. 10 отказов за 15 минут — пауза.
+  'persona.pinTakenTooOften': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Слишком много занятых пин-кодов подряд. Повторите через {minutes} мин',
   },
   'persona.pinKeyMismatch': {
     status: ErrorStatus.serviceUnavailable,

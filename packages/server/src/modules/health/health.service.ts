@@ -1,0 +1,144 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { dirname } from 'node:path';
+import {
+  HEALTH_FATAL_PROBLEMS,
+  type DevicesHealth,
+  type HealthProblem,
+  type HealthResponse,
+  type HealthStatus,
+} from '@reflex/shared';
+import { APP_VERSION } from '../../common/version';
+import { AppConfigService } from '../../config/app-config.service';
+import { PrismaService } from '../../database/prisma.service';
+import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnostics.service';
+import { FREE_DISK_SPACE, type FreeDiskSpace } from '../devices/events/passage-photo-storage';
+import { DeviceClocks } from '../devices/runtime/device-clocks';
+import { LicenseService } from '../license/license.service';
+import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
+import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
+
+/** Меньше — предупреждение: тот же порог, ниже которого перестают сохраняться кадры проходов. */
+export const DISK_LOW_BYTES = 1024 * 1024 * 1024;
+/**
+ * Меньше — сервер считается неработающим: на Pi база лежит на той же SD-карте,
+ * и Postgres вот-вот перестанет принимать запись (журнал проходов, аудит).
+ */
+export const DISK_CRITICAL_BYTES = 256 * 1024 * 1024;
+/** Дольше база не ответила на `SELECT 1` — недоступна: health не должен висеть вместе с ней. */
+export const HEALTH_DATABASE_TIMEOUT_MS = 2_000;
+
+/**
+ * Health-check (шаг 81, «Обязательства фазы I»): база, место на диске, ключ
+ * пин-кодов, `vipsthumbnail`, часы, партиции журнала, лицензия и агрегаты
+ * устройств (шаг 125). Всё, кроме базы и диска, — из памяти: health
+ * опрашивают часто, а запись и лишние запросы на Pi дороги.
+ */
+@Injectable()
+export class HealthService {
+  private readonly logger = new Logger(HealthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly license: LicenseService,
+    private readonly clocks: DeviceClocks,
+    private readonly devices: DeviceDiagnosticsService,
+    private readonly pinKeyCheck: PinKeyCheckService,
+    @Inject(PHOTO_PREVIEW_GENERATOR) private readonly preview: PhotoPreviewGenerator,
+    @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
+  ) {}
+
+  async check(now: Date = new Date()): Promise<HealthResponse> {
+    const problems: HealthProblem[] = [];
+
+    const database = await this.checkDatabase();
+    if (!database.ok) problems.push('database.unavailable');
+
+    const freeBytes = await this.freeBytes(this.config.photoStorageDir);
+    const disk = {
+      freeBytes,
+      low: freeBytes !== null && freeBytes < DISK_LOW_BYTES,
+      critical: freeBytes !== null && freeBytes < DISK_CRITICAL_BYTES,
+    };
+    if (disk.critical) problems.push('disk.critical');
+    else if (disk.low) problems.push('disk.low');
+
+    if (this.pinKeyCheck.mismatch) problems.push('pinKey.mismatch');
+    if (!this.preview.available) problems.push('photoPreview.unavailable');
+
+    const serverClock = this.clocks.serverStatus();
+    const clock = { trusted: serverClock.trusted, suspect: serverClock.suspect };
+    if (!clock.trusted) problems.push('clock.untrusted');
+    if (clock.suspect) problems.push('clock.suspect');
+
+    const license = this.license.getState();
+    if (license.restricted) problems.push('license.restricted');
+    else if (license.degraded) problems.push('license.grace');
+
+    // Состояние устройств без базы не прочитать: строки устройств — её.
+    const devices = database.ok ? await this.devicesHealth(now) : null;
+    if (devices) {
+      if (devices.credentialsKeyMismatch) problems.push('deviceKey.mismatch');
+      if (devices.eventsPartitionsAhead === null || devices.eventsPartitionsAhead < 1) problems.push('events.partitionsLow');
+    }
+
+    return {
+      status: statusOf(problems),
+      problems,
+      version: APP_VERSION,
+      environment: this.config.nodeEnv,
+      uptimeSeconds: Math.floor(process.uptime()),
+      database,
+      disk,
+      clock,
+      devices,
+    };
+  }
+
+  private async checkDatabase(): Promise<HealthResponse['database']> {
+    const startedAt = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), HEALTH_DATABASE_TIMEOUT_MS);
+    });
+    try {
+      const answered = await Promise.race([this.prisma.$queryRaw`SELECT 1`.then(() => true), timeout]);
+      if (!answered) return { ok: false, latencyMs: null };
+      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+    } catch (error) {
+      this.logger.warn(`Health: database unavailable (${error instanceof Error ? error.message : String(error)})`);
+      return { ok: false, latencyMs: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Свободное место на диске каталога; каталога ещё нет (новая установка) —
+   * ближайшего существующего родителя: health ничего не создаёт.
+   */
+  private async freeBytes(dir: string): Promise<number | null> {
+    for (let current = dir; ; current = dirname(current)) {
+      try {
+        return await this.freeDiskSpace(current);
+      } catch {
+        if (dirname(current) === current) return null;
+      }
+    }
+  }
+
+  private async devicesHealth(now: Date): Promise<DevicesHealth | null> {
+    try {
+      return await this.devices.health(now.getTime());
+    } catch (error) {
+      // База ответила на SELECT 1 и тут же отказала: ответ health важнее подробностей.
+      this.logger.warn(`Health: devices unavailable (${error instanceof Error ? error.message : String(error)})`);
+      return null;
+    }
+  }
+}
+
+function statusOf(problems: readonly HealthProblem[]): HealthStatus {
+  if (problems.some((problem) => HEALTH_FATAL_PROBLEMS.includes(problem))) return 'down';
+  return problems.length > 0 ? 'degraded' : 'ok';
+}

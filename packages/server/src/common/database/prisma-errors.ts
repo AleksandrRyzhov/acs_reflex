@@ -17,12 +17,17 @@ const FOREIGN_KEY_VIOLATION = 'P2003';
 interface DriverAdapterErrorMeta {
   readonly driverAdapterError?: {
     readonly cause?: {
+      readonly originalCode?: string;
+      readonly originalMessage?: string;
       readonly constraint?: {
         readonly index?: string;
       };
     };
   };
 }
+
+/** SQLSTATE `check_violation`: и CHECK, и строка без подходящей партиции. */
+const CHECK_VIOLATION_SQLSTATE = '23514';
 
 /** P2002 — нарушение уникального ограничения (обычного или частичного индекса). */
 export function isUniqueViolation(error: unknown): boolean {
@@ -45,6 +50,21 @@ export function violatedConstraint(error: unknown): string | undefined {
   if (!isKnownRequestError(error)) return undefined;
   const meta = error.meta as DriverAdapterErrorMeta | undefined;
   return meta?.driverAdapterError?.cause?.constraint?.index;
+}
+
+/**
+ * Строка журнала `events` без партиции на свою дату (ADR-0008): часы сервера
+ * ушли в месяц, которого нет, — обычно назад, после ручной правки времени.
+ * Проверка запаса партиций создаёт месяц в течение минуты; до того запись
+ * отказывает. Код Postgres общий с CHECK — отличает текст ошибки.
+ */
+export function isMissingEventsPartition(error: unknown): boolean {
+  if (!isKnownRequestError(error)) return false;
+  const cause = (error.meta as DriverAdapterErrorMeta | undefined)?.driverAdapterError?.cause;
+  return (
+    cause?.originalCode === CHECK_VIOLATION_SQLSTATE &&
+    (cause.originalMessage ?? '').startsWith('no partition of relation "events"')
+  );
 }
 
 function isKnownRequestError(error: unknown): error is Prisma.PrismaClientKnownRequestError {

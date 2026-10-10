@@ -61,8 +61,9 @@ export async function withDomainEvents<T>(
   // Step 109 (ADR-0020): what AuditWriter wrote in this transaction, as one
   // event. Here and not in the outbox dispatcher: its cursor is the greatest
   // id seen, ids are given at insert and seen at commit — an entry committed
-  // later with a smaller id would never be delivered, and for the device
-  // sync that is a revocation that never reaches the terminal.
+  // later with a smaller id is delivered only while the dispatcher still
+  // waits for that gap (SSE_OUTBOX_HOLE_WAIT_MS), and for the device sync a
+  // missed entry is a revocation that never reaches the terminal.
   const committed = transaction ? takeAuditEntries(transaction) : [];
   if (committed.length > 0) {
     events.emit('audit.committed', { entries: committed });

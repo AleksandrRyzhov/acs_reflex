@@ -9,6 +9,8 @@ export const PHOTO_PREVIEW_GENERATOR = Symbol('PHOTO_PREVIEW_GENERATOR');
  * Исключений не бросает.
  */
 export interface PhotoPreviewGenerator {
+  /** Утилита на месте — health-check (шаг 81) показывает её отсутствие. */
+  readonly available: boolean;
   generate(input: string, output: string): Promise<boolean>;
 }
 
@@ -32,7 +34,7 @@ export class VipsPreviewGenerator implements PhotoPreviewGenerator {
     }
   }
 
-  /** Установлен ли `vipsthumbnail`; шаг 81 выведет это в health-check. */
+  /** Установлен ли `vipsthumbnail` — для health-check (шаг 81). */
   get available(): boolean {
     return this.executable !== null;
   }

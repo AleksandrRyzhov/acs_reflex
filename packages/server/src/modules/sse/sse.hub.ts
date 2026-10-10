@@ -90,15 +90,20 @@ export class SseHub implements OnModuleDestroy {
    * (`visibleEventTypes` — тот же каталог прав, что и у журнала событий,
    * шаг 34). Сбой записи в одно соединение не должен прерывать рассылку
    * остальным: сеть у одного клиента не связана с остальными.
+   *
+   * `late` — запись с id меньше уже разосланных (заполненный пропуск, см.
+   * OutboxDispatcher): порог `minBroadcastId` её не отсекает. Догон мог её не
+   * застать — она закоммичена позже, — а повтор безвреден: клиент лишь ещё
+   * раз инвалидирует запросы.
    */
-  broadcast(message: OutboxMessage): void {
+  broadcast(message: OutboxMessage, options: { readonly late?: boolean } = {}): void {
     if (this.connections.size === 0) return;
 
     const payload = `id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.entityIds)}\n\n`;
 
     for (const connection of this.connections.values()) {
       if (!visibleEventTypes(connection.permissions).includes(message.type)) continue;
-      if (BigInt(message.id) <= connection.minBroadcastId) continue;
+      if (!options.late && BigInt(message.id) <= connection.minBroadcastId) continue;
 
       try {
         connection.response.write(payload);

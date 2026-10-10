@@ -18,3 +18,11 @@ export const DEFAULT_EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60_000
  * когда отсутствие партиции роняет запись событий на проходной).
  */
 export const EVENTS_PARTITION_LOOKAHEAD_MONTHS = 2;
+
+/**
+ * Как часто проверяется запас партиций — в памяти, без запроса к БД
+ * (`EventsPartitionService.checkCoverage`). Суточного таймера мало, когда
+ * прыгают часы: Pi без RTC стартует со временем последнего выключения, и
+ * NTP через минуту переводит его на месяцы вперёд — в месяц без партиции.
+ */
+export const EVENTS_PARTITION_WATCH_INTERVAL_MS = 60_000;

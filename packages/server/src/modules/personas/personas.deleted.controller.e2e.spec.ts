@@ -19,7 +19,7 @@ import { buildJpeg } from '../../testing/test-images';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from './photo/photo-preview';
 
 /** Превью не нужно: восстановление от него не зависит, а vips на машине может не быть. */
-const noPreview: PhotoPreviewGenerator = { generate: async () => false };
+const noPreview: PhotoPreviewGenerator = { available: false, generate: async () => false };
 
 describe('Корзина удалённых сотрудников (e2e, шаг 78)', () => {
   let e2e: E2eApp;

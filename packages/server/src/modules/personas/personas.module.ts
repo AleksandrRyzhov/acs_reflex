@@ -100,6 +100,14 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaBulkService,
   ],
   // PersonaPhotosService — фото из базы на экране фотоконтроля.
-  exports: [PersonasService, PersonasRepository, PersonaFilterService, PersonaPhotosService],
+  // PinKeyCheckService и генератор превью — для health-check (шаг 81).
+  exports: [
+    PersonasService,
+    PersonasRepository,
+    PersonaFilterService,
+    PersonaPhotosService,
+    PinKeyCheckService,
+    PHOTO_PREVIEW_GENERATOR,
+  ],
 })
 export class PersonasModule {}

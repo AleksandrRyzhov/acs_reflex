@@ -3,6 +3,7 @@ import type { ErrorResponse, PersonaDetail, PersonaListPage } from '@reflex/shar
 import { PrismaService } from '../../../database/prisma.service';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { PersonaPinsRepository } from './persona-pins.repository';
+import { PIN_TAKEN_LIMIT } from './persona-pins.service';
 import { PIN_CIPHER, type PinCipher } from './pin-cipher';
 import { PinKeyCheckService } from './pin-key-check.service';
 
@@ -120,6 +121,32 @@ describe('PersonaPinsController (e2e)', () => {
     expect(raw).not.toContain(owner);
     expect(raw).not.toContain('Владельцев');
     expect(raw).not.toContain('2580');
+  });
+
+  it('перебор: 10 отказов «занят» за 15 минут — пауза оператору (429), другой оператор работает', async () => {
+    const probe = await createPersona('Подборов');
+    const target = await createPersona('Перебиров');
+    const taken = Array.from({ length: PIN_TAKEN_LIMIT }, (_, index) => `${7000 + index}`);
+    for (const [index, pin] of taken.entries()) {
+      // Фамилия — только буквы: суффикс из алфавита, а не номер.
+      const owner = await createPersona(`Занятов${'абвгдежзиклмнопрст'[index]}`);
+      expect((await admin.put(`/personas/${owner}/pin`, { pin })).status).toBe(204);
+    }
+
+    const prober = await e2e.operator(['personas.view', 'personas.update']);
+    for (const pin of taken) {
+      expect((await prober.put<ErrorResponse>(`/personas/${probe}/pin`, { pin })).body.code).toBe('persona.pinTaken');
+    }
+
+    // Даже свободный пин — пауза: иначе перебор просто чередовал бы.
+    const blocked = await prober.put<ErrorResponse>(`/personas/${probe}/pin`, { pin: '6100' });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.code).toBe('persona.pinTakenTooOften');
+    expect(blocked.body.params).toEqual({ minutes: 15 });
+    expect(JSON.stringify(blocked.body)).not.toContain('6100');
+
+    const colleague = await e2e.operator(['personas.view', 'personas.update']);
+    expect((await colleague.put(`/personas/${target}/pin`, { pin: '6100' })).status).toBe(204);
   });
 
   // Последний в файле: флаг mismatch выставлен до конца жизни приложения.

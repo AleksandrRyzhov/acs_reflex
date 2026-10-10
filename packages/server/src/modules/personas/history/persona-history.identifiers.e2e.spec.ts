@@ -26,7 +26,7 @@ const PERSONA_EVENT_TYPES = Object.keys(EVENT_CATALOG).filter(
 );
 
 /** Превью не нужно: история от него не зависит, а vips на машине может не быть. */
-const noPreview: PhotoPreviewGenerator = { generate: async () => false };
+const noPreview: PhotoPreviewGenerator = { available: false, generate: async () => false };
 
 describe('История для идентификаторов (e2e, шаг 73)', () => {
   let e2e: E2eApp;

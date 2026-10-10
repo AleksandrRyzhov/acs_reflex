@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { AppException, type ErrorResponse, isAppException } from '@reflex/shared';
 import type { Request, Response } from 'express';
+import { isMissingEventsPartition } from '../database/prisma-errors';
 
 /**
  * Глобальный фильтр исключений — единственное место, где ошибка
@@ -71,7 +72,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
-    // 3. Всё остальное — непредвиденная ошибка. Наружу только общий текст:
+    // 3. Журнал без партиции на текущую дату — часы сервера ушли в месяц,
+    //    которого нет (ADR-0008). Не «внутренняя ошибка»: причину можно назвать,
+    //    и через минуту партицию создаст сервер (EventsPartitionService.checkCoverage).
+    if (isMissingEventsPartition(exception)) {
+      return {
+        body: new AppException('common.journalUnavailable').toResponse(path),
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        logLevel: 'error',
+      };
+    }
+
+    // 4. Всё остальное — непредвиденная ошибка. Наружу только общий текст:
     //    сообщения вроде "connection refused at 10.0.0.5" клиенту не нужны.
     return {
       body: new AppException('common.internal').toResponse(path),

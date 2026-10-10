@@ -6,6 +6,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { AppException, type ErrorResponse, isErrorResponse, setupZodLocale } from '@reflex/shared';
 import { z } from 'zod';
+import { Prisma } from '../../../generated/prisma/client';
 import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 
@@ -29,6 +30,22 @@ class ProbeController {
   unexpected(): never {
     // Имитация непредвиденной ошибки с чувствительными подробностями.
     throw new Error('connection refused at 10.0.0.5, password=secret123');
+  }
+
+  @Get('no-partition')
+  noPartition(): never {
+    // Форма ошибки Prisma 7 + adapter-pg на вставку в events без партиции (установлено пробой на реальной БД).
+    throw new Prisma.PrismaClientKnownRequestError('', {
+      code: 'P2039',
+      clientVersion: '7.10.0',
+      meta: {
+        modelName: 'Event',
+        driverAdapterError: {
+          name: 'DriverAdapterError',
+          cause: { originalCode: '23514', originalMessage: 'no partition of relation "events" found for row', kind: 'postgres' },
+        },
+      },
+    });
   }
 
   @Post('validate')
@@ -92,6 +109,15 @@ describe('AllExceptionsFilter (e2e)', () => {
     const body = JSON.parse(text) as ErrorResponse;
     expect(body.code).toBe('common.internal');
     expect(body.message).toBe('Внутренняя ошибка сервера');
+  });
+
+  it('журнал без партиции на текущую дату — 503 с понятной причиной, а не «внутренняя ошибка»', async () => {
+    const response = await fetch(`${baseUrl}/probe/no-partition`);
+    const body = (await response.json()) as ErrorResponse;
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe('common.journalUnavailable');
+    expect(body.message).toContain('часы сервера');
   });
 
   it('возвращает ошибки валидации по полям', async () => {

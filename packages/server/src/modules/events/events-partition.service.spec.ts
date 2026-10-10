@@ -112,6 +112,39 @@ describe('EventsPartitionService', () => {
     expect(service.monthsAhead()).toBe(EVENTS_PARTITION_LOOKAHEAD_MONTHS);
   });
 
+  it('часы прыгнули вперёд — проверка запаса создаёт партиции, не дожидаясь суточного тика', async () => {
+    const service = createService();
+    // До первого успешного обслуживания запаса нет — проверка его запускает.
+    await service.checkCoverage();
+    expect(service.monthsAhead()).toBe(EVENTS_PARTITION_LOOKAHEAD_MONTHS);
+    // Запаса хватает — проверка в памяти, без запроса к БД.
+    expect(service.checkCoverage()).toBeUndefined();
+
+    // Pi без RTC стартовал со временем последнего выключения, NTP перевёл часы на полгода.
+    const jumped = new Date(monthStart(6).getTime() + 14 * 86_400_000);
+    expect(service.monthsAhead(jumped)).toBe(0);
+    await service.checkCoverage(jumped);
+
+    const names = await partitionNames();
+    for (let i = 0; i <= EVENTS_PARTITION_LOOKAHEAD_MONTHS; i++) expect(names).toContain(monthPartition(monthStart(6 + i)));
+    expect(service.monthsAhead(jumped)).toBe(EVENTS_PARTITION_LOOKAHEAD_MONTHS);
+    await insertAuditEvent(jumped);
+  });
+
+  it('часы ушли назад в месяц без партиции — проверка запаса создаёт её, запись в журнал не падает', async () => {
+    const service = createService();
+    await service.maintain();
+    expect(service.checkCoverage()).toBeUndefined();
+
+    // Время перевели руками на годы назад уже после старта: coveredUntil впереди, запас «есть».
+    const back = new Date(Date.UTC(2001, 5, 15));
+    await expectRejects(() => insertAuditEvent(back));
+    await service.checkCoverage(back);
+
+    expect(await partitionNames()).toContain('events_2001_06');
+    await insertAuditEvent(back);
+  });
+
   it('журнал бессрочный: maintain() не удаляет партиции прошлых месяцев (ADR-0023, п. 7)', async () => {
     const from = new Date(Date.UTC(2000, 0, 1));
     const to = new Date(Date.UTC(2000, 1, 1));

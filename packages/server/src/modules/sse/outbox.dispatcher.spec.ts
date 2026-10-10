@@ -70,6 +70,54 @@ describe('OutboxDispatcher', () => {
     }
   }
 
+  /** Событие в отдельной транзакции, закоммиченной сразу. */
+  async function writeCommitted(dispatcher: OutboxDispatcher, login: string): Promise<void> {
+    await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
+      await audit.write(tx, { type: 'user.created', actor: null, params: { login } });
+      return { result: undefined };
+    });
+  }
+
+  /**
+   * Транзакция, которая записала событие (номер outbox уже выдан) и не
+   * коммитится, пока не вызван `commit()` — длинная бизнес-операция рядом с
+   * короткой.
+   */
+  async function startSlowWrite(dispatcher: OutboxDispatcher, login: string): Promise<{ commit: () => Promise<void> }> {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let wrote!: () => void;
+    const written = new Promise<void>((resolve) => {
+      wrote = resolve;
+    });
+    const transaction = withDomainEvents(
+      prisma as never,
+      domainEvents,
+      dispatcher,
+      async (tx) => {
+        await audit.write(tx, { type: 'user.created', actor: null, params: { login } });
+        wrote();
+        await gate;
+        return { result: undefined };
+      },
+      { timeout: 10_000 },
+    );
+    await written;
+    return {
+      commit: async () => {
+        release();
+        await transaction;
+      },
+    };
+  }
+
+  /** id записей outbox из кадров, ушедших в соединение, по порядку отправки. */
+  function sentIds(write: { mock: { calls: unknown[][] } }): bigint[] {
+    return write.mock.calls.map(([chunk]) => BigInt(/^id: (\d+)$/m.exec(String(chunk))![1]!));
+  }
+
   it('событие, записанное AuditWriter, доезжает до подключённого клиента', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
@@ -244,6 +292,58 @@ describe('OutboxDispatcher', () => {
     dispatcher.onModuleDestroy();
   });
 
+  it('запись, закоммиченная позже соседней с бо́льшим id, доезжает — курсор её не теряет', async () => {
+    const hub = new SseHub();
+    const dispatcher = createDispatcher(hub);
+    const write = mock((_chunk: string) => true);
+    hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
+    // Курсор уже стоит: первый проход процесса пропусков не отмечает.
+    await writeCommitted(dispatcher, 'before');
+    await waitUntil(() => write.mock.calls.length === 1);
+
+    const slow = await startSlowWrite(dispatcher, 'slow');
+    await writeCommitted(dispatcher, 'fast');
+    await waitUntil(() => write.mock.calls.length === 2);
+
+    await slow.commit();
+    await waitUntil(() => write.mock.calls.length === 3);
+
+    const [, fastId, slowId] = sentIds(write);
+    expect(slowId!).toBeLessThan(fastId!);
+
+    dispatcher.onModuleDestroy();
+  });
+
+  it('опоздавшая запись обходит порог догона соединения (minBroadcastId)', async () => {
+    const hub = new SseHub();
+    const dispatcher = createDispatcher(hub);
+    const observer = mock((_chunk: string) => true);
+    hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write: observer } as unknown as Response }));
+    await writeCommitted(dispatcher, 'before');
+    await waitUntil(() => observer.mock.calls.length === 1);
+
+    const slow = await startSlowWrite(dispatcher, 'slow');
+    await writeCommitted(dispatcher, 'fast');
+    await waitUntil(() => observer.mock.calls.length === 2);
+    const [, fastId] = sentIds(observer);
+
+    // Переподключился после «fast»: догон дошёл до неё, «slow» ещё не было.
+    const reconnected = mock((_chunk: string) => true);
+    hub.register(
+      fakeConnection({
+        permissions: expandPermissions(['users.view']),
+        response: { write: reconnected } as unknown as Response,
+        minBroadcastId: fastId!,
+      }),
+    );
+
+    await slow.commit();
+    await waitUntil(() => reconnected.mock.calls.length === 1);
+    expect(sentIds(reconnected)[0]!).toBeLessThan(fastId!);
+
+    dispatcher.onModuleDestroy();
+  });
+
   it('отзыв прав (user.permissionsChanged) разрывает соединения пользователя без переподключения', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
@@ -379,6 +479,32 @@ describe('OutboxDispatcher', () => {
 
       expect(result.kind).toBe('ok');
       if (result.kind === 'ok') expect(result.messages.map((m) => m.id)).toEqual([freshIds[0]!.toString()]);
+
+      dispatcher.onModuleDestroy();
+    });
+
+    it('догон отдаёт запись, разосланную с опозданием, даже с id меньше Last-Event-ID', async () => {
+      const hub = new SseHub();
+      const dispatcher = createDispatcher(hub);
+      const observer = mock((_chunk: string) => true);
+      hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write: observer } as unknown as Response }));
+      await writeCommitted(dispatcher, 'before');
+      await waitUntil(() => observer.mock.calls.length === 1);
+
+      const slow = await startSlowWrite(dispatcher, 'slow');
+      await writeCommitted(dispatcher, 'fast');
+      await waitUntil(() => observer.mock.calls.length === 2);
+      const [, fastId] = sentIds(observer);
+
+      // Клиент получил «fast» и отключился; «slow» закоммичена без него.
+      await slow.commit();
+      await waitUntil(() => observer.mock.calls.length === 3);
+      const slowId = sentIds(observer)[2]!;
+
+      const result = await dispatcher.replay(fastId!, expandPermissions(['users.view']));
+      expect(result.kind).toBe('ok');
+      if (result.kind !== 'ok') return;
+      expect(result.messages.map((message) => BigInt(message.id))).toEqual([slowId]);
 
       dispatcher.onModuleDestroy();
     });

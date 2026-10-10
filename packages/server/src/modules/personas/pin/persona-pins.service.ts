@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AppException, formatErrorMessage, personaFullName, type SetPinDto } from '@reflex/shared';
+import { AppException, formatErrorMessage, isAppException, personaFullName, type SetPinDto } from '@reflex/shared';
 import type { User } from '../../../../generated/prisma/client';
 import { isUniqueViolation, violatedConstraint } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -17,12 +17,25 @@ import { PinKeyCheckService } from './pin-key-check.service';
 const PIN_LOOKUP_INDEX = 'persona_pins_lookup_hmac_key';
 
 /**
+ * Отказов «пин занят» одному оператору за окно — дальше пауза
+ * (`persona.pinTakenTooOften`). Ответ «занят» скрыть нельзя (уникальность,
+ * ADR-0009), а перебор 10 000 четырёхзначных пинов дал бы список чужих —
+ * с ними в режиме «только пин» проходят. Честный оператор упирается в
+ * «занят» раз-другой. В памяти: перезапуск сбрасывает счёт, как у лимита входа.
+ */
+export const PIN_TAKEN_LIMIT = 10;
+export const PIN_TAKEN_WINDOW_MS = 15 * 60_000;
+
+/**
  * Установка и сброс пин-кода (шаг 67, ADR-0009). Сам пин живёт здесь только
  * до шифрования: дальше — в Prisma, в журнал, в ответ — уходят лишь
  * шифртекст, HMAC и `fio` (запрет №6 в CLAUDE.md).
  */
 @Injectable()
 export class PersonaPinsService {
+  /** Отказы «занят» по оператору — время каждого, только в окне. */
+  private readonly takenRefusals = new Map<string, number[]>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly personas: PersonasRepository,
@@ -38,6 +51,7 @@ export class PersonaPinsService {
   async set(personaId: string, dto: SetPinDto, actor: User): Promise<void> {
     // Чужой ключ: новый HMAC не совпал бы со старыми — уникальность сломалась бы молча.
     if (this.keyCheck.mismatch) throw new AppException('persona.pinKeyMismatch');
+    this.assertNotProbing(actor.id);
 
     // Криптография — до транзакции: внутри неё только БД (docs/PATTERNS.md).
     const encrypted = this.cipher.encrypt(personaId, dto.pin);
@@ -71,8 +85,9 @@ export class PersonaPinsService {
       });
     } catch (error) {
       // Гонка: тот же пин назначили другому между проверкой и коммитом.
-      if (isUniqueViolation(error) && violatedConstraint(error) === PIN_LOOKUP_INDEX) throw pinTaken(error);
-      throw error;
+      const refusal = isUniqueViolation(error) && violatedConstraint(error) === PIN_LOOKUP_INDEX ? pinTaken(error) : error;
+      if (isAppException(refusal) && refusal.code === 'persona.pinTaken') this.recordTaken(actor.id);
+      throw refusal;
     }
   }
 
@@ -97,6 +112,23 @@ export class PersonaPinsService {
 
       return { result: undefined };
     });
+  }
+
+  private assertNotProbing(actorId: string, now: number = Date.now()): void {
+    const recent = this.recentRefusals(actorId, now);
+    if (recent.length < PIN_TAKEN_LIMIT) return;
+    const minutes = Math.max(1, Math.ceil((recent[0]! + PIN_TAKEN_WINDOW_MS - now) / 60_000));
+    throw new AppException('persona.pinTakenTooOften', { minutes });
+  }
+
+  private recordTaken(actorId: string, now: number = Date.now()): void {
+    this.takenRefusals.set(actorId, [...this.recentRefusals(actorId, now), now]);
+  }
+
+  private recentRefusals(actorId: string, now: number): number[] {
+    const recent = (this.takenRefusals.get(actorId) ?? []).filter((at) => now - at < PIN_TAKEN_WINDOW_MS);
+    if (recent.length === 0) this.takenRefusals.delete(actorId);
+    return recent;
   }
 }
 

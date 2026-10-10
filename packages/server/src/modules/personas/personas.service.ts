@@ -461,11 +461,10 @@ export class PersonasService {
   }
 
   private async assertReferencesExist(tx: TransactionClient, dto: SavePersonaDto): Promise<void> {
-    const [department, accessGroup, position] = await Promise.all([
-      this.departments.findById(tx, dto.departmentId),
-      this.accessGroups.findById(tx, dto.accessGroupId),
-      dto.positionId ? this.positions.findById(tx, dto.positionId) : Promise.resolve(null),
-    ]);
+    // Последовательно, а не Promise.all: у транзакции одно соединение.
+    const department = await this.departments.findById(tx, dto.departmentId);
+    const accessGroup = await this.accessGroups.findById(tx, dto.accessGroupId);
+    const position = dto.positionId ? await this.positions.findById(tx, dto.positionId) : null;
 
     const message = formatErrorMessage('persona.referenceNotFound');
     const fieldErrors: Record<string, string> = {};

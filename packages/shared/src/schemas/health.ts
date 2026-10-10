@@ -1,0 +1,62 @@
+import type { DevicesHealth } from './device-diagnostics';
+
+/**
+ * Проблемы, которые видит `/api/health` (шаг 81), — коды для мониторинга и
+ * экрана «Система». Без подробностей: health отвечает без сессии.
+ *
+ * - `database.unavailable`, `disk.critical` — сервер не работает (`down`, 503);
+ * - остальные — работает с оговорками (`degraded`, 200).
+ */
+export const HEALTH_PROBLEMS = [
+  'database.unavailable',
+  'disk.critical',
+  'disk.low',
+  'pinKey.mismatch',
+  'deviceKey.mismatch',
+  'photoPreview.unavailable',
+  'clock.untrusted',
+  'clock.suspect',
+  'events.partitionsLow',
+  'license.restricted',
+  'license.grace',
+] as const;
+export type HealthProblem = (typeof HEALTH_PROBLEMS)[number];
+
+/** Проблемы, при которых сервер не работает: health отвечает 503. */
+export const HEALTH_FATAL_PROBLEMS: readonly HealthProblem[] = ['database.unavailable', 'disk.critical'];
+
+/** `ok` — всё в порядке; `degraded` — работает с оговорками; `down` — не работает (503). */
+export type HealthStatus = 'ok' | 'degraded' | 'down';
+
+/** Ответ `GET /api/health` — без сессии, поэтому только числа и признаки. */
+export interface HealthResponse {
+  status: HealthStatus;
+  problems: HealthProblem[];
+  /** Версия сервера — для поддержки и обновлений (шаг 84). */
+  version: string;
+  environment: string;
+  uptimeSeconds: number;
+  database: {
+    ok: boolean;
+    /** Время ответа на `SELECT 1`, мс; `null` — база не ответила. */
+    latencyMs: number | null;
+  };
+  /** Диск с данными (фото, кадры проходов; на Pi — та же SD-карта, что у базы). */
+  disk: {
+    /** Свободно для процесса, байт; `null` — не удалось узнать. */
+    freeBytes: number | null;
+    low: boolean;
+    critical: boolean;
+  };
+  /**
+   * Часы сервера (шаг 97): `trusted: false` — время терминалам не выставляется;
+   * `suspect` — часы терминалов в среднем расходятся с сервером больше чем на 2 мин.
+   * Само время без сессии не отдаётся (ADR-0014): клиенту его даёт `/auth/me`.
+   */
+  clock: { trusted: boolean; suspect: boolean };
+  /**
+   * Устройства (шаг 125): только агрегаты. `null` — база недоступна, состояние
+   * устройств не прочитать.
+   */
+  devices: DevicesHealth | null;
+}

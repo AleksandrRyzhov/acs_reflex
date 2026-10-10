@@ -1,57 +1,31 @@
-import { Controller, Get } from '@nestjs/common';
-import type { DevicesHealth } from '@reflex/shared';
-import { AppConfigService } from '../../config/app-config.service';
-import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnostics.service';
-import { DeviceClocks } from '../devices/runtime/device-clocks';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import type { HealthResponse } from '@reflex/shared';
+import type { Response } from 'express';
 import { Public } from '../access/access.decorators';
 import { AllowWithoutLicense } from '../license/allow-without-license.decorator';
-
-interface HealthResponse {
-  status: 'ok';
-  environment: string;
-  uptimeSeconds: number;
-  /**
-   * Часы сервера (шаг 97): `trusted: false` — время терминалам не выставляется;
-   * `suspect` — часы терминалов в среднем расходятся с сервером больше чем на 2 мин.
-   * Только признаки: без сессии подробности (время, расхождения) не отдаются.
-   */
-  clock: { trusted: boolean; suspect: boolean };
-  /**
-   * Устройства (шаг 125): только агрегаты — по состояниям, отставание приёма
-   * событий, очередь синхронизации, партиции, место под кадры. Подробности по
-   * устройству — `GET /devices/:id/diagnostics` под `devices.view`.
-   */
-  devices: DevicesHealth;
-}
+import { HealthService } from './health.service';
 
 /**
- * Проверка живости сервиса.
+ * Проверка состояния сервера (шаг 81).
  *
- * Используется systemd и nginx для контроля состояния.
- * Полная проверка зависимостей (БД, каталог фото, свободное место,
- * наличие vips) добавляется на шаге 81.
+ * Для systemd-таймера проверки, мониторинга и экрана «Система». `down` —
+ * 503: база недоступна или кончается место. `degraded` — 200 со списком
+ * проблем: сервер работает, но кому-то пора вмешаться.
  */
 @Controller('health')
 export class HealthController {
-  constructor(
-    private readonly config: AppConfigService,
-    private readonly clocks: DeviceClocks,
-    private readonly devices: DeviceDiagnosticsService,
-  ) {}
+  constructor(private readonly health: HealthService) {}
 
-  // Доступен без лицензии: systemd и nginx должны видеть,
-  // что процесс жив, в том числе до активации.
+  // Доступен без лицензии и без сессии: systemd и мониторинг должны видеть
+  // состояние, в том числе до активации. Поэтому — только числа и признаки.
   @Get()
   @AllowWithoutLicense()
   @Public()
-  async check(): Promise<HealthResponse> {
-    const clock = this.clocks.serverStatus();
-    return {
-      status: 'ok',
-      environment: this.config.nodeEnv,
-      uptimeSeconds: Math.floor(process.uptime()),
-      clock: { trusted: clock.trusted, suspect: clock.suspect },
-      devices: await this.devices.health(),
-    };
+  async check(@Res({ passthrough: true }) response: Response): Promise<HealthResponse> {
+    const result = await this.health.check();
+    if (result.status === 'down') response.status(HttpStatus.SERVICE_UNAVAILABLE);
+    // Состояние меняется от запроса к запросу — не кэшировать ни браузеру, ни nginx.
+    response.setHeader('Cache-Control', 'no-store');
+    return result;
   }
 }

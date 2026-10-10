@@ -4,9 +4,13 @@ import { describe, expect, it } from 'bun:test';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
+import { PrismaService } from '../../database/prisma.service';
 import { HealthController } from '../../modules/health/health.controller';
+import { HealthService } from '../../modules/health/health.service';
 import { DeviceDiagnosticsService } from '../../modules/devices/diagnostics/device-diagnostics.service';
 import { DeviceClocks } from '../../modules/devices/runtime/device-clocks';
+import { LicenseService } from '../../modules/license/license.service';
+import { PinKeyCheckService } from '../../modules/personas/pin/pin-key-check.service';
 
 /**
  * Закрепляет результат GATE-шага 3: NestJS работает на Bun.
@@ -23,15 +27,18 @@ describe('GATE: NestJS на Bun', () => {
     }).compile();
 
     const controller = moduleRef.get(HealthController);
+    const service = moduleRef.get(HealthService);
     const config = moduleRef.get(AppConfigService);
 
     expect(controller).toBeInstanceOf(HealthController);
+    expect(service).toBeInstanceOf(HealthService);
     expect(config).toBeInstanceOf(AppConfigService);
 
-    // Значение проходит через DI: контроллер получил конфигурацию.
-    const health = await controller.check();
-    expect(health.status).toBe('ok');
-    expect(health.environment).toBeString();
+    // Значение проходит через DI: сервис получил конфигурацию. Статус зависит
+    // от машины (vips, часы, база), здесь важна только сборка.
+    const health = await service.check();
+    expect(health.environment).toBe(config.nodeEnv);
+    expect(health.version).toBeString();
 
     await moduleRef.close();
   });
@@ -42,8 +49,17 @@ describe('GATE: NestJS на Bun', () => {
     // Без emitDecoratorMetadata здесь был бы undefined,
     // и DI не смог бы определить, что внедрять в конструктор.
     expect(paramTypes).toBeDefined();
-    // DeviceClocks — доверие к часам в ответе health (шаг 97), DeviceDiagnosticsService — устройства (шаг 125).
-    expect(paramTypes).toEqual([AppConfigService, DeviceClocks, DeviceDiagnosticsService]);
+    expect(paramTypes).toEqual([HealthService]);
+    // Классы — по типам параметров; генератор превью и FREE_DISK_SPACE — по токенам @Inject.
+    const serviceParamTypes = Reflect.getMetadata('design:paramtypes', HealthService) as unknown[];
+    expect(serviceParamTypes.slice(0, 6)).toEqual([
+      PrismaService,
+      AppConfigService,
+      LicenseService,
+      DeviceClocks,
+      DeviceDiagnosticsService,
+      PinKeyCheckService,
+    ]);
   });
 
   it('применяет глобальный фильтр исключений к ответам', async () => {

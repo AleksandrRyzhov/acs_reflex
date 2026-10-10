@@ -11,37 +11,15 @@ import { ConsoleLogger, type LogLevel } from '@nestjs/common';
  * В production формат — одна строка JSON на запись: такие логи
  * удобно фильтровать через journalctl и разбирать автоматически.
  * В разработке — читаемый вывод NestJS с цветами.
+ *
+ * JSON — встроенный режим ConsoleLogger: контекст берётся из вызова
+ * (`new Logger(Service.name)`), а стек ошибки — поле той же строки. Прежняя
+ * своя разметка писала во все строки контекст по умолчанию («Reflex»), а
+ * стек — отдельными строками текста мимо JSON.
  */
 export class AppLogger extends ConsoleLogger {
-  constructor(context: string, private readonly json: boolean) {
-    super(context, { logLevels: resolveLogLevels() });
-  }
-
-  protected override formatMessage(
-    logLevel: LogLevel,
-    message: unknown,
-    _pidMessage: string,
-    _formattedLogLevel: string,
-    contextMessage: string,
-    timestampDiff: string,
-  ): string {
-    if (!this.json) {
-      return super.formatMessage(
-        logLevel,
-        message,
-        _pidMessage,
-        _formattedLogLevel,
-        contextMessage,
-        timestampDiff,
-      );
-    }
-
-    return `${JSON.stringify({
-      time: new Date().toISOString(),
-      level: logLevel,
-      context: this.context,
-      message: typeof message === 'string' ? message : String(message),
-    })}\n`;
+  constructor(context: string, json: boolean) {
+    super(context, { logLevels: resolveLogLevels(), json });
   }
 }
 

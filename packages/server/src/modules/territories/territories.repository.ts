@@ -88,18 +88,18 @@ export class TerritoriesRepository {
    * в группе пускала бы через двери, которые в неё уже не поставить.
    */
   async findUsage(db: PrismaLike, id: number): Promise<TerritoryUsage> {
-    const [doors, groups] = await Promise.all([
-      db.device.findMany({
-        where: { OR: [{ territoryId: id }, { outerTerritoryId: id }] },
-        select: { name: true },
-        orderBy: { name: 'asc' },
-      }),
-      db.accessGroup.findMany({
-        where: { zones: { some: { territoryId: id } } },
-        select: { name: true },
-        orderBy: { name: 'asc' },
-      }),
-    ]);
+    // Последовательно: вызывается из транзакции, а параллельные запросы по
+    // одному соединению pg ставит в очередь и с pg@9 запрещает.
+    const doors = await db.device.findMany({
+      where: { OR: [{ territoryId: id }, { outerTerritoryId: id }] },
+      select: { name: true },
+      orderBy: { name: 'asc' },
+    });
+    const groups = await db.accessGroup.findMany({
+      where: { zones: { some: { territoryId: id } } },
+      select: { name: true },
+      orderBy: { name: 'asc' },
+    });
     return { devices: doors.map((door) => door.name), groups: groups.map((group) => group.name) };
   }
 

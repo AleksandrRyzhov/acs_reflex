@@ -22,6 +22,7 @@ const FAKE_THUMB = new TextEncoder().encode('fake-thumbnail');
 
 /** Поддельный генератор: считает вызовы и по флагу «не справляется», как vips без утилиты. */
 class FakePreviewGenerator implements PhotoPreviewGenerator {
+  readonly available = true;
   calls = 0;
   succeed = true;
 

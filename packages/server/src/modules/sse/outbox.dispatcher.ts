@@ -6,6 +6,8 @@ import { PrismaService } from '../../database/prisma.service';
 import {
   SSE_OUTBOX_BATCH_SIZE,
   SSE_OUTBOX_CLEANUP_INTERVAL_MS,
+  SSE_OUTBOX_HOLE_WAIT_MS,
+  SSE_OUTBOX_MAX_HOLES,
   SSE_OUTBOX_POLL_INTERVAL_MS,
   SSE_OUTBOX_RETENTION_MS,
   SSE_REPLAY_LIMIT,
@@ -70,6 +72,21 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
    * соединениях, переживших рестарт как раз мимо этого запрета.
    */
   private lastDispatchedId = 0n;
+  /**
+   * Пропуски номеров за курсором (аудит 2026-10): id из последовательности
+   * выдаётся при вставке, а запись видна после коммита. Транзакция, начатая
+   * раньше соседней, но закоммиченная позже, приходит с id меньше курсора —
+   * раньше такая запись не рассылалась никогда, и открытые экраны не узнавали
+   * об изменении. Номер → когда пропуск замечен; ждём SSE_OUTBOX_HOLE_WAIT_MS,
+   * дольше живёт только номер откаченной транзакции.
+   */
+  private readonly holes = new Map<bigint, number>();
+  /**
+   * Разосланные с опозданием (заполненные пропуски) → когда. Догон по
+   * Last-Event-ID включает их и при id меньше присланного: клиент, который
+   * отключился до их коммита, иначе не получил бы их никогда.
+   */
+  private readonly lateDispatched = new Map<bigint, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -140,8 +157,13 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   private async run(): Promise<void> {
+    const now = Date.now();
+    this.forgetExpired(now);
+
+    const after = { id: { gt: this.lastDispatchedId } };
+    const awaited = [...this.holes.keys()];
     const entries = await this.prisma.eventOutbox.findMany({
-      where: { id: { gt: this.lastDispatchedId } },
+      where: awaited.length > 0 ? { OR: [after, { id: { in: awaited } }] } : after,
       take: SSE_OUTBOX_BATCH_SIZE,
       orderBy: { id: 'asc' },
     });
@@ -149,22 +171,56 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     if (entries.length === 0) return;
 
     const events = await this.loadEvents(entries);
+    const cursor = this.lastDispatchedId;
 
     // Рассылаем, даже если подключений сейчас нет: broadcast() на пустом
     // реестре — no-op (см. SseHub). Запись не удаляется сразу — она нужна
     // ещё некоторое время как источник догона по Last-Event-ID (шаг 40);
     // её убирает cleanup() по возрасту, не эта функция.
     for (const entry of entries) {
+      const late = entry.id <= cursor;
+      if (late) {
+        this.holes.delete(entry.id);
+        this.lateDispatched.set(entry.id, now);
+      } else {
+        this.noteHoles(entry.id, now);
+        this.lastDispatchedId = entry.id;
+      }
       if (!isEventType(entry.type)) continue;
 
-      this.hub.broadcast({
-        id: entry.id.toString(),
-        type: entry.type as EventType,
-        entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
-      });
+      this.hub.broadcast(
+        {
+          id: entry.id.toString(),
+          type: entry.type as EventType,
+          entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
+        },
+        { late },
+      );
     }
+  }
 
-    this.lastDispatchedId = entries[entries.length - 1]!.id;
+  /**
+   * Номера между курсором и `id` — пропуски: их транзакции ещё не
+   * закоммичены (или откатились). Первый проход процесса пропусков не
+   * отмечает: что меньше первой увиденной записи, разослано прошлым
+   * процессом или вычищено.
+   */
+  private noteHoles(id: bigint, now: number): void {
+    if (this.lastDispatchedId === 0n) return;
+    for (let missing = this.lastDispatchedId + 1n; missing < id; missing += 1n) {
+      if (this.holes.size >= SSE_OUTBOX_MAX_HOLES) return;
+      this.holes.set(missing, now);
+    }
+  }
+
+  private forgetExpired(now: number): void {
+    for (const [id, seenAt] of this.holes) {
+      if (now - seenAt > SSE_OUTBOX_HOLE_WAIT_MS) this.holes.delete(id);
+    }
+    // Догону поздние нужны, пока запись жива: позже её вычистит cleanup().
+    for (const [id, sentAt] of this.lateDispatched) {
+      if (now - sentAt > SSE_OUTBOX_RETENTION_MS) this.lateDispatched.delete(id);
+    }
   }
 
   /**
@@ -274,8 +330,12 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       return { kind: 'resyncRequired' };
     }
 
+    // Плюс разосланные с опозданием (заполненные пропуски) с id не больше
+    // присланного: клиент мог отключиться раньше, чем их закоммитили.
+    const late = [...this.lateDispatched.keys()].filter((id) => id <= lastEventId);
+    const missed = { id: { gt: lastEventId } };
     const entries = await this.prisma.eventOutbox.findMany({
-      where: { id: { gt: lastEventId } },
+      where: late.length > 0 ? { OR: [missed, { id: { in: late } }] } : missed,
       orderBy: { id: 'asc' },
       take: SSE_REPLAY_LIMIT + 1,
     });
