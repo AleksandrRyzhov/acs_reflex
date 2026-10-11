@@ -100,7 +100,8 @@ bun run ui:check -- --headed                       # видимый браузе
 | `NODE_ENV` | `development` \| `test` \| `production`, умолч. `development` | В production подмена HWID запрещена, лимит входов строгий |
 | `HOST` / `PORT` | умолч. `127.0.0.1` / `3000` | Снаружи сервер доступен только через nginx / Vite |
 | `DATABASE_URL` | `postgresql://user:pass@127.0.0.1:5432/reflex?schema=public` — **обязательна** | `127.0.0.1`, не `localhost` |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` / `POSTGRES_PORT` | строки | Читает только `docker compose` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` / `POSTGRES_PORT` | строки | Читает только `docker compose`. На устройстве — не в `.env`, а в `/etc/reflex/postgres.env` (root 600): приложение ходит ролью `DB_APP_USER` |
+| `DB_APP_USER` | умолч. пусто; на устройстве `reflex_app` | Роль приложения в базе — для скриптов восстановления (владелец таблиц); сервер не читает |
 | `ALLOWED_ORIGINS` | CSV origin'ов | Origin для CSRF сверх собственного Host |
 | `PIN_MASTER_KEY` | base64 от **32** байт — **обязательна** | Шифрует пины и пароли устройств. Свой на каждом сервере, входит в бэкап, после ввода пинов не меняется |
 | `LICENSE_PUBLIC_KEY` | base64 публичного Ed25519, умолч. пусто | Проверка лицензий. Приватный ключ — только у вендора |
@@ -113,6 +114,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | `DEVICE_ALLOWED_NETWORKS` | CSV CIDR, умолч. частные сети | Куда серверу можно подключаться как к устройству |
 | `PASSAGE_PHOTOS_DIR` | путь, умолч. `data/passage-photos` | Кадры проходов |
 | `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
+| `BACKUP_STATUS_FILE` | путь, умолч. пусто; на устройстве `data/backup-status.json` | Итог резервного копирования для health и раздела «Система»; пусто — копии не ведутся (разработка) |
 | `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` | строки; порт — стандартный для схемы | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
 
 ## CLI-инструменты
@@ -122,7 +124,10 @@ bun run ui:check -- --headed                       # видимый браузе
 | `server/src/modules/license/cli/dev-activate.ts` | Активация в разработке (через `dev:setup`) |
 | `license/cli/keygen.ts` | Пара ключей вендора — один раз ([licensing.md](licensing.md)) |
 | `license/cli/issue.ts` | Выпуск ключа по отпечатку |
-| `license/cli/install-license.ts`, `vendor-server.ts` | Фабричная активация партии ([production.md](production.md)) |
+| `license/cli/install-license.ts`, `vendor-server.ts` | Фабричная активация партии; `vendor-server` выпускает только по токену участка ([production.md](production.md)) |
+| `license/cli/setup-code.ts` | Новый код первичной настройки, пока администратор не создан |
+| `users/cli/reset-password.ts` | Сброс пароля оператора с консоли устройства, сеансы закрываются ([production.md](production.md#забытый-пароль-и-потерянный-код-настройки)) |
+| `deploy/backup/`, `deploy/update/`, `deploy/release/` | Резервные копии, обновление с откатом, сборка подписанного выпуска ([production.md, «Эксплуатация»](production.md#эксплуатация)); проверять `shellcheck -S warning` |
 | `common/rate-limit/cli/reset-attempts.ts` | `ui:unlock` |
 | `modules/devices/cli/isapi-recon.ts` | Разведка живого терминала: `read`, `behavior` — только чтение; остальные команды меняют терминал |
 

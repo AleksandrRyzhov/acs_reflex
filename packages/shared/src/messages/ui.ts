@@ -180,7 +180,11 @@ export const UI_MESSAGES = {
       'events.partitionsLow': 'Журнал событий не подготовлен на следующий месяц',
       'license.restricted': 'Лицензия недействительна — ограниченный режим',
       'license.grace': 'Оборудование заменено — нужен новый лицензионный ключ',
+      'backup.missing': 'Резервных копий ещё нет — подключите носитель (раздел «Система»)',
+      'backup.failed': 'Последнее резервное копирование не удалось',
+      'backup.stale': 'Резервной копии больше двух суток',
     } satisfies Record<HealthProblem, string>,
+    lastBackup: 'Последняя резервная копия',
     version: 'Версия',
     uptime: 'Работает без перезапуска',
     freeSpace: 'Свободно на диске',
@@ -517,6 +521,19 @@ export const UI_MESSAGES = {
       return `${zone} (UTC${sign}${hours}${minutes > 0 ? `:${String(minutes).padStart(2, '0')}` : ''})`;
     },
     timeZoneHint: 'От пояса сервера зависит «сегодня» в сроках доступа. Меняется при установке (provision.sh).',
+    backupTitle: 'Резервные копии',
+    backupNotConfigured:
+      'Резервное копирование на этой машине не ведётся. На устройстве оно включается при установке: копия каждую ночь на внешний носитель (docs/production.md).',
+    backupNever: 'Копий ещё не было: подключите USB-носитель или сетевой диск и укажите его в /etc/reflex/backup.conf.',
+    backupLastSuccess: 'Последняя копия',
+    backupLastAttempt: 'Последняя попытка',
+    backupFile: 'Копия',
+    backupSize: 'Размер',
+    backupOk: 'В порядке',
+    backupFailed: 'Ошибка',
+    backupStale: 'Устарела',
+    backupError: 'Причина',
+    backupMegabytes: (bytes: number) => `${(bytes / 1024 ** 2).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`,
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */

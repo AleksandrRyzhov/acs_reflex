@@ -16,8 +16,11 @@ EnvironmentFile=/opt/reflex/.env
 
 ExecStart=/usr/local/bin/bun packages/server/src/main.ts
 
-# Даём базе подняться после перезагрузки устройства.
-ExecStartPre=/bin/sh -c 'cd /opt/reflex && docker compose up -d && sleep 5'
+# База — до сервера и с ожиданием её проверки готовности (pg_isready в
+# docker-compose.yml), а не «sleep 5» наугад. «+» — команда от root: пользователь
+# reflex не состоит в группе docker (она равна root), Docker ему недоступен.
+# Суперпользователь базы — в /etc/reflex/postgres.env (root 600), не в .env приложения.
+ExecStartPre=+/bin/sh -c 'cd /opt/reflex && docker compose --env-file /etc/reflex/postgres.env -f docker-compose.yml -f deploy/postgres/docker-compose.pi.yml up -d --wait --wait-timeout 120'
 
 Restart=always
 RestartSec=5
@@ -26,6 +29,12 @@ RestartSec=5
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=reflex
+
+# Память: обычно ~300 МБ на 40 терминалов (нагрузочный тест). Выше MemoryHigh —
+# ядро отбирает кэш у процесса, выше MemoryMax — перезапуск (Restart=always), а не
+# вытеснение базы и nginx на Pi с 4 ГБ.
+MemoryHigh=1G
+MemoryMax=1536M
 
 # Время на завершение: при остановке нужно дописать события
 # и закрыть соединения с базой. Работа с устройствами укладывается в 8 с
@@ -56,6 +65,9 @@ ProtectKernelModules=true
 ProtectKernelLogs=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
+# Сокет Docker равен root: даже если пользователь попадёт в группу docker,
+# процесс сервера до него не дотянется.
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 RestrictRealtime=true
 LockPersonality=true
 # MemoryDenyWriteExecute не ставится: JIT JavaScriptCore (Bun) пишет

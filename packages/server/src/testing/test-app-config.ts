@@ -53,6 +53,8 @@ export function createTestAppConfig(
     deviceAllowedNetworks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
     passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
     passagePhotosRetentionDays: 90,
+    // Бэкап в тестах не ведётся; тест health задаёт файл сам.
+    backupStatusFile: null,
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,

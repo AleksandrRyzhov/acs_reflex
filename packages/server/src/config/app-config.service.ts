@@ -86,6 +86,12 @@ export class AppConfigService {
     return this.config.get('PASSAGE_PHOTOS_RETENTION_DAYS', { infer: true });
   }
 
+  /** Абсолютный путь файла состояния бэкапа; `null` — бэкап здесь не ведётся. */
+  get backupStatusFile(): string | null {
+    const file = this.config.get('BACKUP_STATUS_FILE', { infer: true });
+    return file ? resolve(file) : null;
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

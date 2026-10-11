@@ -1,0 +1,17 @@
+[Unit]
+Description=СКУД «Рефлекс» — резервная копия (шаг 83)
+Documentation=file:///opt/reflex/docs/production.md
+# Дамп снимается из контейнера базы.
+After=docker.service reflex-server.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# От root: docker, чтение .env с ключом пин-кодов, ключ копий /etc/reflex/backup.key.
+ExecStart=/opt/reflex/deploy/backup/reflex-backup.sh
+# Фоновая работа: проходная важнее — процессор и диск отдаются ей.
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=reflex-backup

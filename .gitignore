@@ -3,6 +3,8 @@ node_modules/
 
 # Сборка
 dist/
+# Пакеты выпусков (deploy/release/build-release.sh)
+dist-release/
 build/
 packages/server/generated/
 packages/client/dist/

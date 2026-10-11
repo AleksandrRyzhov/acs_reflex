@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { DEVICE_CONNECTION_STATES, type DevicesHealth } from '@reflex/shared';
+import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth } from '@reflex/shared';
+import type { BackupStatusReading } from '../system/backup-status.service';
 import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, HealthService } from './health.service';
 
 /**
@@ -26,6 +27,7 @@ interface Stubs {
   clock: { trusted: boolean; suspect: boolean };
   license: { restricted: boolean; degraded: boolean };
   devices: DevicesHealth;
+  backup: BackupStatusReading;
 }
 
 const HEALTHY: Stubs = {
@@ -36,6 +38,7 @@ const HEALTHY: Stubs = {
   clock: { trusted: true, suspect: false },
   license: { restricted: false, degraded: false },
   devices: HEALTHY_DEVICES,
+  backup: { configured: false },
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -61,6 +64,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
       if (stubs.freeBytes === 'fails') throw new Error('ENOENT');
       return stubs.freeBytes;
     },
+    { read: async () => stubs.backup } as never,
   );
   return { service, asked };
 }
@@ -141,5 +145,44 @@ describe('HealthService', () => {
 
     expect(result.status).toBe('degraded');
     expect(result.problems).toEqual(['deviceKey.mismatch', 'events.partitionsLow']);
+  });
+
+  describe('резервное копирование (шаг 83)', () => {
+    const now = new Date('2026-10-11T12:00:00Z');
+    const success = (at: string, ok = true): BackupStatus => ({
+      lastAttemptAt: at,
+      lastSuccessAt: ok ? at : '2026-10-10T03:30:00Z',
+      ok,
+      file: 'reflex-dev-20261011-033000',
+      sizeBytes: 1024,
+      error: ok ? null : 'носитель не подключён',
+    });
+
+    it('бэкап здесь не ведётся — ни проблем, ни поля', async () => {
+      const result = await createService().service.check(now);
+      expect(result.backup).toBeNull();
+      expect(result.problems).toEqual([]);
+    });
+
+    it('копий ещё не было — backup.missing', async () => {
+      const result = await createService({ backup: { configured: true, status: null } }).service.check(now);
+      expect(result.problems).toEqual(['backup.missing']);
+      expect(result.backup).toEqual({ lastSuccessAt: null, ok: false });
+    });
+
+    it('свежая удачная копия — без проблем', async () => {
+      const result = await createService({ backup: { configured: true, status: success('2026-10-11T03:30:00Z') } }).service.check(now);
+      expect(result.problems).toEqual([]);
+      expect(result.backup).toEqual({ lastSuccessAt: '2026-10-11T03:30:00Z', ok: true });
+    });
+
+    it('последняя попытка не удалась — backup.failed; удачной копии больше 48 ч — ещё и backup.stale', async () => {
+      const failed = await createService({ backup: { configured: true, status: success('2026-10-11T03:30:00Z', false) } }).service.check(now);
+      expect(failed.problems).toEqual(['backup.failed']);
+
+      const stale = await createService({ backup: { configured: true, status: success('2026-10-08T03:30:00Z') } }).service.check(now);
+      expect(stale.problems).toEqual(['backup.stale']);
+      expect(stale.status).toBe('degraded');
+    });
   });
 });

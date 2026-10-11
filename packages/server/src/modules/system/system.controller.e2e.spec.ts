@@ -31,5 +31,7 @@ describe('SystemController (e2e)', () => {
     expect(Date.parse(res.body.serverTime)).toBeGreaterThanOrEqual(before - 1000);
     expect(res.body.license).toMatchObject({ degraded: false, restricted: false, graceDaysLeft: null });
     expect(res.body.license!.licenseId).toStartWith('LIC-TEST-SYSTEM');
+    // В тестах BACKUP_STATUS_FILE не задан — бэкап здесь не ведётся.
+    expect(res.body.backup).toEqual({ configured: false });
   });
 });

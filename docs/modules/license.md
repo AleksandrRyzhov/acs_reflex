@@ -31,7 +31,7 @@
 | `activation.service.ts`, `activation.seed.ts` | Активация / фабричная настройка + сидирование |
 | `activation.guard.ts`, `allow-without-license.decorator.ts`, `allow-in-restricted-mode.decorator.ts` | Глобальное закрытие API, ограниченный режим |
 | `setup-code.ts` | Код первичной настройки: выпуск, хэш, сверка за постоянное время |
-| `cli/` | `keygen`, `issue`, `install-license` (и код настройки), `setup-code`, `vendor-server`, `dev-activate` ([DEV_GUIDE](../DEV_GUIDE.md#cli-инструменты)) |
+| `cli/` | `keygen`, `issue`, `install-license` (и код настройки), `setup-code`, `vendor-server` (выпуск по токену участка, `Authorization: Bearer`), `license-id` (номер лицензии из `crypto`), `dev-activate` ([DEV_GUIDE](../DEV_GUIDE.md#cli-инструменты)) |
 
 ## API
 

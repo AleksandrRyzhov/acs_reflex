@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { dirname } from 'node:path';
 import {
+  BACKUP_STALE_HOURS,
   HEALTH_FATAL_PROBLEMS,
   type DevicesHealth,
   type HealthProblem,
@@ -16,6 +17,7 @@ import { DeviceClocks } from '../devices/runtime/device-clocks';
 import { LicenseService } from '../license/license.service';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
+import { BackupStatusService } from '../system/backup-status.service';
 
 /** Меньше — предупреждение: тот же порог, ниже которого перестают сохраняться кадры проходов. */
 export const DISK_LOW_BYTES = 1024 * 1024 * 1024;
@@ -46,6 +48,7 @@ export class HealthService {
     private readonly pinKeyCheck: PinKeyCheckService,
     @Inject(PHOTO_PREVIEW_GENERATOR) private readonly preview: PhotoPreviewGenerator,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
+    private readonly backupStatus: BackupStatusService,
   ) {}
 
   async check(now: Date = new Date()): Promise<HealthResponse> {
@@ -82,6 +85,8 @@ export class HealthService {
       if (devices.eventsPartitionsAhead === null || devices.eventsPartitionsAhead < 1) problems.push('events.partitionsLow');
     }
 
+    const backup = await this.checkBackup(now, problems);
+
     return {
       status: statusOf(problems),
       problems,
@@ -92,7 +97,26 @@ export class HealthService {
       disk,
       clock,
       devices,
+      backup,
     };
+  }
+
+  /**
+   * Резервное копирование (шаг 83): копий нет, последняя попытка не удалась,
+   * удачная копия старше BACKUP_STALE_HOURS — каждое своим кодом. Бэкап здесь
+   * не ведётся (разработка) — ничего.
+   */
+  private async checkBackup(now: Date, problems: HealthProblem[]): Promise<HealthResponse['backup']> {
+    const reading = await this.backupStatus.read();
+    if (!reading.configured) return null;
+    const status = reading.status;
+    if (!status?.lastSuccessAt) {
+      problems.push('backup.missing');
+      return { lastSuccessAt: null, ok: status?.ok ?? false };
+    }
+    if (!status.ok) problems.push('backup.failed');
+    if (now.getTime() - Date.parse(status.lastSuccessAt) > BACKUP_STALE_HOURS * 3_600_000) problems.push('backup.stale');
+    return { lastSuccessAt: status.lastSuccessAt, ok: status.ok };
   }
 
   private async checkDatabase(): Promise<HealthResponse['database']> {

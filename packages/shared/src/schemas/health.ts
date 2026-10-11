@@ -19,6 +19,9 @@ export const HEALTH_PROBLEMS = [
   'events.partitionsLow',
   'license.restricted',
   'license.grace',
+  'backup.missing',
+  'backup.failed',
+  'backup.stale',
 ] as const;
 export type HealthProblem = (typeof HEALTH_PROBLEMS)[number];
 
@@ -59,4 +62,10 @@ export interface HealthResponse {
    * устройств не прочитать.
    */
   devices: DevicesHealth | null;
+  /**
+   * Резервное копирование (шаг 83): когда была последняя удачная копия и
+   * удалась ли последняя попытка. `null` — бэкап здесь не ведётся
+   * (`BACKUP_STATUS_FILE` не задан). Подробности — в `/api/system`.
+   */
+  backup: { lastSuccessAt: string | null; ok: boolean } | null;
 }

@@ -1,0 +1,12 @@
+[Unit]
+Description=СКУД «Рефлекс» — резервная копия каждую ночь
+
+[Timer]
+OnCalendar=*-*-* 03:30
+# Устройства в одной сети с одним сетевым диском — не все в одну минуту.
+RandomizedDelaySec=30m
+# Устройство было выключено ночью — копия при включении.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -6,6 +6,7 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { SystemStatusCard } from '../components/home/SystemStatusCard';
 import { PermissionGate } from '../components/PermissionGate';
+import { BackupCard } from '../components/system/BackupCard';
 import { LicenseCard } from '../components/system/LicenseCard';
 import { ServerTimeCard } from '../components/system/ServerTimeCard';
 import { queryKeys } from '../lib/query-keys';
@@ -40,6 +41,7 @@ function SystemPage() {
         <SystemStatusCard />
         {info.data && <LicenseCard license={info.data.license} />}
         {info.data && <ServerTimeCard info={info.data} />}
+        {info.data && <BackupCard backup={info.data.backup} now={info.dataUpdatedAt} />}
       </SimpleGrid>
     </Stack>
   );

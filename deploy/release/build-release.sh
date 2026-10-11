@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+#
+# Сборка выпуска (шаг 84) — у вендора, на эталонном устройстве или машине той
+# же архитектуры (arm64): зависимости ставятся под неё, и пакет обновления не
+# требует интернета у заказчика.
+#
+#   ./deploy/release/build-release.sh 1.2.0 --key ~/reflex-keys/release-private.pem
+#
+# Ключ выпусков — Ed25519, свой, не лицензионный (разные задачи — разные ключи):
+#
+#   openssl genpkey -algorithm ed25519 -out release-private.pem
+#   openssl pkey -in release-private.pem -pubout -out release-public.pem
+#
+# Открытый ключ кладёт на устройства build-image.sh (/etc/reflex/release-public.pem),
+# закрытый — только у вендора, как и ключ лицензий.
+#
+# Результат — dist-release/:
+#   reflex-1.2.0.tar.gz          код из коммита HEAD, собранный клиент, клиент Prisma,
+#                                зависимости без dev (CLI prisma — для миграций)
+#   reflex-1.2.0.tar.gz.sha256   контрольная сумма
+#   reflex-1.2.0.tar.gz.sig      подпись суммы ключом выпусков
+#
+# Ставится на устройстве deploy/update/reflex-update.sh. Перед выпуском — запись
+# в CHANGELOG.md: что изменилось и нужна ли полная перезаливка терминалов.
+set -euo pipefail
+
+VERSION="${1:-}"
+KEY=""
+shift || true
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --key) KEY="$2"; shift 2 ;;
+    *) echo "Неизвестный аргумент: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+  echo "Укажите версию: build-release.sh 1.2.0 --key release-private.pem" >&2
+  exit 2
+fi
+[[ -f "$KEY" ]] || { echo "Нет закрытого ключа выпусков: --key <файл>" >&2; exit 2; }
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+# Выпуск — ровно коммит: незакоммиченное в пакет не попадёт, и это должно быть видно.
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "В рабочей копии есть незакоммиченные изменения — выпуск собирается из HEAD, закоммитьте их" >&2
+  exit 1
+fi
+if ! grep -q "## \[$VERSION\]" CHANGELOG.md; then
+  echo "В CHANGELOG.md нет раздела [$VERSION] — опишите выпуск" >&2
+  exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+app="$work/reflex"
+mkdir -p "$app"
+git archive HEAD | tar -x -C "$app"
+
+cd "$app"
+# Версия — в пакет сервера: её показывают health и раздел «Система».
+sed -i -E "0,/\"version\": *\"[^\"]*\"/s//\"version\": \"$VERSION\"/" packages/server/package.json
+grep -q "\"version\": \"$VERSION\"" packages/server/package.json || { echo "Не удалось вписать версию" >&2; exit 1; }
+echo "$(git -C "$ROOT" rev-parse HEAD)" > REVISION
+
+echo "== Зависимости и сборка клиента =="
+bun install --frozen-lockfile
+bun run build
+(cd packages/server && bunx --bun prisma generate)
+
+echo "== Только зависимости для работы =="
+rm -rf node_modules packages/*/node_modules
+bun install --frozen-lockfile --production
+
+out="$ROOT/dist-release"
+mkdir -p "$out"
+name="reflex-$VERSION.tar.gz"
+tar -C "$work" -czf "$out/$name" reflex
+(cd "$out" && sha256sum "$name" > "$name.sha256")
+openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$out/$name.sha256" -out "$out/$name.sig"
+
+echo
+echo "Готово: $out/$name ($(du -h "$out/$name" | cut -f1))"
+echo "На устройство — все три файла рядом, затем:"
+echo "  sudo /opt/reflex/deploy/update/reflex-update.sh /путь/$name"

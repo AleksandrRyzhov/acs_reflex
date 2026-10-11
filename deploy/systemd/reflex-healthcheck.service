@@ -1,0 +1,10 @@
+[Unit]
+Description=СКУД «Рефлекс» — проверка, что сервер отвечает (шаг 81)
+After=reflex-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/reflex/deploy/systemd/reflex-healthcheck.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=reflex-healthcheck

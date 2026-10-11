@@ -132,6 +132,17 @@ export const envSchema = z.object({
 
   /** Срок хранения кадров проходов в днях: фото в сотни раз тяжелее строки события, SD не выдержит бессрочно. */
   PASSAGE_PHOTOS_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
+
+  /**
+   * Файл состояния резервного копирования (шаг 83): его пишет
+   * deploy/backup/reflex-backup.sh, читают health и раздел «Система». Пусто —
+   * бэкап на этой машине не ведётся (разработка): health о нём молчит.
+   */
+  BACKUP_STATUS_FILE: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined)),
 });
 
 /**

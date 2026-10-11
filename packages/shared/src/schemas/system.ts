@@ -1,3 +1,5 @@
+import type { BackupStatus } from './backup';
+
 /**
  * Раздел «Система» (`GET /api/system`, право `system.view`): то, что
  * администратору объекта нужно для поддержки, — версия, лицензия, часы и
@@ -13,6 +15,12 @@ export interface SystemInfo {
   utcOffsetMinutes: number;
   /** `null` — система не активирована. */
   license: SystemLicenseInfo | null;
+  /**
+   * Резервное копирование (шаг 83). `configured: false` — на этой машине не
+   * ведётся; `status: null` — ведётся, но копий ещё не было или файл состояния
+   * не прочитать.
+   */
+  backup: { configured: false } | { configured: true; status: BackupStatus | null };
 }
 
 export interface SystemLicenseInfo {

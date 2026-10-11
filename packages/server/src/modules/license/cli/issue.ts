@@ -21,6 +21,7 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { Hwid } from '../hwid.types';
 import { type LicensePayload, signLicense } from '../license.format';
+import { generateLicenseId } from './license-id';
 
 const PRIVATE_PATH = resolve(process.cwd(), 'licenses/private/vendor-private.pem');
 
@@ -153,12 +154,6 @@ function resolveHwid(args: Args): Hwid | undefined {
   return undefined;
 }
 
-/** Идентификатор вида LIC-2026-A7F3C1 для учёта выпущенных лицензий. */
-function generateLicenseId(): string {
-  const year = new Date().getFullYear();
-  const random = Math.random().toString(16).slice(2, 8).toUpperCase();
-  return `LIC-${year}-${random}`;
-}
 
 function fail(message: string): never {
   process.stderr.write(`${message}\n`);

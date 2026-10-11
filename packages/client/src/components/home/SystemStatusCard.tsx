@@ -2,6 +2,7 @@ import { Alert, Badge, Button, Center, Group, List, Loader, SimpleGrid, Stack, T
 import { UI_MESSAGES, formatDowntime, type HealthStatus } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { healthApi } from '../../api/health';
+import { formatDateTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
 import { SectionCard } from '../common/SectionCard';
 import { IconAlertTriangle, IconShieldCheck } from '../icons';
@@ -68,6 +69,7 @@ export function SystemStatusCard() {
               value={data.database.latencyMs !== null ? T.databaseLatency(data.database.latencyMs) : T.problems['database.unavailable']}
             />
             {data.disk.freeBytes !== null && <Fact label={T.freeSpace} value={T.gigabytes(data.disk.freeBytes)} />}
+            {data.backup?.lastSuccessAt && <Fact label={T.lastBackup} value={formatDateTime(data.backup.lastSuccessAt)} />}
           </SimpleGrid>
         </Stack>
       )}
@@ -77,11 +79,12 @@ export function SystemStatusCard() {
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <Group gap={6} wrap="nowrap" align="baseline">
+    // Значение уходит на следующую строку, если не помещается в половину карточки (дата копии).
+    <Group gap={6} wrap="wrap" align="baseline" style={{ rowGap: 0 }}>
       <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
         {label}:
       </Text>
-      <Text size="sm" truncate>
+      <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
         {value}
       </Text>
     </Group>

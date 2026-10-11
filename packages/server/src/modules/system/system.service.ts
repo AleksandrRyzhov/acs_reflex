@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { SystemInfo } from '@reflex/shared';
 import { APP_VERSION } from '../../common/version';
 import { LicenseService } from '../license/license.service';
+import { BackupStatusService } from './backup-status.service';
 
 /**
  * Раздел «Система» (аудит 2026-10): версия, лицензия, часы и пояс сервера.
@@ -10,7 +11,10 @@ import { LicenseService } from '../license/license.service';
  */
 @Injectable()
 export class SystemService {
-  constructor(private readonly license: LicenseService) {}
+  constructor(
+    private readonly license: LicenseService,
+    private readonly backup: BackupStatusService,
+  ) {}
 
   async info(now: Date = new Date()): Promise<SystemInfo> {
     const state = this.license.getState();
@@ -27,6 +31,7 @@ export class SystemService {
         restricted: state.restricted,
         graceDaysLeft: state.graceDaysLeft ?? null,
       },
+      backup: await this.backup.read(),
     };
   }
 }
