@@ -65,6 +65,8 @@ const VALID_MIN = '2000-01-01T00:00:00';
 const VALID_MAX = '2037-12-31T23:59:59';
 const PIN = /^\d{0,8}$/;
 const DELETE_LIST_MAX = 1500;
+/** users/capabilities.json `UserInfoDelCond.EmployeeNoList.maxSize`: список синхронного `UserInfo/Delete`. */
+const DELETE_COND_LIST_MAX = 30;
 /** cards/capabilities.json: `cardNo` 1…20, search and delete lists of 30. */
 const CARD_NO = /^[A-Za-z0-9]{1,20}$/;
 const CARD_LIST_MAX = 30;
@@ -138,6 +140,8 @@ export class FakeAccessRights {
   private readonly notFaces = new Set<string>();
   private readonly unclearFaces = new Set<string>();
   private deleteTask: DeleteTask | null = null;
+  /** Принятых запросов `UserInfo/Delete` (тесты). */
+  deletesNow = 0;
   private deletePolls = 1;
   private failDeletes = 0;
   /** `ClearPlansCfg` calls accepted — tests of adoption (step 116). */
@@ -164,6 +168,7 @@ export class FakeAccessRights {
     routes.route('PUT', '/ISAPI/AccessControl/UserInfo/SetUp', (request) => this.refusing(() => this.setUpUser(request)));
     routes.route('POST', '/ISAPI/AccessControl/UserInfo/Search', (request) => this.refusing(() => this.searchUsers(request)));
     routes.route('PUT', '/ISAPI/AccessControl/UserInfoDetail/Delete', (request) => this.refusing(() => this.deleteUsers(request)));
+    routes.route('PUT', '/ISAPI/AccessControl/UserInfo/Delete', (request) => this.refusing(() => this.deleteUsersNow(request)));
     routes.route('GET', '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess', () => this.deleteProcess());
     routes.route('PUT', '/ISAPI/AccessControl/ClearPlansCfg', (request) => this.refusing(() => this.clearPlans(request)));
     routes.route('PUT', '/ISAPI/AccessControl/CardInfo/SetUp', (request) => this.refusing(() => this.setUpCard(request)));
@@ -465,6 +470,25 @@ export class FakeAccessRights {
     const outcome = this.failDeletes > 0 ? 'failed' : 'success';
     if (this.failDeletes > 0) this.failDeletes -= 1;
     this.deleteTask = { pollsLeft: this.deletePolls, outcome, employeeNos, applied: false };
+    return ok();
+  }
+
+  /**
+   * `UserInfo/Delete` (разведка В22): синхронно, список до 30 номеров; люди
+   * уходят с картами и лицом к ответу. Номера, которого нет, — не ошибка;
+   * один недопустимый — отказ всего списка, как у `UserInfoDetail/Delete`.
+   * Сбой терминала — общей подменой ответа (`inject`).
+   */
+  private deleteUsersNow(request: FakeAccessRequest): Response {
+    const body = JSON.parse(request.text()) as { UserInfoDelCond?: { EmployeeNoList?: unknown } };
+    const raw = body.UserInfoDelCond?.EmployeeNoList;
+    if (!Array.isArray(raw)) throw new Refused(badJsonContent);
+    const list = (raw as Array<{ employeeNo?: unknown }>).map((item) => item.employeeNo);
+    if (list.length === 0 || list.length > DELETE_COND_LIST_MAX || !list.every((no) => typeof no === 'string' && EMPLOYEE_NO.test(no))) {
+      throw new Refused(badJsonContent);
+    }
+    for (const employeeNo of list as string[]) this.removeUser(employeeNo);
+    this.deletesNow += 1;
     return ok();
   }
 

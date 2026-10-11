@@ -31,7 +31,7 @@ const LIMITS: DriverLimits = {
   templateNoLast: 128,
   employeeNoMaxLength: 32,
   userSearchPageSize: 30,
-  userDeleteBatchSize: 1500,
+  userDeleteBatchSize: 30,
 };
 
 const PROFILE: TerminalPayloadProfile = { employeeNoMaxLength: 32, nameMaxBytes: 128, validMin: '2000-01-01', validMax: '2037-12-31' };
@@ -215,23 +215,29 @@ describe('UserInfo SetUp', () => {
 });
 
 describe('удаление людей', () => {
-  test('удаляет пачкой и дожидается DeleteProcess: люди уходят только по success', async () => {
+  test('UserInfo/Delete пачкой, синхронно: люди с картами и лицом уходят к ответу, без DeleteProcess', async () => {
     const { fake, driver, sent } = setup();
     for (const no of ['1', '2', '3']) fake.accessRights.addUser(no);
-    fake.accessRights.setDeleteBehaviour({ polls: 2 });
+    fake.accessRights.addCard('3', '5550003');
 
     await driver.deleteUsers(['1', '3', '404']);
 
     expect(fake.accessRights.users.map((user) => user.employeeNo)).toEqual(['2']);
-    expect(sent()).toEqual([
-      'PUT /ISAPI/AccessControl/UserInfoDetail/Delete',
-      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
-      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
-      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
-    ]);
+    expect(fake.accessRights.cardHolder('5550003')).toBeUndefined();
+    expect(sent()).toEqual(['PUT /ISAPI/AccessControl/UserInfo/Delete']);
+    const [body] = fake.journal.filter((r) => r.auth === 'ok' && r.method === 'PUT').map((r) => JSON.parse(new TextDecoder().decode(r.body)));
+    expect(body).toEqual({ UserInfoDelCond: { EmployeeNoList: [{ employeeNo: '1' }, { employeeNo: '3' }, { employeeNo: '404' }] } });
   });
 
-  test('список длиннее лимита устройства — несколько пачек подряд, прогресс в людях', async () => {
+  test('один человек — пачка из одного', async () => {
+    const { fake, driver, sent } = setup();
+    fake.accessRights.addUser('1');
+    await driver.deleteUsers(['1']);
+    expect(fake.accessRights.users).toEqual([]);
+    expect(sent()).toEqual(['PUT /ISAPI/AccessControl/UserInfo/Delete']);
+  });
+
+  test('список длиннее пачки устройства — пачки подряд, прогресс в людях', async () => {
     const { fake, driver, sent } = setup({ userDeleteBatchSize: 2 });
     for (let no = 1; no <= 5; no++) fake.accessRights.addUser(String(no));
     const progress: DeleteProgress[] = [];
@@ -239,14 +245,20 @@ describe('удаление людей', () => {
     await driver.deleteUsers(['1', '2', '3', '4', '5', '5'], { onProgress: (p) => progress.push(p) });
 
     expect(fake.accessRights.users).toEqual([]);
-    expect(sent().filter((line) => line.startsWith('PUT'))).toHaveLength(3);
+    expect(sent()).toEqual(Array(3).fill('PUT /ISAPI/AccessControl/UserInfo/Delete'));
     expect(progress).toEqual([
       { done: 2, total: 5 },
       { done: 4, total: 5 },
       { done: 5, total: 5 },
     ]);
-    const bodies = fake.journal.filter((r) => r.auth === 'ok' && r.method === 'PUT').map((r) => JSON.parse(new TextDecoder().decode(r.body)));
-    expect(bodies[0]).toEqual({ UserInfoDetail: { mode: 'byEmployeeNo', EmployeeNoList: [{ employeeNo: '1' }, { employeeNo: '2' }] } });
+  });
+
+  test('пачка размера устройства (30) — терминал её принимает', async () => {
+    const { fake, driver } = setup();
+    for (let no = 1; no <= 31; no++) fake.accessRights.addUser(String(no));
+    await driver.deleteUsers(Array.from({ length: 31 }, (_, i) => String(i + 1)));
+    expect(fake.accessRights.users).toEqual([]);
+    expect(fake.accessRights.deletesNow).toBe(2);
   });
 
   test('пустой список — ни одного запроса', async () => {
@@ -265,15 +277,48 @@ describe('удаление людей', () => {
     expect(fake.accessRights.users).toHaveLength(1);
   });
 
+  test('терминал занят — ошибка временная, люди на месте, повтор безопасен', async () => {
+    const { fake, driver } = setup();
+    fake.accessRights.addUser('1');
+    fake.inject({ kind: 'busy' }, { path: '/ISAPI/AccessControl/UserInfo/Delete', times: 1 });
+    const error = await expectIsapiError(() => driver.deleteUsers(['1']));
+    expect(error.errorClass).toBe('transient');
+    expect(fake.accessRights.users).toHaveLength(1);
+
+    await driver.deleteUsers(['1']);
+    expect(fake.accessRights.users).toEqual([]);
+  });
+});
+
+describe('все люди разом (mode: all)', () => {
+  test('UserInfoDetail/Delete mode all до success; планы и шаблоны не трогаются', async () => {
+    const { fake, driver, sent } = setup();
+    fake.accessRights.addUser('1');
+    fake.accessRights.addUser('A77');
+    fake.accessRights.addCard('A77', '5550001');
+    fake.accessRights.setDeleteBehaviour({ polls: 1 });
+
+    await driver.deleteAllUsers();
+
+    expect(fake.accessRights.users).toEqual([]);
+    expect(fake.accessRights.cardHolder('5550001')).toBeUndefined();
+    expect(fake.accessRights.plansCleared).toBe(0);
+    expect(sent()).toEqual([
+      'PUT /ISAPI/AccessControl/UserInfoDetail/Delete',
+      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
+      'GET /ISAPI/AccessControl/UserInfoDetail/DeleteProcess',
+    ]);
+  });
+
   test('DeleteProcess failed — taskFailed, временная: повтор безопасен, люди на месте', async () => {
     const { fake, driver } = setup();
     fake.accessRights.addUser('1');
     fake.accessRights.setDeleteBehaviour({ fail: 1 });
-    const error = await expectIsapiError(() => driver.deleteUsers(['1']));
+    const error = await expectIsapiError(() => driver.deleteAllUsers());
     expect(error).toMatchObject({ kind: 'taskFailed', errorClass: 'transient' });
     expect(fake.accessRights.users).toHaveLength(1);
 
-    await driver.deleteUsers(['1']);
+    await driver.deleteAllUsers();
     expect(fake.accessRights.users).toEqual([]);
   });
 
@@ -286,7 +331,7 @@ describe('удаление людей', () => {
       fake.accessRights.forgetDeleteTask(); // a reboot between the PUT and the poll
       return original(request);
     });
-    const error = await expectIsapiError(() => driver.deleteUsers(['1']));
+    const error = await expectIsapiError(() => driver.deleteAllUsers());
     expect(error).toMatchObject({ kind: 'status', errorClass: 'unknownOutcome', subStatusCode: 'taskNotExist' });
   });
 
@@ -294,7 +339,7 @@ describe('удаление людей', () => {
     const { fake, driver } = setup({}, { deleteTimeoutMs: 30 });
     fake.accessRights.addUser('1');
     fake.accessRights.setDeleteBehaviour({ polls: 1_000_000 });
-    const error = await expectIsapiError(() => driver.deleteUsers(['1']));
+    const error = await expectIsapiError(() => driver.deleteAllUsers());
     expect(error).toMatchObject({ kind: 'timeout', errorClass: 'unknownOutcome' });
   });
 
@@ -304,7 +349,7 @@ describe('удаление людей', () => {
     fake.accessRights.setDeleteBehaviour({ polls: 1_000_000 });
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 120);
-    const error = await expectIsapiError(() => driver.deleteUsers(['1'], { signal: controller.signal }));
+    const error = await expectIsapiError(() => driver.deleteAllUsers({ signal: controller.signal }));
     expect(error.kind).toBe('aborted');
   });
 });

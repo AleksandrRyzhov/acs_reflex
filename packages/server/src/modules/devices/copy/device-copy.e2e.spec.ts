@@ -291,7 +291,8 @@ describe('Копия устройства (e2e)', () => {
     await tick();
 
     expect(fake.doorParam('openDuration')).toBe('5');
-    expect(fake.doorParam('magneticType')).toBe('alwaysOpen');
+    // Датчик НО — alwaysClose: у датчика названия терминала обратные (разведка В21).
+    expect(fake.doorParam('magneticType')).toBe('alwaysClose');
     expect(fake.cardReaderConfig.defaultVerifyMode).toBe('face');
     expect(fake.language).toBe('English');
     expect(fake.lockType).toBe('alwaysOpen');

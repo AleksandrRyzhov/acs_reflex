@@ -27,6 +27,7 @@ const PLAN_TEMPLATE_PATH = (templateNo: number) => `/ISAPI/AccessControl/UserRig
 const USER_SET_UP_PATH = '/ISAPI/AccessControl/UserInfo/SetUp?format=json';
 const USER_SEARCH_PATH = '/ISAPI/AccessControl/UserInfo/Search?format=json';
 const USER_DELETE_PATH = '/ISAPI/AccessControl/UserInfoDetail/Delete?format=json';
+const USER_DELETE_LIST_PATH = '/ISAPI/AccessControl/UserInfo/Delete?format=json';
 const USER_DELETE_PROCESS_PATH = '/ISAPI/AccessControl/UserInfoDetail/DeleteProcess?format=json';
 const CLEAR_PLANS_PATH = '/ISAPI/AccessControl/ClearPlansCfg?format=json';
 const CARD_SET_UP_PATH ='/ISAPI/AccessControl/CardInfo/SetUp?format=json';
@@ -104,8 +105,11 @@ export class IsapiDriver implements AccessDeviceDriver {
   }
 
   /**
-   * In lists of the device's size (1500 on F-KD-3323PMC), one after another:
-   * the terminal runs one deletion at a time — `DeleteProcess` has no task id.
+   * `UserInfo/Delete` пачками размера устройства (`UserInfoDelCond`, 30 у
+   * F-KD-3323PMC), одна за другой; ответ приходит, когда пачка удалена — без
+   * `DeleteProcess`. Список в 1500 (`UserInfoDetail/Delete`) медленнее
+   * (24 с на 236 против 19 с пачками, разведка В22) и отзывает всех разом в
+   * конце, а пачки — первых через ~2 с.
    */
   async deleteUsers(employeeNos: readonly string[], options: DeleteUsersOptions = {}): Promise<void> {
     const unique = [...new Set(employeeNos)];
@@ -117,11 +121,8 @@ export class IsapiDriver implements AccessDeviceDriver {
     let done = 0;
     for (let start = 0; start < total; start += this.limits.userDeleteBatchSize) {
       const batch = unique.slice(start, start + this.limits.userDeleteBatchSize);
-      const body = { UserInfoDetail: { mode: 'byEmployeeNo', EmployeeNoList: batch.map((employeeNo) => ({ employeeNo })) } };
-      await this.send('PUT', USER_DELETE_PATH, JSON.stringify(body), options);
-      await this.awaitDeletion(options, (percent) => {
-        options.onProgress?.({ done: done + Math.floor((batch.length * percent) / 100), total });
-      });
+      const body = { UserInfoDelCond: { EmployeeNoList: batch.map((employeeNo) => ({ employeeNo })) } };
+      await this.send('PUT', USER_DELETE_LIST_PATH, JSON.stringify(body), options);
       done += batch.length;
       options.onProgress?.({ done, total });
     }
@@ -130,18 +131,22 @@ export class IsapiDriver implements AccessDeviceDriver {
   /**
    * The bodies of the recon script's `wipe` (recon-write.ts): `mode: all` of
    * `UserInfoDetail/Delete` (recon В11 lists the mode, the delete it ran was
-   * `byEmployeeNo`) and `ClearPlansCfg` with the two user-right flags. The
-   * wipe itself was not run on the live terminal — open question of step 129
-   * (ADR-0011).
+   * `byEmployeeNo`) and `ClearPlansCfg` with the two user-right flags.
+   * `mode: all` проверен на живом терминале (разведка В22), `ClearPlansCfg` — нет.
    *
    * People first: from that request on nobody gets through; the plans are
    * cleared after, when nothing on the terminal refers to them.
    */
   async clearAll(options: DriverCallOptions = {}): Promise<void> {
-    await this.send('PUT', USER_DELETE_PATH, JSON.stringify({ UserInfoDetail: { mode: 'all' } }), options);
-    await this.awaitDeletion(options, () => undefined);
+    await this.deleteAllUsers(options);
     const clear = { ClearPlansCfg: { ClearFlags: { userRightWeekPlan: true, userRightTemplate: true } } };
     await this.send('PUT', CLEAR_PLANS_PATH, JSON.stringify(clear), options);
+  }
+
+  /** `mode: all` — проверено на живом терминале (разведка В22): люди, карты и лица за 0,3 с. */
+  async deleteAllUsers(options: DriverCallOptions = {}): Promise<void> {
+    await this.send('PUT', USER_DELETE_PATH, JSON.stringify({ UserInfoDetail: { mode: 'all' } }), options);
+    await this.awaitDeletion(options, () => undefined);
   }
 
   /** The body recon deleted by (`card-delete-by-employee`, accepted; the person's cards were gone). */

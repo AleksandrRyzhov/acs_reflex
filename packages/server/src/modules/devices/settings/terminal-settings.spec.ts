@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseXml } from '../isapi/xml';
 import {
+  cardSettingsResources,
+  FIXED_TERMINAL_SETTINGS,
+  planJsonListResource,
   planJsonResource,
   planXmlResource,
   readAcsCfg,
@@ -41,6 +44,49 @@ const NOTHING: WantedTerminalSettings = {
   recognition: emptyRecognition(),
 };
 const NO_DOOR = { doorNo: 1, openDuration: null, alarmTimeout: null, doorSensor: null, exitButton: null, lock: null };
+
+/** Постоянные настройки карт (разведка В20) — в конце любого набора ресурсов. */
+const CARD_RESOURCES: SettingsResource[] = [
+  {
+    key: 'rfCard',
+    path: '/ISAPI/AccessControl/Configuration/RFCardCfg?format=json',
+    format: 'jsonList',
+    root: 'RFCardCfg',
+    match: 'cardType',
+    value: 'enabled',
+    fields: {},
+    optionalFields: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+    optional: true,
+  },
+  {
+    key: 'nfc',
+    path: '/ISAPI/AccessControl/Configuration/NFCCfg?format=json',
+    format: 'json',
+    root: 'NFCCfg',
+    fields: {},
+    optionalFields: { enable: true },
+    optional: true,
+  },
+  {
+    key: 'nfcEncryption',
+    path: '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams?format=json',
+    format: 'json',
+    root: null,
+    fields: {},
+    optionalFields: { enabled: false },
+    optional: true,
+  },
+  {
+    key: 'm1CardEncrypt',
+    path: '/ISAPI/AccessControl/M1CardEncryptCfg',
+    format: 'xml',
+    fields: {},
+    optionalFields: { enable: 'false', sectionID: '13' },
+    optional: true,
+  },
+];
+
+const CARD_KEYS = CARD_RESOURCES.map((resource) => resource.key);
 
 describe('settingsResources', () => {
   it('ничем не управляем — всё равно держатся постоянные: проверка дублей лиц и экран «домофон»', () => {
@@ -87,7 +133,8 @@ describe('settingsResources', () => {
         key: 'door1',
         path: '/ISAPI/AccessControl/Door/param/1',
         format: 'xml',
-        fields: { openDuration: '5', magneticAlarmTimeout: '0', magneticType: 'alwaysOpen', openButtonType: 'alwaysClose' },
+        // Датчик НО — alwaysClose: у датчика названия терминала обратные (разведка В21).
+        fields: { openDuration: '5', magneticAlarmTimeout: '0', magneticType: 'alwaysClose', openButtonType: 'alwaysClose' },
       },
       // Контакт замка — отдельный объект, дверь в параметре запроса, как шлёт веб-интерфейс терминала.
       {
@@ -363,7 +410,8 @@ describe('чтение параметров с терминала', () => {
     expect(readDoorParam(parseXml(doorParam()))).toEqual({
       openDuration: 3,
       alarmTimeout: 30,
-      doorSensor: 'normallyClosed',
+      // В образце magneticType — alwaysClose: у датчика это НО (разведка В21).
+      doorSensor: 'normallyOpen',
       exitButton: 'normallyClosed',
     });
     expect(readLanguage(parseXml(sample('system/deviceLanguage.xml')))).toBe('Russian');
@@ -379,5 +427,67 @@ describe('чтение параметров с терминала', () => {
       exitButton: null,
     });
     expect(readLanguage(parseXml('<DeviceLanguage><language>Klingon</language></DeviceLanguage>'))).toBeNull();
+  });
+});
+
+describe('настройки карт (разведка В20)', () => {
+  const cards = CARD_RESOURCES[0] as Extract<SettingsResource, { format: 'jsonList' }>;
+
+  it('отдельно от параметров: ни в постоянных, ни в сохранении оператора их нет', () => {
+    expect(cardSettingsResources()).toEqual(CARD_RESOURCES);
+    const keys = (resources: SettingsResource[]) => resources.map((resource) => resource.key).filter((key) => CARD_KEYS.includes(key));
+    expect(keys(settingsResources(NOTHING))).toEqual([]);
+    expect(keys(savedSettingsResources(NOTHING, true))).toEqual([]);
+  });
+
+  it('типы карт: включаются EM и M1, остальные выключаются — весь массив одной записью', () => {
+    const plan = planJsonListResource(JSON.parse(sample('cards/rfCardCfg.json')), cards);
+    expect(plan.unsupported).toEqual([]);
+    expect(JSON.parse(plan.update!)).toEqual({
+      RFCardCfg: [
+        { cardType: 'EMCard', enabled: true },
+        { cardType: 'M1Card', enabled: true },
+        { cardType: 'CPUCard', enabled: false },
+        { cardType: 'DesfireCard', enabled: false },
+        { cardType: 'FelicaCard', enabled: false },
+      ],
+    });
+  });
+
+  it('типы карт уже как надо — записи нет', () => {
+    const wanted = { RFCardCfg: Object.entries(FIXED_TERMINAL_SETTINGS.cardTypes).map(([cardType, enabled]) => ({ cardType, enabled })) };
+    expect(planJsonListResource(wanted, cards)).toEqual({ update: null, unsupported: [] });
+  });
+
+  it('типа карты нет у терминала — постоянный пропускается молча, обязательный — не поддерживается; чужие элементы — как пришли', () => {
+    const body = { RFCardCfg: [{ cardType: 'M1Card', enabled: false }, { cardType: 'IDCard', enabled: true, extra: 1 }] };
+    const plan = planJsonListResource(body, cards);
+    expect(plan.unsupported).toEqual([]);
+    expect(JSON.parse(plan.update!).RFCardCfg).toEqual([
+      { cardType: 'M1Card', enabled: true },
+      { cardType: 'IDCard', enabled: true, extra: 1 },
+    ]);
+    expect(planJsonListResource(body, { ...cards, fields: { FelicaCard: false } }).unsupported).toEqual(['FelicaCard']);
+    expect(planJsonListResource({ RFCardCfg: 'нет' }, { ...cards, fields: { M1Card: true } })).toEqual({ update: null, unsupported: ['M1Card'] });
+  });
+
+  it('NFC под корнем, шифрование NFC — без корневого ключа', () => {
+    const nfc = planJsonResource(JSON.parse(sample('cards/nfcCfg.json')), 'NFCCfg', {}, FIXED_TERMINAL_SETTINGS.nfc);
+    expect(JSON.parse(nfc.update!)).toEqual({ NFCCfg: { enable: true } });
+    const encryption = planJsonResource({ enabled: true, other: 'x' }, null, {}, FIXED_TERMINAL_SETTINGS.nfcEncryption);
+    expect(JSON.parse(encryption.update!)).toEqual({ enabled: false, other: 'x' });
+    expect(planJsonResource(JSON.parse(sample('cards/nfcEncryptionParams.json')), null, {}, FIXED_TERMINAL_SETTINGS.nfcEncryption)).toEqual({
+      update: null,
+      unsupported: [],
+    });
+  });
+
+  it('шифрование M1 (XML): выключено, сектор 13', () => {
+    const fixed = FIXED_TERMINAL_SETTINGS.m1CardEncrypt;
+    expect(planXmlResource(parseXml(sample('cards/m1CardEncryptCfg.xml')), {}, fixed)).toEqual({ update: null, unsupported: [] });
+    const on = parseXml(sample('cards/m1CardEncryptCfg.xml').replace('<enable>false</enable>', '<enable>true</enable>').replace('13', '5'));
+    const written = parseXml(planXmlResource(on, {}, fixed).update!);
+    expect(written.childText('enable')).toBe('false');
+    expect(written.childText('sectionID')).toBe('13');
   });
 });

@@ -1,0 +1,11 @@
+{
+  "NFCEncryptionParamsCap": {
+    "enabled": {
+      "@opt": [
+        true,
+        false
+      ],
+      "@def": false
+    }
+  }
+}

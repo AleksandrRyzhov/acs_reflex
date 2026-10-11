@@ -104,6 +104,18 @@ const READS: ReadItem[] = [
     body: { CardInfoSearchCond: { searchID: 'recon', searchResultPosition: 0, maxResults: 100 } },
   },
   { name: 'cards/captureCardInfo-capabilities', path: '/ISAPI/AccessControl/CaptureCardInfo/capabilities?format=json', both: true },
+  // Типы карт считывателя — постоянные настройки (шаг 139, FIXED_TERMINAL_SETTINGS.cards).
+  { name: 'cards/rfCardCfg', path: '/ISAPI/AccessControl/Configuration/RFCardCfg?format=json' },
+  { name: 'cards/rfCardCfg-capabilities', path: '/ISAPI/AccessControl/Configuration/RFCardCfg/capabilities?format=json' },
+  { name: 'cards/m1CardEncryptCfg', path: '/ISAPI/AccessControl/M1CardEncryptCfg' },
+  { name: 'cards/m1CardEncryptCfg-capabilities', path: '/ISAPI/AccessControl/M1CardEncryptCfg/capabilities' },
+  { name: 'cards/nfcCfg', path: '/ISAPI/AccessControl/Configuration/NFCCfg?format=json' },
+  { name: 'cards/nfcCfg-capabilities', path: '/ISAPI/AccessControl/Configuration/NFCCfg/capabilities?format=json' },
+  { name: 'cards/nfcEncryptionParams', path: '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams?format=json' },
+  {
+    name: 'cards/nfcEncryptionParams-capabilities',
+    path: '/ISAPI/AccessControl/NFCMgr/NFCEncryptionParams/capabilities?format=json',
+  },
   { name: 'faces/fdlib', path: '/ISAPI/Intelligent/FDLib?format=json', both: true },
   { name: 'faces/fdlib-capabilities', path: '/ISAPI/Intelligent/FDLib/capabilities?format=json', both: true },
   { name: 'faces/fdlib-count', path: '/ISAPI/Intelligent/FDLib/Count?format=json' },

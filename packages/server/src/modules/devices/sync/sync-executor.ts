@@ -264,11 +264,14 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
     // 1. Deletions — revocations, never deferred by the planner.
     if (plan.deletes.length > 0 && this.allowed(state, 'deletes')) {
       const employeeNos = plan.deletes.map((item) => String(item.terminalNo));
+      // Уходят все записанные — одним mode: all (0,3 с), иначе пачками UserInfo/Delete (разведка В22).
       const deleted = await this.attempt(round, state, 'deletes', 'revoke', (signal) =>
-        round.driver.deleteUsers(employeeNos, {
-          signal,
-          onProgress: ({ done }) => this.progress(round, state, done),
-        }),
+        plan.deleteAll
+          ? round.driver.deleteAllUsers({ signal })
+          : round.driver.deleteUsers(employeeNos, {
+              signal,
+              onProgress: ({ done }) => this.progress(round, state, done),
+            }),
       );
       if (deleted) {
         for (const item of plan.deletes) round.changes.push({ kind: 'erased', personaId: item.personaId });

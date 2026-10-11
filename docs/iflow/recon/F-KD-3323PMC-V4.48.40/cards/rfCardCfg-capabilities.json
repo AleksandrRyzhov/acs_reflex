@@ -1,0 +1,19 @@
+{
+  "RFCardCfgCap": {
+    "cardType": {
+      "@opt": [
+        "EMCard",
+        "M1Card",
+        "CPUCard",
+        "DesfireCard",
+        "FelicaCard"
+      ]
+    },
+    "enabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    }
+  }
+}

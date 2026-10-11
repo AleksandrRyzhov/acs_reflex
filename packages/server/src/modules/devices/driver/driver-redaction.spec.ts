@@ -62,7 +62,7 @@ const LIMITS: DriverLimits = {
   templateNoLast: 128,
   employeeNoMaxLength: 32,
   userSearchPageSize: 30,
-  userDeleteBatchSize: 1500,
+  userDeleteBatchSize: 30,
 };
 
 const PROFILE: TerminalPayloadProfile = { employeeNoMaxLength: 32, nameMaxBytes: 128, validMin: '2000-01-01', validMax: '2037-12-31' };
@@ -97,6 +97,7 @@ const CALLS = {
   setUpFace: (driver) => driver.setUpFace(EMPLOYEE_NO, FACE),
   deleteFace: (driver) => driver.deleteFace(EMPLOYEE_NO),
   listUsers: (driver) => driver.listUsers(SEARCH_ID, 0),
+  deleteAllUsers: (driver) => driver.deleteAllUsers(),
   clearAll: (driver) => driver.clearAll(),
 } satisfies Record<keyof AccessDeviceDriver, (driver: AccessDeviceDriver) => Promise<unknown>>;
 

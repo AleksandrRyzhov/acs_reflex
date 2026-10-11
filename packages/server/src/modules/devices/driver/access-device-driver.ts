@@ -40,11 +40,19 @@ export interface AccessDeviceDriver {
   setUpUser(user: TerminalUser, pin: string | null, options?: DriverCallOptions): Promise<void>;
 
   /**
-   * Deletes people with everything bound to them — cards, faces, rights
-   * (`UserInfoDetail/Delete`) — and waits for the terminal to finish. A number
-   * that is not on the terminal is not an error.
+   * Deletes people with everything bound to them — cards, faces, rights.
+   * `UserInfo/Delete` пачками размера устройства (30 у F-KD-3323PMC), каждая
+   * синхронно (разведка В22: 63–155 мс один, ~2,4 с пачка из 30); один человек —
+   * пачка из одного. A number that is not on the terminal is not an error.
    */
   deleteUsers(employeeNos: readonly string[], options?: DeleteUsersOptions): Promise<void>;
+
+  /**
+   * Все люди с терминала — с картами и лицами (`UserInfoDetail/Delete`
+   * `mode: all`, до `success`): 0,3 с на 229 людей против 24 с списком
+   * (разведка В22). Сверка зовёт его, когда уходят все, кто на терминале.
+   */
+  deleteAllUsers(options?: DriverCallOptions): Promise<void>;
 
   /**
    * Takes all cards off one person (`CardInfo/Delete` by employeeNo, recon В9).

@@ -21,7 +21,7 @@ import { planRound, type RoundBudget, type RoundPlan } from './round-planner';
  * unique per terminal as the terminal keeps them.
  */
 
-const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 1500 };
+const LIMITS: DriverLimits = { templateNoFirst: 3, templateNoLast: 128, employeeNoMaxLength: 32, userSearchPageSize: 30, userDeleteBatchSize: 30 };
 const PROFILE: TerminalPayloadProfile = { employeeNoMaxLength: 32, nameMaxBytes: 128, validMin: '2000-01-01', validMax: '2037-12-31' };
 // Never a real pin: the in-memory driver keeps only «there is one».
 const TEST_PIN = '5173';

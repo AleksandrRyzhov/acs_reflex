@@ -7,7 +7,7 @@ import type { DesiredPersona, PersonaDivergence, TemplateDivergence } from './de
  * keeps a card and a face unique, so «the card goes from A to B» works only if
  * A lost it before B gets it — whoever of the two comes first in the list.
  *
- * 1. delete people (`UserInfoDetail/Delete`, a batch);
+ * 1. delete people (`UserInfo/Delete` пачками или `mode: all`, когда уходят все);
  * 2. trims of the people who stay — cards and faces of the changed ones;
  * 3. week plans, then templates;
  * 4. `UserInfo` `SetUp` — changes, then additions;
@@ -72,6 +72,12 @@ export type RoundRetire = { readonly templateNo: number; readonly disable: boole
 
 export type RoundPlan = {
   readonly deletes: readonly RoundDelete[];
+  /**
+   * Уходят все, кого система считает записанными на терминале: удалить
+   * `mode: all` (0,3 с вместо ~0,1 с на человека, разведка В22). Ставит
+   * подготовка раунда (sync-round-preparer) — планировщик видит только расхождения.
+   */
+  readonly deleteAll: boolean;
   readonly trims: readonly RoundTrim[];
   readonly templates: readonly RoundTemplateWrite[];
   readonly users: readonly RoundUser[];
@@ -187,6 +193,7 @@ export function planRound(
 
   return {
     deletes,
+    deleteAll: false,
     trims,
     templates,
     // Changes before additions: a change may take access away (a shorter

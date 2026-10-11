@@ -83,7 +83,12 @@ export class SyncRoundPreparer {
       if (settled.length > 0) await this.sync.clearPersonaErrors(tx, deviceId, settled);
       const backoff = waitingPersonas(personas, failures, now, this.pins.keyId);
 
-      const plan = planRound({ personas, templates, hot: request.hot, backoff, writable: options.writable }, this.budget);
+      const planned = planRound({ personas, templates, hot: request.hot, backoff, writable: options.writable }, this.budget);
+      // Уходят все записанные — mode: all (разведка В22). Считается по всем строкам устройства, а не по
+      // области запроса: «все» — только если на терминале не остаётся никого из записанных.
+      const leaving = planned.deletes.map((item) => item.personaId);
+      const deleteAll = leaving.length > 0 && (await this.sync.countWrittenStaying(tx, deviceId, leaving)) === 0;
+      const plan = deleteAll ? { ...planned, deleteAll } : planned;
       return { plan, profile: profile.profile, errors: allocation.error ? [allocation.error] : [] };
     });
   }
