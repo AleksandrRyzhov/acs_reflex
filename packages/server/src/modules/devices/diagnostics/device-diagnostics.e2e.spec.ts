@@ -7,6 +7,7 @@ import { DeviceConnections } from '../connection/device-connections';
 import { DEFAULT_DEVICE_EVENT_STREAM_SETTINGS, DEVICE_EVENT_STREAM_SETTINGS, DeviceEventStreams } from '../events/device-event-streams';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from '../events/device-events';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
+import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 
 const MINUTE = 60_000;
 const ACS_EVENT = '/ISAPI/AccessControl/AcsEvent';
@@ -102,6 +103,9 @@ describe('Health и диагностика устройств (e2e)', () => {
     await tick();
     await until(() => e2e.get(DeviceEventStreams).statusOf(created.body.id).state === 'live');
     await e2e.get(DeviceEvents).whenIdle();
+    // Настройки терминала (с картами — на каждом подключении) идут фоном: иначе их
+    // запросы попадут в журнал фейка после clearJournal.
+    await e2e.get(DeviceTerminalSettings).whenIdle();
     return res.body;
   }
 

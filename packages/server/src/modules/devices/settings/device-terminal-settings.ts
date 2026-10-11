@@ -278,6 +278,10 @@ export class DeviceTerminalSettings {
     let wrote = false;
     try {
       for (const resource of resources) {
+        // Between resources the connection may be gone or quarantined (another
+        // terminal at the address): not a request more — and no writes into a
+        // stranger. The next connection brings everything again.
+        if (this.connections.onlineSince(device.id) !== onlineSince) return;
         const outcome = await lane.run('settings', ({ signal }) => this.bringResource(client, resource, signal));
         unsupported.push(...outcome.unsupported);
         if (!outcome.wrote) continue;

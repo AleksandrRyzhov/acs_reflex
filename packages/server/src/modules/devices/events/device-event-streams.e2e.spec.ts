@@ -14,6 +14,7 @@ import { DeviceConnections } from '../connection/device-connections';
 import { DevicesRepository } from '../devices.repository';
 import { DEFAULT_DEVICE_CLOCK_SETTINGS, DEVICE_CLOCK_SETTINGS, type DeviceClockSettings } from '../runtime/device-clocks';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
+import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 import {
   DEFAULT_DEVICE_EVENT_STREAM_SETTINGS,
   DEVICE_EVENT_STREAM_SETTINGS,
@@ -144,6 +145,9 @@ describe('Поток событий терминала как сигнал (e2e)
       await tick();
       await until(() => streams().statusOf(created.body.id).state === 'live');
       await events().whenIdle();
+      // Настройки терминала (с картами — на каждом подключении) идут фоном в той же
+      // очереди устройства: тест о проверке связи не должен ждать их за ней.
+      await e2e.get(DeviceTerminalSettings).whenIdle();
       fake.clearJournal();
     }
     return res.body;
