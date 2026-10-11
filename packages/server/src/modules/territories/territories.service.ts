@@ -129,11 +129,10 @@ export class TerritoriesService {
 
       const usage = await this.repository.findUsage(tx, id);
       if (usage.devices.length > 0 || usage.groups.length > 0) {
-        throw new AppException('territory.inUse', {
-          name: existing.name,
-          devices: usage.devices.join(', '),
-          groups: usage.groups.join(', '),
-        });
+        const params = { name: existing.name, devices: usage.devices.join(', '), groups: usage.groups.join(', ') };
+        const code =
+          usage.groups.length === 0 ? 'territory.hasDoors' : usage.devices.length === 0 ? 'territory.inGroups' : 'territory.inUse';
+        throw new AppException(code, params);
       }
 
       await this.repository.setDeletedAt(tx, id, new Date());

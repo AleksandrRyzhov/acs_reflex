@@ -3,14 +3,13 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { normalizePersonaName, type DeviceAdoptionInspection, type DeviceItem, type DeviceStatus } from '@reflex/shared';
 import { PrismaClient } from '../../../generated/prisma/client';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../testing/fake-isapi-device';
 import { ServerProcess } from '../../testing/server-process';
-import { TEST_PIN_MASTER_KEY } from '../../testing/test-app-config';
+import { TEST_HWID_FILE, TEST_PIN_MASTER_KEY } from '../../testing/test-app-config';
 import { buildJpeg } from '../../testing/test-images';
 import { signLicense } from '../license/license.format';
 import { photoRelativePath } from '../personas/photo/photo-storage';
@@ -18,9 +17,9 @@ import { PinCipher } from '../personas/pin/pin-cipher';
 import { DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS } from './runtime/device-runtime.constants';
 import { grantDeviceAccess } from '../../testing/access-grants';
 
-/** Отпечаток из .hwid.dev.json — его читает HwidService сервера в режиме test. */
+/** Отпечаток из testing/test-hwid.json — его читает HwidService сервера в режиме test. */
 const DEV_HWID = { cpuSerial: '10000000abcd1234', mac: 'dc:a6:32:11:22:33', sdCid: '035344534c33324780a1b2c3d400e1f2' };
-const HWID_FILE = fileURLToPath(new URL('../../../../../.hwid.dev.json', import.meta.url));
+const HWID_FILE = TEST_HWID_FILE;
 
 /** systemd `TimeoutStopSec=30` (stage2 plan, «Эксплуатация») — бюджет остановки целиком. */
 const STOP_BUDGET_MS = 30_000;

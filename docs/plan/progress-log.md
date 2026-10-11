@@ -346,3 +346,14 @@
   устройства «до аудита» и откат на него; перевод роли — на базе со всеми миграциями (повторно, `migrate deploy`
   ролью, `COPY TO PROGRAM` запрещён); сервер выпуска — 401 без токена; production-установка (`--production`)
   запускает сервер. На живом Pi (Docker, systemd, nginx) скрипты не прогонялись — проверка при сборке партии.
+- [x] DX (аудит 2026-10). **CI** — `.github/workflows/ci.yml`: PostgreSQL 18 (service), Bun 1.4.2, `prisma migrate
+  deploy`, typecheck, русские строки в клиенте, `shellcheck`, `test:unit`, `test:load`, сборка, `bun audit` (не
+  блокирует). **Герметичные тесты:** прогон без `.env` и `.hwid.dev.json` ронял 50 e2e-файлов — `ConfigModule`
+  проверяет `process.env` при импорте `AppModule`, даже когда `AppConfigService` подменён; отпечаток брался из
+  gitignored `.hwid.dev.json`. Теперь отпечаток — `testing/test-hwid.json` (`TEST_HWID_FILE`, без оглядки на
+  `DEV_HWID_FILE` из `.env`), обязательные переменные — preload `testing/test-env.ts` (`bunfig.toml`). **Терминалы
+  без железа:** `bun run dev:devices` — фейки тестов на фиксированных портах (опция `port` у `startFakeIsapiDevice`),
+  свои серийный номер и MAC, события раз в N секунд; проверено вживую: подключение, принятие, отказы в журнале.
+  **Клиент:** unit-тесты карты SSE, `zodFormValidator`/`applyServerFieldErrors`, форматов дат. **Хвосты:**
+  `territory.*` теперь инвалидирует `accessGroups.all` (форма группы видит новые зоны); `territory.inUse` с пустым
+  списком — отдельные коды `territory.hasDoors` / `territory.inGroups`. DEV_GUIDE: предсжатие — только gzip (не br).

@@ -62,7 +62,7 @@ function TerritoriesPage() {
       void navigate({ search: {} });
     },
     onError: (error) => {
-      // territory.inUse — текстом сервера: в нём двери и группы, из-за которых скрыть нельзя.
+      // territory.inUse / hasDoors / inGroups — текстом сервера: в нём двери и группы, из-за которых скрыть нельзя.
       setHiding(null);
       notify.error(error);
     },

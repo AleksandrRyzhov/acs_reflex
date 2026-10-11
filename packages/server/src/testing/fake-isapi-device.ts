@@ -378,6 +378,8 @@ export type FakeIsapiDeviceOptions = {
    * asked (`heartbeat` seconds); tests make it short instead of waiting 10 s.
    */
   streamHeartbeatMs?: number;
+  /** Port to listen on; 0 (any free one) by default — tests always take 0, `dev:devices` a fixed one. */
+  port?: number;
 };
 
 /** The boundary F-KD-3323PMC uses for its streams (recon В5). */
@@ -542,7 +544,7 @@ export class FakeIsapiDevice {
     this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', () => this.captureCard());
     this.accessRights.install(this);
 
-    this.server = this.listen('127.0.0.1', 0);
+    this.server = this.listen('127.0.0.1', options.port ?? 0);
     this.portState = this.server.port!;
   }
 

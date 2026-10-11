@@ -33,10 +33,29 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 | `bun run dev:setup` | `prisma generate` + `license/cli/dev-activate.ts` (только development) |
 | `bun run test` | `test:unit` (4 потока, без `*.load.spec.ts`) → `test:load` (по одному) |
 | `bun run typecheck` | `tsc --noEmit` во всех пакетах |
-| `bun run build` | Сборка клиента + предсжатие gzip/br (`scripts/precompress-client.ts`) |
+| `bun run build` | Сборка клиента + предсжатие gzip (`scripts/precompress-client.ts`; nginx — `gzip_static`) |
 | `bun run ui:check` | Войти в браузере (Playwright) и снять скриншот в `.ui-check/` |
 | `bun run ui:unlock` | Сбросить лимит попыток входа (`LoginAttempt`), затем перезапустить `dev` |
 | `bun run ui:browser` | Установить Chromium для Playwright (под Node, см. ловушки) |
+| `bun run dev:devices` | Фейковые терминалы на `127.0.0.1:18101…` — экраны устройств, пульта, журнала без железа (см. ниже) |
+
+## Терминалы без железа
+
+`bun run dev:devices [-- --count 4 --interval 10]` поднимает фейковые терминалы — тот же фейк, что в тестах
+(`testing/fake-isapi-device.ts`, профиль F-KD-3323PMC) — и печатает адреса, логин и пароль. Сервер по умолчанию
+не подключается к loopback: в `.env` разработки добавьте `127.0.0.0/8` в `DEVICE_ALLOWED_NETWORKS`. Дальше — как с
+настоящим: «Устройства» → «Добавить», подключение (`http`, порт из вывода), «Принять». Раз в `--interval` секунд
+случайный терминал пишет событие: проход по лицу записанного в него сотрудника или отказ «лицо не распознано».
+Состояние фейков — в памяти; после перезапуска скрипта сервер сам перезальёт людей.
+
+## CI
+
+`.github/workflows/ci.yml` — на каждый PR и пуш в `main`: PostgreSQL 18, Bun 1.4.2, `prisma migrate deploy`,
+`typecheck`, проверка русских строк в клиенте, `shellcheck` скриптов устройства, `test:unit`, `test:load`, сборка,
+`bun audit` (не блокирует: обновление зависимостей — решение человека). Тесты не зависят от `.env` и `.hwid.dev.json`
+рабочей копии: отпечаток — `testing/test-hwid.json`, настройки — `createTestAppConfig`, обязательные переменные для
+проверки `ConfigModule` — preload `testing/test-env.ts` (`bunfig.toml`); из окружения нужен только `DATABASE_URL`
+(база с применёнными миграциями). Проверить локально: `mv .env .env.off`, `DATABASE_URL=… bun run test:unit`.
 
 ## Prisma
 

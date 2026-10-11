@@ -13,7 +13,7 @@ import { createE2eDatabase, type E2eDatabase } from './e2e-database';
 import { createTestAppConfig, type TestAppConfig } from './test-app-config';
 import { testPasswordHash } from './test-password';
 
-/** Отпечаток совпадает с .hwid.dev.json, который читает HwidService в режиме разработки. */
+/** Отпечаток совпадает с testing/test-hwid.json, который читает HwidService в тестах (TEST_HWID_FILE). */
 const DEV_HWID = {
   cpuSerial: '10000000abcd1234',
   mac: 'dc:a6:32:11:22:33',

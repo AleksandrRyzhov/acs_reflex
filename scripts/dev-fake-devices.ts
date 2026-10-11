@@ -1,0 +1,82 @@
+#!/usr/bin/env bun
+/**
+ * Фейковые терминалы для разработки без железа (аудит 2026-10): экраны
+ * устройств, пульта, журнала и фотоконтроля оживают на dev-сервере.
+ *
+ *   bun run dev:devices                 # 2 терминала на 127.0.0.1:18101, :18102
+ *   bun run dev:devices -- --count 4 --interval 10
+ *
+ * Это тот же фейк, что в тестах (`testing/fake-isapi-device.ts`, профиль
+ * F-KD-3323PMC): digest, курсор событий, поток, люди и расписания, двери.
+ * Терминалы добавляются в интерфейсе («Устройства» → «Добавить») по адресу,
+ * логину и паролю из вывода. Сервер по умолчанию не ходит на loopback —
+ * в .env разработки нужен 127.0.0.0/8 в DEVICE_ALLOWED_NETWORKS.
+ *
+ * Раз в `--interval` секунд случайный терминал пишет событие: проход по лицу
+ * сотрудника, уже записанного в этот терминал синхронизацией, или — если
+ * таких нет — отказ «лицо не распознано». Состояние — только в памяти:
+ * после перезапуска скрипта терминалы пустые, сервер перезальёт их сам.
+ */
+import { startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
+
+const FIRST_PORT = 18101;
+
+const count = Number(argument('--count') ?? 2);
+const intervalSeconds = Number(argument('--interval') ?? 20);
+
+if (!Number.isInteger(count) || count < 1 || count > 20) fail('--count: от 1 до 20');
+if (!Number.isFinite(intervalSeconds) || intervalSeconds < 0) fail('--interval: секунды, 0 — без событий');
+
+const devices: FakeIsapiDevice[] = [];
+for (let index = 0; index < count; index += 1) {
+  const suffix = String(index + 1).padStart(2, '0');
+  devices.push(
+    startFakeIsapiDevice({
+      port: FIRST_PORT + index,
+      // Свой серийный номер и MAC у каждого: сервер узнаёт терминал по ним.
+      identity: { serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}` },
+    }),
+  );
+}
+
+process.stdout.write(`Фейковые терминалы (${count}):\n`);
+for (const device of devices) {
+  process.stdout.write(`  http://${device.host}:${device.port}   логин ${device.credentials.login}, пароль ${device.credentials.password}\n`);
+}
+process.stdout.write(
+  `\nВ .env разработки: DEVICE_ALLOWED_NETWORKS=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n` +
+    (intervalSeconds > 0 ? `Событие — раз в ${intervalSeconds} с на случайном терминале.\n` : 'События не создаются (--interval 0).\n') +
+    'Остановка — Ctrl+C.\n',
+);
+
+if (intervalSeconds > 0) {
+  setInterval(() => {
+    const device = devices[Math.floor(Math.random() * devices.length)]!;
+    const people = device.accessRights.users;
+    const person = people[Math.floor(Math.random() * people.length)];
+    if (person) {
+      // 0x5/0x4b — доступ по лицу (shared/events/access-catalog.ts).
+      device.addEvents({ major: 0x5, minor: 0x4b, doorNo: 1, currentVerifyMode: 'cardOrFace', employeeNoString: person.employeeNo, name: person.name });
+    } else {
+      // 0x5/0x50 — отказ: лицо не распознано.
+      device.addEvents({ major: 0x5, minor: 0x50, doorNo: 1, currentVerifyMode: 'cardOrFace' });
+    }
+  }, intervalSeconds * 1000);
+}
+
+const stop = async (): Promise<void> => {
+  await Promise.all(devices.map((device) => device.stop()));
+  process.exit(0);
+};
+process.on('SIGINT', () => void stop());
+process.on('SIGTERM', () => void stop());
+
+function argument(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+function fail(message: string): never {
+  process.stderr.write(`${message}\n`);
+  process.exit(2);
+}

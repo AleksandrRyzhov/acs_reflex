@@ -462,7 +462,7 @@ describe('AccessGroupsController (e2e)', () => {
     expect(await groupsOf(device.id)).toEqual([]);
   });
 
-  it('зону из группы скрыть нельзя — territory.inUse со списком групп', async () => {
+  it('зону из группы скрыть нельзя — territory.inGroups со списком групп', async () => {
     const zone = await createZone(`Скрытие-зона-${Date.now()}`);
     const schedule = await createSchedule(`Скрытие-расписание-${Date.now()}`);
     const manager = await e2e.operator(['accessGroups.manage', 'territories.manage']);
@@ -472,8 +472,9 @@ describe('AccessGroupsController (e2e)', () => {
     const res = await manager.delete<ErrorResponse>(`/territories/${zone.id}`);
 
     expect(res.status).toBe(409);
-    expect(res.body.code).toBe('territory.inUse');
+    expect(res.body.code).toBe('territory.inGroups');
     expect(res.body.params?.groups).toBe(name);
+    expect(res.body.message).not.toContain('()');
     expect((await e2e.prisma.territory.findUniqueOrThrow({ where: { id: zone.id } })).deletedAt).toBeNull();
   });
 

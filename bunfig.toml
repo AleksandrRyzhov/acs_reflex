@@ -1,0 +1,3 @@
+# Тестовые значения обязательных переменных сервера, если их нет (CI без .env).
+[test]
+preload = ["./packages/server/src/testing/test-env.ts"]

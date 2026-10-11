@@ -506,9 +506,18 @@ export const ERROR_CATALOG = {
   },
   // {devices} и {groups} — имена через запятую: двери зоны (шаг 131) и группы
   // доступа с этой зоной (шаг 137).
+  // Три кода, а не один шаблон: пустой список в шаблоне давал «…в группах доступа ()».
   'territory.inUse': {
     status: ErrorStatus.conflict,
-    template: 'Зону «{name}» нельзя скрыть: в ней двери ({devices}) или она есть в группах доступа ({groups})',
+    template: 'Зону «{name}» нельзя скрыть: в ней двери ({devices}) и она есть в группах доступа ({groups})',
+  },
+  'territory.hasDoors': {
+    status: ErrorStatus.conflict,
+    template: 'Зону «{name}» нельзя скрыть: в ней двери ({devices})',
+  },
+  'territory.inGroups': {
+    status: ErrorStatus.conflict,
+    template: 'Зону «{name}» нельзя скрыть: она есть в группах доступа ({groups})',
   },
 
   // --- Подразделения ---

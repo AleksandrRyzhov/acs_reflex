@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AppConfigService } from '../config/app-config.service';
 
 /**
@@ -12,6 +13,9 @@ import type { AppConfigService } from '../config/app-config.service';
  * в EventsPartitionService получал `Invalid Date`, и ни один тест
  * этого не заметил.
  */
+/** Отпечаток оборудования тестов; лицензии e2e выпускаются под него (`e2e-app.ts`). */
+export const TEST_HWID_FILE = fileURLToPath(new URL('./test-hwid.json', import.meta.url));
+
 /** Фиксированный мастер-ключ пин-кодов для тестов — не секрет, в бою ключ генерируется на устройстве. */
 export const TEST_PIN_MASTER_KEY = Buffer.alloc(32, 1).toString('base64');
 
@@ -35,7 +39,10 @@ export function createTestAppConfig(
     isProduction: false,
     port: 0,
     host: '127.0.0.1',
-    devHwidFile: process.env.DEV_HWID_FILE ?? '.hwid.dev.json',
+    // Отпечаток — из файла в репозитории, а не из .hwid.dev.json разработчика
+    // (он в .gitignore) и не из DEV_HWID_FILE его .env: тесты не зависят от
+    // рабочей копии и проходят в CI.
+    devHwidFile: TEST_HWID_FILE,
     allowedOrigins: ['http://localhost:5173'],
     pinMasterKey: TEST_PIN_MASTER_KEY,
     // Временный каталог, а не data/photos рабочей копии. Тест фото задаёт

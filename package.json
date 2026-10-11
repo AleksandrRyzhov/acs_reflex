@@ -17,6 +17,7 @@
     "test:unit": "bun test --timeout 30000 --parallel=4 --path-ignore-patterns='**/*.load.spec.ts'",
     "test:load": "bun test --timeout 30000 .load.spec.ts",
     "ui:check": "bun scripts/ui-check.ts",
+    "dev:devices": "bun scripts/dev-fake-devices.ts",
     "ui:unlock": "bun packages/server/src/common/rate-limit/cli/reset-attempts.ts",
     "ui:browser": "node node_modules/playwright/cli.js install chromium"
   },

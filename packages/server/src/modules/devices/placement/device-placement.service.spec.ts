@@ -221,7 +221,7 @@ describe('DevicePlacementService', () => {
     expect(await placementEvents(deviceId)).toHaveLength(0);
   });
 
-  it('зону, где стоит дверь, скрыть нельзя — territory.inUse со списком дверей', async () => {
+  it('зону, где стоит дверь, скрыть нельзя — territory.hasDoors со списком дверей', async () => {
     const office = await zone('Офис');
     const entrance = await door('Вход');
     const exit = await door('Выход');
@@ -229,7 +229,7 @@ describe('DevicePlacementService', () => {
     await placementService.save(exit, { ...UNPLACED, territoryId: office, terminalDirection: 'out' }, actor);
 
     const error = await expectRejects(() => territoriesService.remove(office, actor));
-    expect(isAppException(error) && error.code).toBe('territory.inUse');
+    expect(isAppException(error) && error.code).toBe('territory.hasDoors');
     expect(isAppException(error) && error.params?.devices).toBe('Вход, Выход');
     expect((await prisma.territory.findUniqueOrThrow({ where: { id: office } })).deletedAt).toBeNull();
 
@@ -248,7 +248,7 @@ describe('DevicePlacementService', () => {
     const deviceId = await door('Вход');
     await placementService.save(deviceId, { ...UNPLACED, territoryId: office, outerTerritoryId: hall }, actor);
 
-    await expectAppException(territoriesService.remove(hall, actor), 'territory.inUse');
+    await expectAppException(territoriesService.remove(hall, actor), 'territory.hasDoors');
     // Вторая сторона в счётчик дверей зоны не входит.
     expect((await territoriesService.get(hall)).deviceCount).toBe(0);
     expect((await territoriesService.get(office)).deviceCount).toBe(1);

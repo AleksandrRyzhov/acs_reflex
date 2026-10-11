@@ -16,8 +16,8 @@ import { testPasswordHash } from '../../testing/test-password';
 
 setupZodLocale();
 
-// Отпечаток совпадает с .hwid.dev.json, который читает HwidService
-// в режиме разработки.
+// Отпечаток совпадает с testing/test-hwid.json, который читает HwidService
+// в тестах (createTestAppConfig).
 const DEV_HWID = {
   cpuSerial: '10000000abcd1234',
   mac: 'dc:a6:32:11:22:33',

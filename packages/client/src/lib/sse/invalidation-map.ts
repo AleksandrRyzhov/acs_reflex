@@ -80,11 +80,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'department.moved': [queryKeys.departments.all, queryKeys.personas.all],
   'department.movedToRoot': [queryKeys.departments.all, queryKeys.personas.all],
 
-  // Шаг 132: экран «Территории», размещение в карточке устройства и имена зон в строках журнала (шаг 135).
-  'territory.created': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
-  'territory.updated': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
-  'territory.deleted': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
-  'territory.restored': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.journal.all],
+  // Шаг 132: экран «Территории», размещение в карточке устройства, имена зон в строках журнала (шаг 135)
+  // и в форме группы доступа (шаг 137).
+  'territory.created': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
+  'territory.updated': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
+  'territory.deleted': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
+  'territory.restored': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
   // Двери строк «все двери» изменились — состав и счётчики групп (шаг 137).
   'device.placementChanged': [queryKeys.devices.all, queryKeys.territories.all, queryKeys.accessGroups.all],
 

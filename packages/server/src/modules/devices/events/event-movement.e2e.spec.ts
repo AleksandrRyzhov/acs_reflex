@@ -249,7 +249,7 @@ describe('Направление в событиях (e2e)', () => {
     fake.addEvents(PASS);
     await fetchOnce(item.id);
 
-    // Зону с дверью скрыть нельзя (territory.inUse) — сначала дверь уходит из неё.
+    // Зону с дверью скрыть нельзя (territory.hasDoors) — сначала дверь уходит из неё.
     await place(item.id, { territoryId: null });
     const hidden = await manager.delete(`/territories/${archive}`);
     expect(hidden.status).toBe(204);

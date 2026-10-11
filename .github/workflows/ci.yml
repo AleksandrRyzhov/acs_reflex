@@ -1,0 +1,92 @@
+# Проверка каждого пуша и PR (аудит 2026-10): то же, что разработчик делает
+# руками перед коммитом (CLAUDE.md), — на чистой машине и PostgreSQL 18, как
+# на устройстве. Версии — те же, что в CLAUDE.md, «Версии».
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.2
+  # 127.0.0.1, а не localhost (DEV_GUIDE, «Известные ловушки»).
+  DATABASE_URL: postgresql://reflex:reflex@127.0.0.1:5432/reflex?schema=public
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: reflex
+          POSTGRES_PASSWORD: reflex
+          POSTGRES_DB: reflex
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reflex -d reflex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Системные пакеты
+        # vipsthumbnail — превью фото и JPEG для терминала (ADR-0010):
+        # без него часть тестов проверяет только запасной путь.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools shellcheck
+
+      - name: Зависимости
+        run: bun install --frozen-lockfile
+
+      - name: Prisma — клиент и миграции
+        # Тесты снимают структуру с мигрированной схемы public (testing/e2e-database.ts).
+        working-directory: packages/server
+        run: |
+          bunx --bun prisma generate
+          bunx --bun prisma migrate deploy
+
+      - name: Типы
+        run: bun run typecheck
+
+      - name: Русские строки только в словарях
+        # Проверка из CLAUDE.md, «Язык»: вывод должен быть пустым.
+        run: |
+          found=$(grep -rnP "\p{Cyrillic}" packages/client/src --include=*.tsx --include=*.ts \
+            | grep -v "\.spec\.ts" | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*|\{/\*)" || true)
+          if [ -n "$found" ]; then echo "$found"; exit 1; fi
+
+      - name: Скрипты устройства
+        run: shellcheck -S warning deploy/*/*.sh deploy/lib/common.sh
+
+      - name: Тесты
+        run: bun run test:unit
+
+      - name: Замеры скорости
+        run: bun run test:load
+
+      - name: Сборка клиента
+        run: bun run build
+
+      - name: Уязвимости зависимостей
+        # Не блокирует: версии закреплены, и обновление — решение человека
+        # (CLAUDE.md, «Никаких новых зависимостей без спроса»). Отчёт — в логе.
+        continue-on-error: true
+        run: bun audit
