@@ -140,7 +140,8 @@ throw new AppException('persona.cardTaken', { cardNo, fio, personaId });
 ## Клиент
 
 - Серверные данные — только через TanStack Query. Никаких `useEffect` + `fetch`.
-- SSE обновляет данные **только через `invalidateQueries`** (`SSE_INVALIDATION_MAP`), не `setQueryData`.
+- SSE обновляет данные **только через `invalidateQueries`** (`SSE_INVALIDATION_MAP`), не `setQueryData`. Исключение —
+  поток мониторинга сервера: в нём сами данные, без GET-запроса ([ADR-0028](docs/adr/0028-system-metrics-stream.md)).
 - Права — `<PermissionGate>` / `usePermission`. Клиентская проверка — UX, а не безопасность.
 - Компоненты — Mantine. Свои стили — только когда Mantine не покрывает.
 

@@ -534,6 +534,39 @@ export const UI_MESSAGES = {
     backupStale: 'Устарела',
     backupError: 'Причина',
     backupMegabytes: (bytes: number) => `${(bytes / 1024 ** 2).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`,
+    tabOverview: 'Обзор',
+    tabMonitoring: 'Мониторинг',
+    /** Вкладка «Мониторинг» (ADR-0028): показания сервера в реальном времени. */
+    monitoring: {
+      hint: 'Обновляется каждые 2 секунды, пока вкладка открыта',
+      connecting: 'Подключение…',
+      streamLost: 'Поток показаний прервался',
+      cpu: 'Процессор',
+      cores: (count: number) => `${count} ${pluralizeCores(count)}`,
+      loadAverage: 'Средняя нагрузка, 1 / 5 / 15 мин',
+      temperature: 'Температура',
+      celsius: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} °C`,
+      memory: 'Оперативная память',
+      swap: 'Подкачка',
+      disk: 'Диск с данными',
+      diskFree: (bytes: number) => `Свободно ${formatBytes(bytes)}`,
+      network: 'Сеть',
+      networkUnavailable: 'Сведения о сети на этой ОС недоступны',
+      networkNone: 'Нет подключённых сетевых интерфейсов',
+      receive: 'Приём',
+      transmit: 'Передача',
+      linkSpeed: (bitsPerSecond: number) => `Канал ${formatBitsPerSecond(bitsPerSecond)}`,
+      linkUnknown: 'Скорость канала неизвестна',
+      server: 'Сервер приложения',
+      processMemory: 'Память процесса',
+      processUptime: 'Работает без перезапуска',
+      systemUptime: 'ОС работает',
+      percent: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`,
+      usedOf: (used: number, total: number) => `${formatBytes(used)} из ${formatBytes(total)}`,
+      bytes: (bytes: number) => formatBytes(bytes),
+      bitsPerSecond: (bitsPerSecond: number) => formatBitsPerSecond(bitsPerSecond),
+      unknown: '—',
+    },
   },
 
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
@@ -1877,6 +1910,40 @@ export function pluralizeMinutes(count: number): string {
   if (last === 1) return 'минуту';
   if (last >= 2 && last <= 4) return 'минуты';
   return 'минут';
+}
+
+/** Склоняет слово «ядро» по числу: 1 ядро, 2 ядра, 8 ядер. */
+function pluralizeCores(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'ядер';
+  if (last === 1) return 'ядро';
+  if (last >= 2 && last <= 4) return 'ядра';
+  return 'ядер';
+}
+
+const BYTE_UNITS = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'] as const;
+const BIT_RATE_UNITS = ['бит/с', 'кбит/с', 'Мбит/с', 'Гбит/с'] as const;
+
+/** Объём в двоичных единицах (как у `free -h`): меньше десяти — с десятыми, «3,7 ГБ», «512 МБ». */
+export function formatBytes(bytes: number): string {
+  return scaled(bytes, 1024, BYTE_UNITS);
+}
+
+/** Скорость сети в десятичных единицах, как у канала: «94 Мбит/с», «1,2 кбит/с». */
+export function formatBitsPerSecond(bitsPerSecond: number): string {
+  return scaled(bitsPerSecond, 1000, BIT_RATE_UNITS);
+}
+
+function scaled(value: number, base: number, units: readonly string[]): string {
+  let unit = 0;
+  while (Math.abs(value) >= base && unit < units.length - 1) {
+    value /= base;
+    unit += 1;
+  }
+  const digits = unit > 0 && Math.abs(value) < 10 ? 1 : 0;
+  return `${value.toLocaleString('ru-RU', { maximumFractionDigits: digits })} ${units[unit]}`;
 }
 
 /** Склоняет слово «перемещение» по числу: 1 перемещение, 2 перемещения, 5 перемещений. */

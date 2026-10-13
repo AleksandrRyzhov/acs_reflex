@@ -33,3 +33,51 @@ export interface SystemLicenseInfo {
   /** Сколько дней grace-периода осталось; `null` — не идёт. */
   graceDaysLeft: number | null;
 }
+
+/** Имя кадра в потоке мониторинга (`GET /api/system/metrics/stream`). */
+export const SYSTEM_METRICS_EVENT = 'system.metrics';
+
+/**
+ * Период кадров мониторинга. Чаще человеку не нужно, а снимок — это чтение
+ * `/proc`, `/sys` и `statfs`: в память ядра, не на SD-карту.
+ */
+export const SYSTEM_METRICS_INTERVAL_MS = 2_000;
+
+/**
+ * Кадр мониторинга сервера (раздел «Система», вкладка «Мониторинг», право
+ * `system.view`). Идёт отдельным потоком, только пока вкладка открыта хотя бы
+ * у одного зрителя (ADR-0028). Скорости и загрузка процессора — за интервал
+ * между кадрами: в первом кадре сравнивать не с чем, там `null`.
+ */
+export interface SystemMetrics {
+  /** Момент снимка, ISO. */
+  sampledAt: string;
+  cpu: {
+    /** Загрузка всех ядер за интервал, %. */
+    usagePercent: number | null;
+    cores: number;
+    /** Средняя длина очереди за 1, 5 и 15 минут; `null` — ОС её не считает (Windows). */
+    loadAverage: { one: number; five: number; fifteen: number } | null;
+    /** Самая горячая термозона, °C; `null` — датчика нет. */
+    temperatureCelsius: number | null;
+  };
+  /** Оперативная память: занято = всего − доступно (кэш ФС не считается занятым). */
+  memory: { totalBytes: number; usedBytes: number };
+  /** Подкачка; `null` — её нет или ОС не сообщает. */
+  swap: { totalBytes: number; usedBytes: number } | null;
+  /** Диск с данными (кадры проходов, фото; на Pi там же база); `null` — не прочитать. */
+  disk: { totalBytes: number; usedBytes: number; freeBytes: number } | null;
+  /** Сетевые интерфейсы, кроме петли и виртуальных Docker; `null` — ОС не сообщает (не Linux). */
+  network: SystemNetworkInterface[] | null;
+  /** Процесс сервера приложения. */
+  process: { rssBytes: number; uptimeSeconds: number };
+  systemUptimeSeconds: number;
+}
+
+export interface SystemNetworkInterface {
+  name: string;
+  rxBytesPerSecond: number | null;
+  txBytesPerSecond: number | null;
+  /** Скорость канала, бит/с; `null` — интерфейс её не сообщает (Wi-Fi, виртуальный). */
+  linkSpeedBitsPerSecond: number | null;
+}

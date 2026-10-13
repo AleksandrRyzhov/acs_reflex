@@ -511,3 +511,53 @@ export const IconBellOff = createIcon(
     <path d="M3 3l18 18" />
   </>,
 );
+
+/** Процессор: кристалл с выводами (мониторинг сервера). */
+export const IconCpu = createIcon(
+  <>
+    <path d="M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1z" />
+    <path d="M9 9h6v6h-6z" />
+    <path d="M3 10h2" />
+    <path d="M3 14h2" />
+    <path d="M10 3v2" />
+    <path d="M14 3v2" />
+    <path d="M21 10h-2" />
+    <path d="M21 14h-2" />
+    <path d="M14 21v-2" />
+    <path d="M10 21v-2" />
+  </>,
+);
+
+/** Оперативная память: планка с контактами. */
+export const IconMemory = createIcon(
+  <>
+    <path d="M3 7a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1z" />
+    <path d="M7 10v3" />
+    <path d="M11 10v3" />
+    <path d="M15 10v3" />
+    <path d="M6 16v3" />
+    <path d="M10 16v3" />
+    <path d="M14 16v3" />
+    <path d="M18 16v3" />
+  </>,
+);
+
+/** Диск с данными: SD-карта — на ней сервер у заказчика. */
+export const IconSdCard = createIcon(
+  <>
+    <path d="M7 21h10a2 2 0 0 0 2 -2v-14a2 2 0 0 0 -2 -2h-6.172a2 2 0 0 0 -1.414 .586l-3.828 3.828a2 2 0 0 0 -.586 1.414v10.172a2 2 0 0 0 2 2z" />
+    <path d="M13 6v2" />
+    <path d="M16 6v2" />
+    <path d="M10 7v1" />
+  </>,
+);
+
+/** Сервер: две стойки. */
+export const IconServer = createIcon(
+  <>
+    <path d="M3 7a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3z" />
+    <path d="M3 15a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3z" />
+    <path d="M7 8v.01" />
+    <path d="M7 16v.01" />
+  </>,
+);

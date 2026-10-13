@@ -24,6 +24,9 @@ export const queryKeys = {
   health: ['health'] as const,
   // Раздел «Система»: версия, лицензия, пояс — меняется заменой ключа (system.licenseReplaced).
   system: ['system'] as const,
+  // Поток мониторинга (ADR-0028) — не под 'system': замена ключа перечитывает
+  // сведения о лицензии, а перезапускать из-за неё поток незачем.
+  systemMetrics: ['systemMetrics'] as const,
   journal: {
     /** Всё под 'journal': имена зон в строках журнала (шаг 135) — territory.* перечитывает их. */
     all: ['journal'] as const,

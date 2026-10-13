@@ -85,3 +85,7 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 `sse.resyncRequired`.
 
 Кадр содержит тип и id сущностей, но не данные. Клиент перечитывает данные сам (`SSE_INVALIDATION_MAP`).
+
+Второй поток — мониторинг сервера `GET /api/system/metrics/stream` (модуль `system`, право `system.view`,
+[ADR-0028](../adr/0028-system-metrics-stream.md)): кадры с самими показаниями раз в 2 с, открыт только на вкладке
+«Мониторинг», снимки идут, пока есть зритель. К общему потоку отношения не имеет.

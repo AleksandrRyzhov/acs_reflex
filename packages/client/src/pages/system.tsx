@@ -1,6 +1,7 @@
-import { Alert, Button, Center, Loader, SimpleGrid, Stack } from '@mantine/core';
+import { Alert, Button, Center, Loader, SimpleGrid, Stack, Tabs } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { systemApi } from '../api/system';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
@@ -9,20 +10,52 @@ import { PermissionGate } from '../components/PermissionGate';
 import { BackupCard } from '../components/system/BackupCard';
 import { LicenseCard } from '../components/system/LicenseCard';
 import { ServerTimeCard } from '../components/system/ServerTimeCard';
+import { SystemMonitoring } from '../components/system/SystemMonitoring';
 import { queryKeys } from '../lib/query-keys';
+
+const OVERVIEW = 'overview';
+const MONITORING = 'monitoring';
 
 /**
  * Раздел «Система» (аудит 2026-10): состояние сервера (health), лицензия,
- * время и пояс. Настройки ОС (сеть, NTP, сертификат) — пока на устройстве,
+ * время и пояс; вкладка «Мониторинг» — показания сервера в реальном времени
+ * (ADR-0028). Настройки ОС (сеть, NTP, сертификат) — пока на устройстве,
  * через установщика (docs/production.md).
  */
 function SystemPage() {
-  const info = useQuery({ queryKey: queryKeys.system, queryFn: systemApi.info });
+  const { tab } = useSearch({ from: '/system' });
+  const navigate = useNavigate({ from: '/system' });
 
   return (
     <Stack gap="lg">
       <PageHeader title={UI_MESSAGES.system.title} description={UI_MESSAGES.system.subtitle} />
 
+      {/* keepMounted={false}: поток мониторинга открыт, только пока его вкладка на экране. */}
+      <Tabs
+        value={tab ?? OVERVIEW}
+        onChange={(value) => void navigate({ search: value === MONITORING ? { tab: MONITORING } : {}, replace: true })}
+        keepMounted={false}
+      >
+        <Tabs.List mb="lg">
+          <Tabs.Tab value={OVERVIEW}>{UI_MESSAGES.system.tabOverview}</Tabs.Tab>
+          <Tabs.Tab value={MONITORING}>{UI_MESSAGES.system.tabMonitoring}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value={OVERVIEW}>
+          <SystemOverview />
+        </Tabs.Panel>
+        <Tabs.Panel value={MONITORING}>
+          <SystemMonitoring />
+        </Tabs.Panel>
+      </Tabs>
+    </Stack>
+  );
+}
+
+function SystemOverview() {
+  const info = useQuery({ queryKey: queryKeys.system, queryFn: systemApi.info });
+
+  return (
+    <Stack gap="lg">
       {info.isPending && (
         <Center py="xl">
           <Loader />

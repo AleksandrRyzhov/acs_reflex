@@ -1138,3 +1138,8 @@ table.rx-table .rx-col-text {
     background: var(--mantine-color-brand-light);
   }
 }
+
+/* Крупное число мониторинга (ADR-0028): цифры одной ширины — значение не прыгает каждые 2 с. */
+.rx-metric {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { UI_MESSAGES, formatDowntime, pluralizeMinutes } from './ui';
+import { UI_MESSAGES, formatBitsPerSecond, formatBytes, formatDowntime, pluralizeMinutes } from './ui';
 
 describe('formatDowntime', () => {
   it('два старших разряда, без нулевых', () => {
@@ -37,5 +37,25 @@ describe('баннер расхождения часов (шаг 81)', () => {
   it('называет направление и число минут', () => {
     expect(UI_MESSAGES.serverClock.skewText(7, true)).toStartWith('Часы сервера спешат на 7 минут');
     expect(UI_MESSAGES.serverClock.skewText(21, false)).toStartWith('Часы сервера отстают на 21 минуту');
+  });
+});
+
+describe('formatBytes / formatBitsPerSecond — мониторинг сервера', () => {
+  it('объём — в двоичных единицах, меньше десяти — с десятыми', () => {
+    expect(formatBytes(100)).toBe('100 Б');
+    expect(formatBytes(512 * 1024 ** 2)).toBe('512 МБ');
+    expect(formatBytes(3.7 * 1024 ** 3)).toBe('3,7 ГБ');
+  });
+
+  it('скорость — в десятичных, как у канала', () => {
+    expect(formatBitsPerSecond(94_000_000)).toBe('94 Мбит/с');
+    expect(formatBitsPerSecond(1_200)).toBe('1,2 кбит/с');
+    expect(formatBitsPerSecond(0)).toBe('0 бит/с');
+  });
+
+  it('ядра склоняются', () => {
+    expect(UI_MESSAGES.system.monitoring.cores(1)).toBe('1 ядро');
+    expect(UI_MESSAGES.system.monitoring.cores(4)).toBe('4 ядра');
+    expect(UI_MESSAGES.system.monitoring.cores(8)).toBe('8 ядер');
   });
 });
