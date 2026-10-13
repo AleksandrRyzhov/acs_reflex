@@ -18,6 +18,7 @@ import { personasDeletedRoute } from './routes/personasDeleted';
 import { photoControlRoute } from './routes/photo-control';
 import { positionsRoute } from './routes/positions';
 import { remoteRoute } from './routes/remote';
+import { reportRoute, reportsRoute } from './routes/reports';
 import { rootRoute } from './routes/root';
 import { scheduleEditRoute, scheduleNewRoute } from './routes/scheduleEditor';
 import { schedulesRoute } from './routes/schedules';
@@ -26,12 +27,15 @@ import { territoriesRoute } from './routes/territories';
 import { setupRoute } from './routes/setup';
 import { systemRoute } from './routes/system';
 import { usersRoute } from './routes/users';
+import { verifyDocumentRoute, verifyRoute } from './routes/verify';
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
   activationRoute,
   setupRoute,
   loginRoute,
+  verifyRoute,
+  verifyDocumentRoute,
   sessionsRoute,
   usersRoute,
   personasRoute,
@@ -41,6 +45,8 @@ const routeTree = rootRoute.addChildren([
   personaRoute,
   journalRoute,
   journalFilterRoute,
+  reportsRoute,
+  reportRoute,
   accessEventsRoute,
   photoControlRoute,
   remoteRoute,

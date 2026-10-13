@@ -1143,3 +1143,85 @@ table.rx-table .rx-col-text {
 .rx-metric {
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Отчёты (шаг 144) ─────────────────────────────────────────────────── */
+
+/* Карточка каталога: вся — ссылка; без права — на месте, но приглушена (как GatedButton). */
+.rx-report-card {
+  display: block;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+
+  &:where(a):hover {
+    border-color: var(--mantine-color-brand-4);
+    box-shadow: var(--mantine-shadow-sm);
+  }
+
+  &[data-disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+/* Прошлый результат, пока считается новый (keepPreviousData): виден, но под маской — ничего не прыгает. */
+.rx-report-result {
+  transition: opacity 160ms ease;
+
+  &[data-stale] {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+}
+
+/* Строка-группа (подразделение) во всю ширину и итог — полужирным. */
+table.rx-table .rx-report-group > td {
+  background: var(--rx-surface-muted);
+  font-weight: 600;
+}
+
+table.rx-table .rx-report-total > td {
+  font-weight: 600;
+  border-top: 1px solid var(--rx-border-strong);
+}
+
+/* Тона ячеек — переменные палитры: в тёмной теме Mantine сам берёт светлый оттенок. */
+table.rx-table td.rx-report-cell--success {
+  color: var(--mantine-color-green-text);
+}
+
+table.rx-table td.rx-report-cell--warning {
+  color: var(--mantine-color-orange-text);
+}
+
+table.rx-table td.rx-report-cell--danger {
+  color: var(--mantine-color-red-text);
+  font-weight: 500;
+}
+
+table.rx-table td.rx-report-cell--muted {
+  color: var(--rx-text-subtle);
+}
+
+/* Хэш документа на странице проверки — моноширинно, с переносом в любом месте. */
+.rx-hash {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* Область перетаскивания файла на странице проверки; `data-over` — файл над ней. */
+.rx-drop {
+  padding: 24px 16px;
+  border: 1px dashed var(--rx-border-strong);
+  border-radius: var(--mantine-radius-lg);
+  background: color-mix(in srgb, var(--rx-surface) 60%, transparent);
+  text-align: center;
+  transition: border-color 120ms ease, background-color 120ms ease;
+
+  &[data-over] {
+    border-color: var(--mantine-color-brand-5);
+    background: var(--mantine-color-brand-light);
+  }
+}

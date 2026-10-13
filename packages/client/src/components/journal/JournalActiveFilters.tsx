@@ -1,14 +1,7 @@
 import { Group, Pill } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
-import {
-  PERIOD_LABELS,
-  journalTypeLabel,
-  useActorOptions,
-  useDepartmentOptions,
-  useDeviceOptions,
-  usePersonaNames,
-  useTerritoryOptions,
-} from './JournalFilterFields';
+import { useDepartmentOptions, useDeviceOptions, usePersonaNames, useTerritoryOptions } from '../pickers/ScopePickers';
+import { PERIOD_LABELS, journalTypeLabel, useActorOptions } from './JournalFilterFields';
 import { splitList, splitTerritories, splitTypes, type JournalSearch } from './journal-search';
 
 const T = UI_MESSAGES.journal;

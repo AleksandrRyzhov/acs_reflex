@@ -61,7 +61,42 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
  * Компоненты не вызывают её напрямую — только через TanStack Query.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, query, headers, responseType, answerStatuses, ...rest } = options;
+  const { responseType, ...rest } = options;
+  const response = await send(path, rest);
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  if (responseType === 'blob' && response.ok) {
+    return (await response.blob()) as T;
+  }
+
+  return (await response.json().catch(() => undefined)) as T;
+}
+
+/** Ответ-файл вместе с заголовками: имя файла и номер документа приходят в них (шаг 144). */
+export interface BlobResponse {
+  blob: Blob;
+  headers: Headers;
+}
+
+/**
+ * Запрос, чей ответ — файл, который нужно сохранить под именем из
+ * `Content-Disposition` (выгрузка PDF отчёта). CSRF и разбор ошибок — те же,
+ * что у `apiRequest`: тело ошибки — JSON нашего формата.
+ */
+export async function apiRequestBlob(path: string, options: Omit<RequestOptions, 'responseType'> = {}): Promise<BlobResponse> {
+  const response = await send(path, options);
+  return { blob: await response.blob(), headers: response.headers };
+}
+
+/**
+ * Общая часть запросов: cookie сессии, CSRF, тело; ответ не 2xx (и не из
+ * `answerStatuses`) — `ApiError` из тела ошибки.
+ */
+async function send(path: string, options: Omit<RequestOptions, 'responseType'>): Promise<Response> {
+  const { body, query, headers, answerStatuses, ...rest } = options;
 
   const url = buildUrl(path, query);
   const method = (rest.method ?? 'GET').toUpperCase();
@@ -94,33 +129,24 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     );
   });
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  if (responseType === 'blob' && response.ok) {
-    return (await response.blob()) as T;
+  if (response.ok || answerStatuses?.includes(response.status)) {
+    return response;
   }
 
   const payload: unknown = await response.json().catch(() => undefined);
-
-  if (!response.ok && !answerStatuses?.includes(response.status)) {
-    throw new ApiError(
-      isErrorResponse(payload)
-        ? payload
-        : {
-            // Ответ не в нашем формате — например, ошибка nginx.
-            // Текст берём из каталога ошибок, чтобы он совпадал
-            // с тем, что вернул бы сервер для этого же кода.
-            code: 'common.internal',
-            message: formatErrorMessage('common.internal'),
-            timestamp: new Date().toISOString(),
-          },
-      response.status,
-    );
-  }
-
-  return payload as T;
+  throw new ApiError(
+    isErrorResponse(payload)
+      ? payload
+      : {
+          // Ответ не в нашем формате — например, ошибка nginx.
+          // Текст берём из каталога ошибок, чтобы он совпадал
+          // с тем, что вернул бы сервер для этого же кода.
+          code: 'common.internal',
+          message: formatErrorMessage('common.internal'),
+          timestamp: new Date().toISOString(),
+        },
+    response.status,
+  );
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {

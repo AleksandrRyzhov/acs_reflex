@@ -53,6 +53,14 @@ const STAGE_PATH = {
 } as const;
 
 /**
+ * Проверка документа (шаг 144) — без входа: по QR-коду её открывает кто
+ * угодно. Ни редиректа на вход, ни каркаса — своя разметка AuthLayout.
+ */
+function isPublicPath(pathname: string): boolean {
+  return pathname === '/verify' || pathname.startsWith('/verify/');
+}
+
+/**
  * Корневой макет.
  *
  * Пока система не готова, любой путь ведёт на соответствующий экран:
@@ -96,7 +104,7 @@ function RootLayout() {
 
     const onLoginScreen = location.pathname === '/login';
 
-    if (!isAuthenticated && !onLoginScreen) {
+    if (!isAuthenticated && !onLoginScreen && !isPublicPath(location.pathname)) {
       void navigate({ to: '/login', replace: true });
       return;
     }
@@ -134,9 +142,14 @@ function RootLayout() {
     );
   }
 
-  // Экраны до входа (вход, активация, первичная настройка) — без каркаса:
+  // Экраны до входа (вход, активация, первичная настройка) и проверка документа — без каркаса:
   // ни меню, ни пользователя ещё нет, у них своя разметка AuthLayout.
-  if (location.pathname === '/login' || location.pathname === STAGE_PATH.activation || location.pathname === STAGE_PATH.setup) {
+  if (
+    location.pathname === '/login' ||
+    location.pathname === STAGE_PATH.activation ||
+    location.pathname === STAGE_PATH.setup ||
+    isPublicPath(location.pathname)
+  ) {
     return <Outlet />;
   }
 

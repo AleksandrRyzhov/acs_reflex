@@ -11,7 +11,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `router.ts` | Дерево маршрутов (типизированное); `defaultNotFoundComponent`/`defaultErrorComponent` — русские 404 и сбой экрана |
 | `routes/*.tsx` | Маршруты: `createRoute` (путь, `validateSearch`) и `lazyRouteComponent` — экран грузится отдельным файлом. Вход, активация, настройка и корень — без ленивой загрузки |
 | `pages/*.tsx` | Экраны маршрутов (аудит 2026-10: разбиение бандла); экспорт `<Name>RouteComponent` — гейт права + экран. Хуки маршрута (`xRoute.useSearch()`) — импортом из `routes/` |
-| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
+| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `apiRequestBlob` (файл + заголовки: имя из `Content-Disposition`, шаг 144), `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
 | `lib/query-keys.ts` | **Все** ключи TanStack Query |
 | `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
 | `lib/sse/SseProvider.tsx` | `EventSource('/api/sse')` после входа, watchdog тишины, переподключение с backoff |
@@ -22,6 +22,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения) |
 | `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
 | `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `LatestPassagesCard`, `QuickActions` |
+| `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
+| `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -33,6 +35,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 |---|---|---|
 | `/activation`, `/setup` | Активация / фабричная настройка | без входа |
 | `/login` | Вход | без входа |
+| `/verify`, `/verify/$documentNumber` | Проверка документа отчёта: номер, карточка документа, сверка файла (`AuthLayout`, без каркаса и без редиректа на вход — `isPublicPath` в `routes/root.tsx`) | без входа |
 | `/` | Главная: состояние системы, устройства не на связи, последние проходы, быстрые действия (блоки — под своими правами) | вход |
 | `/sessions` | Мои сессии | вход |
 | `/personas`, `/personas/new`, `/personas/$personaId` | Сотрудники: список, карточка | `personas.view` |
@@ -41,12 +44,14 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный) | `journal.view` |
 | `/access-events` | Старый адрес журнала проходов → редирект в `/journal` | — |
 | `/photo-control` | Фотоконтроль | `photoControl.view` |
+| `/reports` | Каталог отчётов: разделы по `group`, карточка без права — приглушена с подсказкой | `reports.view` |
+| `/reports/$reportType` | Экран отчёта (общий): параметры в URL (`?period=&from=&to=&departments=&includeNested=0&personas=&territories=&devices=`) | право отчёта из `REPORT_CATALOG` |
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
 | `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
-| `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028) | `system.view` |
+| `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием | `system.view` |
 
 ## Правила
 
@@ -104,9 +109,39 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - `EventCell` (`components/journal/JournalCells.tsx`; ею же рисуют `RecentEvents` в карточках): у строки терминала с
   `movement` под названием — `MovementBadge size="sm"`, у отказа — `gray` (направление попытки). Итог прохода по датчику
   и направление — одной строкой (`Group gap={6} wrap="wrap"`); строки без них не выше прежнего. Отдельной колонки нет.
-- Фильтр «Зоны» — `TerritoryFilter` / `useTerritoryOptions` (`JournalFilterFields.tsx`): нескрытые зоны из
+- Фильтр «Зоны» — `TerritoryFilter` (`JournalFilterFields.tsx`) поверх `TerritoryPicker` / `useTerritoryOptions` (`components/pickers/`): нескрытые зоны из
   `territoriesApi.list()` под `queryKeys.territories.all`, поле есть только при `territories.view`. URL — `?territories=1,3`
   (номера; одно число роутер отдаёт числом — приводится к строке), запрос — `territories` в `GET /events`. Чип над
   лентой «Зоны: Офис»; зона без имени (нет права или скрыта) — «#<номер>». При фильтре сервер не отдаёт записи аудита.
 - Фотоконтроль: под ФИО — строка направления `rx-pc-movement` (20 px), пустая и в ожидании; высота `rx-pc-info` и
   `INFO_PX` в `desk-geometry.ts` — 98 px, окно не меняет высоту при показе прохода.
+
+## Отчёты (шаг 144)
+
+`pages/reports.tsx` (каталог), `pages/report.tsx` (экран), `pages/verify.tsx` (проверка); маршруты — `routes/reports.tsx`,
+`routes/verify.tsx`. Экран отчёта общий: новый отчёт — строка `REPORT_CATALOG`, тексты в `REPORT_MESSAGES`, поля формы
+— его `fields`.
+
+- **Параметры в URL** (`report-search.ts`): те же имена и значения, что у `reportQuerySchema`, — строка уходит в запрос
+  как есть. `validateSearch` не бросает: испорченное поле — к умолчанию, свой период без дат или с перепутанными —
+  «сегодня». Умолчания в URL не пишутся (`period=today`, `includeNested=1`).
+- **Форма** (`ReportParamsForm`): черновик → «Сформировать» пишет в URL (те же параметры — `refetch`). Форма монтируется
+  заново по `key` от параметров («Назад», ссылка). Свой период проверяется на клиенте: обе даты и не длиннее
+  `maxPeriodDays`. Узкий экран — кнопка «Параметры (N)» → `Drawer` снизу, период — `Select`.
+- **Запрос**: `queryKeys.reports.result(type, params)`, `staleTime` 30 с, `keepPreviousData`; прошлый результат — под
+  маской `rx-report-result[data-stale]`, первый раз — `ReportViewSkeleton`. SSE отчёт не трогает. Ошибка — `Alert` с
+  `message` сервера и «Повторить»; `reports.busy` — оранжевый.
+- **`ReportView`** знает только `ReportResult`: подзаголовок и время формирования, плашки показателей, примечания,
+  таблицы. Ширины колонок — доли `weight`, ширина таблицы — `weight × 64 px` (не меньше 600); дата, время и числа — без
+  переноса. Сортировка — на клиенте по `sort` ячейки (иначе по тексту, пустые в конце), цикл «по возрастанию → по
+  убыванию → как прислал сервер»; заголовки групп стоят на месте, сортируются строки внутри группы, итог группы — после
+  её строк, итоги в конце таблицы — в `Tfoot` (видны всегда). Показ по 200 строк данных («Показать ещё»). Тон ячейки —
+  `rx-report-cell--success|warning|danger|muted`, `hint` — `Tooltip`. Ссылки — только при праве на экран назначения:
+  `persona` → карточка, `journal` → `/journal?period=custom&from=&to=` (местное время).
+- **PDF** (`useReportPdf`): `POST /reports/<тип>/pdf?<параметры URL>` через `apiRequestBlob` → сохранение через временную
+  ссылку (`createObjectURL`, `revokeObjectURL` через 1 с) под именем из `filename*`; нотификация «Документ № … сохранён»
+  с «Скопировать номер». Ошибки — общая нотификация мутаций.
+- **Проверка**: `/verify` — номер разбирается `parseDocumentNumber` и открывается `/verify/XXXX-XXXX-XXXX`; карточка —
+  `GET /verify/:number` (`queryKeys.verifyDocument`); файл — своя область перетаскивания (`rx-drop`, `FileButton` +
+  `onDragOver`/`onDrop`), больше 25 МБ — отказ до отправки, тело уходит как `application/octet-stream` (файл чужого типа
+  получает «не совпадает», а не 415).

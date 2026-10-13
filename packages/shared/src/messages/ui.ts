@@ -19,6 +19,7 @@ import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
+import type { ReportPeriodKind } from '../reports/params';
 import type { DoorCommand } from '../schemas/device';
 import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
 import type { HealthProblem, HealthStatus } from '../schemas/health';
@@ -481,6 +482,91 @@ export const UI_MESSAGES = {
     loadError: 'Не удалось загрузить проходы',
   },
 
+  /**
+   * Раздел «Отчёты» (шаг 144): каталог и общий экран отчёта. Названия отчётов,
+   * разделов каталога и колонок — в `REPORT_MESSAGES`: их же видят PDF и Telegram.
+   */
+  reports: {
+    title: 'Отчёты',
+    description: 'Отчёты строятся по журналу проходов. Выгрузка — PDF с проверкой подлинности',
+    /** Карточка отчёта без права — на месте, но неактивна. */
+    needPermission: (permission: string) => `Нужно право «${permission}»`,
+    back: 'К отчётам',
+    downloadPdf: 'Скачать PDF',
+    run: 'Сформировать',
+    /** Кнопка параметров на узком экране; число — сколько условий задано. */
+    paramsButton: (count: number) => (count > 0 ? `Параметры (${count})` : 'Параметры'),
+    paramsTitle: 'Параметры отчёта',
+    period: 'Период',
+    periods: {
+      today: 'Сегодня',
+      yesterday: 'Вчера',
+      thisWeek: 'Эта неделя',
+      lastWeek: 'Прошлая неделя',
+      thisMonth: 'Этот месяц',
+      lastMonth: 'Прошлый месяц',
+      custom: 'Период',
+    } satisfies Record<ReportPeriodKind, string>,
+    dates: 'Даты',
+    datesPlaceholder: 'Первый и последний день',
+    /** Подсказка под календарём: предел длины периода отчёта. */
+    datesHint: (maxDays: number) => `Не больше ${maxDays} ${pluralizeDaysGenitive(maxDays)}. Один день — нажмите на него дважды`,
+    datesRequired: 'Выберите первый и последний день',
+    datesTooLong: (maxDays: number) => `Период длиннее ${maxDays} ${pluralizeDaysGenitive(maxDays)} — сократите его`,
+    departments: 'Подразделения',
+    includeNested: 'Включая вложенные',
+    personas: 'Сотрудники',
+    personasPlaceholder: 'Начните вводить ФИО или табельный номер',
+    territories: 'Зоны',
+    territoriesHint: 'Проход в зону или из неё',
+    devices: 'Двери',
+    any: 'Все',
+    /** Время формирования справа от подзаголовка. */
+    generatedAt: (time: string) => `Сформирован ${time}`,
+    empty: 'Нет данных за выбранный период',
+    emptyHint: 'Расширьте период или уберите часть условий',
+    /** Длинная таблица показывается по частям. */
+    shownRows: (shown: number, total: number) =>
+      `Показано ${shown.toLocaleString('ru-RU')} из ${total.toLocaleString('ru-RU')}`,
+    showMore: (count: number) => `Показать ещё ${count.toLocaleString('ru-RU')}`,
+    /** Нотификация после выгрузки PDF. */
+    documentSaved: (number: string) => `Документ № ${number} сохранён`,
+    copyNumber: 'Скопировать номер',
+    numberCopied: 'Номер скопирован',
+  },
+
+  /** Страница проверки документа (шаг 144, ADR-0030) — открывается без входа. */
+  verify: {
+    title: 'Проверка документа',
+    subtitle: 'Сверка выгруженного отчёта с записью в системе',
+    number: 'Номер документа',
+    numberPlaceholder: 'XXXX-XXXX-XXXX',
+    numberHint: '12 знаков с бланка: под таблицей на каждой странице',
+    numberInvalid: 'Номер — 12 букв и цифр, например ABCD-EFGH-JKMN',
+    find: 'Найти',
+    issued: 'Документ выдан системой «Рефлекс»',
+    notFound: 'Документ с таким номером не выдавался',
+    report: 'Отчёт',
+    period: 'Период',
+    generated: 'Сформирован',
+    generatedValue: (time: string, name: string) => `${time}, ${name}`,
+    pages: 'Страниц',
+    sha256: 'Хэш файла (SHA-256)',
+    signature: 'Подпись',
+    signatureValid: 'верна',
+    signatureInvalid: 'не сходится',
+    otherNumber: 'Проверить другой номер',
+    fileTitle: 'Проверить файл',
+    fileHint: 'Перетащите PDF сюда или выберите его — файл сверится с выданными документами',
+    fileChoose: 'Выбрать файл',
+    fileTooLarge: (maxMegabytes: number) => `Файл больше ${maxMegabytes} МБ — это не документ системы`,
+    fileChecking: (name: string) => `Проверка: ${name}`,
+    fileMatch: (number: string) => `Файл совпадает с документом № ${number}`,
+    openDocument: 'Открыть сведения о документе',
+    fileMismatch: 'Файл изменён или выдан не этой системой',
+    login: 'Войти в систему',
+  },
+
   /** Меню разделов (шаг 45) — заголовки групп и подписи пунктов. */
   nav: {
     directories: 'Справочники',
@@ -494,6 +580,7 @@ export const UI_MESSAGES = {
     schedules: 'Расписания',
     accessGroups: 'Группы доступа',
     journal: 'Журнал',
+    reports: 'Отчёты',
     photoControl: 'Фотоконтроль',
     remote: 'Виртуальный пульт',
     users: 'Пользователи',
@@ -536,6 +623,12 @@ export const UI_MESSAGES = {
     backupMegabytes: (bytes: number) => `${(bytes / 1024 ** 2).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`,
     tabOverview: 'Обзор',
     tabMonitoring: 'Мониторинг',
+    /** Ключ подписи отчётов (шаг 143–144): им проверяют подпись документа и без сервера. */
+    signingTitle: 'Документы отчётов',
+    signingKey: 'Ключ подписи отчётов',
+    signingKeyHint: 'Публичный ключ Ed25519: по нему подпись выгруженного документа проверяется и без доступа к системе',
+    copy: 'Скопировать',
+    copied: 'Скопировано',
     /** Вкладка «Мониторинг» (ADR-0028): показания сервера в реальном времени. */
     monitoring: {
       hint: 'Обновляется каждые 2 секунды, пока вкладка открыта',
@@ -1869,6 +1962,11 @@ export function pluralizeDays(count: number): string {
   if (last === 1) return 'день';
   if (last >= 2 && last <= 4) return 'дня';
   return 'дней';
+}
+
+/** «дня» / «дней» после «не больше», «длиннее»: 1 дня, 2 дней, 93 дней (родительный падеж). */
+export function pluralizeDaysGenitive(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? 'дня' : 'дней';
 }
 
 /**

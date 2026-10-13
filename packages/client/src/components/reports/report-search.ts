@@ -1,0 +1,143 @@
+import {
+  REPORT_MAX_SCOPE_IDS,
+  REPORT_PERIOD_KINDS,
+  dateOnlySchema,
+  entityIdSchema,
+  type ReportPeriodKind,
+} from '@reflex/shared';
+import { z } from 'zod';
+import type { ReportQueryParams } from '../../api/reports';
+
+/** Номер зоны (ADR-0025, п. 2), а не UUID. */
+const TERRITORY_ID = /^\d{1,9}$/;
+
+/** Одно число роутер разбирает как JSON (`?territories=3`) — возвращаем строкой. */
+const stringParam = z
+  .preprocess((value) => (typeof value === 'number' ? String(value) : value), z.string().optional())
+  .catch(undefined);
+
+/**
+ * Параметры отчёта в URL — по форме `reportQuerySchema` (те же имена и
+ * значения: строка уходит в запрос как есть), но без ошибок: испорченное
+ * поле отбрасывается к умолчанию, а не ломает экран. Умолчания в URL не
+ * пишутся: «сегодня» — без `period`, «включая вложенные» — без `includeNested`.
+ */
+const rawSearchSchema = z.object({
+  period: z.enum(REPORT_PERIOD_KINDS).optional().catch(undefined),
+  from: dateOnlySchema.optional().catch(undefined),
+  to: dateOnlySchema.optional().catch(undefined),
+  departments: stringParam,
+  includeNested: z.literal(0).optional().catch(undefined),
+  personas: stringParam,
+  territories: stringParam,
+  devices: stringParam,
+});
+
+export interface ReportSearch {
+  period?: Exclude<ReportPeriodKind, 'today'>;
+  from?: string;
+  to?: string;
+  departments?: string;
+  includeNested?: 0;
+  personas?: string;
+  territories?: string;
+  devices?: string;
+}
+
+export function parseReportSearch(search: Record<string, unknown>): ReportSearch {
+  const raw = rawSearchSchema.parse(search);
+  const custom = raw.period === 'custom' && raw.from && raw.to && raw.from <= raw.to;
+  // Свой период без дат или с перепутанными — к «сегодня».
+  const period = raw.period === 'today' || (raw.period === 'custom' && !custom) ? undefined : raw.period;
+  return {
+    period,
+    from: custom ? raw.from : undefined,
+    to: custom ? raw.to : undefined,
+    departments: joinIds(splitIds(raw.departments, isEntityId)),
+    includeNested: raw.includeNested,
+    personas: joinIds(splitIds(raw.personas, isEntityId)),
+    territories: joinIds(splitIds(raw.territories, (id) => TERRITORY_ID.test(id))),
+    devices: joinIds(splitIds(raw.devices, isEntityId)),
+  };
+}
+
+function isEntityId(id: string): boolean {
+  return entityIdSchema.safeParse(id).success;
+}
+
+/** Значения списка; чужие отбрасываются, сверх предела сервера — тоже. */
+function splitIds(value: string | undefined, valid: (id: string) => boolean): string[] {
+  return value ? value.split(',').filter(valid).slice(0, REPORT_MAX_SCOPE_IDS) : [];
+}
+
+/** Список обратно в URL; пустой — параметра нет. */
+function joinIds(ids: readonly string[]): string | undefined {
+  return ids.length > 0 ? ids.join(',') : undefined;
+}
+
+/** Строка запроса `GET /reports/<тип>` и `POST …/pdf`. */
+export function reportQueryParams(search: ReportSearch): ReportQueryParams {
+  return {
+    period: search.period,
+    from: search.from,
+    to: search.to,
+    departments: search.departments,
+    includeNested: search.includeNested === 0 ? '0' : undefined,
+    personas: search.personas,
+    territories: search.territories,
+    devices: search.devices,
+  };
+}
+
+/** Черновик формы параметров: правки копятся, в URL уходят по «Сформировать». */
+export interface ReportDraft {
+  period: ReportPeriodKind;
+  from: string | null;
+  to: string | null;
+  departments: string[];
+  includeNested: boolean;
+  personas: string[];
+  territories: string[];
+  devices: string[];
+}
+
+export function draftFromSearch(search: ReportSearch): ReportDraft {
+  return {
+    period: search.period ?? 'today',
+    from: search.from ?? null,
+    to: search.to ?? null,
+    departments: splitIds(search.departments, isEntityId),
+    includeNested: search.includeNested !== 0,
+    personas: splitIds(search.personas, isEntityId),
+    territories: splitIds(search.territories, (id) => TERRITORY_ID.test(id)),
+    devices: splitIds(search.devices, isEntityId),
+  };
+}
+
+/** Черновик → URL. Свой период без обеих дат сюда не попадает: его не пускает форма. */
+export function searchFromDraft(draft: ReportDraft): ReportSearch {
+  const custom = draft.period === 'custom';
+  return {
+    period: draft.period === 'today' ? undefined : draft.period,
+    from: custom ? (draft.from ?? undefined) : undefined,
+    to: custom ? (draft.to ?? undefined) : undefined,
+    departments: joinIds(draft.departments),
+    // «Включая вложенные» без подразделений ничего не значит — в URL не пишем.
+    includeNested: draft.departments.length > 0 && !draft.includeNested ? 0 : undefined,
+    personas: joinIds(draft.personas),
+    territories: joinIds(draft.territories),
+    devices: joinIds(draft.devices),
+  };
+}
+
+/** Сколько условий задано — число на кнопке «Параметры» узкого экрана: период не «сегодня» и непустые списки. */
+export function reportParamCount(search: ReportSearch): number {
+  return [search.period, search.departments, search.personas, search.territories, search.devices].filter(Boolean).length;
+}
+
+/** Одинаковы ли параметры: повторное «Сформировать» с теми же — перезапрос, а не переход. */
+export function sameReportSearch(a: ReportSearch, b: ReportSearch): boolean {
+  const left = reportQueryParams(a);
+  const right = reportQueryParams(b);
+  return (Object.keys(left) as (keyof ReportQueryParams)[]).every((key) => left[key] === right[key]);
+}

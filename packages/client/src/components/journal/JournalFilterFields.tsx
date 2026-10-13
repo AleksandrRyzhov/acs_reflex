@@ -1,6 +1,5 @@
 import { Chip, Group, MultiSelect, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { DatePickerInput, TimeInput } from '@mantine/dates';
-import { useDebouncedValue } from '@mantine/hooks';
 import {
   ACCESS_EVENT_CATEGORIES,
   ACS_JOURNAL_TYPES,
@@ -12,16 +11,12 @@ import {
   journalEventTypes,
   type JournalType,
 } from '@reflex/shared';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { departmentsApi } from '../../api/departments';
-import { devicesApi } from '../../api/devices';
-import { personasApi } from '../../api/personas';
-import { territoriesApi } from '../../api/territories';
+import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { usersApi } from '../../api/users';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
 import { queryKeys } from '../../lib/query-keys';
-import { departmentOptions, renderDepartmentOption } from '../departments/department-options';
+import { DepartmentPicker, DevicePicker, PersonaPicker, TerritoryPicker } from '../pickers/ScopePickers';
 import { IconCalendar, IconClock, IconSearch } from '../icons';
 import {
   JOURNAL_PERIODS,
@@ -200,35 +195,6 @@ export function TypeFilter({ value, onChange }: FieldProps) {
   );
 }
 
-/**
- * Справочники фильтров — под своими правами. Нет права — фильтра нет:
- * выпадающий список, который всегда пуст, был бы молчаливым тупиком.
- */
-export function useDeviceOptions() {
-  const allowed = usePermission('devices.view');
-  const devices = useQuery({ queryKey: queryKeys.devices.all, queryFn: devicesApi.list, enabled: allowed });
-  const options = useMemo(() => (devices.data ?? []).map((device) => ({ value: device.id, label: device.name })), [devices.data]);
-  return { allowed, options };
-}
-
-export function useDepartmentOptions() {
-  const allowed = usePermission('departments.view');
-  const departments = useQuery({ queryKey: queryKeys.departments.all, queryFn: departmentsApi.list, enabled: allowed });
-  const options = useMemo(() => (departments.data ? departmentOptions(departments.data) : []), [departments.data]);
-  return { allowed, options };
-}
-
-/** Зоны — нескрытые; номер приходит числом, значение `MultiSelect` — строка. */
-export function useTerritoryOptions() {
-  const allowed = usePermission('territories.view');
-  const territories = useQuery({ queryKey: queryKeys.territories.all, queryFn: () => territoriesApi.list(), enabled: allowed });
-  const options = useMemo(
-    () => (territories.data ?? []).map((territory) => ({ value: String(territory.id), label: territory.name })),
-    [territories.data],
-  );
-  return { allowed, options };
-}
-
 /** Операторы — пользователи системы; список под `users.view`, как и их действия в журнале. */
 export function useActorOptions() {
   const allowed = usePermission('users.view');
@@ -240,78 +206,40 @@ export function useActorOptions() {
   return { allowed, options };
 }
 
-/**
- * ФИО выбранных сотрудников — из карточек: в ссылке только id (ответ
- * обычно уже в кэше). Пока карточка грузится — id.
- */
-export function usePersonaNames(ids: readonly string[]) {
-  const allowed = usePermission('personas.view');
-  const details = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: queryKeys.personas.detail(id),
-      queryFn: () => personasApi.get(id),
-      enabled: allowed,
-    })),
-  });
-  return { allowed, names: ids.map((id, index) => details[index]?.data?.fio ?? id) };
-}
+/* Поля области — общие с отчётами (`components/pickers`); здесь — подписи журнала и значение-строка URL. */
 
 export function DeviceFilter({ value, onChange }: FieldProps) {
-  const { allowed, options } = useDeviceOptions();
-  if (!allowed) return null;
-
-  const selected = splitList(value);
   return (
-    <MultiSelect
+    <DevicePicker
       label={T.filterDevices}
-      placeholder={selected.length ? undefined : T.filterAny}
-      data={options}
-      value={selected}
+      placeholder={T.filterAny}
+      value={splitList(value)}
       onChange={(ids) => onChange(joinList(ids))}
-      searchable
-      clearable
     />
   );
 }
 
 export function DepartmentFilter({ value, onChange }: FieldProps) {
-  const { allowed, options } = useDepartmentOptions();
-  if (!allowed) return null;
-
-  const selected = splitList(value);
   return (
-    <MultiSelect
+    <DepartmentPicker
       label={T.filterDepartments}
       description={T.filterDepartmentsHint}
-      inputWrapperOrder={['label', 'input', 'description']}
-      placeholder={selected.length ? undefined : T.filterAny}
-      data={options}
-      value={selected}
+      placeholder={T.filterAny}
+      value={splitList(value)}
       onChange={(ids) => onChange(joinList(ids))}
-      searchable
-      clearable
-      renderOption={renderDepartmentOption}
     />
   );
 }
 
 /** Зона — откуда или куда; у записи аудита «где» нет, и сервер их при этом фильтре не отдаёт. */
 export function TerritoryFilter({ value, onChange }: FieldProps) {
-  const { allowed, options } = useTerritoryOptions();
-  if (!allowed) return null;
-
-  const selected = splitTerritories(value);
   return (
-    <MultiSelect
+    <TerritoryPicker
       label={T.filterTerritories}
       description={T.filterTerritoriesHint}
-      inputWrapperOrder={['label', 'input', 'description']}
-      placeholder={selected.length ? undefined : T.filterAny}
-      data={options}
-      value={selected}
+      placeholder={T.filterAny}
+      value={splitTerritories(value)}
       onChange={(ids) => onChange(joinList(ids))}
-      searchable
-      clearable
     />
   );
 }
@@ -336,42 +264,13 @@ export function ActorFilter({ value, onChange }: FieldProps) {
   );
 }
 
-/**
- * Сотрудники ищутся на сервере по мере ввода: всех (тысячи) в выпадающий
- * список не загрузить. Подписи выбранных — из найденного или из карточки.
- */
 export function PersonaFilter({ value, onChange }: FieldProps) {
-  const [query, setQuery] = useState('');
-  const [q] = useDebouncedValue(query.trim(), 300);
-  const selected = splitList(value);
-  const { allowed, names } = usePersonaNames(selected);
-  const params = { q, page: 1, pageSize: 25 };
-  const found = useQuery({
-    queryKey: queryKeys.personas.list(params),
-    queryFn: () => personasApi.list(params),
-    enabled: allowed && q.length > 0,
-  });
-  if (!allowed) return null;
-
-  const options = new Map<string, { value: string; label: string }>();
-  selected.forEach((id, index) => options.set(id, { value: id, label: names[index]! }));
-  for (const persona of found.data?.items ?? []) {
-    if (!options.has(persona.id)) options.set(persona.id, { value: persona.id, label: persona.fio });
-  }
-
   return (
-    <MultiSelect
+    <PersonaPicker
       label={T.filterPersonas}
-      placeholder={selected.length ? undefined : T.filterPersonasPlaceholder}
-      data={[...options.values()]}
-      value={selected}
+      placeholder={T.filterPersonasPlaceholder}
+      value={splitList(value)}
       onChange={(ids) => onChange(joinList(ids))}
-      searchable
-      searchValue={query}
-      onSearchChange={setQuery}
-      // Поиск уже сделал сервер (ФИО, табельный номер) — не фильтровать его выдачу повторно по подписи.
-      filter={({ options: all }) => all}
-      clearable
     />
   );
 }

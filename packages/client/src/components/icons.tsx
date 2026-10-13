@@ -561,3 +561,41 @@ export const IconServer = createIcon(
     <path d="M7 16v.01" />
   </>,
 );
+
+/** Отчёт: лист с загнутым углом и строками (раздел «Отчёты»). */
+export const IconReport = createIcon(
+  <>
+    <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+    <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" />
+    <path d="M9 9h1" />
+    <path d="M9 13h6" />
+    <path d="M9 17h6" />
+  </>,
+);
+
+/** Скачать: стрелка вниз в лоток. */
+export const IconDownload = createIcon(
+  <>
+    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+    <path d="M7 11l5 5l5 -5" />
+    <path d="M12 4l0 12" />
+  </>,
+);
+
+/** Загрузить файл: стрелка вверх из лотка (проверка документа). */
+export const IconUpload = createIcon(
+  <>
+    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+    <path d="M7 9l5 -5l5 5" />
+    <path d="M12 4l0 12" />
+  </>,
+);
+
+/** Документ с галочкой: проверка подлинности. */
+export const IconFileCheck = createIcon(
+  <>
+    <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+    <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" />
+    <path d="M9 15l2 2l4 -4" />
+  </>,
+);

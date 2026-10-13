@@ -9,6 +9,7 @@ import { SystemStatusCard } from '../components/home/SystemStatusCard';
 import { PermissionGate } from '../components/PermissionGate';
 import { BackupCard } from '../components/system/BackupCard';
 import { LicenseCard } from '../components/system/LicenseCard';
+import { ReportSigningCard } from '../components/system/ReportSigningCard';
 import { ServerTimeCard } from '../components/system/ServerTimeCard';
 import { SystemMonitoring } from '../components/system/SystemMonitoring';
 import { queryKeys } from '../lib/query-keys';
@@ -75,6 +76,7 @@ function SystemOverview() {
         {info.data && <LicenseCard license={info.data.license} />}
         {info.data && <ServerTimeCard info={info.data} />}
         {info.data && <BackupCard backup={info.data.backup} now={info.dataUpdatedAt} />}
+        {info.data && <ReportSigningCard publicKey={info.data.reportSigningKey} />}
       </SimpleGrid>
     </Stack>
   );

@@ -9,6 +9,7 @@ import {
   IconHistory,
   IconMapPin,
   IconRemote,
+  IconReport,
   IconSettings,
   IconShieldCheck,
   IconSitemap,
@@ -42,6 +43,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/personas', label: UI_MESSAGES.nav.personas, permission: 'personas.view', icon: IconUsers },
       // Единый журнал (ADR-0023): проходы и события — рабочий экран поста, а не администрирование.
       { to: '/journal', label: UI_MESSAGES.nav.journal, permission: 'journal.view', icon: IconHistory },
+      // Отчёты (этап 4) строятся по журналу — рядом с ним.
+      { to: '/reports', label: UI_MESSAGES.nav.reports, permission: 'reports.view', icon: IconReport },
       // Тоже рабочий экран поста: охранник сверяет лицо у двери с фото в базе.
       { to: '/photo-control', label: UI_MESSAGES.nav.photoControl, permission: 'photoControl.view', icon: IconCamera },
       // Двери и перезагрузка терминалов — тоже работа поста, а не настройка устройства.

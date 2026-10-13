@@ -1,7 +1,7 @@
 # Отчёты: reports
 
 `packages/server/src/modules/reports/` · Решения — [ADR-0029](../adr/0029-reports-result-and-effective-passages.md),
-план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, экран — 144.
+план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)).
 
 ## Структура
 

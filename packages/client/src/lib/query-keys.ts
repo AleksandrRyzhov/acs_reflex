@@ -1,5 +1,6 @@
-import type { DeletedPersonaListQueryDto, PersonaListQueryDto } from '@reflex/shared';
+import type { DeletedPersonaListQueryDto, PersonaListQueryDto, ReportType } from '@reflex/shared';
 import type { JournalListParams } from '../api/journal';
+import type { ReportQueryParams } from '../api/reports';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
 type PersonaListParams = Partial<PersonaListQueryDto>;
@@ -136,6 +137,13 @@ export const queryKeys = {
     // уведомитель на всех экранах; перечитывается только по persona.photoRejected и photoDiscarded.
     photoRejections: ['photoRejections'] as const,
   },
+  // Отчёты (шаг 144): снимок на момент формирования — SSE его не трогает, свежесть — staleTime экрана.
+  reports: {
+    all: ['reports'] as const,
+    result: (type: ReportType, params: ReportQueryParams) => ['reports', 'result', type, params] as const,
+  },
+  // Проверка документа — без входа; документ неизменен (шаг 143).
+  verifyDocument: (number: string) => ['verifyDocument', number] as const,
   photoControl: {
     all: ['photoControl'] as const,
     // Список устройств экрана: devices.* его не накрывает — у оператора
