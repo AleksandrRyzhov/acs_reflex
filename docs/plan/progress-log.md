@@ -232,6 +232,12 @@
 
 ---
 
+# Этап 4 — отчёты и учёт рабочего времени
+
+## Фаза Q. Отчёты, PDF, присутствие
+
+- [x] 140. «Состоявшийся проход» — единый фрагмент. `modules/reports/sql/effective-passages.sql.ts`: `PassageScope` и `effectivePassagesSql(scope)` — подзапрос по `events e LEFT JOIN passage_outcomes o` (ключ `occurred_at, device_id, serial_no`): `type IS NULL`, `persona_id IS NOT NULL`, `(e.major, e.minor) IN (…)` по `PASSAGE_CODES` (список `Prisma.join` собирается один раз при загрузке модуля), `o.outcome IS DISTINCT FROM 'abandoned'`; период `[from, to)` прямо на `e.occurred_at`; сужения — `= ANY($n::uuid[])` / `::int[]`, зона — откуда или куда. Наружу — колонки из задания, `o.outcome AS outcome`; сортировки нет. Потребителей не переводил (шаги 141, 145, 154–156, 164). **Решения по ходу:** пустой список в области даёт литерал `FALSE`, а не `= ANY('{}')` (результат тот же, но условие явное и без параметра); шаг выполнен без закрытого шага 139 (приёмка на терминале) — по указанию заказчика. Документация: новый `docs/modules/reports.md` (раздел «Состоявшийся проход»), строка модуля в ARCHITECTURE. Проверено: 10 именованных тестов `effective-passages.integration.spec.ts` (своя схема; у `events` и `passage_outcomes` нет FK, поэтому сотрудники, подразделения, зоны и двери — случайные id, события — в текущем месяце и вперёд, где партиции есть); `bun run test` — unit и 16 нагрузочных зелёные; `typecheck` зелёный; проверка кириллицы пуста; `grep PASSAGE_CODES` вне спеков — новое вхождение только в `effective-passages.sql.ts`.
+
 # Вне плана: исправления по аудиту 2026-10 (по запросу заказчика)
 
 - [x] Учётки и вход. **Эскалация прав операторов закрыта:** `UsersService.assertWithinActorRights` — менять, сбрасывать

@@ -104,6 +104,7 @@ flowchart LR
 | `territories` | Зоны объекта (этап 3): справочник, скрытие вместо удаления | [territories](modules/territories.md) |
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
+| `reports` | Отчёты (этап 4): пока только «состоявшийся проход» — `effectivePassagesSql` | [reports](modules/reports.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
 | `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера; поток мониторинга `GET /api/system/metrics/stream` ([ADR-0028](adr/0028-system-metrics-stream.md)) | [client](modules/client.md) |
