@@ -40,11 +40,12 @@ import {
   type NoteItem,
   type PageGeometry,
   type PageItem,
+  type QrSlotItem,
   type RowItem,
   type TextItem,
 } from './pdf-layout';
 
-/** Матрица QR-кода — строит шаг 143 (`pdf/qr.ts`). */
+/** Матрица QR-кода — строит `pdf/qr.ts` (шаг 143). */
 export interface QrMatrix {
   readonly size: number;
   isDark(row: number, col: number): boolean;
@@ -65,7 +66,10 @@ const RULE = rgb(0.8, 0.8, 0.82);
 const HEADER_FILL = rgb(0.88, 0.88, 0.9);
 const GROUP_FILL = rgb(0.93, 0.93, 0.94);
 const KPI_FILL = rgb(0.97, 0.97, 0.98);
-const NOTE_FILL = { info: rgb(0.93, 0.95, 0.98), warning: rgb(1, 0.95, 0.72) } as const;
+/** Подпись под QR-кодом: кегль и высота строки, отнятой у квадрата кода. */
+const QR_CAPTION_SIZE = 6;
+const QR_CAPTION_HEIGHT = 9;
+const NOTE_FILL ={ info: rgb(0.93, 0.95, 0.98), warning: rgb(1, 0.95, 0.72) } as const;
 
 /**
  * Тона ячеек: светлая заливка + цвет текста. Яркость заливок разная
@@ -123,7 +127,7 @@ export class ReportPdfRenderer {
 
     layout.pages.forEach((laidOut, index) => {
       const page = doc.addPage([layout.geometry.width, layout.geometry.height]);
-      const draw = new PageDrawer(doc.context, page, layout.geometry, text);
+      const draw = new PageDrawer(doc.context, page, layout.geometry, text, options.qr);
       for (const item of laidOut.items) draw.item(item);
       draw.footer(footerLeft, REPORT_MESSAGES.pdf.page(index + 1, pageCount), options.documentNumber);
       draw.finish();
@@ -161,6 +165,7 @@ class PageDrawer {
     private readonly page: PDFPage,
     private readonly geometry: PageGeometry,
     private readonly pdfText: PdfText,
+    private readonly qrMatrix: QrMatrix | undefined,
   ) {}
 
   item(item: PageItem): void {
@@ -174,8 +179,7 @@ class PageDrawer {
       case 'row':
         return this.row(item);
       case 'qrSlot':
-        // Место под QR-код остаётся пустым до шага 143.
-        return;
+        return this.qr(item);
     }
   }
 
@@ -201,6 +205,35 @@ class PageDrawer {
     const operators = [pushGraphicsState(), ...this.graphics, beginText(), ...this.texts, endText(), popGraphicsState()];
     const content = this.context.flateStream(operators.map((operator) => operator.toString()).join('\n'));
     this.page.node.addContentStream(this.context.register(content));
+  }
+
+  /**
+   * QR-код в месте 72×72 (шаг 143): квадрат кода сверху, под ним подпись
+   * «Проверка подлинности». Тёмные модули строки рисуются отрезками подряд —
+   * один прямоугольник на отрезок, а не на модуль. Белое поле вокруг кода
+   * (quiet zone) даёт сама страница: слева отступ от текста, сверху — поле листа.
+   */
+  private qr(item: QrSlotItem): void {
+    if (!this.qrMatrix) return;
+    const { size: modules, isDark } = this.qrMatrix;
+    const side = item.size - QR_CAPTION_HEIGHT;
+    const cell = side / modules;
+    const left = item.x + (item.size - side) / 2;
+    for (let row = 0; row < modules; row++) {
+      let col = 0;
+      while (col < modules) {
+        if (!isDark(row, col)) {
+          col++;
+          continue;
+        }
+        const start = col;
+        while (col < modules && isDark(row, col)) col++;
+        this.rect(left + start * cell, item.y + row * cell, (col - start) * cell, cell, TEXT);
+      }
+    }
+    const caption = REPORT_MESSAGES.pdf.qrCaption;
+    const captionWidth = this.pdfText.width(caption, QR_CAPTION_SIZE, false);
+    this.line(caption, item.x + (item.size - captionWidth) / 2, item.y + side + 1, QR_CAPTION_SIZE, false, MUTED);
   }
 
   private text(item: TextItem): void {

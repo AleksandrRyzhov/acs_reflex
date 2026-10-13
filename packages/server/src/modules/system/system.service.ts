@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { SystemInfo } from '@reflex/shared';
 import { APP_VERSION } from '../../common/version';
 import { LicenseService } from '../license/license.service';
+import { REPORT_SIGNER, type ReportSigner } from '../reports/documents/report-signer';
 import { BackupStatusService } from './backup-status.service';
 
 /**
@@ -14,6 +15,7 @@ export class SystemService {
   constructor(
     private readonly license: LicenseService,
     private readonly backup: BackupStatusService,
+    @Inject(REPORT_SIGNER) private readonly reportSigner: ReportSigner,
   ) {}
 
   async info(now: Date = new Date()): Promise<SystemInfo> {
@@ -32,6 +34,8 @@ export class SystemService {
         graceDaysLeft: state.graceDaysLeft ?? null,
       },
       backup: await this.backup.read(),
+      // Ключ проверки подписи документов (ADR-0030, п. 5): им документ проверяется и без сервера.
+      reportSigningKey: this.reportSigner.publicKey,
     };
   }
 }

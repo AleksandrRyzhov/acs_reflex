@@ -46,6 +46,11 @@ export class AppConfigService {
     return this.config.get('ALLOWED_ORIGINS', { infer: true });
   }
 
+  /** Origin без завершающего `/`; `null` — не задан (шаг 143). */
+  get publicBaseUrl(): string | null {
+    return this.config.get('PUBLIC_BASE_URL', { infer: true }) ?? null;
+  }
+
   get pinMasterKey(): string {
     return this.config.get('PIN_MASTER_KEY', { infer: true });
   }

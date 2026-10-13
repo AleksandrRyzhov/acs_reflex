@@ -117,6 +117,8 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   // The photo is gone: terminals that took the face must drop it.
   'persona.photoDiscarded': 'persona',
 
+  'report.exported': 'none',
+
   'system.activated': 'none',
   'system.licenseReplaced': 'none',
   'system.started': 'none',

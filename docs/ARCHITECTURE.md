@@ -129,7 +129,7 @@ flowchart LR
 ## Инварианты (нарушение — ошибка ревью)
 
 1. Никаких `Json`-полей и массивов скаляров в БД — всё реляционно.
-2. Журнал `events` и `persona_changes`, `passage_outcomes` — только `INSERT`.
+2. Журнал `events` и `persona_changes`, `passage_outcomes`, `report_documents` — только `INSERT`.
 3. Лимиты (5 карт, 5 номеров, 1 пин, 8 интервалов в день, 128 групп) — `slot` + CHECK + unique, не `COUNT`.
 4. Мягко удалённые сотрудники фильтруются только в `PersonasRepository`.
 5. Транзакцию открывает сервис; с `audit.write` внутри — только через `withDomainEvents`.

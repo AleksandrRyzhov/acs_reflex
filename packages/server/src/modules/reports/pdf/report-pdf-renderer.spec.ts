@@ -92,8 +92,8 @@ describe('ReportPdfRenderer', () => {
       const original = fontkit.create(Buffer.from(bytes));
       const subset = fontkit.create(Buffer.from(fontFile2(saved)));
       unique.forEach((char, index) => {
-        const expected = original.glyphForCodePoint(char.codePointAt(0)!).path.commands.length;
-        expect(`${char}:${subset.getGlyph(index + 1).path.commands.length}`).toBe(`${char}:${expected}`);
+        const expected = pathCommands(original.glyphForCodePoint(char.codePointAt(0)!).path);
+        expect(`${char}:${pathCommands(subset.getGlyph(index + 1).path)}`).toBe(`${char}:${expected}`);
       });
     }
   });
@@ -122,3 +122,8 @@ describe('ReportPdfRenderer', () => {
     }
   });
 });
+
+/** Число команд контура: в типах `@pdf-lib/fontkit` у `Path` нет `commands`, в рантайме есть. */
+function pathCommands(path: unknown): number {
+  return (path as { commands: unknown[] }).commands.length;
+}

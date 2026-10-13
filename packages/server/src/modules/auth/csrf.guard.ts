@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
+import type { Request } from 'express';
 import type { AuthenticatedRequest } from './session.guard';
 import { SessionCacheService } from './session-cache.service';
 import { SESSION_COOKIE } from './session-cookie';
@@ -26,8 +27,7 @@ export class CsrfGuard implements CanActivate {
 
     if (!request.user) throw new AppException('auth.sessionExpired');
 
-    const origin = request.headers.origin;
-    if (typeof origin !== 'string' || !(this.config.allowedOrigins.includes(origin) || origin === ownOriginOf(request))) {
+    if (trustedOriginOf(request, this.config.allowedOrigins) === null) {
       throw new AppException('auth.csrfTokenInvalid');
     }
 
@@ -52,6 +52,17 @@ export class CsrfGuard implements CanActivate {
 }
 
 /**
+ * Origin запроса, если ему можно верить: он есть в `ALLOWED_ORIGINS` или
+ * совпадает с адресом самого сервера; иначе `null`. Та же проверка, что у
+ * CSRF, — и для адреса в QR-коде документа (шаг 143).
+ */
+export function trustedOriginOf(request: Request, allowedOrigins: readonly string[]): string | null {
+  const origin = request.headers.origin;
+  if (typeof origin !== 'string') return null;
+  return allowedOrigins.includes(origin) || origin === ownOriginOf(request) ? origin : null;
+}
+
+/**
  * Origin самого сервера — так, как его видит браузер: схема (за nginx — из
  * X-Forwarded-Proto, которому верим только от loopback, см. app.setup.ts) и
  * Host запроса. Запрос со своей же страницы проходит без настройки
@@ -61,7 +72,7 @@ export class CsrfGuard implements CanActivate {
  * из заголовка, а не `request.hostname`: тот читает X-Forwarded-Host, а nginx
  * передаёт адрес в самом Host ($http_host, вместе с портом).
  */
-function ownOriginOf(request: AuthenticatedRequest): string | null {
+function ownOriginOf(request: Request): string | null {
   const host = request.headers.host;
   if (typeof host !== 'string' || host.length === 0) return null;
   return `${request.protocol}://${host}`;

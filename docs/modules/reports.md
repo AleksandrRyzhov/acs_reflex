@@ -8,8 +8,8 @@
 ```
 modules/reports/
   reports.module.ts            DepartmentsModule, DevicesModule, TerritoriesModule; PersonasRepository — провайдером
-  reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query); …/pdf — PDF
-  reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок; pdf()
+  reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query); POST …/pdf — документ
+  reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок; document()
   report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
   report-limiter.ts            семафор 1 + очередь 2 → reports.busy
   definitions/passages.report.ts
@@ -18,12 +18,18 @@ modules/reports/
   pdf/report-pdf-renderer.ts   ReportResult → PDF: ReportPdfRenderer, PageDrawer
   pdf/pdf-fonts.ts             байты шрифтов (кэш), plainFontkit — fontkit без shaping
   pdf/pdf-text.ts              PdfText: куски строки по шрифтам (запасной для «→»), ширина
+  pdf/qr.ts                    QR_FACTORY: текст → матрица QR (qrcode-generator, уровень M)
+  documents/report-documents.service.ts     выгрузка: номер, QR, PDF, SHA-256, подпись, INSERT + аудит; проверка
+  documents/report-documents.repository.ts  report_documents: только create и чтение
+  documents/report-signer.ts   Ed25519, ключ HKDF из PIN_MASTER_KEY; REPORT_SIGNER экспортируется (раздел «Система»)
+  documents/verify.controller.ts  публичные GET /verify/:number, POST /verify; лимит частоты по IP
 ```
 
 Шрифты — `packages/server/assets/fonts/` (Noto Sans Regular/Bold и Noto Sans Math, `hinted/ttf`, OFL; README там же).
 
 shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`), `reports/params.ts`
-(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `time/zoned.ts`, тексты — `messages/reports.ts`
+(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/document-number.ts`, `reports/document.ts`
+(`ReportDocumentPublic`), `time/zoned.ts`, тексты — `messages/reports.ts`
 (`REPORT_MESSAGES`).
 
 ## API
@@ -31,7 +37,9 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | Маршрут | Право | Ответ |
 |---|---|---|
 | `GET /api/reports/passages` | `reports.view` | `ReportResult` — «Проходы за период» |
-| `GET /api/reports/passages/pdf` | `reports.view` | PDF того же отчёта — **временно** (шаг 142), шаг 143 заменит выгрузкой документа |
+| `POST /api/reports/passages/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ того же отчёта (шаг 143, ниже «Документы и проверка») |
+| `GET /api/verify/:number` | `@Public` | `ReportDocumentPublic` — метаданные документа |
+| `POST /api/verify` | `@Public`, `@AllowInRestrictedMode` | `{ match: true, document }` или `{ match: false }` |
 
 Маршрут на отчёт, а не `GET /reports/:type`: у каждого свой `@RequirePermissions(REPORT_CATALOG.x.permission)`, и
 матричный тест прав видит каждый отчёт. `GET` — отчёт открывается в ограниченном режиме лицензии
@@ -82,12 +90,10 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 ## PDF
 
-ADR-0030, шаг 142. `ReportsService.pdf(type, query, operatorName)` — тот же отчёт с лимитом строк PDF
+ADR-0030, шаги 142–143. `ReportsService.document(type, query, render)` — тот же отчёт с лимитом строк PDF
 (`REPORT_PDF_MAX_ROWS` = 20 000, токен `REPORT_PDF_ROW_LIMIT`): `truncated` → `reports.tooLarge`, обрезанный документ не
-выдаётся. Сборка — под тем же лимитером, что и отчёт, после транзакции чтения. На диск PDF не пишется.
-
-Временная точка входа `GET /reports/passages/pdf`: `Content-Type: application/pdf`, `Content-Disposition: attachment;
-filename="report.pdf"; filename*=UTF-8''<«Проходы за период 01.10.2026-13.10.2026.pdf»>`, `Cache-Control: no-store`.
+выдаётся. `render` (сборка PDF и регистрация документа) — под тем же лимитером, что и отчёт, после транзакции чтения.
+На диск PDF не пишется. Точка входа — `POST …/pdf` (ниже, «Документы и проверка»).
 
 **Вёрстка** (`pdf-layout.ts`, два прохода — разложить → нарисовать, поэтому «Стр. N из M» известно):
 
@@ -101,8 +107,9 @@ filename="report.pdf"; filename*=UTF-8''<«Проходы за период 01.1
 - Тона: светлая заливка + цвет текста, заливки разной плотности серого (`success` ≈ 0,94, `warning` ≈ 0,87, `danger`
   ≈ 0,81) — различимы при ч/б печати; `muted` — серый текст.
 - Первая страница: заголовок, подзаголовок, показатели плашками 120×36 в ряд, примечания (`warning` — жёлтая
-  плашка); справа вверху — место 72×72 под QR (шаг 143). Пустой отчёт — строка «Нет данных за выбранный период».
-- Подвал: строка «Документ № …» (`documentNumber`, шаг 143; без него — пусто), ниже слева «СКУД «Рефлекс» ·
+  плашка); справа вверху — QR-код 63×63 и под ним «Проверка подлинности» (6 pt) в месте 72×72. Пустой отчёт — строка
+  «Нет данных за выбранный период».
+- Подвал: строка «Документ № XXXX-XXXX-XXXX» (`documentNumber`; без него — пусто), ниже слева «СКУД «Рефлекс» ·
   сформирован ДД.ММ.ГГГГ ЧЧ:ММ · <оператор>», справа «Стр. N из M».
 - Метаданные: `Title` — название отчёта, `Author`/`Creator` — «СКУД «Рефлекс»», `Producer`, `CreationDate` =
   `generatedAt`, язык `ru-RU`. Тексты — `REPORT_MESSAGES.pdf`.
@@ -125,6 +132,51 @@ filename="report.pdf"; filename*=UTF-8''<«Проходы за период 01.1
 (в PDF пропадают буквы). Тесты `report-pdf-renderer.spec.ts` сверяют контуры подмножества с исходным шрифтом и
 проверяют, что нечётных глифов нет.
 
+## Документы и проверка
+
+ADR-0030, шаг 143. Каждый выгруженный PDF — документ: номер, QR-код, строка в `report_documents`. Файл не хранится —
+только SHA-256 и подпись; повторное скачивание — новый документ.
+
+**Выгрузка** — `POST /api/reports/<тип>/pdf` (свой метод контроллера на отчёт, право — как у отчёта, параметры — те же
+query, тело пустое). `POST`, а не `GET`: каждая выгрузка пишет документ и запись журнала. `@AllowInRestrictedMode` —
+эвакуационный список нужен и при недействительной лицензии. `ReportDocumentsService.export`:
+
+1. отчёт — `ReportsService.document` (лимит строк PDF, под лимитером);
+2. номер — `generateDocumentNumber(randomBytes(8))`: 60 бит в 12 символах base32 Крокфорда, показывается
+   `XXXX-XXXX-XXXX` (`shared/src/reports/document-number.ts`);
+3. QR (`QR_FACTORY`, уровень `M`) ведёт на `<адрес>/verify/<номер без дефисов>` — страницу клиента (шаг 144). Адрес —
+   `PUBLIC_BASE_URL`, иначе Origin запроса, если он прошёл проверку CSRF (`trustedOriginOf` из `csrf.guard.ts`: из
+   `ALLOWED_ORIGINS` или свой хост), иначе в QR — текст `reflex:doc:<номер>`;
+4. PDF с номером в подвале и QR → SHA-256 → подпись → **одна транзакция** `withDomainEvents`: `INSERT
+   report_documents` + аудит `report.exported` (`entity_type = 'reportDocument'`, `entity_id` — номер; в `params`
+   название, период, номер — без списков сотрудников). Совпадение номера (P2002 по `report_documents_pkey`) — один
+   повтор с новым номером и заново собранным PDF (номер стоит в QR и подвале), вокруг всей транзакции.
+
+Ответ: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="report-XXXX-XXXX-XXXX.pdf";
+filename*=UTF-8''<«Проходы за период 01.10.2026-13.10.2026.pdf»>`, `X-Document-Number: XXXX-XXXX-XXXX`,
+`Cache-Control: no-store`.
+
+**Подпись** (`ReportSigner`, токен `REPORT_SIGNER`): Ed25519 над `reflex-report:v1:<номер>:<sha256 hex>`. Семя —
+`hkdfSync('sha256', PIN_MASTER_KEY, '', 'reflex/reports/sign/v1', 32)`, ключ — PKCS#8 из семени. Публичный ключ —
+32 байта base64url (экспорт JWK, поле `x`) — в `GET /system` (`reportSigningKey`) и в каждом ответе проверки. Подпись
+перепроверяется при каждом чтении (`signatureValid`): после замены `PIN_MASTER_KEY` старые документы показывают
+`false`, а проверка по хэшу работает.
+
+**Проверка** — без входа (`VerifyController`, `@Public`; AccessGuard для `@Public` не проверяет ни сессию, ни CSRF):
+
+| Маршрут | Вход | Ответ / ошибки |
+|---|---|---|
+| `GET /api/verify/:number` | номер в любом виде: регистр, дефисы и пробелы не важны, `I`/`L` → `1`, `O` → `0` | `ReportDocumentPublic`; 400 `reports.documentNumberInvalid`; 404 `reports.documentNotFound` |
+| `POST /api/verify` | сырое тело ≤ 25 МБ (`REPORT_VERIFY_MAX_BYTES`; nginx на устройстве пускает к `/api/` ≤ 6 МБ — свои PDF меньше), `application/pdf` или `application/octet-stream` | `{ match: true, document }` или `{ match: false }`; 415 `reports.verifyUnsupportedType`; 413 `photo.tooLarge` |
+
+`ReportDocumentPublic` — номер, тип, название, период, когда, кто (снимок имени), источник, страниц, строк, `sha256`,
+`signatureValid`, `publicKey`. **Ничего из содержимого отчёта.** `POST` открыт и в ограниченном режиме лицензии —
+это чтение.
+
+Частота — `FixedWindowLimiter` (`common/rate-limit/`, память, окно 60 с с первого запроса, устаревшие ключи
+вычищаются не чаще раза в минуту): по IP (`request.ip`; за nginx — из `X-Forwarded-For`, которому верим только от
+loopback) `GET` — 30, `POST` — 10 в минуту; сверх — 429 `common.tooManyRequests`. После перезапуска счёт с нуля.
+
 ## «Проходы за период» — `passages`
 
 `effectivePassagesSql(scope)` + `ORDER BY occurred_at, id`, период до 93 дней, альбомная ориентация.
@@ -146,7 +198,9 @@ filename="report.pdf"; filename*=UTF-8''<«Проходы за период 01.1
 2. `REPORT_MESSAGES` (`shared/src/messages/reports.ts`): название, описание, колонки, показатели, примечания.
 3. Определение `definitions/<отчёт>.report.ts` — `@Injectable`, `implements ReportDefinition<'<отчёт>'>`; провайдер в
    `ReportsModule` и строка в реестре `ReportsService.definitions` (без неё — ошибка компиляции).
-4. Маршрут в `ReportsController` с `@RequirePermissions(REPORT_CATALOG.<отчёт>.permission)`.
+4. Два маршрута в `ReportsController` с `@RequirePermissions(REPORT_CATALOG.<отчёт>.permission)`: `GET <отчёт>` и
+   `POST <отчёт>/pdf` (`@AllowInRestrictedMode`, `@HttpCode(200)`, тело — `this.exportPdf(...)`); `POST` — в список
+   `RESTRICTED_MODE_MUTATIONS` матричного теста прав.
 5. Тесты `reports.<отчёт>.e2e.spec.ts` (`createE2eApp`, `REPORT_TIME_ZONE` = `Europe/Moscow`): право, строки,
    длина периода.
 

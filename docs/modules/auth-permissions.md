@@ -63,6 +63,11 @@
 (`modules/access/access.matrix.e2e.spec.ts`) собирает все маршруты приложения и проверяет: одно объявление, закрытые
 списки `@Public` и `@SessionOnly`, 401 без сессии, 403 без права, 403 без CSRF, пропуск с правом.
 
+**Публичные маршруты** (закрытый список `PUBLIC_ROUTES` матричного теста): активация (`POST /activation`,
+`/activation/replace`, `/activation/setup`, `GET /activation/status`), `POST /auth/login`, `GET /health` и проверка
+подлинности документов отчётов — `GET /verify/:number`, `POST /verify` (шаг 143, ADR-0030, п. 7; лимит частоты по IP,
+[reports.md](reports.md#документы-и-проверка)). Публичный `POST` CSRF не проверяет: `AccessGuard` выходит до сессии.
+
 ## Права
 
 | Группа | Права |
@@ -72,8 +77,8 @@
 | Устройства | `devices.view`, `devices.manage`, `devices.control` (дверь) |
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
-| Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`); не требует `personas.view` (ADR-0029, п. 6) |
-| Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера) |
+| Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`) и их выгрузка в PDF (`POST /api/reports/*/pdf`, открыта в ограниченном режиме лицензии); не требует `personas.view` (ADR-0029, п. 6) |
+| Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера, ключ подписи документов `reportSigningKey`) |
 
 ## API
 

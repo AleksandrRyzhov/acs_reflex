@@ -33,6 +33,9 @@ const PUBLIC_ROUTES = [
   'GET /activation/status',
   'POST /auth/login',
   'GET /health',
+  // ADR-0030, п. 7: проверка подлинности документа — без учётки.
+  'GET /verify/:number',
+  'POST /verify',
 ];
 
 const SESSION_ONLY_ROUTES = [
@@ -63,6 +66,9 @@ const RESTRICTED_MODE_MUTATIONS = [
   'DELETE /personas/:id/pin',
   'POST /personas/bulk/preview',
   'POST /personas/bulk/delete',
+  // ADR-0030, п. 8: эвакуационный список нужен всегда; проверка документа — чтение.
+  'POST /reports/passages/pdf',
+  'POST /verify',
 ];
 
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */

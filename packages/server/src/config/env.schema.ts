@@ -56,6 +56,22 @@ export const envSchema = z.object({
     ),
 
   /**
+   * Адрес системы для ссылок в документах (шаг 143, ADR-0030, п. 6): QR-код
+   * PDF ведёт на `<адрес>/verify/<номер>`. Только схема, хост и порт — без пути.
+   * Пусто — адрес берётся из Origin запроса выгрузки, а рассылка по расписанию
+   * кладёт в QR `reflex:doc:<номер>`.
+   */
+  PUBLIC_BASE_URL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined))
+    .refine((value) => value === undefined || publicOrigin(value) !== null, {
+      message: 'PUBLIC_BASE_URL: адрес вида https://skud.example.ru без пути',
+    })
+    .transform((value) => (value === undefined ? undefined : publicOrigin(value)!)),
+
+  /**
    * Мастер-ключ пин-кодов: base64 от 32 случайных байт. Из него выводятся ключ
    * шифрования, ключ HMAC и отпечаток (ADR-0009). Свой на каждом устройстве и
    * входит в бэкап: без него сохранённые пин-коды не расшифровать.
@@ -153,6 +169,24 @@ export const envSchema = z.object({
 function isBase64Of32Bytes(value: string): boolean {
   const bytes = Buffer.from(value, 'base64');
   return bytes.length === 32 && bytes.toString('base64') === value;
+}
+
+/**
+ * `http(s)://хост[:порт]` без пути, запроса и логина → origin без
+ * завершающего `/`; иначе `null`. Одиночный `/` в конце допускается.
+ */
+function publicOrigin(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') {
+    return null;
+  }
+  return url.origin;
 }
 
 export type Env = z.infer<typeof envSchema>;

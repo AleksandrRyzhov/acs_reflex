@@ -1,25 +1,39 @@
-import { Controller, Get, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import {
   REPORT_CATALOG,
   REPORT_MESSAGES,
+  formatDocumentNumber,
   reportQuerySchema,
   type ReportQueryDto,
   type ReportResult,
+  type ReportType,
 } from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { AppConfigService } from '../../config/app-config.service';
+import { trustedOriginOf } from '../auth/csrf.guard';
 import type { AuthenticatedRequest } from '../auth/session.guard';
+import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
+import { ReportDocumentsService } from './documents/report-documents.service';
 import { ReportsService } from './reports.service';
 
 /**
  * Отчёты (ADR-0029): маршрут на отчёт, а не `GET /reports/:type` — у каждого
  * своё право, и матричный тест прав видит каждый отчёт отдельно. `GET`: отчёт —
  * чтение, открывается в ограниченном режиме лицензии, ссылку можно переслать.
+ *
+ * Выгрузка — `POST …/pdf` (шаг 143, ADR-0030): каждый PDF — новый документ с
+ * номером и записью в журнале, поэтому не `GET`. Разрешена в ограниченном
+ * режиме лицензии — эвакуационный список нужен всегда (п. 8).
  */
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly reports: ReportsService) {}
+  constructor(
+    private readonly reports: ReportsService,
+    private readonly documents: ReportDocumentsService,
+    private readonly config: AppConfigService,
+  ) {}
 
   @Get('passages')
   @RequirePermissions(REPORT_CATALOG.passages.permission)
@@ -27,26 +41,39 @@ export class ReportsController {
     return this.reports.run('passages', query);
   }
 
-  /**
-   * Временная точка входа (шаг 142) — проверить PDF глазами. Шаг 143 заменит её
-   * выгрузкой зарегистрированного документа (ADR-0030, п. 4).
-   */
-  @Get('passages/pdf')
+  @Post('passages/pdf')
   @RequirePermissions(REPORT_CATALOG.passages.permission)
-  async passagesPdf(
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  passagesPdf(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    const { result, bytes } = await this.reports.pdf('passages', query, request.user.displayName);
+    return this.exportPdf('passages', query, request, response);
+  }
+
+  private async exportPdf(
+    type: ReportType,
+    query: ReportQueryDto,
+    request: AuthenticatedRequest,
+    response: Response,
+  ): Promise<StreamableFile> {
+    const { bytes, number, result } = await this.documents.export(type, query, request.user, {
+      trustedOrigin: trustedOriginOf(request, this.config.allowedOrigins),
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+    const formatted = formatDocumentNumber(number);
     const fileName = REPORT_MESSAGES.pdf.fileName(result.title, result.period);
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Document-Number', formatted);
     // ASCII-имя — для старых клиентов, `filename*` — имя по-русски (RFC 6266).
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="report.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      `attachment; filename="report-${formatted}.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     );
     return new StreamableFile(bytes, { type: 'application/pdf', length: bytes.byteLength });
   }

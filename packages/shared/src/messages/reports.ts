@@ -61,6 +61,14 @@ export const REPORT_MESSAGES = {
   periodLine: (from: string, to: string): string =>
     from === to ? `За ${dateOnlyToDots(from)}` : `Период: ${dateOnlyToDots(from)} — ${dateOnlyToDots(to)}`,
 
+  /** Период в записи журнала о выгрузке (шаг 143): «01.10.2026 — 13.10.2026»; без периода — «—». */
+  periodShort: (period: { readonly from: string; readonly to: string } | null): string =>
+    period === null
+      ? '—'
+      : period.from === period.to
+        ? dateOnlyToDots(period.from)
+        : `${dateOnlyToDots(period.from)} — ${dateOnlyToDots(period.to)}`,
+
   /** Строки области в подзаголовке — только для заданных фильтров. */
   scope: {
     departments: (names: readonly string[], includeNested: boolean): string =>
@@ -95,6 +103,8 @@ export const REPORT_MESSAGES = {
     page: (page: number, pageCount: number): string => `Стр. ${page} из ${pageCount}`,
     /** Строка номера документа в подвале (шаг 143); без номера место остаётся пустым. */
     documentNumber: (documentNumber: string): string => `Документ № ${documentNumber}`,
+    /** Подпись под QR-кодом на первой странице (шаг 143). */
+    qrCaption: 'Проверка подлинности',
     /** «Проходы за период 01.10.2026-13.10.2026.pdf»; без периода — только название. */
     fileName: (title: string, period: { readonly from: string; readonly to: string } | null): string =>
       period === null

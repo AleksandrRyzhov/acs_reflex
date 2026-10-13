@@ -44,6 +44,8 @@ export function createTestAppConfig(
     // рабочей копии и проходят в CI.
     devHwidFile: TEST_HWID_FILE,
     allowedOrigins: ['http://localhost:5173'],
+    // Не задан: адрес QR берётся из Origin; тест PUBLIC_BASE_URL задаёт свой.
+    publicBaseUrl: null,
     pinMasterKey: TEST_PIN_MASTER_KEY,
     // Временный каталог, а не data/photos рабочей копии. Тест фото задаёт
     // свой через mkdtemp; остальные e2e сюда ничего не пишут.

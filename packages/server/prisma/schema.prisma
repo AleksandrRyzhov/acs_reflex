@@ -476,39 +476,39 @@ model DeviceSettings {
   device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   /// `AcsCfg.showName`.
-  showName   Boolean? @map("show_name")
+  showName     Boolean? @map("show_name")
   /// `CardReaderCfg/1.defaultVerifyMode` (DEVICE_VERIFY_MODES).
-  verifyMode String?  @map("verify_mode")
+  verifyMode   String?  @map("verify_mode")
   /// `System/DeviceLanguage` (DEVICE_LANGUAGES).
-  language   String?
+  language     String?
   /// Расстояние распознавания лица, м — `FaceCompareCond.maxDistance` (DEVICE_FACE_DISTANCES).
-  faceDistance String? @map("face_distance")
+  faceDistance String?  @map("face_distance")
 
   /// Распознавание лиц, эко-режим и маска (разведка В19). Числа — в пределах
   /// терминала (device_capability_ranges), варианты — CHECK по спискам shared.
   /// `CardReaderCfg/1`: анти-спуфинг, его уровень, пороги, время ожидания.
-  faceAntiSpoofing        Boolean? @map("face_anti_spoofing")
-  faceAntiSpoofingLevel   String?  @map("face_anti_spoofing_level")
+  faceAntiSpoofing       Boolean? @map("face_anti_spoofing")
+  faceAntiSpoofingLevel  String?  @map("face_anti_spoofing_level")
   /// `FaceCompareCond`: углы, качество лица.
-  facePitch               Int?     @map("face_pitch")
-  faceYaw                 Int?     @map("face_yaw")
-  faceQualityScore        Int?     @map("face_quality_score")
-  faceQualityThreshold1   Int?     @map("face_quality_threshold_1")
-  faceMatchThreshold1     Int?     @map("face_match_threshold_1")
-  faceMatchThresholdN     Int?     @map("face_match_threshold_n")
-  faceRecognitionTimeout  Int?     @map("face_recognition_timeout")
+  facePitch              Int?     @map("face_pitch")
+  faceYaw                Int?     @map("face_yaw")
+  faceQualityScore       Int?     @map("face_quality_score")
+  faceQualityThreshold1  Int?     @map("face_quality_threshold_1")
+  faceMatchThreshold1    Int?     @map("face_match_threshold_1")
+  faceMatchThresholdN    Int?     @map("face_match_threshold_n")
+  faceRecognitionTimeout Int?     @map("face_recognition_timeout")
   /// `IdentityTerminal.ecoMode`.
-  ecoEnabled              Boolean? @map("eco_enabled")
-  ecoChangeThreshold      Int?     @map("eco_change_threshold")
-  ecoMatchThreshold1      Int?     @map("eco_match_threshold_1")
-  ecoMatchThresholdN      Int?     @map("eco_match_threshold_n")
-  ecoMaskMatchThreshold1  Int?     @map("eco_mask_match_threshold_1")
-  ecoMaskMatchThresholdN  Int?     @map("eco_mask_match_threshold_n")
+  ecoEnabled             Boolean? @map("eco_enabled")
+  ecoChangeThreshold     Int?     @map("eco_change_threshold")
+  ecoMatchThreshold1     Int?     @map("eco_match_threshold_1")
+  ecoMatchThresholdN     Int?     @map("eco_match_threshold_n")
+  ecoMaskMatchThreshold1 Int?     @map("eco_mask_match_threshold_1")
+  ecoMaskMatchThresholdN Int?     @map("eco_mask_match_threshold_n")
   /// `maskDetection`; пороги лица в маске — `CardReaderCfg/1`.
-  maskEnabled             Boolean? @map("mask_enabled")
-  maskNoMaskStrategy      String?  @map("mask_no_mask_strategy")
-  maskMatchThreshold1     Int?     @map("mask_match_threshold_1")
-  maskMatchThresholdN     Int?     @map("mask_match_threshold_n")
+  maskEnabled            Boolean? @map("mask_enabled")
+  maskNoMaskStrategy     String?  @map("mask_no_mask_strategy")
+  maskMatchThreshold1    Int?     @map("mask_match_threshold_1")
+  maskMatchThresholdN    Int?     @map("mask_match_threshold_n")
 
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -767,16 +767,16 @@ model Persona {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  cards   PersonaCard[]
-  plates  PersonaPlate[]
-  pins    PersonaPin[]
-  photo   PersonaPhoto?
+  cards        PersonaCard[]
+  plates       PersonaPlate[]
+  pins         PersonaPin[]
+  photo        PersonaPhoto?
   /// Фото удалено после отказа терминала — почему, пока не загружено новое.
   photoDiscard PersonaPhotoDiscard?
   /// История изменений (шаг 71).
-  changes PersonaChange[]
+  changes      PersonaChange[]
   /// Что записано на терминалы (шаг 106).
-  devices DevicePersona[]
+  devices      DevicePersona[]
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -1114,12 +1114,12 @@ model Event {
   /// Имя с устройства — только если сотрудник не найден (чужой человек на терминале).
   deviceUserName String? @map("device_user_name")
 
-  cardNo           String? @map("card_no")
+  cardNo           String?   @map("card_no")
   /// Способ прохода (currentVerifyMode терминала, например `cardOrfaceOrPw`).
-  verifyMode       String? @map("verify_mode")
-  attendanceStatus String? @map("attendance_status")
-  doorNo           Int?    @map("door_no") @db.SmallInt
-  readerNo         Int?    @map("reader_no") @db.SmallInt
+  verifyMode       String?   @map("verify_mode")
+  attendanceStatus String?   @map("attendance_status")
+  doorNo           Int?      @map("door_no") @db.SmallInt
+  readerNo         Int?      @map("reader_no") @db.SmallInt
   /// Когда сервер принял событие терминала.
   receivedAt       DateTime? @map("received_at")
   /// Время устройства — только когда оно неправдоподобно и в occurred_at
@@ -1160,9 +1160,9 @@ model Event {
 /// живёт столько же, сколько проход, и переживает удаление устройства.
 model PassageOutcome {
   /// Проход — ключ его строки в events: (device_id, occurred_at, serial_no).
-  deviceId     String   @map("device_id") @db.Uuid
-  occurredAt   DateTime @map("occurred_at")
-  serialNo     BigInt   @map("serial_no")
+  deviceId   String   @map("device_id") @db.Uuid
+  occurredAt DateTime @map("occurred_at")
+  serialNo   BigInt   @map("serial_no")
 
   /// `confirmed` — дверь открыта; `abandoned` — отказ от прохода (CHECK в миграции).
   outcome String
@@ -1250,3 +1250,28 @@ model ServerClockConfirmation {
   @@map("server_clock_confirmations")
 }
 
+/// Выгруженный документ отчёта (шаг 143, ADR-0030): PDF не хранится — только
+/// SHA-256 файла и подпись Ed25519 над `reflex-report:v1:<номер>:<хэш>`.
+/// Только INSERT (запрет №4): документ — свидетельство, его не правят и не
+/// удаляют. Без FK на пользователя — как `events`, документ переживает
+/// удаление оператора; кто сформировал — снимок имени.
+/// CHECK формата номера, хэша, длины подписи и `source` — в миграции.
+model ReportDocument {
+  /// Номер: 12 символов base32 Крокфорда, без дефисов (показывается `XXXX-XXXX-XXXX`).
+  id                String    @id
+  reportType        String    @map("report_type")
+  title             String
+  periodFrom        DateTime? @map("period_from") @db.Date
+  periodTo          DateTime? @map("period_to") @db.Date
+  generatedAt       DateTime  @map("generated_at")
+  generatedByUserId String?   @map("generated_by_user_id") @db.Uuid
+  generatedByName   String    @map("generated_by_name")
+  /// `manual` — выгрузка оператором, `schedule` — рассылка по расписанию (этап 5).
+  source            String
+  pageCount         Int       @map("page_count")
+  rowCount          Int       @map("row_count")
+  fileSha256        String    @unique @map("file_sha256")
+  signature         Bytes
+
+  @@map("report_documents")
+}

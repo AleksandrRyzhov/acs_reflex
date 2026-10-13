@@ -79,6 +79,28 @@ describe('parseEnv', () => {
     });
   });
 
+  describe('PUBLIC_BASE_URL', () => {
+    it('не задан или пуст — undefined', () => {
+      expect(parseEnv(valid).PUBLIC_BASE_URL).toBeUndefined();
+      expect(parseEnv({ ...valid, PUBLIC_BASE_URL: '  ' }).PUBLIC_BASE_URL).toBeUndefined();
+    });
+
+    it('https и http с портом — origin без завершающей косой черты', () => {
+      expect(parseEnv({ ...valid, PUBLIC_BASE_URL: 'https://skud.example.ru/' }).PUBLIC_BASE_URL).toBe(
+        'https://skud.example.ru',
+      );
+      expect(parseEnv({ ...valid, PUBLIC_BASE_URL: 'http://192.168.0.10:8080' }).PUBLIC_BASE_URL).toBe(
+        'http://192.168.0.10:8080',
+      );
+    });
+
+    it('путь, запрос, другая схема или не адрес — падает', () => {
+      for (const value of ['https://skud.example.ru/app', 'https://skud.example.ru/?a=1', 'ftp://skud', 'skud.example.ru']) {
+        expect(() => parseEnv({ ...valid, PUBLIC_BASE_URL: value })).toThrow('PUBLIC_BASE_URL');
+      }
+    });
+  });
+
   it('фото: по умолчанию data/photos и без X-Accel', () => {
     const env = parseEnv(valid);
 

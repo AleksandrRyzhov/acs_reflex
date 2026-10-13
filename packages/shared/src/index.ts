@@ -18,6 +18,8 @@ export * from './events/sse-timing';
 export * from './messages/ui';
 export * from './messages/reports';
 export * from './reports/catalog';
+export * from './reports/document';
+export * from './reports/document-number';
 export * from './reports/params';
 export * from './reports/period';
 export * from './reports/result';

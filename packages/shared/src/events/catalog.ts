@@ -33,6 +33,7 @@ export const EVENT_GROUPS = {
   accessGroups: 'Группы доступа',
   territories: 'Территории',
   devices: 'Устройства',
+  reports: 'Отчёты',
   system: 'Система',
 } as const;
 
@@ -604,6 +605,17 @@ export const EVENT_CATALOG = {
     requiredPermission: 'personas.view',
     severity: 'warning',
     template: '{fio}: устройство «{name}» не приняло фото — {reason}. Фото удалено',
+  },
+
+  // --- Отчёты ---
+  // Шаг 143 (ADR-0030, п. 8): кто выгрузил какой документ. Без списков
+  // сотрудников — только название, период и номер.
+  'report.exported': {
+    group: 'reports',
+    title: 'Выгрузка отчёта',
+    requiredPermission: 'reports.view',
+    severity: 'info',
+    template: 'Выгружен отчёт «{title}» ({period}), документ № {number}',
   },
 
   // --- Система ---

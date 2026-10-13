@@ -222,24 +222,24 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
   const pdfPath = (query: Record<string, string>) =>
     `/reports/passages/pdf?${new URLSearchParams({ ...period, ...query }).toString()}`;
 
-  it('PDF (шаг 142): application/pdf с именем файла по-русски, право — как у отчёта', async () => {
+  it('PDF (шаги 142–143): POST, application/pdf с именем файла по-русски, право — как у отчёта', async () => {
     const deviceId = await door('Проходная PDF');
     await terminal({ deviceId, personaId: await persona('Смирнов'), occurredAt: at(15) });
 
-    const res = await viewer.raw(pdfPath({ devices: deviceId }));
+    const res = await viewer.raw(pdfPath({ devices: deviceId }), { method: 'POST' });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/pdf');
     const fileName = REPORT_MESSAGES.pdf.fileName(REPORT_MESSAGES.types.passages.title, { from: period.from, to: period.to });
     expect(res.headers.get('content-disposition')).toBe(
-      `attachment; filename="report.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      `attachment; filename="report-${res.headers.get('x-document-number')}.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     );
     const pdf = await PDFDocument.load(new Uint8Array(await res.arrayBuffer()));
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getTitle()).toBe(REPORT_MESSAGES.types.passages.title);
 
     const journal = await e2e.operator(['journal.view', 'personas.view']);
-    expect((await journal.raw(pdfPath({}))).status).toBe(403);
-    expect((await e2e.anonymous().raw(pdfPath({}))).status).toBe(401);
+    expect((await journal.raw(pdfPath({}), { method: 'POST' })).status).toBe(403);
+    expect((await e2e.anonymous().raw(pdfPath({}), { method: 'POST' })).status).toBe(401);
   });
 
   it('PDF: строк больше лимита PDF — 422 reports.tooLarge, а не обрезанный документ', async () => {
@@ -249,7 +249,7 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
       await terminal({ deviceId, personaId: worker, occurredAt: at(50 - index) });
     }
 
-    const res = await viewer.raw(pdfPath({ devices: deviceId }));
+    const res = await viewer.raw(pdfPath({ devices: deviceId }), { method: 'POST' });
     expect(res.status).toBe(422);
     const body = (await res.json()) as ErrorResponse;
     expect(body.code).toBe('reports.tooLarge');

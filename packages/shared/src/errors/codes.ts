@@ -66,6 +66,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.notFound,
     template: 'Запись не найдена',
   },
+  // Ограничение частоты по адресу (шаг 143: публичная проверка документов).
+  'common.tooManyRequests': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Слишком много запросов. Повторите через минуту',
+  },
   'common.malformedJson': {
     status: ErrorStatus.badRequest,
     template: 'Тело запроса не является корректным JSON',
@@ -632,6 +637,19 @@ export const ERROR_CATALOG = {
   'reports.tooLarge': {
     status: ErrorStatus.unprocessable,
     template: 'В отчёте больше {maxRows} строк — сузьте период или область',
+  },
+  // Проверка подлинности (шаг 143, ADR-0030): номер не разобран или не выдавался.
+  'reports.documentNumberInvalid': {
+    status: ErrorStatus.badRequest,
+    template: 'Номер документа — 12 букв и цифр в виде XXXX-XXXX-XXXX',
+  },
+  'reports.documentNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Документ с таким номером не выдавался',
+  },
+  'reports.verifyUnsupportedType': {
+    status: ErrorStatus.unsupportedMediaType,
+    template: 'Для проверки загрузите файл PDF',
   },
 
   // --- Фото сотрудника ---

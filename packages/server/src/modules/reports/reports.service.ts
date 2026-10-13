@@ -20,7 +20,6 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { PassagesReport } from './definitions/passages.report';
-import { ReportPdfRenderer } from './pdf/report-pdf-renderer';
 import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
 import { ReportLimiter } from './report-limiter';
 
@@ -52,7 +51,6 @@ export class ReportsService {
     @Inject(REPORT_TIME_ZONE) private readonly timeZone: string,
     @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
     @Inject(REPORT_PDF_ROW_LIMIT) private readonly pdfRowLimit: number,
-    private readonly renderer: ReportPdfRenderer,
     passages: PassagesReport,
   ) {
     this.definitions = { passages };
@@ -64,21 +62,22 @@ export class ReportsService {
   }
 
   /**
-   * PDF отчёта (шаг 142): тот же отчёт с лимитом строк PDF — сверх лимита
-   * `reports.tooLarge`, а не обрезанный документ. Отрисовка — под тем же
-   * лимитером: на Pi PDF на 100 страниц собирается секунды (ADR-0030).
+   * Отчёт для документа PDF (шаги 142–143): тот же отчёт с лимитом строк PDF —
+   * сверх лимита `reports.tooLarge`, а не обрезанный документ. `render` (сборка
+   * PDF и регистрация документа) идёт под тем же лимитером: на Pi PDF на 100
+   * страниц собирается секунды (ADR-0030).
    */
-  async pdf(
+  async document<T>(
     type: ReportType,
     query: ReportQueryDto,
-    operatorName: string,
+    render: (result: ReportResult) => Promise<T>,
     now: Date = new Date(),
-  ): Promise<{ result: ReportResult; bytes: Uint8Array; pageCount: number }> {
+  ): Promise<T> {
     const period = this.period(type, query, now);
     return this.limited(async () => {
       const result = await this.build(type, query, period, now, this.pdfRowLimit);
       if (result.truncated) throw new AppException('reports.tooLarge', { maxRows: this.pdfRowLimit });
-      return { result, ...(await this.renderer.render(result, { operatorName })) };
+      return render(result);
     });
   }
 

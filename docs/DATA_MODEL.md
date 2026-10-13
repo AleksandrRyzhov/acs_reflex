@@ -20,6 +20,7 @@
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
+| Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора) | reports |
 
 ## Связи
 
@@ -78,6 +79,8 @@ erDiagram
 | Строка `events` — либо аудит, либо событие терминала | CHECK `events_kind` (`type` задан ⇔ аудит) |
 | Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |
 | Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |
+| Документ отчёта: номер — 12 символов base32 Крокфорда, хэш — 64 hex, подпись — 64 байта, `source` из списка; файл выдан один раз | CHECK `report_documents_id_format`, `_file_sha256_format`, `_signature_length`, `_source_check`, `_period_check`; unique `file_sha256` |
+| `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 
 ## Ключевые сущности
@@ -132,6 +135,7 @@ erDiagram
 | Токен сессии | хэш значения cookie | — |
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
+| Подпись документа отчёта | Ed25519 (`report_documents.signature`), ключ HKDF из мастер-ключа (`reflex/reports/sign/v1`); файл не хранится — только SHA-256 | `PIN_MASTER_KEY` |
 | Код первичной настройки | SHA-256 (`licenses.setup_code_hash`, CHECK на 64 hex), гасится после создания администратора | — |
 
 `key_id` / `password_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД

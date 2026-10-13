@@ -21,6 +21,8 @@ export interface SystemInfo {
    * не прочитать.
    */
   backup: { configured: false } | { configured: true; status: BackupStatus | null };
+  /** Публичный ключ подписи документов отчётов (Ed25519, base64url; шаг 143, ADR-0030). */
+  reportSigningKey: string;
 }
 
 export interface SystemLicenseInfo {
