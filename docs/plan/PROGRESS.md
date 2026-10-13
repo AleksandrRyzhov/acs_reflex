@@ -238,6 +238,84 @@
 - [x] 138. **[UI]** [Последствия изменений](steps/138-placement-impact.md)
 - [ ] 139. **[GATE]** [Приёмка на живом терминале](steps/139-acceptance.md)
 
+---
+
+# Этап 4 — отчёты и учёт рабочего времени
+
+План и решения — [stage4-reports.md](stage4-reports.md), ADR [0029](../adr/0029-reports-result-and-effective-passages.md),
+[0030](../adr/0030-pdf-documents-authenticity.md), [0031](../adr/0031-work-time-accounting.md); задания — `steps/140…158`.
+Начинается после шага 139.
+
+## Фаза Q. Отчёты, PDF, присутствие
+
+- [ ] 140. [«Состоявшийся проход» — единый фрагмент](steps/140-effective-passages.md)
+- [ ] 141. [Модуль отчётов и «Проходы за период»](steps/141-reports-module.md)
+- [ ] 142. **[GATE]** [PDF: библиотеки, шрифт, отрисовка отчёта](steps/142-report-pdf.md)
+- [ ] 143. [Документы и проверка подлинности](steps/143-report-documents.md)
+- [ ] 144. **[UI]** [Раздел «Отчёты» и страница проверки](steps/144-reports-ui.md)
+- [ ] 145. [Кто на объекте и эвакуация](steps/145-presence.md)
+- [ ] 146. **[UI]** [Табло «Кто на объекте»](steps/146-presence-ui.md)
+- [ ] 147. **[UI]** [Сохранённые отчёты](steps/147-report-presets.md)
+
+## Фаза R. Рабочее время
+
+- [ ] 148. [Графики работы](steps/148-work-schedules.md)
+- [ ] 149. [Праздники и отсутствия](steps/149-holidays-absences.md)
+- [ ] 150. [Назначение графиков с даты](steps/150-work-schedule-assignments.md)
+- [ ] 151. **[UI]** [Экраны графиков и календаря](steps/151-work-time-ui.md)
+- [ ] 152. **[UI]** [Назначения и отсутствия в интерфейсе](steps/152-assignments-absences-ui.md)
+- [ ] 153. [Расчёт дня: `computeAttendance`](steps/153-attendance-engine.md)
+- [ ] 154. **[UI]** [Табель](steps/154-timesheet.md)
+- [ ] 155. **[UI]** [Опоздания и ранние уходы](steps/155-lateness.md)
+- [ ] 156. **[UI]** [Нарушения и посещаемость](steps/156-violations-attendance.md)
+- [ ] 157. **[GATE]** [Нагрузочный прогон отчётов](steps/157-reports-load.md)
+- [ ] 158. **[GATE]** [Приёмка этапа 4](steps/158-reports-acceptance.md)
+
+---
+
+# Этап 5 — рассылки: Telegram и почта
+
+План и решения — [stage5-notifications.md](stage5-notifications.md), ADR [0032](../adr/0032-telegram-notifications.md)
+и [0034](../adr/0034-email-notifications.md); задания — `steps/159…172`. Шаги 159–165 можно вести параллельно с фазой R;
+166–168 — после 147.
+
+## Фаза S. Каналы, правила, отчёты по расписанию
+
+- [ ] 159. [Бот: настройки, клиент Telegram, шифрование токена](steps/159-telegram-bot.md)
+- [ ] 160. [Получатели: общая таблица, Telegram-подключение, опрос бота](steps/160-telegram-recipients.md)
+- [ ] 161. **[UI]** [Раздел «Рассылки»: бот и получатели](steps/161-telegram-ui.md)
+- [ ] 162. [Очередь доставки и транспорт Telegram](steps/162-telegram-delivery.md)
+- [ ] 163. [Правила событий: каталог триггеров и справочник](steps/163-notification-rules.md)
+- [ ] 164. [Маршрутизатор событий](steps/164-notification-router.md)
+- [ ] 165. **[UI]** [Редактор правил](steps/165-notification-rules-ui.md)
+- [ ] 166. [Отчёты по расписанию](steps/166-report-deliveries.md)
+- [ ] 167. **[UI]** [Отчёты по расписанию и журнал отправки](steps/167-report-deliveries-ui.md)
+- [ ] 168. **[UI]** [Пожар, связь терминалов, входы, сервер](steps/168-system-triggers.md)
+- [ ] 169. [Почта: настройки SMTP и отправка](steps/169-mail-settings.md)
+- [ ] 170. [Почта: получатели с кодом, письма и сводки](steps/170-mail-delivery.md)
+- [ ] 171. **[UI]** [Почта в интерфейсе](steps/171-mail-ui.md)
+- [ ] 172. **[GATE]** [Приёмка рассылок: настоящий бот и почтовый ящик](steps/172-notifications-acceptance.md)
+
+---
+
+# Этап 6 — домофония
+
+План и решения — [stage6-intercom.md](stage6-intercom.md), [ADR-0033](../adr/0033-intercom-operator-media.md); задания —
+`steps/173…182`. Разговор оператора с терминалом; мониторы — после разведки с монитором (182, отложен).
+
+## Фаза T. Видео, разговор, вызов
+
+- [ ] 173. **[GATE]** [Разведка вызова, звука и видео на терминале](steps/173-intercom-recon.md) — решает вариант А/Б для 178–180
+- [ ] 174. [RTSP-клиент и разбор H.264/G.711](steps/174-rtsp-client.md)
+- [ ] 175. [Медиасессии и поток в браузер](steps/175-intercom-media-hub.md)
+- [ ] 176. [Разговор: голос оператора на терминал](steps/176-intercom-talk.md)
+- [ ] 177. **[UI]** [Окно разговора](steps/177-intercom-panel-ui.md)
+- [ ] 178. [Входящий вызов (сервер)](steps/178-intercom-calls.md)
+- [ ] 179. **[UI]** [Звонок в браузере](steps/179-intercom-calls-ui.md)
+- [ ] 180. **[UI]** [Вызовы в рассылках](steps/180-intercom-notifications.md)
+- [ ] 181. **[GATE]** [Приёмка домофонии](steps/181-intercom-acceptance.md)
+- [ ] 182. **[GATE]** [Разведка с монитором](steps/182-monitor-recon.md) — **отложен**, см. «Отложено»
+
 
 ## Открытые хвосты
 
@@ -262,3 +340,4 @@
 |---|---|
 | Проверки на живом железе: пути HWID на реальном Orange Pi (шаг 12); запись `CardReaderCfg` и языка, перезагрузка при смене языка (121); кадр отказа в потоке (102); очистка терминала `ClearPlansCfg` (116, ADR-0011); запас отзыва доступа во время заливки — 2,5–3,6 с при пороге 5 с (119); политика «терминалы по NTP объекта» (121, ADR-0014) | шаг 129 |
 | Связка сервера с контроллером ESP32 (`firmware/reflex/`, MQTT): на сервере MQTT нет | отдельный план, когда понадобится |
+| Домофония с мониторами: звонки терминал ↔ монитор, номера в системе и их заливка на устройства. Терминал — только абонент, своей станции у него нет (разведка 2026-10-13); станцию на сервере (Asterisk) заказчик отложил | шаг 182, когда будет живой монитор Hikvision/iFlow |
