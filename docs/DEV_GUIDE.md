@@ -161,7 +161,9 @@ bun run ui:check -- --headed                       # видимый браузе
 | `P1001 Can't reach database server` при `healthy` контейнере | Docker пробросил порт только на IPv6. `127.0.0.1` в `DATABASE_URL` |
 | `TypeError: … 'descriptor.value'` при запуске из корня | Удалены опции декораторов из корневого `tsconfig.json` ([ADR-0002](adr/0002-bun-nestjs-decorators.md)) |
 | Контейнер Postgres перезапускается по кругу | Том PG 18 — `/var/lib/postgresql`, не `/data` ([ADR-0004](adr/0004-postgres-18-volume-layout.md)) |
-| Путь вида `/D:/…` | `URL.pathname` на Windows; использовать `fileURLToPath` |
+| Путь вида `/D:/…` | `URL.pathname` на Windows; использовать `fileURLToPath` (так читаются шрифты PDF — `reports/pdf/pdf-fonts.ts`) |
+| В PDF пропадают буквы (пробелы вместо «о», «д», «е») | Шрифт `unhinted` из релиза Noto: глифы нечётной длины, `@pdf-lib/fontkit` 1.1.1 портит подмножество. Шрифты PDF — только `hinted/ttf` из `packages/server/assets/fonts/` (там README); тест «подмножество шрифта в PDF цело» ловит |
+| PDF собирается десятки секунд | `page.drawText` и `fontkit.layout` (shaping) на каждую ячейку. Рисовать через `PageDrawer` и `plainFontkit` (`modules/reports/pdf/`), замер — `report-pdf.load.spec.ts` |
 | `Background commands "&" are not supported yet` | В скриптах `bun run --parallel a b` вместо `&` |
 | Правки в `shared` не перезапускают сервер | `dev:server` должен запускаться из корня, не через `--filter` |
 | `ui:check` висит 30 с (`networkidle`) | Открытый SSE не даёт сети «затихнуть»; ждать `load` + пауза |

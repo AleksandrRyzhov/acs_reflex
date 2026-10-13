@@ -11,10 +11,11 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 import { EventsPartitionService } from '../events/events-partition.service';
 import { LicenseService } from '../license/license.service';
-import { REPORT_ROW_LIMIT, REPORT_TIME_ZONE } from './report-definition';
+import { PDFDocument } from 'pdf-lib';
+import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE } from './report-definition';
 
 const TZ = 'Europe/Moscow';
-/** Маленький лимит строк на весь файл: каждый сценарий укладывается в него, кроме теста лимита. */
+/** Маленький лимит строк (экран и PDF) на весь файл: каждый сценарий укладывается в него, кроме тестов лимита. */
 const ROW_LIMIT = 3;
 const MINUTE = 60_000;
 
@@ -45,7 +46,13 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
   beforeAll(async () => {
     e2e = await createE2eApp('reports-passages', {
       override: (builder) =>
-        builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(REPORT_ROW_LIMIT).useValue(ROW_LIMIT),
+        builder
+          .overrideProvider(REPORT_TIME_ZONE)
+          .useValue(TZ)
+          .overrideProvider(REPORT_ROW_LIMIT)
+          .useValue(ROW_LIMIT)
+          .overrideProvider(REPORT_PDF_ROW_LIMIT)
+          .useValue(ROW_LIMIT),
     });
     viewer = await e2e.operator(['reports.view']);
     departmentId = (await e2e.prisma.department.create({ data: { name: 'Склад', parentId: null, depth: 0 } })).id;
@@ -210,6 +217,43 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
     // Показатели — за весь период, а не по показанной части.
     expect(kpis(res.body)).toEqual([String(ROW_LIMIT + 1), '1', '1']);
     expect(res.body.notes.map((note) => note.text)).toContain(REPORT_MESSAGES.passages.truncatedNote(ROW_LIMIT));
+  });
+
+  const pdfPath = (query: Record<string, string>) =>
+    `/reports/passages/pdf?${new URLSearchParams({ ...period, ...query }).toString()}`;
+
+  it('PDF (шаг 142): application/pdf с именем файла по-русски, право — как у отчёта', async () => {
+    const deviceId = await door('Проходная PDF');
+    await terminal({ deviceId, personaId: await persona('Смирнов'), occurredAt: at(15) });
+
+    const res = await viewer.raw(pdfPath({ devices: deviceId }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/pdf');
+    const fileName = REPORT_MESSAGES.pdf.fileName(REPORT_MESSAGES.types.passages.title, { from: period.from, to: period.to });
+    expect(res.headers.get('content-disposition')).toBe(
+      `attachment; filename="report.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    );
+    const pdf = await PDFDocument.load(new Uint8Array(await res.arrayBuffer()));
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getTitle()).toBe(REPORT_MESSAGES.types.passages.title);
+
+    const journal = await e2e.operator(['journal.view', 'personas.view']);
+    expect((await journal.raw(pdfPath({}))).status).toBe(403);
+    expect((await e2e.anonymous().raw(pdfPath({}))).status).toBe(401);
+  });
+
+  it('PDF: строк больше лимита PDF — 422 reports.tooLarge, а не обрезанный документ', async () => {
+    const deviceId = await door('Турникет PDF');
+    const worker = await persona('Соколов');
+    for (let index = 0; index <= ROW_LIMIT; index++) {
+      await terminal({ deviceId, personaId: worker, occurredAt: at(50 - index) });
+    }
+
+    const res = await viewer.raw(pdfPath({ devices: deviceId }));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as ErrorResponse;
+    expect(body.code).toBe('reports.tooLarge');
+    expect(body.params).toEqual({ maxRows: ROW_LIMIT });
   });
 
   it('ограниченный режим лицензии — отчёт открывается', async () => {

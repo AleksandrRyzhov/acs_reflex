@@ -33,3 +33,6 @@ export type ReportType = keyof typeof REPORT_CATALOG;
 
 /** Строк отчёта на экране не больше (ADR-0029, п. 5); лишнее — `truncated` с советом сузить. */
 export const REPORT_SCREEN_ROW_LIMIT = 10_000;
+
+/** Строк отчёта в PDF не больше (шаг 142); сверх — `reports.tooLarge`, а не обрезанный документ. */
+export const REPORT_PDF_MAX_ROWS = 20_000;

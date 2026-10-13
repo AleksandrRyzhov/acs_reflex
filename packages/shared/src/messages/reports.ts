@@ -80,6 +80,30 @@ export const REPORT_MESSAGES = {
   /** «12 проходов». */
   passagesCount,
 
+  /** PDF отчёта (шаг 142, ADR-0030). */
+  pdf: {
+    author: 'СКУД «Рефлекс»',
+    producer: 'СКУД «Рефлекс» (pdf-lib)',
+    /** Пустой отчёт — одна страница с шапкой и этой строкой. */
+    noData: 'Нет данных за выбранный период',
+    /** Заголовок раздела на следующей странице; у раздела без названия — название отчёта. */
+    continued: (title: string): string => `${title} (продолжение)`,
+    /** Подвал слева: «СКУД «Рефлекс» · сформирован 13.10.2026 14:05 · Иванов И. И.». */
+    footer: (generatedAt: string, operatorName: string): string =>
+      `СКУД «Рефлекс» · сформирован ${generatedAt} · ${operatorName}`,
+    /** Подвал справа. */
+    page: (page: number, pageCount: number): string => `Стр. ${page} из ${pageCount}`,
+    /** Строка номера документа в подвале (шаг 143); без номера место остаётся пустым. */
+    documentNumber: (documentNumber: string): string => `Документ № ${documentNumber}`,
+    /** «Проходы за период 01.10.2026-13.10.2026.pdf»; без периода — только название. */
+    fileName: (title: string, period: { readonly from: string; readonly to: string } | null): string =>
+      period === null
+        ? `${title}.pdf`
+        : period.from === period.to
+          ? `${title} ${dateOnlyToDots(period.from)}.pdf`
+          : `${title} ${dateOnlyToDots(period.from)}-${dateOnlyToDots(period.to)}.pdf`,
+  },
+
   passages: {
     columns: {
       occurredAt: 'Дата и время',

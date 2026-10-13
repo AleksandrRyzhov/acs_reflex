@@ -8,13 +8,19 @@
 ```
 modules/reports/
   reports.module.ts            DepartmentsModule, DevicesModule, TerritoriesModule; PersonasRepository — провайдером
-  reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query)
-  reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок
-  report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE и REPORT_ROW_LIMIT
+  reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query); …/pdf — PDF
+  reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок; pdf()
+  report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
   report-limiter.ts            семафор 1 + очередь 2 → reports.busy
   definitions/passages.report.ts
   sql/effective-passages.sql.ts
+  pdf/pdf-layout.ts            чистая раскладка: ширины колонок, перенос, страницы (без pdf-lib)
+  pdf/report-pdf-renderer.ts   ReportResult → PDF: ReportPdfRenderer, PageDrawer
+  pdf/pdf-fonts.ts             байты шрифтов (кэш), plainFontkit — fontkit без shaping
+  pdf/pdf-text.ts              PdfText: куски строки по шрифтам (запасной для «→»), ширина
 ```
+
+Шрифты — `packages/server/assets/fonts/` (Noto Sans Regular/Bold и Noto Sans Math, `hinted/ttf`, OFL; README там же).
 
 shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`), `reports/params.ts`
 (`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `time/zoned.ts`, тексты — `messages/reports.ts`
@@ -25,6 +31,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | Маршрут | Право | Ответ |
 |---|---|---|
 | `GET /api/reports/passages` | `reports.view` | `ReportResult` — «Проходы за период» |
+| `GET /api/reports/passages/pdf` | `reports.view` | PDF того же отчёта — **временно** (шаг 142), шаг 143 заменит выгрузкой документа |
 
 Маршрут на отчёт, а не `GET /reports/:type`: у каждого свой `@RequirePermissions(REPORT_CATALOG.x.permission)`, и
 матричный тест прав видит каждый отчёт. `GET` — отчёт открывается в ограниченном режиме лицензии
@@ -47,7 +54,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 **Ошибки:** `reports.periodTooLong` (400, `fieldErrors.period`) — период длиннее `maxPeriodDays` отчёта (проверка до
 транзакции); `reports.busy` (503) — очередь занята; `reports.timeout` (503) — Postgres отменил запрос (`57014`,
-`isQueryCanceled`); `reports.tooLarge` (422) — заведён для PDF (шаг 142).
+`isQueryCanceled`); `reports.tooLarge` (422, `params.maxRows`) — в PDF больше `REPORT_PDF_MAX_ROWS` строк.
 
 ## Лимиты (ADR-0029, п. 5)
 
@@ -72,6 +79,51 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 Подзаголовок строит каркас и передаёт в `ReportContext.subtitle`: строка периода и по строке на заданный фильтр
 (имена в порядке запроса, первые 5 и «и ещё N»; сотрудники и зоны — включая удалённых и скрытых).
+
+## PDF
+
+ADR-0030, шаг 142. `ReportsService.pdf(type, query, operatorName)` — тот же отчёт с лимитом строк PDF
+(`REPORT_PDF_MAX_ROWS` = 20 000, токен `REPORT_PDF_ROW_LIMIT`): `truncated` → `reports.tooLarge`, обрезанный документ не
+выдаётся. Сборка — под тем же лимитером, что и отчёт, после транзакции чтения. На диск PDF не пишется.
+
+Временная точка входа `GET /reports/passages/pdf`: `Content-Type: application/pdf`, `Content-Disposition: attachment;
+filename="report.pdf"; filename*=UTF-8''<«Проходы за период 01.10.2026-13.10.2026.pdf»>`, `Cache-Control: no-store`.
+
+**Вёрстка** (`pdf-layout.ts`, два прохода — разложить → нарисовать, поэтому «Стр. N из M» известно):
+
+- A4 595×842 pt, `landscape` — 842×595; поля 36 pt. Заголовок 16 pt, подзаголовок 10, таблица 9 (альбомная с > 20
+  колонками — 7).
+- Колонки — по `weight`, минимум 28 pt; числа и длительности — вправо. Ячейка — по словам, длинное слово режется,
+  не больше 3 строк, дальше «…»; высота строки — по самой высокой ячейке.
+- `group` — во всю ширину, полужирным, серая заливка, не остаётся последней на странице. `total` — полужирным с линией
+  сверху. Шапка таблицы — на каждой странице, раздел на следующей — «<название> (продолжение)» (у раздела без
+  `title` — название отчёта).
+- Тона: светлая заливка + цвет текста, заливки разной плотности серого (`success` ≈ 0,94, `warning` ≈ 0,87, `danger`
+  ≈ 0,81) — различимы при ч/б печати; `muted` — серый текст.
+- Первая страница: заголовок, подзаголовок, показатели плашками 120×36 в ряд, примечания (`warning` — жёлтая
+  плашка); справа вверху — место 72×72 под QR (шаг 143). Пустой отчёт — строка «Нет данных за выбранный период».
+- Подвал: строка «Документ № …» (`documentNumber`, шаг 143; без него — пусто), ниже слева «СКУД «Рефлекс» ·
+  сформирован ДД.ММ.ГГГГ ЧЧ:ММ · <оператор>», справа «Стр. N из M».
+- Метаданные: `Title` — название отчёта, `Author`/`Creator` — «СКУД «Рефлекс»», `Producer`, `CreationDate` =
+  `generatedAt`, язык `ru-RU`. Тексты — `REPORT_MESSAGES.pdf`.
+
+**Скорость и память** (замер — `report-pdf.load.spec.ts`, 5000 строк × 6 колонок, 313 страниц): на dev-машине
+~1–2 с и +70 МБ; 20 000 строк — ~6 с и +170 МБ. Держится на трёх решениях — не возвращать:
+
+1. `plainFontkit` (`pdf-fonts.ts`) — fontkit для `registerFontkit` с `layout` без shaping OpenType (`glyphsForString`
+   по `cmap`, текст в NFC). pdf-lib берёт из `layout` только глифы, сдвиги GPOS не применяет, а сам shaping Noto
+   Sans — ~0,5 мс на строку: 44 с на 5000 строк. Теряются только лигатуры (латинское «ffi» — три буквы) и формы
+   сложных письменностей. Разобранный шрифт кэшируется на процесс; подмножество — своё у каждого документа.
+2. `PageDrawer` рисует не `page.drawText` (~10 команд-объектов на строку, все живут до `save`), а собирает команды
+   страницы (графика, поверх — текст одним `BT…ET`, цвет и шрифт — только при смене) и сразу пишет их сжатым
+   потоком (`context.flateStream` + `addContentStream`). Без этого — +435 МБ.
+3. `useObjectStreams: false` — словари (`/FontFile2`, `/ToUnicode`) читаются и старыми просмотрщиками.
+
+**Шрифты.** Noto Sans Regular и Bold, запасной — Noto Sans Math (`PdfText`): символ, которого нет в Noto Sans, но есть
+в запасном, рисуется им — так «Снаружи → Офис» не становится квадратом. Все три — `hinted/ttf`: у `unhinted` глифы
+нечётной длины, а fontkit при подмножестве < 64 КБ пишет `loca` в коротком формате и портит глифы после нечётного
+(в PDF пропадают буквы). Тесты `report-pdf-renderer.spec.ts` сверяют контуры подмножества с исходным шрифтом и
+проверяют, что нечётных глифов нет.
 
 ## «Проходы за период» — `passages`
 

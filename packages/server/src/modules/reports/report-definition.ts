@@ -8,6 +8,9 @@ export const REPORT_TIME_ZONE = Symbol('REPORT_TIME_ZONE');
 /** Строк на экран (ADR-0029, п. 5); тест лимита подставляет маленькое число. */
 export const REPORT_ROW_LIMIT = Symbol('REPORT_ROW_LIMIT');
 
+/** Строк в PDF (шаг 142, 20 000); сверх — `reports.tooLarge`. Тест лимита подставляет маленькое число. */
+export const REPORT_PDF_ROW_LIMIT = Symbol('REPORT_PDF_ROW_LIMIT');
+
 /** Всё, что отчёт получает от каркаса: границы, область и транзакцию чтения уже готовы. */
 export interface ReportContext {
   /** Транзакция `READ ONLY` с `statement_timeout` — только чтение. */
@@ -18,7 +21,7 @@ export interface ReportContext {
   readonly query: ReportQueryDto;
   readonly timeZone: string;
   readonly now: Date;
-  /** 10 000 для экрана (шаг 142 передаст 20 000 для PDF). */
+  /** 10 000 для экрана, 20 000 для PDF. */
   readonly rowLimit: number;
   /** Строки периода и области — общие для всех отчётов, готовые для `ReportResult.subtitle`. */
   readonly subtitle: readonly string[];

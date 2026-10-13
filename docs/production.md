@@ -241,7 +241,9 @@ sudo /opt/reflex/deploy/backup/reflex-restore.sh /mnt/backup/reflex/reflex-refle
 # → dist-release/reflex-1.2.0.tar.gz, .sha256, .sig
 ```
 
-В пакете собранный клиент, клиент Prisma и зависимости без dev — интернет на объекте не нужен. На устройство — все
+В пакете собранный клиент, клиент Prisma и зависимости без dev — интернет на объекте не нужен. Пакет — `git archive
+HEAD`, поэтому в него попадает всё закоммиченное, включая шрифты PDF отчётов `packages/server/assets/fonts/`
+(`*.ttf` — двоичные в `.gitattributes`); отдельного копирования `assets/` нет. На устройство — все
 три файла рядом (флешка, `scp`), затем:
 
 ```bash

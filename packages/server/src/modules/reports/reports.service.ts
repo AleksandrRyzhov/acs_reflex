@@ -10,6 +10,7 @@ import {
   type ReportQueryDto,
   type ReportResult,
   type ReportType,
+  type ResolvedReportPeriod,
 } from '@reflex/shared';
 import { isQueryCanceled } from '../../common/database/prisma-errors';
 import { PrismaService } from '../../database/prisma.service';
@@ -19,7 +20,8 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { PassagesReport } from './definitions/passages.report';
-import { REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
+import { ReportPdfRenderer } from './pdf/report-pdf-renderer';
+import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
 import { ReportLimiter } from './report-limiter';
 
 /**
@@ -49,12 +51,48 @@ export class ReportsService {
     private readonly devices: DevicesRepository,
     @Inject(REPORT_TIME_ZONE) private readonly timeZone: string,
     @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
+    @Inject(REPORT_PDF_ROW_LIMIT) private readonly pdfRowLimit: number,
+    private readonly renderer: ReportPdfRenderer,
     passages: PassagesReport,
   ) {
     this.definitions = { passages };
   }
 
   async run(type: ReportType, query: ReportQueryDto, now: Date = new Date()): Promise<ReportResult> {
+    const period = this.period(type, query, now);
+    return this.limited(() => this.build(type, query, period, now, this.rowLimit));
+  }
+
+  /**
+   * PDF отчёта (шаг 142): тот же отчёт с лимитом строк PDF — сверх лимита
+   * `reports.tooLarge`, а не обрезанный документ. Отрисовка — под тем же
+   * лимитером: на Pi PDF на 100 страниц собирается секунды (ADR-0030).
+   */
+  async pdf(
+    type: ReportType,
+    query: ReportQueryDto,
+    operatorName: string,
+    now: Date = new Date(),
+  ): Promise<{ result: ReportResult; bytes: Uint8Array; pageCount: number }> {
+    const period = this.period(type, query, now);
+    return this.limited(async () => {
+      const result = await this.build(type, query, period, now, this.pdfRowLimit);
+      if (result.truncated) throw new AppException('reports.tooLarge', { maxRows: this.pdfRowLimit });
+      return { result, ...(await this.renderer.render(result, { operatorName })) };
+    });
+  }
+
+  private async limited<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await this.limiter.run(work);
+    } catch (error) {
+      if (isQueryCanceled(error)) throw new AppException('reports.timeout', undefined, { cause: error });
+      throw error;
+    }
+  }
+
+  /** Период в поясе сервера; длина проверяется до очереди и транзакции. */
+  private period(type: ReportType, query: ReportQueryDto, now: Date): ResolvedReportPeriod {
     const meta = REPORT_CATALOG[type];
     const period = resolveReportPeriod(query, now, this.timeZone);
     if (reportPeriodDays(period) > meta.maxPeriodDays) {
@@ -63,45 +101,47 @@ export class ReportsService {
         fieldErrors: { period: formatErrorMessage('reports.periodTooLong', params) },
       });
     }
+    return period;
+  }
 
-    try {
-      return await this.limiter.run(() =>
-        this.prisma.$transaction(
-          async (tx) => {
-            await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-            await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
+  private build(
+    type: ReportType,
+    query: ReportQueryDto,
+    period: ResolvedReportPeriod,
+    now: Date,
+    rowLimit: number,
+  ): Promise<ReportResult> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
 
-            const departmentIds =
-              query.departments && query.includeNested
-                ? await this.departments.findSubtreeIdsMany(tx, query.departments)
-                : query.departments;
-            const subtitle = [REPORT_MESSAGES.periodLine(period.from, period.to), ...(await this.scopeLines(tx, query))];
+        const departmentIds =
+          query.departments && query.includeNested
+            ? await this.departments.findSubtreeIdsMany(tx, query.departments)
+            : query.departments;
+        const subtitle = [REPORT_MESSAGES.periodLine(period.from, period.to), ...(await this.scopeLines(tx, query))];
 
-            return this.definitions[type].run({
-              tx,
-              period,
-              scope: {
-                from: period.fromInstant,
-                to: period.toInstant,
-                personaIds: query.personas,
-                departmentIds,
-                territoryIds: query.territories,
-                deviceIds: query.devices,
-              },
-              query,
-              timeZone: this.timeZone,
-              now,
-              rowLimit: this.rowLimit,
-              subtitle,
-            });
+        return this.definitions[type].run({
+          tx,
+          period,
+          scope: {
+            from: period.fromInstant,
+            to: period.toInstant,
+            personaIds: query.personas,
+            departmentIds,
+            territoryIds: query.territories,
+            deviceIds: query.devices,
           },
-          { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },
-        ),
-      );
-    } catch (error) {
-      if (isQueryCanceled(error)) throw new AppException('reports.timeout', undefined, { cause: error });
-      throw error;
-    }
+          query,
+          timeZone: this.timeZone,
+          now,
+          rowLimit,
+          subtitle,
+        });
+      },
+      { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },
+        );
   }
 
   /**
