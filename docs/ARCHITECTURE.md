@@ -87,13 +87,15 @@ flowchart LR
   devices --> events
   journal --> devices & departments
   photo-control --> devices & departments & personas
+  reports --> departments & devices & territories
   health --> devices
   personas -. "audit.committed<br/>(доменное событие)" .-> devices
 ```
 
 `devices` не импортирует `PersonasModule` (был бы цикл через `access-groups`): `PersonasRepository`,
 `PersonaPinsRepository`, `PersonaCardsRepository` подключены в `DevicesModule` провайдерами напрямую. Изменения
-сотрудников, групп и расписаний доходят до устройств только сигналом `audit.committed`.
+сотрудников, групп и расписаний доходят до устройств только сигналом `audit.committed`. `journal` и `reports` берут
+`PersonasRepository` так же — провайдером, без `PersonasModule`.
 
 | Модуль | Ответственность | Описание |
 |---|---|---|
@@ -104,7 +106,7 @@ flowchart LR
 | `territories` | Зоны объекта (этап 3): справочник, скрытие вместо удаления | [territories](modules/territories.md) |
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
-| `reports` | Отчёты (этап 4): пока только «состоявшийся проход» — `effectivePassagesSql` | [reports](modules/reports.md) |
+| `reports` | Отчёты (этап 4): каркас `ReportResult`, период в поясе сервера, ограничитель, `GET /api/reports/<отчёт>` (`reports.view`); «состоявшийся проход» — `effectivePassagesSql` | [reports](modules/reports.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
 | `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера; поток мониторинга `GET /api/system/metrics/stream` ([ADR-0028](adr/0028-system-metrics-stream.md)) | [client](modules/client.md) |

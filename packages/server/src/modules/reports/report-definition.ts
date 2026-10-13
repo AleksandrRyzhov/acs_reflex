@@ -1,0 +1,35 @@
+import type { ReportQueryDto, ReportResult, ReportType, ResolvedReportPeriod } from '@reflex/shared';
+import type { TransactionClient } from '../../database/transaction.types';
+import type { PassageScope } from './sql/effective-passages.sql';
+
+/** Часовой пояс отчётов — пояс сервера; тесты подставляют `Europe/Moscow` и не зависят от машины. */
+export const REPORT_TIME_ZONE = Symbol('REPORT_TIME_ZONE');
+
+/** Строк на экран (ADR-0029, п. 5); тест лимита подставляет маленькое число. */
+export const REPORT_ROW_LIMIT = Symbol('REPORT_ROW_LIMIT');
+
+/** Всё, что отчёт получает от каркаса: границы, область и транзакцию чтения уже готовы. */
+export interface ReportContext {
+  /** Транзакция `READ ONLY` с `statement_timeout` — только чтение. */
+  readonly tx: TransactionClient;
+  readonly period: ResolvedReportPeriod;
+  /** Подразделения уже раскрыты, если `includeNested`. */
+  readonly scope: PassageScope;
+  readonly query: ReportQueryDto;
+  readonly timeZone: string;
+  readonly now: Date;
+  /** 10 000 для экрана (шаг 142 передаст 20 000 для PDF). */
+  readonly rowLimit: number;
+  /** Строки периода и области — общие для всех отчётов, готовые для `ReportResult.subtitle`. */
+  readonly subtitle: readonly string[];
+}
+
+/**
+ * Отчёт (ADR-0029, п. 1): функция сервера → `ReportResult`. Новый отчёт —
+ * строка в `REPORT_CATALOG`, тексты в `REPORT_MESSAGES`, определение здесь,
+ * маршрут в контроллере; ни разметки, ни PDF-кода.
+ */
+export interface ReportDefinition<T extends ReportType> {
+  readonly type: T;
+  run(ctx: ReportContext): Promise<ReportResult>;
+}

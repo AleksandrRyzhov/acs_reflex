@@ -89,7 +89,7 @@ zod              4.6.5
 Проверка перед коммитом — должно быть пусто. `\p{Cyrillic}`, а не `[А-Яа-я]`: в Git Bash диапазон ловит «—» и «·».
 
 ```bash
-grep -rnP "\p{Cyrillic}" packages/client/src --include=*.tsx --include=*.ts | grep -v "\.spec\.ts" | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*|\{/\*)"
+grep -rnP "\p{Cyrillic}" packages/client/src packages/server/src/modules/reports --include=*.tsx --include=*.ts | grep -v "\.spec\.ts" | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*|\{/\*)"
 ```
 
 ## Ошибки

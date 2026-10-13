@@ -22,7 +22,8 @@ const PASSAGE_CODES_SQL = Prisma.join(PASSAGE_CODES.map(({ major, minor }) => Pr
  * sensor. A subquery for the callers' own WITH/FROM — never filter passage
  * codes anywhere else. Columns: occurred_at, id, device_id, serial_no,
  * persona_id, department_id, from_territory_id, to_territory_id, major, minor,
- * outcome ('confirmed' | NULL).
+ * outcome ('confirmed' | NULL), persona_name_snapshot, department_name_snapshot,
+ * device_name_snapshot.
  *
  * Пустой список в области — «ничего не подходит», `undefined` — без ограничения.
  * Период стоит прямо на `e.occurred_at`: иначе Postgres читает все партиции.
@@ -48,7 +49,8 @@ export function effectivePassagesSql(scope: PassageScope): Prisma.Sql {
   );
   narrow(scope.deviceIds, (ids) => Prisma.sql`e.device_id = ANY(${ids}::uuid[])`);
   return Prisma.sql`SELECT e.occurred_at, e.id, e.device_id, e.serial_no, e.persona_id, e.department_id,
-      e.from_territory_id, e.to_territory_id, e.major, e.minor, o.outcome AS outcome
+      e.from_territory_id, e.to_territory_id, e.major, e.minor, o.outcome AS outcome,
+      e.persona_name_snapshot, e.department_name_snapshot, e.device_name_snapshot
     FROM events e
     LEFT JOIN passage_outcomes o
       ON o.occurred_at = e.occurred_at AND o.device_id = e.device_id AND o.serial_no = e.serial_no

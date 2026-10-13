@@ -67,6 +67,15 @@ export function isMissingEventsPartition(error: unknown): boolean {
   );
 }
 
+/** SQLSTATE `query_canceled`: в том числе по `statement_timeout`. */
+const QUERY_CANCELED_SQLSTATE = '57014';
+
+/** Запрос отменён Postgres — по `statement_timeout` отчёта (ADR-0029, п. 5). */
+export function isQueryCanceled(error: unknown): boolean {
+  if (!isKnownRequestError(error)) return false;
+  return (error.meta as DriverAdapterErrorMeta | undefined)?.driverAdapterError?.cause?.originalCode === QUERY_CANCELED_SQLSTATE;
+}
+
 function isKnownRequestError(error: unknown): error is Prisma.PrismaClientKnownRequestError {
   return error instanceof Prisma.PrismaClientKnownRequestError;
 }

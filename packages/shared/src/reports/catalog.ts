@@ -1,0 +1,35 @@
+import type { Permission } from '../permissions/catalog';
+
+/** Раздел каталога отчётов на экране. */
+export type ReportGroup = 'presence' | 'workTime' | 'security';
+
+/** Поле общей формы параметров (`reportQuerySchema`), которое отчёт показывает. */
+export type ReportField = 'period' | 'departments' | 'personas' | 'territories' | 'devices';
+
+/**
+ * Что сервер и клиент знают об отчёте (ADR-0029, п. 1). Названия и описания —
+ * не здесь, а в `REPORT_MESSAGES`: каталог — данные, тексты — словарь.
+ */
+export interface ReportDefinitionMeta {
+  readonly group: ReportGroup;
+  readonly permission: Permission;
+  readonly fields: readonly ReportField[];
+  /** Длиннее — `reports.periodTooLong` (ADR-0029, п. 5: подробные — 93, сводные — 366). */
+  readonly maxPeriodDays: number;
+  readonly orientation: 'portrait' | 'landscape';
+}
+
+export const REPORT_CATALOG = {
+  passages: {
+    group: 'presence',
+    permission: 'reports.view',
+    fields: ['period', 'departments', 'personas', 'territories', 'devices'],
+    maxPeriodDays: 93,
+    orientation: 'landscape',
+  },
+} as const satisfies Record<string, ReportDefinitionMeta>;
+
+export type ReportType = keyof typeof REPORT_CATALOG;
+
+/** Строк отчёта на экране не больше (ADR-0029, п. 5); лишнее — `truncated` с советом сузить. */
+export const REPORT_SCREEN_ROW_LIMIT = 10_000;

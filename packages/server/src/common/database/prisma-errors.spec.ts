@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
-import { isForeignKeyViolation, isUniqueViolation, violatedConstraint } from './prisma-errors';
+import { isForeignKeyViolation, isQueryCanceled, isUniqueViolation, violatedConstraint } from './prisma-errors';
 
 /**
  * Интеграционный тест на реальные нарушения ограничений — форма
@@ -55,6 +55,18 @@ describe('prisma-errors', () => {
     expect(isForeignKeyViolation(error)).toBe(true);
     expect(isUniqueViolation(error)).toBe(false);
     expect(violatedConstraint(error)).toBe('access_group_zones_schedule_id_fkey');
+  });
+
+  it('отмена по statement_timeout — 57014 (отчёты, шаг 141)', async () => {
+    const error = await captureError(() =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL statement_timeout = '50ms'`;
+        await tx.$queryRaw`SELECT pg_sleep(2)`;
+      }),
+    );
+
+    expect(isQueryCanceled(error)).toBe(true);
+    expect(isUniqueViolation(error)).toBe(false);
   });
 });
 

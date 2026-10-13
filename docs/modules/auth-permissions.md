@@ -72,6 +72,7 @@
 | Устройства | `devices.view`, `devices.manage`, `devices.control` (дверь) |
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
+| Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`); не требует `personas.view` (ADR-0029, п. 6) |
 | Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера) |
 
 ## API

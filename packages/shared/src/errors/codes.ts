@@ -613,6 +613,27 @@ export const ERROR_CATALOG = {
       'У сотрудников — {count} — начало срока окажется позже окончания, например: {fio}. Измените даты или условия',
   },
 
+  // --- Отчёты (ADR-0029, п. 5) ---
+  // Один тяжёлый отчёт одновременно и двое ждущих: проходная важнее отчёта.
+  'reports.busy': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Сервер формирует другие отчёты. Повторите через минуту',
+  },
+  'reports.timeout': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Отчёт не успел сформироваться за 30 секунд. Сузьте период или область и повторите',
+  },
+  // Поле — в fieldErrors.period.
+  'reports.periodTooLong': {
+    status: ErrorStatus.badRequest,
+    template: 'Период этого отчёта — не длиннее {maxDays} дн. Сузьте период',
+  },
+  // PDF длиннее лимита строк (шаг 142).
+  'reports.tooLarge': {
+    status: ErrorStatus.unprocessable,
+    template: 'В отчёте больше {maxRows} строк — сузьте период или область',
+  },
+
   // --- Фото сотрудника ---
   'photo.tooLarge': {
     status: ErrorStatus.payloadTooLarge,

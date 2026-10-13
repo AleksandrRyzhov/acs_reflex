@@ -1,0 +1,142 @@
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  AppException,
+  REPORT_CATALOG,
+  REPORT_MESSAGES,
+  formatErrorMessage,
+  personaFullName,
+  reportPeriodDays,
+  resolveReportPeriod,
+  type ReportQueryDto,
+  type ReportResult,
+  type ReportType,
+} from '@reflex/shared';
+import { isQueryCanceled } from '../../common/database/prisma-errors';
+import { PrismaService } from '../../database/prisma.service';
+import type { TransactionClient } from '../../database/transaction.types';
+import { DepartmentsRepository } from '../departments/departments.repository';
+import { DevicesRepository } from '../devices/devices.repository';
+import { PersonasRepository } from '../personas/personas.repository';
+import { TerritoriesRepository } from '../territories/territories.repository';
+import { PassagesReport } from './definitions/passages.report';
+import { REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
+import { ReportLimiter } from './report-limiter';
+
+/**
+ * Транзакция Prisma — чуть дольше `statement_timeout` (30 с): отменить запрос
+ * должен Postgres (`57014` → `reports.timeout`), а не клиент.
+ */
+const TRANSACTION_TIMEOUT_MS = 35_000;
+const TRANSACTION_MAX_WAIT_MS = 5_000;
+
+/**
+ * Каркас отчётов (ADR-0029): период в поясе сервера, проверка длины, раскрытие
+ * подразделений, ограничитель, транзакция чтения — и вызов определения.
+ * Аудита нет: отчёт — чтение, поэтому прямой `$transaction`, а не `withDomainEvents`.
+ * Результаты не кэшируются (ADR-0029, п. 7).
+ */
+@Injectable()
+export class ReportsService {
+  /** Реестр: отчёт каталога без определения — ошибка компиляции. */
+  private readonly definitions: { readonly [K in ReportType]: ReportDefinition<K> };
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly limiter: ReportLimiter,
+    private readonly departments: DepartmentsRepository,
+    private readonly personas: PersonasRepository,
+    private readonly territories: TerritoriesRepository,
+    private readonly devices: DevicesRepository,
+    @Inject(REPORT_TIME_ZONE) private readonly timeZone: string,
+    @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
+    passages: PassagesReport,
+  ) {
+    this.definitions = { passages };
+  }
+
+  async run(type: ReportType, query: ReportQueryDto, now: Date = new Date()): Promise<ReportResult> {
+    const meta = REPORT_CATALOG[type];
+    const period = resolveReportPeriod(query, now, this.timeZone);
+    if (reportPeriodDays(period) > meta.maxPeriodDays) {
+      const params = { maxDays: meta.maxPeriodDays };
+      throw new AppException('reports.periodTooLong', params, {
+        fieldErrors: { period: formatErrorMessage('reports.periodTooLong', params) },
+      });
+    }
+
+    try {
+      return await this.limiter.run(() =>
+        this.prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+            await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
+
+            const departmentIds =
+              query.departments && query.includeNested
+                ? await this.departments.findSubtreeIdsMany(tx, query.departments)
+                : query.departments;
+            const subtitle = [REPORT_MESSAGES.periodLine(period.from, period.to), ...(await this.scopeLines(tx, query))];
+
+            return this.definitions[type].run({
+              tx,
+              period,
+              scope: {
+                from: period.fromInstant,
+                to: period.toInstant,
+                personaIds: query.personas,
+                departmentIds,
+                territoryIds: query.territories,
+                deviceIds: query.devices,
+              },
+              query,
+              timeZone: this.timeZone,
+              now,
+              rowLimit: this.rowLimit,
+              subtitle,
+            });
+          },
+          { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },
+        ),
+      );
+    } catch (error) {
+      if (isQueryCanceled(error)) throw new AppException('reports.timeout', undefined, { cause: error });
+      throw error;
+    }
+  }
+
+  /**
+   * Строки области в подзаголовке — по заданным фильтрам, в порядке запроса.
+   * Имя, которого уже нет (удалённая дверь), пропускается; сотрудники и зоны —
+   * включая удалённых и скрытых: отчёт бывает за прошлое.
+   */
+  private async scopeLines(tx: TransactionClient, query: ReportQueryDto): Promise<string[]> {
+    const lines: string[] = [];
+    const ordered = <K>(ids: readonly K[], names: ReadonlyMap<K, string>) =>
+      ids.flatMap((id) => names.get(id) ?? []);
+
+    if (query.departments) {
+      const names = ordered(query.departments, await this.departments.findNamesByIds(tx, query.departments));
+      if (names.length > 0) lines.push(REPORT_MESSAGES.scope.departments(names, query.includeNested));
+    }
+    if (query.personas) {
+      const found = await this.personas.findNamesByIdsIncludingDeleted(tx, query.personas);
+      const names = ordered(query.personas, new Map([...found].map(([id, persona]) => [id, personaFullName(persona)])));
+      if (names.length > 0) lines.push(REPORT_MESSAGES.scope.personas(names));
+    }
+    if (query.territories) {
+      const found = await this.territories.findNamesByIdsIncludingDeleted(tx, query.territories);
+      const names = ordered(
+        query.territories,
+        new Map(
+          [...found].map(([id, zone]) => [id, zone.deleted ? REPORT_MESSAGES.hiddenTerritory(zone.name) : zone.name]),
+        ),
+      );
+      if (names.length > 0) lines.push(REPORT_MESSAGES.scope.territories(names));
+    }
+    if (query.devices) {
+      const names = ordered(query.devices, await this.devices.findNamesByIds(tx, query.devices));
+      if (names.length > 0) lines.push(REPORT_MESSAGES.scope.devices(names));
+    }
+    return lines;
+  }
+}

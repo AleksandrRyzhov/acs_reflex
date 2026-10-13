@@ -19,6 +19,7 @@ import { PermissionsModule } from './modules/permissions/permissions.module';
 import { PersonasModule } from './modules/personas/personas.module';
 import { PhotoControlModule } from './modules/photo-control/photo-control.module';
 import { PositionsModule } from './modules/positions/positions.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SseModule } from './modules/sse/sse.module';
 import { TerritoriesModule } from './modules/territories/territories.module';
@@ -47,6 +48,7 @@ import { UsersModule } from './modules/users/users.module';
     TerritoriesModule,
     PersonasModule,
     PhotoControlModule,
+    ReportsModule,
   ],
   providers: [
     {

@@ -14,6 +14,10 @@
 | `schemas/*.ts` | Zod-схемы DTO + выведенные типы (`*Dto`, `*Item`, `*Detail`) — по файлу на ресурс | `ZodValidationPipe`, формы клиента |
 | `schemas/setup.ts` | `setupZodLocale()` — русские сообщения Zod по умолчанию (вызывается в `main.ts`) | сервер, клиент |
 | `messages/ui.ts` | `UI_MESSAGES` — все тексты интерфейса, секция на экран; функции для текстов с подстановкой и склонением | клиент |
+| `messages/reports.ts` | `REPORT_MESSAGES` — названия отчётов, колонки, показатели, примечания, строки подзаголовка; склонение «проход» | сервер (`modules/reports`), клиент |
+| `reports/*.ts` | Отчёты (ADR-0029): `REPORT_CATALOG`, модель `ReportResult`, общая форма `reportQuerySchema`, `resolveReportPeriod` | сервер и клиент |
+| `time/zoned.ts` | Календарь в часовом поясе через `Intl`: `zonedDayStart`, `zonedDateString`, `formatZonedDateTime`, арифметика дат | отчёты |
+| `schemas/common.ts` | `entityIdSchema`, `dateOnlySchema`, `listParam` (список через запятую), `booleanParam` (`1`/`0`), `territoryIdParam` | журнал, отчёты |
 | `personas/name.ts` | `normalizePersonaName`, `personaFullName` — ФИО для поиска и показа | репозиторий, журнал |
 | `personas/plate.ts` | `normalizePlateNumber` (кириллица → латиница, верхний регистр) | автономера |
 | `personas/validity.ts` | `localDateString`, статус срока доступа | сервер и клиент |

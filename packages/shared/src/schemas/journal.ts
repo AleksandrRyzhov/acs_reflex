@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ACCESS_EVENT_CATEGORIES, type AccessEventCategory } from '../events/access-catalog';
 import { isEventType, isTransientEventType, type JournalEventType } from '../events/catalog';
 import { EVENT_SEVERITIES, type EventSeverity } from '../events/severity';
-import { entityIdSchema } from './common';
+import { entityIdSchema, listParam, territoryIdParam } from './common';
 import type { PassageOutcome } from './device';
 import type { TerritoryMovement } from './territory';
 
@@ -17,9 +17,6 @@ export const JOURNAL_DEFAULT_RANGE_HOURS = 24;
 
 /** Размер страницы журнала — фиксированный, без параметра limit от клиента. */
 export const JOURNAL_PAGE_SIZE = 50;
-
-/** Не больше стольких значений в одном фильтре-списке: строка запроса не резиновая. */
-const MAX_FILTER_VALUES = 200;
 
 // ---------------------------------------------------------------- типы событий в фильтре
 
@@ -103,15 +100,6 @@ const cursorParamSchema = z
 
 // ---------------------------------------------------------------- запрос
 
-/** Список через запятую: `?devices=a,b`. Пустая строка — фильтра нет. */
-function listParam<T extends z.ZodType<unknown, string>>(item: T) {
-  return z
-    .string()
-    .optional()
-    .transform((value) => (value ? value.split(',').filter(Boolean) : undefined))
-    .pipe(z.array(item).max(MAX_FILTER_VALUES, `Не больше ${MAX_FILTER_VALUES} значений`).optional());
-}
-
 const journalTypeSchema = z.custom<JournalType>((value) => typeof value === 'string' && isJournalType(value), {
   message: 'Неизвестный тип события',
 });
@@ -135,7 +123,7 @@ export const journalQuerySchema = z.object({
   devices: listParam(entityIdSchema),
   departments: listParam(entityIdSchema),
   /** Номера зон (ADR-0025, п. 2 — `INT`, не UUID). */
-  territories: listParam(z.string().regex(/^\d{1,9}$/, 'Некорректный идентификатор').transform(Number)),
+  territories: listParam(territoryIdParam),
   /** Операторы, совершившие действие. */
   actors: listParam(entityIdSchema),
   /** Описание записи аудита, номер карты или имя с терминала. */
