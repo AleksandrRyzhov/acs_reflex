@@ -8,7 +8,7 @@
  *
  *   cd /opt/reflex && sudo bun packages/server/src/modules/license/cli/setup-code.ts
  */
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../../../database/serial-prisma-pg';
 import { PrismaClient } from '../../../../generated/prisma/client';
 import { issueSetupCode } from '../setup-code';
 
@@ -16,7 +16,7 @@ async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) fail('DATABASE_URL не задан в окружении');
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const prisma = new PrismaClient({ adapter: new SerialPrismaPg({ connectionString }) });
   try {
     const result = await issueSetupCode(prisma);
     if (result.kind === 'noLicense') fail('Лицензия не записана: сначала install-license.ts');

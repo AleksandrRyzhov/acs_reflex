@@ -61,7 +61,7 @@ describe('Синхронизация на терминал (e2e)', () => {
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
           .useValue(connectionSettings)
-          // No vips on the machine needed: the «derived» face is the uploaded JPEG itself.
+          // No decoding needed: the «derived» face is the uploaded JPEG itself.
           .overrideProvider(TERMINAL_FACE_DERIVER)
           .useValue(copyingDeriver),
     });

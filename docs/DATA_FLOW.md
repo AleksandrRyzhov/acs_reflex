@@ -123,7 +123,7 @@ sequenceDiagram
 flowchart LR
   U[PUT /personas/:id/photo<br/>сырое тело jpeg/png] --> P[probeImage: magic bytes,<br/>≤ 25 Мп]
   P --> F[PhotoStorage: файл sha256<br/>tmp + rename]
-  F --> V[vipsthumbnail → .thumb.jpg<br/>нет vips — без превью]
+  F --> V[Bun.Image → .thumb.jpg<br/>сбой — без превью]
   V --> T[tx: persona_photos + аудит]
   T --> G[после коммита: удалить<br/>файл без ссылок]
   T -. audit.committed .-> S[sync: TerminalFaces<br/>→ .terminal.vN.jpg → терминал]

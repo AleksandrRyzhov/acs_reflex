@@ -49,9 +49,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Системные пакеты
-        # vipsthumbnail — превью фото и JPEG для терминала (ADR-0010):
-        # без него часть тестов проверяет только запасной путь.
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools shellcheck
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
 
       - name: Зависимости
         run: bun install --frozen-lockfile

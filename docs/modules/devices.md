@@ -41,7 +41,7 @@
 | `passages/` | `PassageConfirmations`, `match-passages.ts` | Фиксация прохода по датчику двери → `passage_outcomes` ([ADR-0024](../adr/0024-passage-confirmation-door-sensor.md)) |
 | `payload/` | `user-info.ts`, `card-face.ts`, `week-plan.ts`, `payload-versions.ts` | Сборка тел ISAPI из БД; `PAYLOAD_VERSION` / `FACE_PROFILE_VERSION` — смена = полная перезаливка ([ADR-0018](../adr/0018-terminal-mapping.md)) |
 | `sync/` | `SyncTrigger`, `SyncRoundPreparer`, `DeviceSyncExecutor`, `round-planner.ts`, `DeviceSyncRepository`, `DeviceDeepReconciler`, `TerminalPins` | Сверка желаемого и применённого, раунды, исполнитель, глубокая сверка ([ADR-0019](../adr/0019-desired-state-reconciliation.md), [0020](../adr/0020-audit-committed-signal.md)) |
-| `faces/` | `TerminalFaces`, `VipsTerminalFaceDeriver`, `PhotoVerdicts` | JPEG для терминала (`<sha>.terminal.vN.jpg`), приговор терминала фото |
+| `faces/` | `TerminalFaces`, `BunTerminalFaceDeriver` (`Bun.Image`), `PhotoVerdicts` | JPEG для терминала (`<sha>.terminal.vN.jpg`), приговор терминала фото |
 | `settings/` | `DeviceSettingsService`, `DeviceTerminalSettings`, `DeviceControlService`, `DeviceNetworkService`, `recognition-settings.ts` | Параметры двери/терминала/распознавания, дверь и перезагрузка, смена IP ([ADR-0022](../adr/0022-device-settings-and-network.md)) |
 | `capture/` | `DeviceCaptureService`, `DeviceCaptures` | Снятие лица и карты терминалом (одно на устройство, синхронизация ждёт) |
 | `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
@@ -123,7 +123,7 @@ stateDiagram-v2
 <a id="health"></a>`GET /api/health` (модуль `health`, без сессии и лицензии; тип — `HealthResponse` в `shared`):
 `status` — `ok`, `degraded` (200, есть `problems`) или `down` (503: база не ответила на `SELECT 1` за 2 с или на
 диске данных меньше 256 МиБ); `problems` — коды для мониторинга (`HEALTH_PROBLEMS`: место < 1 ГиБ, чужой ключ
-пин-кодов или паролей устройств, нет `vipsthumbnail`, часы, партиции журнала меньше чем на месяц вперёд, ограниченный
+пин-кодов или паролей устройств, нет генератора превью, часы, партиции журнала меньше чем на месяц вперёд, ограниченный
 режим или grace-период лицензии); версия, `uptimeSeconds`, время ответа базы, свободное место, признаки часов
 (`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id; без базы `devices: null`. Время сервера
 health не отдаёт (ADR-0014). Ответ не кэшируется (`Cache-Control: no-store`).

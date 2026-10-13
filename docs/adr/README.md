@@ -14,7 +14,7 @@ ADR не переписываются: устаревшее решение по�
 | [0007](0007-sse-heartbeat-event-and-watchdog.md) | Heartbeat SSE — именованное событие; watchdog на клиенте | принято | `SseProvider`, `SseController` |
 | [0008](0008-events-partitioning.md) | Партиции `events` по месяцу, без FK у `event_outbox` | частично заменено 0023 (ротации нет) | миграции `events` |
 | [0009](0009-pin-encryption-and-hmac-lookup.md) | Пин: AES-256-GCM + HMAC lookup, не хэш; ключ в env, отпечаток в строке | принято | пины, бэкап, `PIN_MASTER_KEY` |
-| [0010](0010-persona-photo-storage.md) | Фото: файлы по sha256, проверка по сигнатуре, `vipsthumbnail`, `X-Accel-Redirect` | принято | фото, nginx |
+| [0010](0010-persona-photo-storage.md) | Фото: файлы по sha256, проверка по сигнатуре, превью и лицо — `Bun.Image`, `X-Accel-Redirect` | принято | фото, nginx |
 | [0011](0011-device-profile-iflow-f-kd-3323pmc.md) | Профиль терминала F-KD-3323PMC V4.48.40: что умеет, ловушки | принято | любой код устройства |
 | [0012](0012-isapi-transport.md) | Транспорт ISAPI: digest, правила 401, классы ошибок a–e | принято | `devices/isapi`, повторы |
 | [0013](0013-transient-sse.md) | Транзитные SSE-кадры без БД, троттлинг | принято | статусы устройств, ленты |

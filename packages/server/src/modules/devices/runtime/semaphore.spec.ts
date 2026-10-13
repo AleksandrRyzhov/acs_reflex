@@ -84,7 +84,7 @@ describe('Semaphore', () => {
     const semaphores = new DeviceSemaphores();
     expect(semaphores.database.limit).toBe(4);
     expect(semaphores.reconcile.limit).toBe(2);
-    expect(semaphores.vips.limit).toBe(1);
+    expect(semaphores.image.limit).toBe(1);
     expect(semaphores.photoUploads.limit).toBe(4);
   });
 });

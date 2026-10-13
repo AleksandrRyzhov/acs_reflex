@@ -12,7 +12,7 @@
  * пользователя …» без оператора: действие с консоли, а не из интерфейса.
  */
 import { randomInt } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../../../database/serial-prisma-pg';
 import { passwordSchema } from '@reflex/shared';
 import { PrismaClient } from '../../../../generated/prisma/client';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) fail('DATABASE_URL не задан — запускайте из каталога приложения (/opt/reflex), где лежит .env');
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const prisma = new PrismaClient({ adapter: new SerialPrismaPg({ connectionString }) });
   try {
     const result = await resetPassword(prisma, { login, password: argument('--password') });
     if (result.kind === 'notFound') fail(`Оператора с логином «${login}» нет`);

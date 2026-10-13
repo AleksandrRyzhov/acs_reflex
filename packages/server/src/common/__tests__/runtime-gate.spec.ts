@@ -35,7 +35,7 @@ describe('GATE: NestJS на Bun', () => {
     expect(config).toBeInstanceOf(AppConfigService);
 
     // Значение проходит через DI: сервис получил конфигурацию. Статус зависит
-    // от машины (vips, часы, база), здесь важна только сборка.
+    // от машины (часы, база), здесь важна только сборка.
     const health = await service.check();
     expect(health.environment).toBe(config.nodeEnv);
     expect(health.version).toBeString();

@@ -16,7 +16,7 @@
 | `cards/` | Карты: `slot 1..5`, номер уникален глобально; ошибка `persona.cardTaken` с `personaId` владельца |
 | `plates/` | Автономера: нормализация `normalizePlateNumber` (кириллица → латиница, верхний регистр), исходная форма — для показа |
 | `pin/` | Пин: `PinCipher` (AES-256-GCM, AAD = `personaId`, HMAC для unique), `PinKeyCheckService` при старте; 10 отказов «занят» оператору за 15 мин — `persona.pinTakenTooOften` (ADR-0009, «Компромиссы») |
-| `photo/` | Фото: `probeImage` (magic bytes, ≤ 25 Мп), `PhotoStorage` (sha256), `VipsPreviewGenerator`, `PhotoFiles` (сборка мусора после коммита) |
+| `photo/` | Фото: `probeImage` (magic bytes, ≤ 25 Мп), `PhotoStorage` (sha256), `BunPreviewGenerator` (`Bun.Image`), `PhotoFiles` (сборка мусора после коммита) |
 | `history/` | `persona_changes`: `PersonaHistoryWriter` (только в tx), diff «было/стало» со снимками имён |
 | `bulk/` | Массовые операции: `PersonaBulkPlanner` — одна функция для предпросмотра и применения |
 

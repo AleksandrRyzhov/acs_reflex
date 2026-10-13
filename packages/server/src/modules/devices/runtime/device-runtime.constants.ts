@@ -39,8 +39,8 @@ export type DeviceRuntimeLimits = {
   database: number;
   /** Desired-vs-applied reconciliations running at once. */
   reconcile: number;
-  /** vips (terminal face derivation) — CPU and memory heavy on a Pi. */
-  vips: number;
+  /** Image decoding (terminal face derivation, Bun.Image) — CPU and memory heavy on a Pi. */
+  image: number;
   /** Devices uploading photos at once. */
   photoUploads: number;
 };
@@ -49,6 +49,6 @@ export type DeviceRuntimeLimits = {
 export const DEFAULT_DEVICE_RUNTIME_LIMITS: DeviceRuntimeLimits = {
   database: 4,
   reconcile: 2,
-  vips: 1,
+  image: 1,
   photoUploads: 4,
 };

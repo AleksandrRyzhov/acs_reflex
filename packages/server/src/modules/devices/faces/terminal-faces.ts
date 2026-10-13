@@ -12,10 +12,11 @@ import { DeviceSemaphores } from '../runtime/semaphore';
 import { TERMINAL_FACE_DERIVER, type TerminalFaceDeriver } from './terminal-face-deriver';
 
 /**
- * - `needsVips` — no `vips` on the server, and the original is not a JPEG
- *   within the limit: nothing can be sent as it is;
+ * - `needsVips` — the deriver is not available (`available = false`; the
+ *   built-in Bun.Image always is, a test fake may not be), and the original is
+ *   not a JPEG within the limit: nothing can be sent as it is;
  * - `unusable`  — the photo could not be made into a JPEG within the limit
- *   (vips failed, even the last quality is too large, the device's own limit
+ *   (the decoder failed, even the last quality is too large, the device's own limit
  *   is below the derived file), or its file is gone from the disk.
  */
 export type TerminalFaceUnavailableReason = 'needsVips' | 'unusable';
@@ -45,10 +46,10 @@ export class TerminalFaceUnavailable extends RangeError {
  *   (`<sha>.terminal.vN.jpg`, `terminalFaceRelativePath`); 40 terminals get
  *   the same file, and a photo two people share is derived once.
  *   `PhotoStorage.remove()` removes it with the photo.
- * - Derived under the vips semaphore (1 on a Pi): the process is heavy, and a
+ * - Derived under the image semaphore (1 on a Pi): decoding is heavy, and a
  *   round of another device waiting for it is a round that sends nothing
  *   meanwhile, not one that runs two decoders at once.
- * - No vips — the original goes if it is a JPEG within the limit (a photo
+ * - No deriver — the original goes if it is a JPEG within the limit (a photo
  *   from the terminal's own capture is ~11 KB), else `needsVips`.
  *
  * A photo removed while its face is being derived may leave the cached face
@@ -78,7 +79,7 @@ export class TerminalFaces {
    */
   async jpegOf(photo: TerminalPhoto, deviceMaxBytes: number | null): Promise<Uint8Array> {
     const limit = Math.min(TERMINAL_FACE_PROFILE.maxBytes, deviceMaxBytes ?? Number.POSITIVE_INFINITY);
-    const jpeg = (await this.cached(photo.sha256)) ?? (await this.semaphores.vips.use(() => this.derive(photo, limit)));
+    const jpeg = (await this.cached(photo.sha256)) ?? (await this.semaphores.image.use(() => this.derive(photo, limit)));
     if (jpeg.byteLength > limit) throw new TerminalFaceUnavailable('unusable', limit);
     return jpeg;
   }
@@ -104,8 +105,8 @@ export class TerminalFaces {
     }
 
     const target = this.cachePath(photo.sha256);
-    // The `.jpg` at the end: vips picks the format by it. Renamed into place
-    // when done — a derivation cut short leaves no half-file under the name.
+    // Renamed into place when done — a derivation cut short leaves no
+    // half-file under the name.
     const temp = `${target}.${randomUUID()}.tmp.jpg`;
     try {
       await mkdir(dirname(target), { recursive: true });

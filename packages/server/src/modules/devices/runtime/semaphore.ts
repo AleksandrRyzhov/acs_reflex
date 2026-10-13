@@ -94,13 +94,13 @@ export class Semaphore {
 export class DeviceSemaphores {
   readonly database: Semaphore;
   readonly reconcile: Semaphore;
-  readonly vips: Semaphore;
+  readonly image: Semaphore;
   readonly photoUploads: Semaphore;
 
   constructor(limits: DeviceRuntimeLimits = DEFAULT_DEVICE_RUNTIME_LIMITS) {
     this.database = new Semaphore(limits.database);
     this.reconcile = new Semaphore(limits.reconcile);
-    this.vips = new Semaphore(limits.vips);
+    this.image = new Semaphore(limits.image);
     this.photoUploads = new Semaphore(limits.photoUploads);
   }
 }

@@ -103,7 +103,7 @@ export type PhotoTerminalCheck =
  */
 export interface PersonaPhotoInfo {
   url: string;
-  /** Превью; если его нет (не установлен `vips`), сервер отдаст по нему оригинал. */
+  /** Превью; если его нет (декодер не справился), сервер отдаст по нему оригинал. */
   thumbUrl: string;
   width: number;
   height: number;

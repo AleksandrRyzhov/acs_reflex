@@ -16,7 +16,7 @@
  * `SETUP_CODE=…` — для provision.sh.
  */
 import { readFile } from 'node:fs/promises';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../../../database/serial-prisma-pg';
 import { PrismaClient } from '../../../../generated/prisma/client';
 import { readHwidFromSystem } from '../hwid.reader';
 import { HWID_COMPONENTS, HWID_UNAVAILABLE, type Hwid } from '../hwid.types';
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) fail('DATABASE_URL не задан в окружении');
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const prisma = new PrismaClient({ adapter: new SerialPrismaPg({ connectionString }) });
 
   try {
     const existing = await prisma.license.findUnique({ where: { id: 1 } });

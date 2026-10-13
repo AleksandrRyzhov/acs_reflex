@@ -75,7 +75,7 @@ describe('Синхронизация под нагрузкой (e2e, load)', () 
   let movedDepartmentId: string;
   const victims: Array<{ id: string; terminalNo: number }> = [];
 
-  // The derived face: the photo padded to the size a terminal gets — no vips needed.
+  // The derived face: the photo padded to the size a terminal gets — no decoding needed.
   const paddingDeriver: TerminalFaceDeriver = {
     available: true,
     derive: async (input, output) => {

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -72,7 +72,7 @@ import { EventsModule } from '../events/events.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { PersonaPinsRepository } from '../personas/pin/persona-pins.repository';
 import { PIN_CIPHER, PinCipher } from '../personas/pin/pin-cipher';
-import { TERMINAL_FACE_DERIVER, VipsTerminalFaceDeriver } from './faces/terminal-face-deriver';
+import { TERMINAL_FACE_DERIVER, BunTerminalFaceDeriver } from './faces/terminal-face-deriver';
 import { TerminalFaces } from './faces/terminal-faces';
 import { DeviceSemaphores } from './runtime/semaphore';
 import { DeviceDeepReconciler } from './sync/deep-reconcile';
@@ -162,8 +162,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // устройства на раунд (тесты подставляют InMemoryDriver); DEVICE_SYNC_EXECUTOR_SETTINGS —
 // пачки, backoff и паузы.
 // Лица (шаг 114): TerminalFaces — производный JPEG для терминалов (кэш рядом с фото,
-// семафор vips); TERMINAL_FACE_DERIVER — сам vipsthumbnail, фабрикой, как генератор
-// превью: тесты подменяют его, чтобы не зависеть от vips на машине.
+// семафор image); TERMINAL_FACE_DERIVER — сам Bun.Image, фабрикой, как генератор
+// превью: тесты подменяют его, где пиксели лица не важны.
 // Пины (шаг 115): TerminalPins — единственное место расшифровки пина, при отправке
 // UserInfo. PIN_CIPHER и PersonaPinsRepository — провайдерами здесь, по той же
 // причине, что PersonasRepository (цикл импорта); шифр строится из того же
@@ -268,7 +268,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
       useFactory: (config: AppConfigService) => new PinCipher(config.pinMasterKey),
       inject: [AppConfigService],
     },
-    { provide: TERMINAL_FACE_DERIVER, useFactory: () => new VipsTerminalFaceDeriver() },
+    { provide: TERMINAL_FACE_DERIVER, useFactory: () => new BunTerminalFaceDeriver() },
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },

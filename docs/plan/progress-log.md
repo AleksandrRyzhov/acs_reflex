@@ -357,3 +357,11 @@
   **Клиент:** unit-тесты карты SSE, `zodFormValidator`/`applyServerFieldErrors`, форматов дат. **Хвосты:**
   `territory.*` теперь инвалидирует `accessGroups.all` (форма группы видит новые зоны); `territory.inUse` с пустым
   списком — отдельные коды `territory.hasDoors` / `territory.inGroups`. DEV_GUIDE: предсжатие — только gzip (не br).
+- [x] Фото без `vipsthumbnail` (2026-10-13, по запросу заказчика). Превью (`BunPreviewGenerator`) и лицо для
+  терминала (`BunTerminalFaceDeriver`) — встроенным `Bun.Image` вместо внешнего процесса; `libvips-tools` убран из
+  образа (`build-image.sh`) и CI. JPEG уменьшается при декодировании (IDCT M/8), `maxPixels` — второй рубеж от бомбы,
+  EXIF-поворот есть, метаданные не уходят (тест). Лицо: оригинал декодируется один раз в несжатый PNG в памяти,
+  лестница качеств кодирует из него — без `.base.jpg` на SD и без JPEG из JPEG. Семафор `vips` → `image`. Тесты —
+  на настоящих картинках (`testing/test-images.ts`), а не на поддельном процессе. ADR-0010 переписан. **Хвост:**
+  ветка «генератора нет» (`available`, `needsVips`, `device.faceNeedsVips`, health `photoPreview.unavailable`) в
+  production больше недостижима — оставлена, пока не решено, что делать с кодом ошибки в уже записанных строках.

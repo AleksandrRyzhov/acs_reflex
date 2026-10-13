@@ -867,7 +867,7 @@ model PersonaPhoto {
   sizeBytes  Int      @map("size_bytes")
   width      Int
   height     Int
-  /// Есть ли файл превью. Нет `vips` или он не справился — false, отдаётся оригинал.
+  /// Есть ли файл превью. Декодер не справился — false, отдаётся оригинал.
   hasPreview Boolean  @map("has_preview")
   uploadedAt DateTime @default(now()) @map("uploaded_at")
 

@@ -159,7 +159,7 @@ export class PersonaPhotosService {
 
     const mime = photo.mimeType as PhotoMimeType;
     if (variant === 'thumb' && photo.hasPreview) {
-      // Превью всегда JPEG — его делает vips с выводом в .jpg, какой бы ни была исходная картинка.
+      // Превью всегда JPEG, какой бы ни была исходная картинка (BunPreviewGenerator).
       return this.describe(photo, 'image/jpeg', 'thumb');
     }
     return this.describe(photo, mime, { mime });

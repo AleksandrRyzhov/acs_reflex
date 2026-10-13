@@ -18,7 +18,7 @@
  *     --password admin123
  */
 
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../../../database/serial-prisma-pg';
 import { PrismaClient } from '../../../../generated/prisma/client';
 import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -34,7 +34,7 @@ if (!databaseUrl) {
 }
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: databaseUrl }),
+  adapter: new SerialPrismaPg({ connectionString: databaseUrl }),
 });
 
 async function main(): Promise<void> {

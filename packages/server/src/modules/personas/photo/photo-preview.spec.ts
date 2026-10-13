@@ -1,16 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VipsPreviewGenerator } from './photo-preview';
+import { hasExif, jpegClaiming, testImage } from '../../../testing/decodable-images';
+import { BunPreviewGenerator } from './photo-preview';
 
-/**
- * Вместо vipsthumbnail запускается сам Bun: первым аргументом генератор
- * передаёт `input`, и Bun исполняет его как скрипт. Так проверяются ветки
- * «ошибка» и «таймаут» без установленного vips.
- */
-describe('VipsPreviewGenerator', () => {
+/** Настоящие картинки через Bun.Image — внешней утилиты нет, подменять нечего. */
+describe('BunPreviewGenerator', () => {
   let dir: string;
+  const generator = new BunPreviewGenerator();
 
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'reflex-preview-'));
@@ -20,40 +18,66 @@ describe('VipsPreviewGenerator', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  async function script(name: string, source: string): Promise<string> {
+  async function input(name: string, bytes: Uint8Array): Promise<string> {
     const path = join(dir, name);
-    await writeFile(path, source);
+    await writeFile(path, bytes);
     return path;
   }
 
-  it('утилиты нет → false, без запуска процесса', async () => {
-    const generator = new VipsPreviewGenerator(null);
-    expect(generator.available).toBe(false);
-    expect(await generator.generate('in.jpg', 'out.jpg')).toBe(false);
+  async function exists(path: string): Promise<boolean> {
+    return access(path).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  it('доступен всегда — утилита не нужна', () => {
+    expect(generator.available).toBe(true);
   });
 
-  it('процесс завершился с кодом 0 → true', async () => {
-    const generator = new VipsPreviewGenerator(process.execPath);
-    expect(await generator.generate(await script('ok.js', 'process.exit(0)'), join(dir, 'out.jpg'))).toBe(true);
+  it('JPEG вписан в 256×256, повёрнут по EXIF, без метаданных', async () => {
+    // Orientation 6 — снято «на боку»: 400×300 в файле, 300×400 на экране.
+    const source = await input('rotated.jpg', await testImage(400, 300, 'jpeg', { orientation: 6 }));
+    const output = join(dir, 'rotated.thumb.jpg');
+
+    expect(await generator.generate(source, output)).toBe(true);
+
+    const preview = await Bun.file(output).bytes();
+    expect(await new Bun.Image(preview).metadata()).toEqual({ width: 192, height: 256, format: 'jpeg' });
+    expect(hasExif(preview)).toBe(false);
   });
 
-  it('ненулевой код выхода → false, а не исключение', async () => {
-    const generator = new VipsPreviewGenerator(process.execPath);
-    const failing = await script('fail.js', 'console.error("VipsJpeg: premature end"); process.exit(1)');
-    expect(await generator.generate(failing, join(dir, 'out.jpg'))).toBe(false);
+  it('PNG → превью в JPEG', async () => {
+    const source = await input('photo.png', await testImage(600, 300, 'png'));
+    const output = join(dir, 'png.thumb.jpg');
+
+    expect(await generator.generate(source, output)).toBe(true);
+    expect(await new Bun.Image(Bun.file(output)).metadata()).toEqual({ width: 256, height: 128, format: 'jpeg' });
   });
 
-  it('таймаут → процесс убит, false', async () => {
-    const generator = new VipsPreviewGenerator(process.execPath, 300);
-    const hanging = await script('hang.js', 'setInterval(() => {}, 1000)');
+  it('маленькое фото не увеличивается', async () => {
+    const source = await input('small.jpg', await testImage(120, 100, 'jpeg'));
+    const output = join(dir, 'small.thumb.jpg');
 
-    const started = performance.now();
-    expect(await generator.generate(hanging, join(dir, 'out.jpg'))).toBe(false);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(await generator.generate(source, output)).toBe(true);
+    expect(await new Bun.Image(Bun.file(output)).metadata()).toMatchObject({ width: 120, height: 100 });
   });
 
-  it('исполняемого файла нет на диске → false', async () => {
-    const generator = new VipsPreviewGenerator(join(dir, 'no-such-vipsthumbnail'));
-    expect(await generator.generate('in.jpg', 'out.jpg')).toBe(false);
+  it('битый файл → false, а не исключение; превью нет', async () => {
+    const whole = await testImage(400, 300, 'jpeg');
+    const source = await input('broken.jpg', whole.subarray(0, 200));
+    const output = join(dir, 'broken.thumb.jpg');
+
+    expect(await generator.generate(source, output)).toBe(false);
+    expect(await exists(output)).toBe(false);
+  });
+
+  it('заголовок больше 25 Мп → false: декодер отказывает до выделения памяти', async () => {
+    const source = await input('bomb.jpg', await jpegClaiming(30_000, 30_000));
+    expect(await generator.generate(source, join(dir, 'bomb.thumb.jpg'))).toBe(false);
+  });
+
+  it('файла нет на диске → false', async () => {
+    expect(await generator.generate(join(dir, 'no-such.jpg'), join(dir, 'none.thumb.jpg'))).toBe(false);
   });
 });

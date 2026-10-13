@@ -20,7 +20,7 @@ import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from './photo-pre
 /** Байты «превью» от поддельного генератора — чтобы отличить превью от оригинала в ответе. */
 const FAKE_THUMB = new TextEncoder().encode('fake-thumbnail');
 
-/** Поддельный генератор: считает вызовы и по флагу «не справляется», как vips без утилиты. */
+/** Поддельный генератор: считает вызовы и по флагу «не справляется», как превью из битого файла. */
 class FakePreviewGenerator implements PhotoPreviewGenerator {
   readonly available = true;
   calls = 0;

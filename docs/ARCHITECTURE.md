@@ -105,7 +105,7 @@ flowchart LR
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
-| `health` | `GET /api/health` без сессии: база, диск, ключи, vips, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
+| `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера | [client](modules/client.md) |
 
 Клиент — [modules/client.md](modules/client.md), shared — [modules/shared.md](modules/shared.md).
@@ -140,8 +140,8 @@ flowchart LR
   устройствами — в памяти; массовые операции — батчами; лишние индексы не заводятся.
 - **Нет RTC-батарейки:** «сегодня» считает приложение (не `CURRENT_DATE`), время терминалам ставится, только если
   часы сервера заслуживают доверия ([ADR-0014](adr/0014-device-time.md)).
-- **4 ГБ RAM:** семафоры на работу устройств (БД ≤ 4, сверка ≤ 2, vips ≤ 1, загрузка фото ≤ 4), превью — внешним
-  `vipsthumbnail`, не `sharp`.
+- **4 ГБ RAM:** семафоры на работу устройств (БД ≤ 4, сверка ≤ 2, декодирование фото ≤ 1, загрузка фото ≤ 4), превью и лица —
+  встроенным `Bun.Image` (JPEG уменьшается при декодировании), не `sharp` и не внешней утилитой.
 
 ## Лицензирование (кратко)
 

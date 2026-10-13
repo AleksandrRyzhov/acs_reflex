@@ -67,14 +67,14 @@ echo "== 1. Система =="
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get upgrade -y
-# libvips-tools — vipsthumbnail для превью фото (шаг 68, ADR-0010). Без него
-# фото работают, но отдаются оригиналами.
+# Фото (превью, лицо для терминала) делает встроенный в Bun Bun.Image —
+# отдельной утилиты не нужно (ADR-0010).
 # nginx — единственная точка входа извне (deploy/nginx/nginx.conf);
 # openssl — сертификат TLS, ключи, подпись пакетов; gnupg — шифрование копий.
 # unattended-upgrades — исправления безопасности ОС без участия людей;
 # systemd-timesyncd — время: от него зависят журнал проходов, сроки доступа,
 # расписания терминалов и проверка лицензии.
-apt-get install -y curl git unzip ca-certificates ufw libvips-tools nginx openssl gnupg \
+apt-get install -y curl git unzip ca-certificates ufw nginx openssl gnupg \
   unattended-upgrades systemd-timesyncd
 # fake-hwclock: у платы нет часов с батарейкой — до синхронизации время
 # начинается с последнего сохранённого, а не с 1970 года. Есть не во всех

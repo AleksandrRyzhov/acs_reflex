@@ -25,7 +25,7 @@ const PERSONA_EVENT_TYPES = Object.keys(EVENT_CATALOG).filter(
   (type) => type.startsWith('persona.') && !NOT_IN_SCENARIO.has(type),
 );
 
-/** Превью не нужно: история от него не зависит, а vips на машине может не быть. */
+/** Превью не нужно: история от него не зависит, а картинки здесь не проверяются. */
 const noPreview: PhotoPreviewGenerator = { available: false, generate: async () => false };
 
 describe('История для идентификаторов (e2e, шаг 73)', () => {

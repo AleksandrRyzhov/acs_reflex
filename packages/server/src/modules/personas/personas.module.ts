@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -25,7 +25,7 @@ import { PersonasService } from './personas.service';
 import { PersonaPhotosController } from './photo/persona-photos.controller';
 import { PersonaPhotosRepository } from './photo/persona-photos.repository';
 import { PersonaPhotosService } from './photo/persona-photos.service';
-import { PHOTO_PREVIEW_GENERATOR, VipsPreviewGenerator } from './photo/photo-preview';
+import { PHOTO_PREVIEW_GENERATOR, BunPreviewGenerator } from './photo/photo-preview';
 import { PhotoFiles } from './photo/photo-files';
 import { PhotoStorage } from './photo/photo-storage';
 import { PersonaPinsController } from './pin/persona-pins.controller';
@@ -47,7 +47,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
 // Пин-код (шаг 67) — по той же причине. AppConfigModule глобальный, поэтому
 // фабрика PinCipher получает AppConfigService без импорта.
 // Фото (шаг 68) — тоже здесь: ему нужен lockById. Генератор превью — под
-// DI-токеном, e2e подменяет его, чтобы не зависеть от vips на машине.
+// DI-токеном (Bun.Image), e2e подменяет его, где превью не проверяется.
 // История (шаг 71) — здесь же и не экспортируется: всю её пишут сервисы
 // сотрудников и идентификаторов этого модуля (шаги 72–73).
 // Массовые операции (шаг 75) — здесь же: им нужны репозиторий, фильтр и подписи истории.
@@ -71,8 +71,7 @@ import { PersonaPlatesService } from './plates/persona-plates.service';
     PersonaBulkController,
   ],
   providers: [
-    // Фабрика, а не useClass: параметры конструктора — только для unit-теста, DI их не знает.
-    { provide: PHOTO_PREVIEW_GENERATOR, useFactory: () => new VipsPreviewGenerator() },
+    { provide: PHOTO_PREVIEW_GENERATOR, useClass: BunPreviewGenerator },
     PhotoStorage,
     PersonaPhotosRepository,
     PersonaPhotosService,

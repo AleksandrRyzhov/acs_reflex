@@ -1,74 +1,58 @@
 import { Logger } from '@nestjs/common';
+import { PHOTO_MAX_PIXELS } from '@reflex/shared';
 
-/** DI-токен генератора превью: e2e подменяет его, чтобы не зависеть от `vips` на машине. */
+/** DI-токен генератора превью: e2e подменяет его, чтобы не делать картинки там, где они не проверяются. */
 export const PHOTO_PREVIEW_GENERATOR = Symbol('PHOTO_PREVIEW_GENERATOR');
 
 /**
- * Делает превью `output` из файла `input`. `false` — превью нет (утилиты нет,
- * ошибка, таймаут): это рабочее состояние, фото отдаётся оригиналом.
+ * Делает превью `output` из файла `input`. `false` — превью нет (ошибка
+ * декодера или записи): это рабочее состояние, фото отдаётся оригиналом.
  * Исключений не бросает.
  */
 export interface PhotoPreviewGenerator {
-  /** Утилита на месте — health-check (шаг 81) показывает её отсутствие. */
+  /** Есть чем делать превью — health-check (шаг 81) показывает, если нечем. */
   readonly available: boolean;
   generate(input: string, output: string): Promise<boolean>;
 }
 
-const PREVIEW_TIMEOUT_MS = 10_000;
+const PREVIEW_SIZE = 256;
+const PREVIEW_QUALITY = 85;
 
 /**
- * Превью через внешний `vipsthumbnail` (README плана: не `sharp` — нативный
- * модуль на ARM64 + Bun рискован, а отдельный процесс изолирует декодер
- * изображений от сервера). Изображение к этому моменту уже проверено
- * probeImage по заголовку: не больше 25 Мп, поэтому бомба сюда не доходит.
+ * Превью встроенным `Bun.Image` (ADR-0010): libjpeg-turbo и spng внутри Bun,
+ * без внешней утилиты и без новой зависимости. Работа идёт в потоке Bun, а не
+ * в JS-потоке сервера.
+ *
+ * - JPEG уменьшается уже при декодировании (масштаб IDCT M/8): фото 25 Мп
+ *   не разворачивается в память целиком.
+ * - `maxPixels` — вторая защита от бомбы после probeImage: декодер откажет по
+ *   заголовку, до выделения памяти.
+ * - Поворот по EXIF — по умолчанию; метаданные (EXIF, GPS) в превью не попадают.
  */
-export class VipsPreviewGenerator implements PhotoPreviewGenerator {
-  private readonly logger = new Logger(VipsPreviewGenerator.name);
-  /** Параметры — для unit-теста: подставить вместо vips процесс, который падает или зависает. */
-  constructor(
-    private readonly executable: string | null = Bun.which('vipsthumbnail'),
-    private readonly timeoutMs = PREVIEW_TIMEOUT_MS,
-  ) {
-    if (!this.executable) {
-      this.logger.warn('vipsthumbnail не найден — превью фото отключены, фото отдаются оригиналами (ADR-0010)');
-    }
-  }
-
-  /** Установлен ли `vipsthumbnail` — для health-check (шаг 81). */
-  get available(): boolean {
-    return this.executable !== null;
-  }
+export class BunPreviewGenerator implements PhotoPreviewGenerator {
+  private readonly logger = new Logger(BunPreviewGenerator.name);
+  readonly available = true;
 
   async generate(input: string, output: string): Promise<boolean> {
-    if (!this.executable) return false;
-
     try {
-      const proc = Bun.spawn([this.executable, input, '--size', '256x256', '-o', `${output}[Q=85,strip]`], {
-        stdin: 'ignore',
-        stdout: 'ignore',
-        stderr: 'pipe',
-        timeout: this.timeoutMs,
-        killSignal: 'SIGKILL',
-      });
-      const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
-
-      if (proc.signalCode) {
-        this.logger.warn(`vipsthumbnail прерван (${proc.signalCode}) — превью не создано`);
-        return false;
-      }
-      if (exitCode !== 0) {
-        // Первая строка stderr — причина; содержимого файла в ней нет.
-        this.logger.warn(`vipsthumbnail завершился с кодом ${exitCode}: ${firstLine(stderr)}`);
-        return false;
-      }
+      await new Bun.Image(Bun.file(input), { maxPixels: PHOTO_MAX_PIXELS })
+        .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: PREVIEW_QUALITY })
+        .write(output);
       return true;
     } catch (error) {
-      this.logger.warn(`vipsthumbnail не запустился: ${error instanceof Error ? error.message : String(error)}`);
+      // Код ошибки декодера; содержимого файла в нём нет.
+      this.logger.warn(`Превью не создано: ${imageErrorCode(error)}`);
       return false;
     }
   }
 }
 
-function firstLine(text: string): string {
-  return (text.split('\n', 1)[0] ?? '').trim().slice(0, 200);
+/**
+ * Код отказа `Bun.Image` (`ERR_IMAGE_DECODE_FAILED`, `ENOENT` …) — или
+ * сообщение, если кода нет. Общий с лицом для терминала (devices/faces).
+ */
+export function imageErrorCode(error: unknown): string {
+  if (error instanceof Error) return (error as NodeJS.ErrnoException).code ?? error.message;
+  return String(error);
 }

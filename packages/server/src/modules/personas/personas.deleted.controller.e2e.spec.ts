@@ -18,7 +18,7 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app
 import { buildJpeg } from '../../testing/test-images';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from './photo/photo-preview';
 
-/** Превью не нужно: восстановление от него не зависит, а vips на машине может не быть. */
+/** Превью не нужно: восстановление от него не зависит, а картинки здесь не проверяются. */
 const noPreview: PhotoPreviewGenerator = { available: false, generate: async () => false };
 
 describe('Корзина удалённых сотрудников (e2e, шаг 78)', () => {

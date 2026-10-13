@@ -126,7 +126,7 @@ describe('Health и диагностика устройств (e2e)', () => {
 
     const { body, raw } = await health();
 
-    // ok или degraded — смотря что на машине (vips, часы); устройства от этого не зависят.
+    // ok или degraded — смотря что на машине (часы, ключи); устройства от этого не зависят.
     expect(body.status).not.toBe('down');
     const devices = body.devices;
     expect(devices.byState.online).toBe(1);

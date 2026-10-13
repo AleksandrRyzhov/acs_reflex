@@ -1,5 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from './serial-prisma-pg';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaClient } from '../../generated/prisma/client';
 
@@ -36,7 +36,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       // и без этой опции Prisma подставляет в запросы public.
       // В обычном запуске это тот же public, а e2e-спеки так получают
       // приватную схему на файл (src/testing/e2e-database.ts).
-      adapter: new PrismaPg({ connectionString: url }, { schema: schemaFromUrl(url) }),
+      adapter: new SerialPrismaPg({ connectionString: url }, { schema: schemaFromUrl(url) }),
     });
   }
 

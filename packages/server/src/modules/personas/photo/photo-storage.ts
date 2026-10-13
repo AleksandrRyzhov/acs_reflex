@@ -106,7 +106,7 @@ export class PhotoStorage {
   private async ensurePreview(sha: string, mime: PhotoMimeType): Promise<boolean> {
     if (await this.exists(sha, 'thumb')) return true;
     const target = this.absolutePath(sha, 'thumb');
-    // Расширение .jpg в конце: по нему vips выбирает формат вывода.
+    // Временный файл рядом — оборванная запись не оставит полфайла под именем превью.
     const temp = `${target}.${randomUUID()}.tmp.jpg`;
     try {
       if (!(await this.preview.generate(this.absolutePath(sha, { mime }), temp))) return false;

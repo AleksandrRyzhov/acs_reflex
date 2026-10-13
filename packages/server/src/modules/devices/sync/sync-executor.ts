@@ -436,7 +436,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
 
     // 6. Faces — as the cards: only to a person on the terminal, and not after
     // a failed trim (the old face may still be there). The JPEG is made out of
-    // the lane — deriving it holds the vips semaphore, not the device — and
+    // the lane — deriving it holds the image semaphore, not the device — and
     // sent within the Pi's photo-upload limit. A face refused (no face found,
     // a photo that cannot be prepared) is class a at the person: the user
     // and the cards above are already on the terminal, they stay (plan,

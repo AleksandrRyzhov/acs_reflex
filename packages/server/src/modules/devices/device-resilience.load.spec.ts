@@ -10,7 +10,7 @@ import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database'
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../testing/fake-isapi-device';
 import { ServerProcess } from '../../testing/server-process';
 import { TEST_HWID_FILE, TEST_PIN_MASTER_KEY } from '../../testing/test-app-config';
-import { buildJpeg } from '../../testing/test-images';
+import { testImage } from '../../testing/decodable-images';
 import { signLicense } from '../license/license.format';
 import { photoRelativePath } from '../personas/photo/photo-storage';
 import { PinCipher } from '../personas/pin/pin-cipher';
@@ -264,8 +264,8 @@ describe('Устойчивость к остановке и падению (се
 
   /**
    * Сотрудники прямо в БД, как у шага 119: карта у каждого, пин у каждого
-   * второго, лицо у каждого третьего — маленький JPEG в пределах бюджета
-   * терминала, чтобы без vips ушёл оригинал (шаг 114).
+   * второго, лицо у каждого третьего — маленький настоящий JPEG: сервер
+   * делает из него лицо для терминала (шаг 114).
    */
   async function seedPersonas(deviceId: string): Promise<void> {
     const schedule = await prisma.schedule.create({
@@ -300,8 +300,9 @@ describe('Устойчивость к остановке и падению (се
       rows
         .filter((row) => row.n % 3 === 0)
         .map(async (row) => {
-          // `seed` даёт 256 разных картинок; хвост делает лицо своим у каждого (одно лицо — один человек).
-          const jpeg = new Uint8Array([...buildJpeg(160, 200, { seed: row.n }), ...new TextEncoder().encode(`face-${row.n}`)]);
+          // Настоящий JPEG: сервер обрабатывает лицо Bun.Image. `seed` — свои пиксели у каждого:
+          // одно лицо — один человек, и после обработки лица тоже должны различаться.
+          const jpeg = await testImage(160, 200, 'jpeg', { seed: row.n });
           const sha256 = createHash('sha256').update(jpeg).digest('hex');
           const path = join(env.PHOTO_STORAGE_DIR!, photoRelativePath(sha256, { mime: 'image/jpeg' }));
           await mkdir(dirname(path), { recursive: true });

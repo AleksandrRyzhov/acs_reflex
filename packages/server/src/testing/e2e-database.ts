@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../database/serial-prisma-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 
 /**
@@ -53,13 +53,13 @@ async function loadSchemaDdl(connectionString: string): Promise<string> {
  * типизирован, и $queryRawUnsafe отдаёт тот же сырой SQL.
  */
 function adminClient(connectionString: string): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  return new PrismaClient({ adapter: new SerialPrismaPg({ connectionString }) });
 }
 
 export interface E2eDatabase {
   /** DATABASE_URL с search_path на приватную схему этого файла. */
   readonly databaseUrl: string;
-  /** Имя схемы — его нужно передать в `new PrismaPg(..., { schema })`. */
+  /** Имя схемы — его нужно передать в `new SerialPrismaPg(..., { schema })`. */
   readonly schema: string;
   /** Удаляет схему целиком. Вызывать в afterAll. */
   drop(): Promise<void>;
@@ -84,7 +84,7 @@ export interface IsolatedPrisma {
 export async function createIsolatedPrisma(label: string): Promise<IsolatedPrisma> {
   const database = await createE2eDatabase(label);
   const prisma = new PrismaClient({
-    adapter: new PrismaPg(
+    adapter: new SerialPrismaPg(
       { connectionString: database.databaseUrl },
       { schema: database.schema },
     ),

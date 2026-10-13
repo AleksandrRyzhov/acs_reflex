@@ -12,7 +12,7 @@
  *   bun packages/server/src/common/rate-limit/cli/reset-attempts.ts
  *   bun run ui:unlock
  */
-import { PrismaPg } from '@prisma/adapter-pg';
+import { SerialPrismaPg } from '../../../database/serial-prisma-pg';
 
 import { PrismaClient } from '../../../../generated/prisma/client';
 
@@ -27,7 +27,7 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+const prisma = new PrismaClient({ adapter: new SerialPrismaPg({ connectionString }) });
 
 try {
   const { count } = await prisma.loginAttempt.deleteMany();
