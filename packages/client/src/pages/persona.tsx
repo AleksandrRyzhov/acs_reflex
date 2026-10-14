@@ -15,6 +15,7 @@ import { CardsBlock } from '../components/personas/identifiers/CardsBlock';
 import { PinBlock } from '../components/personas/identifiers/PinBlock';
 import { PlatesBlock } from '../components/personas/identifiers/PlatesBlock';
 import { PermissionGate } from '../components/PermissionGate';
+import { PersonaWorkTimeBlocks } from '../components/work-time/PersonaWorkTimeBlocks';
 import { queryKeys } from '../lib/query-keys';
 
 /** Колонки профиля: слева данные и проходы, справа идентификаторы и устройства. */
@@ -24,7 +25,8 @@ const SIDE_SPAN = { base: 12, md: 5, xl: 4 };
 /**
  * Профиль сотрудника (шаги 69–70): шапка с фото и действиями, под ней две
  * колонки — слева данные сотрудника (редактируются на месте) и проходы,
- * справа пин-код, карты, автономера и устройства. Фото — в шапке.
+ * справа пин-код, карты, автономера, рабочее время и отсутствия (шаг 152).
+ * Фото — в шапке.
  *
  * История изменений (шаг 74) — по кнопке в шапке, в шторке. Разделы под
  * своими правами (устройства, проходы) без права скрыты целиком.
@@ -90,6 +92,10 @@ function PersonaPage() {
                 <PinBlock persona={persona.data} />
                 <CardsBlock persona={persona.data} />
                 <PlatesBlock persona={persona.data} />
+                {/* Рабочее время и отсутствия (шаг 152) — без права workTime.view блоков нет. */}
+                <PermissionGate permission="workTime.view">
+                  <PersonaWorkTimeBlocks persona={persona.data} />
+                </PermissionGate>
               </Stack>
             </Grid.Col>
           </Grid>

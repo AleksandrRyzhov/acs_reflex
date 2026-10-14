@@ -1,10 +1,26 @@
+import { dateOnlySchema, entityIdSchema } from '@reflex/shared';
 import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
 import { z } from 'zod';
 import { rootRoute } from './root';
 
-/** Открытая вкладка — в URL (как у «Системы»): ссылка ведёт сразу на календарь. «Отсутствия» — шаг 152. */
+/** Список id через запятую — как у отчётов; испорченное значение отбрасывается целиком. */
+const idList = z
+  .string()
+  .refine((value) => value.split(',').every((id) => entityIdSchema.safeParse(id).success))
+  .optional()
+  .catch(undefined);
+
+/**
+ * Открытая вкладка — в URL (как у «Системы»): ссылка ведёт сразу на календарь.
+ * Фильтры вкладки «Отсутствия» (шаг 152) — тоже в URL: «Все отсутствия» из
+ * карточки сотрудника ведёт на вкладку уже с ним. Нет периода — текущий месяц.
+ */
 const workTimeSearchSchema = z.object({
-  tab: z.enum(['schedules', 'calendar']).optional().catch(undefined),
+  tab: z.enum(['schedules', 'calendar', 'absences']).optional().catch(undefined),
+  from: dateOnlySchema.optional().catch(undefined),
+  to: dateOnlySchema.optional().catch(undefined),
+  departments: idList,
+  personas: idList,
 });
 
 export type WorkTimeSearch = z.infer<typeof workTimeSearchSchema>;

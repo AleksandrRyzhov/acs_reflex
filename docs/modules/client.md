@@ -25,7 +25,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
-| `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal` |
+| `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -52,7 +52,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
 | `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
-| `/work-time?tab=schedules\|calendar` | Рабочее время: графики работы и производственный календарь года (см. ниже) | `workTime.view` |
+| `/work-time?tab=schedules\|calendar\|absences` | Рабочее время: графики работы, производственный календарь года, отсутствия (у отсутствий в URL ещё `from`, `to`, `departments`, `personas`; см. ниже) | `workTime.view` |
 | `/work-time/schedules/new`, `/work-time/schedules/$scheduleId` | Редактор графика с предпросмотром на два месяца; без `workTime.manage` — только чтение | `workTime.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
@@ -183,10 +183,11 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - **PDF**: «Выгрузить PDF» — отчёт `presence` с текущими зоной и подразделениями; «Эвакуационный список» (и «Эвакуация»
   на главной) — отчёт `evacuation` **без параметров**, без подтверждения. Оба — `useReportPdf`.
 
-## Рабочее время (шаг 151)
+## Рабочее время (шаги 151–152)
 
 `pages/work-time.tsx` (раздел с вкладками), `pages/workScheduleEditor.tsx` (редактор); маршруты — `routes/work-time.tsx`;
-компоненты — `components/work-time/`; API — `api/work-time.ts` (`workSchedulesApi`, `holidaysApi`). Меню — секция
+компоненты — `components/work-time/`; API — `api/work-time.ts` (`workSchedulesApi`, `holidaysApi`,
+`workScheduleAssignmentsApi`, `absencesApi`). Меню — секция
 «Учёт времени» между «Доступом» и «Справочниками».
 
 - **Графики**: `GET /work-schedules` (`WorkScheduleListItem` со счётчиками `usage`) → `queryKeys.workSchedules.list`.
@@ -204,3 +205,18 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - **Календарь**: год стрелками (в состоянии экрана, не в URL), 12 месяцев — клик по дню открывает окно этого дня
   (только с `workTime.manage`); таблица дней года; «Добавить фиксированные праздники РФ» — `POST /holidays/fixed`,
   нотификация «Добавлено N дат». Дата существующего дня в окне не меняется (ключ записи).
+- **Назначение графика** (шаг 152) — `WorkScheduleAssignment` с `owner` подразделения или сотрудника: «Сейчас» (имя и
+  источник — «по подразделению «Склад»»), история (новые сверху; будущая строка — бейдж «с 01.11» и «Отменить»,
+  действующие не удаляются — подсказка), «Изменить график» → окно: график (у сотрудника первым — «Как у
+  подразделения»), «с даты» (`minDate` — `firstOpenAssignmentDate`), предпросмотр «С 15.10 вместо … — …» (что было —
+  своя строка истории на эту дату, иначе унаследованное на сегодня). Ключи — `queryKeys.workScheduleAssignments.*`
+  (шаг 150); после сохранения перечитывается весь префикс: назначение подразделения меняет «сейчас» у всех внутри.
+  У подразделения — пункт «График работы…» в меню `⋯` дерева (без `workTime.view` неактивен с подсказкой; меню видно
+  и без `departments.manage`, если есть `workTime.view`) → `Drawer`.
+- **Отсутствия** (шаг 152): вкладка — фильтры в `Card` (период, по умолчанию текущий месяц; подразделения с вложенными;
+  сотрудники) в URL; таблица с сортировкой по сотруднику и дате на клиенте; «Добавить отсутствие» — `filled` в
+  заголовке. Окно `AbsenceModal`: сотрудник (поиск на сервере; из карточки и при изменении — зафиксирован), вид с
+  буквой табеля, период `DatePickerInput type="range"` с «N календарных дней», комментарий со счётчиком. Ответ
+  `absence.overlaps` — красная плашка внутри окна; «Открыть пересекающееся» находит запись по `params.absenceId` в
+  `GET /absences` этого сотрудника за период формы и открывает её в том же окне. Ключи — `queryKeys.absences.list|persona`
+  (шаг 149), SSE `absence.*` → `absences.all`.

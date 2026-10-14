@@ -1339,6 +1339,8 @@ export const UI_MESSAGES = {
     menuRename: 'Переименовать',
     menuDelete: 'Удалить',
     menuActions: 'Действия с подразделением',
+    /** Шаг 152: назначение графика работы — шторка с историей. */
+    menuWorkSchedule: 'График работы…',
     expand: 'Развернуть',
     collapse: 'Свернуть',
     childCountHint: (count: number) => `Вложенных подразделений: ${count}`,
@@ -1444,6 +1446,7 @@ export const UI_MESSAGES = {
     title: 'Рабочее время',
     tabSchedules: 'Графики',
     tabCalendar: 'Календарь',
+    tabAbsences: 'Отсутствия',
 
     // Список графиков
     createSchedule: 'Новый график',
@@ -1603,6 +1606,97 @@ export const UI_MESSAGES = {
     holidayDeleteTitle: 'Удаление дня календаря',
     holidayDeleteMessage: (date: string, name: string) => `«${name}» (${date}) будет удалён из календаря.`,
     selectDate: 'Выберите дату',
+
+    /** Назначение графика подразделению и сотруднику (шаг 152). */
+    assignment: {
+      blockTitle: 'Рабочее время',
+      drawerSubtitle: 'Действует на сотрудников подразделения и вложенных, у кого нет личного графика',
+      current: 'Сейчас',
+      history: 'История',
+      historyEmpty: 'Назначений ещё не было',
+      /** «по подразделению «Склад»» — откуда график. */
+      fromDepartment: (name: string) => `по подразделению «${name}»`,
+      notAssigned: 'не назначен',
+      /** Первый вариант в выборе графика сотрудника и строка истории с `null`. */
+      asDepartment: 'Как у подразделения',
+      /** Строка истории: «с 01.10.2026 — 5/2 офис». */
+      historyRow: (date: string, name: string) => `с ${date} — ${name}`,
+      /** Бейдж будущей строки: «с 01.11». */
+      pendingBadge: (date: string) => `с ${date}`,
+      activeHint: 'Действующее назначение не удаляется — назначьте другой график с нужной даты',
+      change: 'Изменить график',
+      cancelPending: 'Отменить',
+      cancelPendingTitle: 'Отмена назначения',
+      cancelPendingMessage: (date: string, name: string) => `Назначение с ${date} — ${name} — будет отменено.`,
+      cancelPendingConfirm: 'Отменить назначение',
+      cancelled: 'Назначение отменено',
+      modalTitle: 'Изменение графика',
+      schedule: 'График',
+      selectSchedule: 'Выберите график',
+      validFrom: 'С даты',
+      validFromHint: 'Прошлые месяцы закрыты',
+      saved: 'График назначен',
+      preview: 'Что изменится',
+      /** Подписи для `assignmentChange`: имя графика в кавычках или слова. */
+      quoted: (name: string) => `«${name}»`,
+      noneLabel: 'без графика',
+      asDepartmentLabel: 'как у подразделения',
+      /** «С 15.10 вместо «5/2 офис» — «2/2 по 12 ч»». */
+      assignmentChange: (from: string, oldName: string, newName: string) => `С ${from} вместо ${oldName} — ${newName}`,
+      noChange: 'Ничего не изменится: этот график уже действует с этой даты',
+      noSchedules: 'Графиков работы пока нет — создайте их на вкладке «Графики»',
+    },
+
+    /** Отсутствия: блок карточки, вкладка, окно (шаг 152). */
+    absences: {
+      blockTitle: 'Отсутствия',
+      blockEmpty: 'Ближайших отсутствий нет',
+      all: 'Все отсутствия',
+      add: 'Добавить',
+      create: 'Добавить отсутствие',
+      empty: 'Отсутствий за период нет',
+      emptyHint: 'Отпуска, больничные и командировки — чтобы табель не считал их прогулом',
+      /** «ОТ Отпуск» — буква табеля и название. */
+      kindLabel: (code: string, name: string) => `${code} ${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+      /** «01.11.2026 – 14.11.2026». */
+      period: (from: string, to: string) => `${from} – ${to}`,
+      /** «14 дней». */
+      daysCount: (count: number) => `${count} ${pluralizeDays(count)}`,
+      /** Под периодом в окне: «14 календарных дней». */
+      calendarDays: (count: number) => `${count} ${pluralizeCalendar(count)} ${pluralizeDays(count)}`,
+      filterPeriod: 'Период',
+      filterDepartments: 'Подразделения',
+      filterDepartmentsHint: 'Вместе с вложенными',
+      filterPersonas: 'Сотрудники',
+      filterPersonasPlaceholder: 'ФИО или табельный номер',
+      any: 'Все',
+      columnPersona: 'Сотрудник',
+      columnDepartment: 'Подразделение',
+      columnKind: 'Вид',
+      columnFrom: 'С',
+      columnTo: 'По',
+      columnDays: 'Дней',
+      columnNote: 'Комментарий',
+      personaDeleted: 'удалён',
+      menuActions: 'Действия с отсутствием',
+      modalCreate: 'Новое отсутствие',
+      modalEdit: 'Отсутствие',
+      persona: 'Сотрудник',
+      selectPersona: 'Выберите сотрудника',
+      kind: 'Вид',
+      dates: 'Период',
+      datesPlaceholder: 'С — по',
+      selectDates: 'Выберите даты',
+      note: 'Комментарий',
+      noteCounter: (length: number, max: number) => `${length} / ${max}`,
+      openOverlapping: 'Открыть пересекающееся',
+      nothingFound: 'Никого не нашли',
+      created: 'Отсутствие добавлено',
+      updated: 'Отсутствие сохранено',
+      deleted: 'Отсутствие удалено',
+      deleteTitle: 'Удаление отсутствия',
+      deleteMessage: (fio: string, period: string) => `${fio}: отсутствие ${period} будет удалено.`,
+    },
   },
 
   /** Группы доступа: список (шаг 56, по образцу шага 45) и форма состава. */
@@ -2209,6 +2303,11 @@ export function pluralizeDays(count: number): string {
   if (last === 1) return 'день';
   if (last >= 2 && last <= 4) return 'дня';
   return 'дней';
+}
+
+/** «календарный» по числу: 1 календарный день, 2 календарных дня, 5 календарных дней. */
+export function pluralizeCalendar(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? 'календарный' : 'календарных';
 }
 
 /** «дня» / «дней» после «не больше», «длиннее»: 1 дня, 2 дней, 93 дней (родительный падеж). */

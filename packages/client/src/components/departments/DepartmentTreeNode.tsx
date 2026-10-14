@@ -4,6 +4,7 @@ import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { usePermission } from '../../hooks/usePermission';
 import {
   IconChevronRight,
+  IconClock,
   IconDots,
   IconFolder,
   IconGripVertical,
@@ -43,6 +44,8 @@ export interface DepartmentViewHandlers {
   onAddChild: (parent: DepartmentItem) => void;
   onRename: (item: DepartmentItem) => void;
   onDelete: (item: DepartmentItem) => void;
+  /** Шаг 152: шторка с графиком работы подразделения. */
+  onWorkSchedule: (item: DepartmentItem) => void;
 }
 
 export interface DepartmentTreeNodeProps {
@@ -79,6 +82,7 @@ export function DepartmentTreeNode({
   children,
 }: DepartmentTreeNodeProps) {
   const canManage = usePermission('departments.manage');
+  const canViewWorkTime = usePermission('workTime.view');
   const item = node.item;
   const hasChildren = node.children.length > 0;
   const isRoot = level === 0;
@@ -161,7 +165,8 @@ export function DepartmentTreeNode({
           </button>
         )}
 
-        {view && canManage && (
+        {/* Меню есть, если доступно хоть что-то: правка структуры или график работы (шаг 152). */}
+        {view && (canManage || canViewWorkTime) && (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
               <ActionIcon aria-label={UI_MESSAGES.departments.menuActions} className="rx-tree-menu">
@@ -169,16 +174,36 @@ export function DepartmentTreeNode({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item leftSection={<IconPlus size={16} />} onClick={() => view.onAddChild(item)}>
-                {UI_MESSAGES.departments.menuAddChild}
-              </Menu.Item>
-              <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => view.onRename(item)}>
-                {UI_MESSAGES.departments.menuRename}
-              </Menu.Item>
-              <Menu.Divider />
-              <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => view.onDelete(item)}>
-                {UI_MESSAGES.departments.menuDelete}
-              </Menu.Item>
+              {canManage && (
+                <>
+                  <Menu.Item leftSection={<IconPlus size={16} />} onClick={() => view.onAddChild(item)}>
+                    {UI_MESSAGES.departments.menuAddChild}
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => view.onRename(item)}>
+                    {UI_MESSAGES.departments.menuRename}
+                  </Menu.Item>
+                </>
+              )}
+              {/* Без права пункт виден, но неактивен с подсказкой — как GatedButton. */}
+              <Tooltip label={UI_MESSAGES.common.noPermission} disabled={canViewWorkTime} position="left">
+                <div>
+                  <Menu.Item
+                    leftSection={<IconClock size={16} />}
+                    disabled={!canViewWorkTime}
+                    onClick={() => view.onWorkSchedule(item)}
+                  >
+                    {UI_MESSAGES.departments.menuWorkSchedule}
+                  </Menu.Item>
+                </div>
+              </Tooltip>
+              {canManage && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => view.onDelete(item)}>
+                    {UI_MESSAGES.departments.menuDelete}
+                  </Menu.Item>
+                </>
+              )}
             </Menu.Dropdown>
           </Menu>
         )}

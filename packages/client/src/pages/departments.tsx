@@ -1,4 +1,4 @@
-import { Alert, Card, Button, Center, Loader, Modal, Stack } from '@mantine/core';
+import { Alert, Card, Button, Center, Drawer, Loader, Modal, Stack, Text } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
@@ -14,6 +14,7 @@ import { DepartmentTree } from '../components/departments/DepartmentTree';
 import { RestructureBar } from '../components/departments/RestructureBar';
 import { useDepartmentRestructure } from '../components/departments/useDepartmentRestructure';
 import { PermissionGate } from '../components/PermissionGate';
+import { WorkScheduleAssignment } from '../components/work-time/WorkScheduleAssignment';
 import { usePermission } from '../hooks/usePermission';
 import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
@@ -43,6 +44,7 @@ function DepartmentsPage() {
   const [editing, setEditing] = useState<EditingState>(null);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [deleting, setDeleting] = useState<DepartmentItem | null>(null);
+  const [scheduleOf, setScheduleOf] = useState<DepartmentItem | null>(null);
 
   const restructure = useDepartmentRestructure(departments.data);
   const dirty = restructure.changes > 0 && !restructure.saving;
@@ -167,6 +169,7 @@ function DepartmentsPage() {
                     onAddChild: (parent) => setEditing({ mode: 'create', parentId: parent.id }),
                     onRename: (item) => setEditing({ mode: 'rename', item }),
                     onDelete: (item) => setDeleting(item),
+                    onWorkSchedule: (item) => setScheduleOf(item),
                   }
             }
             edit={
@@ -198,6 +201,24 @@ function DepartmentsPage() {
           <DepartmentForm department={editing.item} onSuccess={() => setEditing(null)} />
         )}
       </Modal>
+
+      {/* График работы подразделения (шаг 152): содержимое монтируется только в открытой шторке. */}
+      <Drawer
+        opened={scheduleOf !== null}
+        onClose={() => setScheduleOf(null)}
+        position="right"
+        size="md"
+        title={
+          <Stack gap={2}>
+            <Text fw={600}>{scheduleOf?.name}</Text>
+            <Text size="sm" c="dimmed">
+              {UI_MESSAGES.workTime.assignment.drawerSubtitle}
+            </Text>
+          </Stack>
+        }
+      >
+        {scheduleOf && <WorkScheduleAssignment owner={{ kind: 'department', id: scheduleOf.id }} />}
+      </Drawer>
 
       <ConfirmModal
         opened={confirmingDiscard}

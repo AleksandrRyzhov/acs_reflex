@@ -81,7 +81,10 @@
   `findDepartmentIdsByIdsIncludingDeleted` — текущее подразделение для `WorkScheduleResolver`.
 - `reports`: сырой SQL берёт активных сотрудников только через `activePersonasSql()` из `personas.repository.ts`
   (шаг 145) — единственное место фильтра удалённых для отчётов.
-- Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`.
+- Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`. Карточка:
+  слева данные сотрудника, справа пин-код, карты, автономера и (шаг 152, под `workTime.view` — без права блоков нет)
+  «Рабочее время» — график и история назначений — и «Отсутствия» — до 5 текущих и ближайших на год вперёд; «Все
+  отсутствия» ведёт на вкладку раздела с этим сотрудником (`components/work-time/PersonaWorkTimeBlocks.tsx`).
 
 ## Нагрузка (цели)
 
