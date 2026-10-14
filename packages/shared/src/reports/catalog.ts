@@ -1,4 +1,5 @@
 import type { Permission } from '../permissions/catalog';
+import type { ReportPeriodKind } from './params';
 
 /** Раздел каталога отчётов на экране. */
 export type ReportGroup = 'presence' | 'workTime' | 'security';
@@ -17,6 +18,8 @@ export interface ReportDefinitionMeta {
   /** Длиннее — `reports.periodTooLong` (ADR-0029, п. 5: подробные — 93, сводные — 366). */
   readonly maxPeriodDays: number;
   readonly orientation: 'portrait' | 'landscape';
+  /** Период, когда в запросе его нет (ссылка из каталога, `GET` без `period`): табелю — месяц (шаг 154). */
+  readonly defaultPeriod: ReportPeriodKind;
 }
 
 export const REPORT_CATALOG = {
@@ -26,6 +29,7 @@ export const REPORT_CATALOG = {
     fields: ['period', 'departments', 'personas', 'territories', 'devices'],
     maxPeriodDays: 93,
     orientation: 'landscape',
+    defaultPeriod: 'today',
   },
   // Без периода (шаг 145): «сейчас», `period` в результате — `null`.
   presence: {
@@ -34,6 +38,7 @@ export const REPORT_CATALOG = {
     fields: ['departments', 'territories'],
     maxPeriodDays: 0,
     orientation: 'portrait',
+    defaultPeriod: 'today',
   },
   evacuation: {
     group: 'presence',
@@ -41,6 +46,24 @@ export const REPORT_CATALOG = {
     fields: ['departments', 'territories'],
     maxPeriodDays: 0,
     orientation: 'portrait',
+    defaultPeriod: 'today',
+  },
+  // Табель (шаг 154): месяц сеткой и по дням — один расчёт (computeAttendance).
+  timesheet: {
+    group: 'workTime',
+    permission: 'reports.timesheet',
+    fields: ['period', 'departments', 'personas'],
+    maxPeriodDays: 31,
+    orientation: 'landscape',
+    defaultPeriod: 'thisMonth',
+  },
+  timesheetDays: {
+    group: 'workTime',
+    permission: 'reports.timesheet',
+    fields: ['period', 'departments', 'personas'],
+    maxPeriodDays: 62,
+    orientation: 'portrait',
+    defaultPeriod: 'thisMonth',
   },
 } as const satisfies Record<string, ReportDefinitionMeta>;
 

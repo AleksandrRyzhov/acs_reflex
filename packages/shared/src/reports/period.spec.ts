@@ -63,8 +63,9 @@ describe('resolveReportPeriod — виды периода', () => {
 });
 
 describe('reportQuerySchema', () => {
-  it('без параметров — сегодня, с вложенными подразделениями', () => {
-    expect(reportQuerySchema.parse({})).toEqual({ period: 'today', includeNested: true } as never);
+  // Период без параметра — умолчание отчёта (`REPORT_CATALOG[тип].defaultPeriod`, шаг 154): его подставляет каркас.
+  it('без параметров — период не задан, с вложенными подразделениями', () => {
+    expect(reportQuerySchema.parse({})).toEqual({ includeNested: true } as never);
   });
 
   it('custom без дат — ошибки по полям from и to', () => {

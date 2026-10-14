@@ -1,13 +1,13 @@
 # Отчёты: reports
 
 `packages/server/src/modules/reports/` · Решения — [ADR-0029](../adr/0029-reports-result-and-effective-passages.md),
-план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145.
+план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145, табель — 154.
 
 ## Структура
 
 ```
 modules/reports/
-  reports.module.ts            DepartmentsModule, DevicesModule, TerritoriesModule; PersonasRepository — провайдером
+  reports.module.ts            DepartmentsModule, DevicesModule, TerritoriesModule, WorkTimeModule; PersonasRepository — провайдером
   reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query); POST …/pdf — документ
   reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок; document()
   report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
@@ -15,6 +15,10 @@ modules/reports/
   definitions/passages.report.ts
   definitions/presence.report.ts      «Кто на объекте» (шаг 145)
   definitions/evacuation.report.ts    «Эвакуационный список»
+  definitions/timesheet.report.ts     «Табель» — месяц сеткой (шаг 154); loadCalendar — праздники периода
+  definitions/timesheet-days.report.ts «Табель по дням»
+  attendance/attendance-loader.ts     AttendanceLoader: сотрудники, смены, отсутствия, проходы → computeAttendance (154–156)
+  attendance/attendance-cells.ts      ячейка дня, подсказки, отметки, показатели и примечания табелей
   presence/presence.service.ts        снимок «кто где»: табло, плашка главной, read() для отчётов
   presence/presence.controller.ts     GET /presence, GET /presence/summary
   presence/presence-groups.ts         люди по зонам, примечания — общее для двух отчётов
@@ -30,7 +34,7 @@ modules/reports/
   documents/report-signer.ts   Ed25519, ключ HKDF из PIN_MASTER_KEY; REPORT_SIGNER экспортируется (раздел «Система»)
   documents/verify.controller.ts  публичные GET /verify/:number, POST /verify; лимит частоты по IP
   presets/report-presets.controller.ts   «Мои отчёты» (шаг 147): /report-presets
-  presets/report-presets.service.ts      свои наборы, право на тип, аудит; REPORT_PRESET_PERMISSIONS
+  presets/report-presets.service.ts      свои наборы, право на тип (из REPORT_CATALOG), аудит
   presets/report-presets.repository.ts   report_presets и четыре таблицы области
 ```
 
@@ -49,6 +53,8 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `POST /api/reports/passages/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ того же отчёта (шаг 143, ниже «Документы и проверка») |
 | `GET /api/reports/presence`, `/evacuation` | `reports.view` | `ReportResult` — «Кто на объекте», «Эвакуационный список» (шаг 145, ниже «Присутствие») |
 | `POST /api/reports/presence/pdf`, `/evacuation/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ |
+| `GET /api/reports/timesheet`, `/timesheetDays` | `reports.timesheet` | `ReportResult` — «Табель», «Табель по дням» (шаг 154, ниже «Табель») |
+| `POST /api/reports/timesheet/pdf`, `/timesheetDays/pdf` | `reports.timesheet`, `@AllowInRestrictedMode` | PDF-документ |
 | `GET /api/presence` | `reports.view` | `PresenceSnapshot` — табло |
 | `GET /api/presence/summary` | `reports.view` | `PresenceSummary` — зоны и общее число |
 | `GET/POST /api/report-presets`, `GET/PUT/DELETE /api/report-presets/:id` | `reports.view` | «Мои отчёты» (шаг 147, ниже «Сохранённые отчёты») |
@@ -63,7 +69,8 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 | Параметр | Значение |
 |---|---|
-| `period` | `today` (по умолчанию), `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `custom` |
+| `period` | `today`, `yesterday`, `thisWeek`, `lastWeek`, `thisMonth`, `lastMonth`, `custom` |
+| | нет параметра — `REPORT_CATALOG[тип].defaultPeriod`: `today`, у табеля — `thisMonth` (шаг 154; подставляет `ReportsService`) |
 | `from`, `to` | `ГГГГ-ММ-ДД`, включительно; обязательны при `custom` (иначе 400 с `fieldErrors.from`/`to`), `from ≤ to` |
 | `departments` | id через запятую, ≤ 100; с вложенными, пока `includeNested` не `0` |
 | `includeNested` | `1` (по умолчанию) / `0` |
@@ -111,13 +118,15 @@ ADR-0030, шаги 142–143. `ReportsService.document(type, query, render)` —
 
 **Вёрстка** (`pdf-layout.ts`, два прохода — разложить → нарисовать, поэтому «Стр. N из M» известно):
 
-- A4 595×842 pt, `landscape` — 842×595; поля 36 pt. Заголовок 16 pt, подзаголовок 10, таблица 9 (альбомная с > 20
-  колонками — 7).
+- A4 595×842 pt, `landscape` — 842×595; поля 36 pt. Заголовок 16 pt, подзаголовок 10, таблица 9 (компактный раздел — больше
+  `REPORT_COMPACT_COLUMNS` = 15 колонок, сетка табеля, шаг 154 — 7 pt, поле ячейки 1,5 pt, минимум колонки 14 pt; слово,
+  которое не влезает в колонку («23:05», «Прогул»), ужимается кеглем до 5 pt, а не режется по буквам).
 - Колонки — по `weight`, минимум 28 pt; числа и длительности — вправо. Ячейка — по словам, длинное слово режется,
   не больше 3 строк, дальше «…»; высота строки — по самой высокой ячейке.
 - `group` — во всю ширину, полужирным, серая заливка, не остаётся последней на странице. `total` — полужирным с линией
   сверху. Шапка таблицы — на каждой странице, раздел на следующей — «<название> (продолжение)» (у раздела без
   `title` — название отчёта).
+- `headerTone` колонки — фон ячейки шапки темнее серой шапки (выходные в сетке табеля), текст — как у шапки.
 - Тона: светлая заливка + цвет текста, заливки разной плотности серого (`success` ≈ 0,94, `warning` ≈ 0,87, `danger`
   ≈ 0,81) — различимы при ч/б печати; `muted` — серый текст.
 - Первая страница: заголовок, подзаголовок, показатели плашками 120×36 в ряд, примечания (`warning` — жёлтая
@@ -271,8 +280,8 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 - `saveReportPresetSchema` (`shared/src/reports/presets.ts`): `name` (1–100, обрезается), `reportType`, `period`,
   `from`/`to` (у не `custom` отбрасываются), `departments`, `includeNested`, `personas`, `territories` (номера), `devices` —
   массивы ≤ 100, повторы схлопываются.
-- **Право на отчёт** — при `POST`/`PUT`: нет права открыть отчёт этого типа — 403 `permission.denied`. Право берётся
-  из каталога через токен `REPORT_PRESET_PERMISSIONS` (тест подменяет право одного отчёта: пока все под `reports.view`).
+- **Право на отчёт** — при `POST`/`PUT`: нет права открыть отчёт этого типа — 403 `permission.denied`. Право — прямо
+  из `REPORT_CATALOG` (тест — «Табель» под `reports.timesheet` у владельца с `reports.view`, шаг 154).
 - **Чужой набор — 404** (`common.notFound`) на чтение, изменение и удаление: владелец — в каждом запросе репозитория.
 - Имя уникально у владельца: `P2002` вокруг транзакции → 409 `reportPreset.nameTaken` с `fieldErrors.name`; `P2003`
   (сущность области удалили, пока открыта форма) → 400 `common.validation`. `PUT` без изменений ничего не пишет.
@@ -285,7 +294,8 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 
 ## Как добавить отчёт
 
-1. `REPORT_CATALOG` (`shared/src/reports/catalog.ts`): группа, право, поля формы, `maxPeriodDays`, ориентация.
+1. `REPORT_CATALOG` (`shared/src/reports/catalog.ts`): группа, право, поля формы, `maxPeriodDays`, ориентация,
+   `defaultPeriod`.
 2. `REPORT_MESSAGES` (`shared/src/messages/reports.ts`): название, описание, колонки, показатели, примечания.
 3. Определение `definitions/<отчёт>.report.ts` — `@Injectable`, `implements ReportDefinition<'<отчёт>'>`; провайдер в
    `ReportsModule` и строка в реестре `ReportsService.definitions` (без неё — ошибка компиляции).
@@ -296,6 +306,54 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
    длина периода.
 
 Проходы — только через `effectivePassagesSql` (ниже).
+
+## Табель
+
+Шаг 154, [ADR-0031](../adr/0031-work-time-accounting.md). Два отчёта на одном расчёте, право `reports.timesheet`
+(→ `reports.view`), поля формы — период, подразделения, сотрудники; период по умолчанию — «этот месяц».
+
+**Загрузчик** `AttendanceLoader.load(tx, { personaScope, period, now, timeZone }) → PersonaAttendance[]` — общий для
+шагов 154–156. `PersonaAttendance`: `persona` (`id`, `name`, `shortName` «Иванов И. И.», подразделение — **текущее**),
+`days` (`AttendanceDay[]` периода), `plans` (план тех же дней), `absences`, `summary` (`summarizeAttendance`).
+
+1. Сотрудники — `PersonasRepository.findActiveForReport`: явный список `personas` и/или **текущие** члены подразделений
+   (уже раскрытых с вложенными), без области — все; только активные. Больше 2000 (`ATTENDANCE_MAX_PERSONAS`) —
+   `reports.tooLarge` (422, `params.maxRows` = 2000).
+2. Смены — `WorkScheduleResolver.resolve` с **дня до периода** (хвост шага 153: утренние выходы ночной смены
+   накануне иначе легли бы в первый день; строка этого дня считается и отбрасывается); правила графиков (способ
+   подсчёта, допуски) — `WorkSchedulesRepository.findByIds`.
+3. Отсутствия — `AbsencesRepository.findForPersonas`, один запрос.
+4. Проходы — `effectivePassagesSql({ from: 00:00 дня до периода, to: 00:00 через 2 суток после конца, personaIds })`,
+   только с направлением, `ORDER BY persona_id, occurred_at, id` — один запрос, раскладка по сотрудникам в памяти.
+5. `computeAttendance` на сотрудника, `summarizeAttendance`.
+
+Число запросов не зависит от числа сотрудников (`attendance-loader.integration.spec.ts`, счёт через `$extends`).
+
+**«Табель»** (`timesheet`, альбомная, до 31 дня): группы по подразделению («Склад — 12 чел.», по имени), внутри — по
+ФИО. Колонки: «Сотрудник» (вес 6, ссылка), день (вес 1, по центру, заголовок — число; `headerTone: 'muted'` у
+выходного или праздника **по производственному календарю**: сб/вс, кроме переноса `workday`, и `holiday`), «Дней»,
+«Часов» (`H:MM`), «Опозд.», «Прогул» (вес 2).
+
+| Статус дня | Текст | Тон | Подсказка |
+|---|---|---|---|
+| `worked` | `8:10`; неизвестно — `?` | опоздание, ранний уход или `?` — `warning` (сегодня внутри — без тона) | «пришёл 09:07 (опоздание 7 мин), ушёл 18:02», «нет выхода», «сейчас на объекте»; в выходной — «работа в выходной, …» |
+| `absent` | `НН` | `danger` | «рабочий день без проходов» |
+| `absence` | буква вида (`WORK_TIME_MESSAGES.absenceKinds`) | `muted` | «отпуск: 01.11.2026 — 14.11.2026» |
+| `dayOff` / `holiday` | `В` | `muted` | «выходной» / название праздника |
+| `noSchedule` | пусто | `muted` | «нет графика» |
+| `pending` / `future` | пусто | — | — |
+
+Ссылка непустой ячейки — журнал сотрудника за местные сутки. Время на другой день, чем день табеля, — «08:10 (15.10)».
+Показатели (оба отчёта): сотрудников, отработано часов, опозданий, прогулов. Примечания: легенда букв (`info`, только
+сетка); «У N сотрудников нет графика работы…» — у кого хотя бы день периода без графика; двери с выходом только по
+кнопке (`DevicesRepository.findExitButtonOnlyDoors`).
+
+**«Табель по дням»** (`timesheetDays`, книжная, до 62 дней): группа «Иванов И. И. — Склад», строки дней, `total`.
+Колонки: Дата («01.10.2026, чт», ссылка на журнал дня), План («09:00–18:00», «20:00→08:00», «норма 8:00», «выходной»,
+название праздника, «нет графика»), Пришёл, Ушёл, Отработано (тон — как в сетке), Опоздание и Ранний уход (`0:07`,
+`warning`), Отметки («прогул» — `danger`, вид отсутствия, «в отпуске» и т. п. при проходах в отсутствие, «нет выхода»,
+«вход мимо размеченных дверей», «работа в выходной», «аномалий: 2»). Итог: норма, отработано, опоздания и ранние уходы
+(минуты), «явок: N, прогулов: M». Лимит строк — на строки дней; сверх — `truncated` (итог только у показанных целиком).
 
 ## Состоявшийся проход
 

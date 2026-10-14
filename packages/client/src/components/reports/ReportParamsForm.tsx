@@ -33,7 +33,7 @@ export interface ReportParamsFormProps {
  * длиннее `maxPeriodDays` (сервер проверит всё равно).
  */
 export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportParamsFormProps) {
-  const [draft, setDraft] = useState<ReportDraft>(() => draftFromSearch(search));
+  const [draft, setDraft] = useState<ReportDraft>(() => draftFromSearch(search, meta.defaultPeriod));
   const [datesError, setDatesError] = useState<string | null>(null);
   const change = (patch: Partial<ReportDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const has = (field: ReportDefinitionMeta['fields'][number]) => meta.fields.includes(field);
@@ -50,7 +50,7 @@ export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportPara
       if (!draft.from || !draft.to) return setDatesError(T.datesRequired);
       if (daysInclusive(draft.from, draft.to) > meta.maxPeriodDays) return setDatesError(T.datesTooLong(meta.maxPeriodDays));
     }
-    onSubmit(searchFromDraft(draft));
+    onSubmit(searchFromDraft(draft, meta.defaultPeriod));
   };
 
   return (

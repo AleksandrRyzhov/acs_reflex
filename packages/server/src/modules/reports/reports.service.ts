@@ -22,6 +22,8 @@ import { TerritoriesRepository } from '../territories/territories.repository';
 import { EvacuationReport } from './definitions/evacuation.report';
 import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
+import { TimesheetDaysReport } from './definitions/timesheet-days.report';
+import { TimesheetReport } from './definitions/timesheet.report';
 import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
 import { ReportLimiter } from './report-limiter';
 
@@ -56,8 +58,10 @@ export class ReportsService {
     passages: PassagesReport,
     presence: PresenceReport,
     evacuation: EvacuationReport,
+    timesheet: TimesheetReport,
+    timesheetDays: TimesheetDaysReport,
   ) {
-    this.definitions = { passages, presence, evacuation };
+    this.definitions = { passages, presence, evacuation, timesheet, timesheetDays };
   }
 
   async run(type: ReportType, query: ReportQueryDto, now: Date = new Date()): Promise<ReportResult> {
@@ -95,14 +99,15 @@ export class ReportsService {
   }
 
   /**
-   * Период в поясе сервера; длина проверяется до очереди и транзакции. Отчёт
-   * без поля `period` (присутствие, шаг 145) — «сейчас»: параметры периода
+   * Период в поясе сервера (нет в запросе — `defaultPeriod` каталога); длина
+   * проверяется до очереди и транзакции. Отчёт без поля `period` (присутствие, шаг 145) — «сейчас»: параметры периода
    * не проверяются, в контекст уходит сегодняшний день, отчёт его не читает.
    */
   private period(type: ReportType, query: ReportQueryDto, now: Date): ResolvedReportPeriod {
     const meta = REPORT_CATALOG[type];
     if (!hasPeriod(type)) return resolveReportPeriod({ period: 'today' }, now, this.timeZone);
-    const period = resolveReportPeriod(query, now, this.timeZone);
+    // Без периода в запросе — умолчание отчёта: табелю — этот месяц (шаг 154).
+    const period = resolveReportPeriod({ ...query, period: query.period ?? meta.defaultPeriod }, now, this.timeZone);
     if (reportPeriodDays(period) > meta.maxPeriodDays) {
       const params = { maxDays: meta.maxPeriodDays };
       throw new AppException('reports.periodTooLong', params, {
@@ -152,7 +157,7 @@ export class ReportsService {
         });
       },
       { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },
-        );
+    );
   }
 
   /**

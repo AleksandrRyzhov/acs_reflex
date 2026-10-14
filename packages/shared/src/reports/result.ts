@@ -16,7 +16,12 @@ export interface ReportColumn {
   readonly align?: 'left' | 'right' | 'center';
   /** Относительная ширина: колонка 2 вдвое шире колонки 1 (и на экране, и в PDF). */
   readonly weight: number;
+  /** Тон заголовка: выходные и праздники в сетке табеля — серые (шаг 154). На экране и в PDF — фон ячейки. */
+  readonly headerTone?: ReportTone;
 }
+
+/** Раздел шире стольких колонок — компактный: мелкий шрифт, первая колонка прилипает (экран), 7 pt (PDF). */
+export const REPORT_COMPACT_COLUMNS = 15;
 
 /** Ссылка из ячейки — клиент строит переход; PDF и Telegram её не показывают. */
 export type ReportLink =

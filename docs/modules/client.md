@@ -25,7 +25,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
-| `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника) |
+| `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника; ссылка «Табель за месяц» → `/reports/timesheetDays?personas=<id>&period=thisMonth` под `reports.timesheet`, шаг 154) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -129,7 +129,9 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 
 - **Параметры в URL** (`report-search.ts`): те же имена и значения, что у `reportQuerySchema`, — строка уходит в запрос
   как есть. `validateSearch` не бросает: испорченное поле — к умолчанию, свой период без дат или с перепутанными —
-  «сегодня». Умолчания в URL не пишутся (`period=today`, `includeNested=1`).
+  к периоду отчёта по умолчанию. Умолчания в URL не пишутся: период, равный `REPORT_CATALOG[тип].defaultPeriod`
+  («сегодня», у табеля — «этот месяц», шаг 154; `draftFromSearch`/`searchFromDraft` получают его параметром), и
+  `includeNested=1`. Без `period` в URL сервер берёт то же умолчание.
 - **Форма** (`ReportParamsForm`): черновик → «Сформировать» пишет в URL (те же параметры — `refetch`). Форма монтируется
   заново по `key` от параметров («Назад», ссылка). Свой период проверяется на клиенте: обе даты и не длиннее
   `maxPeriodDays`. Узкий экран — кнопка «Параметры (N)» → `Drawer` снизу, период — `Select`.
@@ -143,6 +145,11 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   её строк, итоги в конце таблицы — в `Tfoot` (видны всегда). Показ по 200 строк данных («Показать ещё»). Тон ячейки —
   `rx-report-cell--success|warning|danger|muted`, `hint` — `Tooltip`. Ссылки — только при праве на экран назначения:
   `persona` → карточка, `journal` → `/journal?period=custom&from=&to=` (местное время).
+- **Компактный раздел** (шаг 154, > `REPORT_COMPACT_COLUMNS` = 15 колонок — сетка табеля): шрифт `xs`, `weight × 36 px`,
+  без переноса (кроме первой колонки), классы `rx-report-compact rx-report-sticky-first` — первая колонка (ФИО) и
+  текст строк-групп прилипают слева при прокрутке вбок (у таблицы `overflow: clip`, а не `hidden`: иначе `sticky`
+  прилипает к самой таблице). На узком экране (≤ 48em) вес первой колонки — не больше 3. Тон заголовка колонки
+  (`headerTone`) — класс `rx-report-head--<тон>` (выходные и праздники в сетке — серее шапки).
 - **PDF** (`useReportPdf`): `POST /reports/<тип>/pdf?<параметры URL>` через `apiRequestBlob` → сохранение через временную
   ссылку (`createObjectURL`, `revokeObjectURL` через 1 с) под именем из `filename*`; нотификация «Документ № … сохранён»
   с «Скопировать номер». Ошибки — общая нотификация мутаций.

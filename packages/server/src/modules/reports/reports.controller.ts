@@ -89,6 +89,42 @@ export class ReportsController {
     return this.exportPdf('evacuation', query, request, response);
   }
 
+  @Get('timesheet')
+  @RequirePermissions(REPORT_CATALOG.timesheet.permission)
+  timesheet(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('timesheet', query);
+  }
+
+  @Post('timesheet/pdf')
+  @RequirePermissions(REPORT_CATALOG.timesheet.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  timesheetPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('timesheet', query, request, response);
+  }
+
+  @Get('timesheetDays')
+  @RequirePermissions(REPORT_CATALOG.timesheetDays.permission)
+  timesheetDays(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('timesheetDays', query);
+  }
+
+  @Post('timesheetDays/pdf')
+  @RequirePermissions(REPORT_CATALOG.timesheetDays.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  timesheetDaysPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('timesheetDays', query, request, response);
+  }
+
   private async exportPdf(
     type: ReportType,
     query: ReportQueryDto,

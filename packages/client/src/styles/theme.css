@@ -1204,6 +1204,59 @@ table.rx-table td.rx-report-cell--muted {
   color: var(--rx-text-subtle);
 }
 
+/* Тон заголовка колонки (шаг 154): выходной и праздник в сетке табеля — серее обычной шапки. */
+table.rx-table thead th.rx-report-head--muted {
+  background: color-mix(in srgb, var(--rx-text-subtle) 18%, var(--rx-surface));
+}
+
+/*
+ * Компактный раздел (> 15 колонок — сетка табеля): шапка в размер ячеек,
+ * без лишних полей; дни месяца не переносятся.
+ */
+table.rx-table.rx-report-compact {
+  & thead th {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  & td:not(:first-child),
+  & th:not(:first-child) {
+    white-space: nowrap;
+  }
+}
+
+/*
+ * Первая колонка (ФИО) прилипает при прокрутке таблицы вбок. У ячейки свой
+ * фон — иначе под ней просвечивали бы дни; полоса `striped` — тем же цветом
+ * поверх. Заголовок группы — во всю ширину строки, прилипает его текст.
+ */
+table.rx-table.rx-report-sticky-first {
+  /* hidden делает таблицу контейнером прокрутки, и sticky прилипал бы к ней самой; clip — только обрезает углы. */
+  overflow: clip;
+
+  & th:first-child,
+  & td:first-child:not([colspan]) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--rx-surface);
+    box-shadow: inset -1px 0 0 var(--rx-border);
+  }
+
+  & thead th:first-child {
+    background-color: var(--rx-surface-muted);
+  }
+
+  & tbody tr:nth-of-type(odd) > td:first-child:not([colspan]) {
+    background-image: linear-gradient(var(--table-striped-color), var(--table-striped-color));
+  }
+
+  & .rx-report-group-title {
+    position: sticky;
+    left: var(--table-horizontal-spacing, 6px);
+  }
+}
+
 /* Хэш документа на странице проверки — моноширинно, с переносом в любом месте. */
 .rx-hash {
   font-family: var(--mantine-font-family-monospace);

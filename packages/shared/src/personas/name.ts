@@ -16,6 +16,15 @@ export function personaFullName(p: PersonaNameParts): string {
   return [p.lastName, p.firstName, p.middleName].filter((part): part is string => !!part && part.trim().length > 0).join(' ');
 }
 
+/** «Иванов И. И.» / «Иванов И.» — заголовок сотрудника в табеле по дням (шаг 154). */
+export function personaShortName(p: PersonaNameParts): string {
+  const initials = [p.firstName, p.middleName]
+    .map((part) => part?.trim() ?? '')
+    .filter((part) => part.length > 0)
+    .map((part) => `${part[0]!.toUpperCase()}.`);
+  return [p.lastName.trim(), ...initials].join(' ');
+}
+
 /**
  * Нижний регистр, ё → е, пробелы схлопнуты и обрезаны — для сравнения
  * ФИО (поиск однофамильцев, шаг 58) и хранения в searchName.

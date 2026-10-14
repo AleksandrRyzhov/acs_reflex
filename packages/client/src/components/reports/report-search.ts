@@ -1,9 +1,11 @@
 import {
+  REPORT_CATALOG,
   REPORT_MAX_SCOPE_IDS,
   REPORT_PERIOD_KINDS,
   dateOnlySchema,
   entityIdSchema,
   type ReportPeriodKind,
+  type ReportPreset,
   type ReportPresetParams,
   type ReportType,
   type SaveReportPresetInput,
@@ -23,7 +25,8 @@ const stringParam = z
  * Параметры отчёта в URL — по форме `reportQuerySchema` (те же имена и
  * значения: строка уходит в запрос как есть), но без ошибок: испорченное
  * поле отбрасывается к умолчанию, а не ломает экран. Умолчания в URL не
- * пишутся: «сегодня» — без `period`, «включая вложенные» — без `includeNested`.
+ * пишутся: период отчёта по умолчанию (`defaultPeriod` каталога: «сегодня»,
+ * у табеля — «этот месяц») — без `period`, «включая вложенные» — без `includeNested`.
  */
 const rawSearchSchema = z.object({
   period: z.enum(REPORT_PERIOD_KINDS).optional().catch(undefined),
@@ -39,7 +42,8 @@ const rawSearchSchema = z.object({
 });
 
 export interface ReportSearch {
-  period?: Exclude<ReportPeriodKind, 'today'>;
+  /** Нет — период отчёта по умолчанию (`REPORT_CATALOG[тип].defaultPeriod`); его подставляет и сервер. */
+  period?: ReportPeriodKind;
   from?: string;
   to?: string;
   departments?: string;
@@ -54,8 +58,8 @@ export interface ReportSearch {
 export function parseReportSearch(search: Record<string, unknown>): ReportSearch {
   const raw = rawSearchSchema.parse(search);
   const custom = raw.period === 'custom' && raw.from && raw.to && raw.from <= raw.to;
-  // Свой период без дат или с перепутанными — к «сегодня».
-  const period = raw.period === 'today' || (raw.period === 'custom' && !custom) ? undefined : raw.period;
+  // Свой период без дат или с перепутанными — к умолчанию отчёта.
+  const period = raw.period === 'custom' && !custom ? undefined : raw.period;
   return {
     period,
     from: custom ? raw.from : undefined,
@@ -109,9 +113,9 @@ export interface ReportDraft {
   devices: string[];
 }
 
-export function draftFromSearch(search: ReportSearch): ReportDraft {
+export function draftFromSearch(search: ReportSearch, defaultPeriod: ReportPeriodKind): ReportDraft {
   return {
-    period: search.period ?? 'today',
+    period: search.period ?? defaultPeriod,
     from: search.from ?? null,
     to: search.to ?? null,
     departments: splitIds(search.departments, isEntityId),
@@ -123,10 +127,10 @@ export function draftFromSearch(search: ReportSearch): ReportDraft {
 }
 
 /** Черновик → URL. Свой период без обеих дат сюда не попадает: его не пускает форма. */
-export function searchFromDraft(draft: ReportDraft): ReportSearch {
+export function searchFromDraft(draft: ReportDraft, defaultPeriod: ReportPeriodKind): ReportSearch {
   const custom = draft.period === 'custom';
   return {
-    period: draft.period === 'today' ? undefined : draft.period,
+    period: draft.period === defaultPeriod ? undefined : draft.period,
     from: custom ? (draft.from ?? undefined) : undefined,
     to: custom ? (draft.to ?? undefined) : undefined,
     departments: joinIds(draft.departments),
@@ -138,7 +142,7 @@ export function searchFromDraft(draft: ReportDraft): ReportSearch {
   };
 }
 
-/** Сколько условий задано — число на кнопке «Параметры» узкого экрана: период не «сегодня» и непустые списки. */
+/** Сколько условий задано — число на кнопке «Параметры» узкого экрана: период не по умолчанию и непустые списки. */
 export function reportParamCount(search: ReportSearch): number {
   return [search.period, search.departments, search.personas, search.territories, search.devices].filter(Boolean).length;
 }
@@ -151,22 +155,25 @@ export function sameReportSearch(a: ReportSearch, b: ReportSearch): boolean {
 }
 
 /** Сохранённый отчёт → параметры в URL (без `preset`: его добавляет вызывающий). */
-export function searchFromPreset(preset: ReportPresetParams): ReportSearch {
-  return searchFromDraft({
-    period: preset.period,
-    from: preset.from,
-    to: preset.to,
-    departments: preset.departments.map((item) => item.id),
-    includeNested: preset.includeNested,
-    personas: preset.personas.map((item) => item.id),
-    territories: preset.territories.map((item) => String(item.id)),
-    devices: preset.devices.map((item) => item.id),
-  });
+export function searchFromPreset(preset: ReportPresetParams & Pick<ReportPreset, 'reportType'>): ReportSearch {
+  return searchFromDraft(
+    {
+      period: preset.period,
+      from: preset.from,
+      to: preset.to,
+      departments: preset.departments.map((item) => item.id),
+      includeNested: preset.includeNested,
+      personas: preset.personas.map((item) => item.id),
+      territories: preset.territories.map((item) => String(item.id)),
+      devices: preset.devices.map((item) => item.id),
+    },
+    REPORT_CATALOG[preset.reportType].defaultPeriod,
+  );
 }
 
 /** Параметры из URL → тело сохранения набора (`POST`/`PUT /report-presets`). */
 export function presetInputFromSearch(search: ReportSearch, reportType: ReportType, name: string): SaveReportPresetInput {
-  const draft = draftFromSearch(search);
+  const draft = draftFromSearch(search, REPORT_CATALOG[reportType].defaultPeriod);
   return {
     name,
     reportType,

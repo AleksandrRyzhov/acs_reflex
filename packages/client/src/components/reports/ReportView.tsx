@@ -1,5 +1,6 @@
 import { Alert, Anchor, Button, Group, Paper, SimpleGrid, Skeleton, Stack, Table, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import {
+  REPORT_COMPACT_COLUMNS,
   UI_MESSAGES,
   type ReportCell,
   type ReportColumn,
@@ -10,6 +11,7 @@ import {
   type ReportTone,
 } from '@reflex/shared';
 import { Link } from '@tanstack/react-router';
+import { useMediaQuery } from '@mantine/hooks';
 import { useMemo, useState } from 'react';
 import { usePermission } from '../../hooks/usePermission';
 import { formatDateTime } from '../../lib/format';
@@ -23,6 +25,10 @@ const T = UI_MESSAGES.reports;
 const PAGE_ROWS = 200;
 /** Ширина таблицы на единицу `weight`: уже — прокручивается таблица, а не страница. */
 const PX_PER_WEIGHT = 64;
+/** Компактный раздел (сетка табеля: 31 день и итоги) — уже: колонка дня ~36 px под «8:10». */
+const PX_PER_WEIGHT_COMPACT = 36;
+/** Вес прилипшей первой колонки компактного раздела на узком экране: ~108 px, ФИО переносится. */
+const NARROW_STICKY_WEIGHT = 3;
 const MIN_TABLE_WIDTH = 600;
 const NOWRAP_KINDS: ReadonlySet<ReportColumn['kind']> = new Set(['number', 'duration', 'time', 'date', 'datetime']);
 
@@ -121,7 +127,13 @@ function TableSection({ section }: { section: ReportTableSection }) {
   const [sort, setSort] = useState<SortState>(null);
   const [limit, setLimit] = useState(PAGE_ROWS);
   const { body, footer, dataCount } = useMemo(() => orderRows(section.rows, sort), [section.rows, sort]);
-  const totalWeight = section.columns.reduce((sum, column) => sum + column.weight, 0);
+  // Больше REPORT_COMPACT_COLUMNS колонок — мелкий шрифт, первая колонка (ФИО) прилипает при прокрутке вбок.
+  const compact = section.columns.length > REPORT_COMPACT_COLUMNS;
+  const narrow = useMediaQuery('(max-width: 48em)') ?? false;
+  // Телефон: прилипшая колонка ФИО — не больше трети экрана, иначе рядом виден один-два дня.
+  const weightOf = (column: ReportColumn, index: number) =>
+    compact && narrow && index === 0 ? Math.min(column.weight, NARROW_STICKY_WEIGHT) : column.weight;
+  const totalWeight = section.columns.reduce((sum, column, index) => sum + weightOf(column, index), 0);
   const shownRows = takeRows(body, limit);
   const shown = Math.min(limit, dataCount);
 
@@ -136,12 +148,26 @@ function TableSection({ section }: { section: ReportTableSection }) {
       {section.rows.length === 0 ? (
         <EmptyBlock icon={<IconReport size={22} />} title={T.empty} description={T.emptyHint} />
       ) : (
-        <Table.ScrollContainer minWidth={Math.max(MIN_TABLE_WIDTH, totalWeight * PX_PER_WEIGHT)} type="native">
-          <Table striped highlightOnHover>
+        <Table.ScrollContainer
+          minWidth={Math.max(MIN_TABLE_WIDTH, totalWeight * (compact ? PX_PER_WEIGHT_COMPACT : PX_PER_WEIGHT))}
+          type="native"
+        >
+          <Table
+            striped
+            highlightOnHover
+            fz={compact ? 'xs' : undefined}
+            horizontalSpacing={compact ? 6 : undefined}
+            className={compact ? 'rx-report-compact rx-report-sticky-first' : undefined}
+          >
             <Table.Thead>
               <Table.Tr>
-                {section.columns.map((column) => (
-                  <Table.Th key={column.key} w={`${(column.weight / totalWeight) * 100}%`} ta={alignOf(column)}>
+                {section.columns.map((column, index) => (
+                  <Table.Th
+                    key={column.key}
+                    w={`${(weightOf(column, index) / totalWeight) * 100}%`}
+                    ta={alignOf(column)}
+                    className={column.headerTone && column.headerTone !== 'default' ? `rx-report-head--${column.headerTone}` : undefined}
+                  >
                     <UnstyledButton className="rx-sort" data-active={sort?.key === column.key || undefined} onClick={() => toggle(column.key)}>
                       {column.title}
                       {sort?.key === column.key &&
@@ -187,7 +213,10 @@ function ReportTableRow({ row, columns }: { row: ReportRow; columns: readonly Re
   if (row.kind === 'group') {
     return (
       <Table.Tr className="rx-report-group">
-        <Table.Td colSpan={columns.length}>{row.title}</Table.Td>
+        <Table.Td colSpan={columns.length}>
+          {/* Отдельный элемент — в компактной сетке заголовок группы прилипает слева при прокрутке. */}
+          <span className="rx-report-group-title">{row.title}</span>
+        </Table.Td>
       </Table.Tr>
     );
   }
@@ -216,7 +245,7 @@ function CellContent({ cell }: { cell: ReportCell }) {
   if (link?.kind === 'persona' && canPersonas) {
     content = (
       <Anchor
-        size="sm"
+        fz="inherit"
         c="inherit"
         underline="hover"
         renderRoot={(props) => <Link {...props} to="/personas/$personaId" params={{ personaId: link.personaId }} />}
@@ -227,7 +256,7 @@ function CellContent({ cell }: { cell: ReportCell }) {
   } else if (link?.kind === 'journal' && canJournal) {
     content = (
       <Anchor
-        size="sm"
+        fz="inherit"
         c="inherit"
         underline="hover"
         renderRoot={(props) => (

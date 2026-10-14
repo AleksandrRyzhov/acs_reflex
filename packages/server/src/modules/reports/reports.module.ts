@@ -7,9 +7,13 @@ import { DevicesModule } from '../devices/devices.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesModule } from '../territories/territories.module';
+import { WorkTimeModule } from '../work-time/work-time.module';
+import { AttendanceLoader } from './attendance/attendance-loader';
 import { EvacuationReport } from './definitions/evacuation.report';
 import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
+import { TimesheetDaysReport } from './definitions/timesheet-days.report';
+import { TimesheetReport } from './definitions/timesheet.report';
 import { ReportDocumentsRepository } from './documents/report-documents.repository';
 import { ReportDocumentsService } from './documents/report-documents.service';
 import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
@@ -22,20 +26,17 @@ import { PresenceController } from './presence/presence.controller';
 import { PresenceService } from './presence/presence.service';
 import { ReportPresetsController } from './presets/report-presets.controller';
 import { ReportPresetsRepository } from './presets/report-presets.repository';
-import {
-  REPORT_PRESET_PERMISSIONS,
-  ReportPresetsService,
-  reportPresetPermissionsFromCatalog,
-} from './presets/report-presets.service';
+import { ReportPresetsService } from './presets/report-presets.service';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
 // Отчёты (этап 4, ADR-0029): только чтение журнала и справочников; документы
-// PDF и их проверка (ADR-0030); «Мои отчёты» (шаг 147). PersonasRepository — провайдером, как у
+// PDF и их проверка (ADR-0030); «Мои отчёты» (шаг 147); табель (шаг 154) — расчёт
+// рабочего времени из WorkTimeModule. PersonasRepository — провайдером, как у
 // журнала: репозиторий без состояния. REPORT_SIGNER экспортируется — публичный
 // ключ показывает раздел «Система».
 @Module({
-  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, TerritoriesModule],
+  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, TerritoriesModule, WorkTimeModule],
   controllers: [ReportsController, PresenceController, VerifyController, ReportPresetsController],
   providers: [
     ReportsService,
@@ -46,12 +47,13 @@ import { ReportsService } from './reports.service';
     PassagesReport,
     PresenceReport,
     EvacuationReport,
+    TimesheetReport,
+    TimesheetDaysReport,
+    AttendanceLoader,
     PresenceService,
     PersonasRepository,
     ReportPresetsService,
     ReportPresetsRepository,
-    // Право на отчёт каждого типа — из каталога; токен — ради теста права (шаг 147).
-    { provide: REPORT_PRESET_PERMISSIONS, useFactory: reportPresetPermissionsFromCatalog },
     // Ключ подписи — производный от PIN_MASTER_KEY, как у DeviceSecretCipher (ADR-0030, п. 5).
     {
       provide: REPORT_SIGNER,

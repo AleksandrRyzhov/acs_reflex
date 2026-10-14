@@ -30,7 +30,6 @@ import { REPORT_TIME_ZONE } from '../report-definition';
 import { pdfFontBytes, plainFontkit } from './pdf-fonts';
 import { PdfText } from './pdf-text';
 import {
-  CELL_PADDING_X,
   CELL_PADDING_Y,
   FOOTER_SIZE,
   LINE_HEIGHT,
@@ -81,6 +80,14 @@ const TONES: Record<Exclude<ReportTone, 'default'>, { fill?: Color; text: Color 
   warning: { fill: rgb(0.99, 0.86, 0.66), text: rgb(0.55, 0.28, 0) },
   danger: { fill: rgb(0.97, 0.76, 0.76), text: rgb(0.6, 0.08, 0.08) },
   muted: { text: MUTED },
+};
+
+/** Тона ячеек шапки: фон темнее серой шапки (`HEADER_FILL`), текст — как у шапки. */
+const HEADER_TONES: Record<Exclude<ReportTone, 'default'>, { fill: Color; text: Color }> = {
+  success: { fill: rgb(0.8, 0.9, 0.8), text: TEXT },
+  warning: { fill: rgb(0.96, 0.82, 0.6), text: TEXT },
+  danger: { fill: rgb(0.93, 0.72, 0.72), text: TEXT },
+  muted: { fill: rgb(0.72, 0.72, 0.75), text: TEXT },
 };
 
 /**
@@ -263,17 +270,21 @@ class PageDrawer {
     const bold = item.rowKind !== 'data';
     item.cells.forEach((cell, index) => {
       const column = item.columns[index]!;
-      const tone = cell.tone && cell.tone !== 'default' ? TONES[cell.tone] : undefined;
+      const size = cell.size ?? item.size;
+      // Тон заголовка (выходной в сетке табеля, шаг 154) — только фон ячейки, текст как у шапки.
+      const tone =
+        cell.tone && cell.tone !== 'default' ? (item.rowKind === 'header' ? HEADER_TONES[cell.tone] : TONES[cell.tone]) : undefined;
       if (tone?.fill) this.rect(column.x, item.y, column.width, item.height, tone.fill);
       cell.lines.forEach((text, lineIndex) => {
         const x =
           cell.align === 'right'
-            ? column.x + column.width - CELL_PADDING_X - this.pdfText.width(text, item.size, bold)
+            ? column.x + column.width - item.paddingX - this.pdfText.width(text, size, bold)
             : cell.align === 'center'
-              ? column.x + (column.width - this.pdfText.width(text, item.size, bold)) / 2
-              : column.x + CELL_PADDING_X;
-        const y = item.y + CELL_PADDING_Y + lineIndex * item.size * LINE_HEIGHT;
-        this.line(text, x, y, item.size, bold, tone?.text ?? TEXT);
+              ? column.x + (column.width - this.pdfText.width(text, size, bold)) / 2
+              : column.x + item.paddingX;
+        // Ужатый текст — по середине строки обычного кегля.
+        const y = item.y + CELL_PADDING_Y + lineIndex * item.size * LINE_HEIGHT + ((item.size - size) * LINE_HEIGHT) / 2;
+        this.line(text, x, y, size, bold, tone?.text ?? TEXT);
       });
     });
 

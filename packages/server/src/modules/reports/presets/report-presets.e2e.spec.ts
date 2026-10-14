@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { presetToReportQuery, type ErrorResponse, type ReportPreset } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
-import { REPORT_PRESET_PERMISSIONS, reportPresetPermissionsFromCatalog } from './report-presets.service';
 
 /**
- * «Мои отчёты» — `/report-presets` (шаг 147, ADR-0029, п. 8). Право на тип
- * отчёта подменено у «Эвакуационного списка»: пока все отчёты под
- * `reports.view`, иначе отказ по праву нечем проверить.
+ * «Мои отчёты» — `/report-presets` (шаг 147, ADR-0029, п. 8). Отказ по праву
+ * на тип отчёта — на «Табеле» (`reports.timesheet`, шаг 154): у владельца
+ * наборов только `reports.view`.
  */
 describe('Сохранённые отчёты — /report-presets (e2e)', () => {
   let e2e: E2eApp;
@@ -18,12 +17,7 @@ describe('Сохранённые отчёты — /report-presets (e2e)', () => 
   let territoryId: number;
 
   beforeAll(async () => {
-    e2e = await createE2eApp('report-presets', {
-      override: (builder) =>
-        builder
-          .overrideProvider(REPORT_PRESET_PERMISSIONS)
-          .useValue({ ...reportPresetPermissionsFromCatalog(), evacuation: 'users.view' }),
-    });
+    e2e = await createE2eApp('report-presets');
     owner = await e2e.operator(['reports.view']);
     stranger = await e2e.operator(['reports.view']);
 
@@ -153,19 +147,19 @@ describe('Сохранённые отчёты — /report-presets (e2e)', () => 
   it('нельзя сохранить отчёт без права на него', async () => {
     const created = await save(owner, { name: 'Проходы' });
 
-    const denied = await save(owner, { name: 'Эвакуация', reportType: 'evacuation' });
+    const denied = await save(owner, { name: 'Табель', reportType: 'timesheet' });
     expect(denied.status).toBe(403);
     expect(denied.body.code).toBe('permission.denied');
 
     const changed = await owner.put<ErrorResponse>(`/report-presets/${created.body.id}`, {
       name: 'Проходы',
-      reportType: 'evacuation',
+      reportType: 'timesheet',
     });
     expect(changed.status).toBe(403);
     expect(changed.body.code).toBe('permission.denied');
 
     // С правом на отчёт — можно.
-    const admin = await save(e2e.superadmin(), { name: 'Эвакуация', reportType: 'evacuation' });
+    const admin = await save(e2e.superadmin(), { name: 'Табель', reportType: 'timesheet' });
     expect(admin.status).toBe(201);
 
     // Неизвестный тип — ошибка проверки, а не отказ в праве.

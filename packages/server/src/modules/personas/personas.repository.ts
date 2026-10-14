@@ -273,6 +273,44 @@ export class PersonasRepository {
   }
 
   /**
+   * Активные сотрудники для табеля (шаг 154): явный список и/или **текущие**
+   * члены подразделений (уже раскрытых с вложенными); без обоих — все
+   * активные. Не больше `take` — вызывающий берёт на одного больше лимита и
+   * узнаёт, что сотрудников слишком много. Порядок не задан: сортирует отчёт.
+   */
+  async findActiveForReport(
+    db: PrismaLike,
+    scope: { readonly personaIds?: readonly string[]; readonly departmentIds?: readonly string[] },
+    take: number,
+  ): Promise<
+    Array<{
+      id: string;
+      lastName: string;
+      firstName: string;
+      middleName: string | null;
+      departmentId: string;
+      department: { name: string };
+    }>
+  > {
+    return db.persona.findMany({
+      where: {
+        deletedAt: null,
+        ...(scope.personaIds && { id: { in: [...scope.personaIds] } }),
+        ...(scope.departmentIds && { departmentId: { in: [...scope.departmentIds] } }),
+      },
+      select: {
+        id: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        departmentId: true,
+        department: { select: { name: true } },
+      },
+      take,
+    });
+  }
+
+  /**
    * Текущее подразделение пачкой — график по подразделению для табеля (шаг
    * 150), **включая удалённых** — намеренное исключение, названное в имени:
    * отчёт за прошлый период показывает и уволенного. Подразделение на прошлую

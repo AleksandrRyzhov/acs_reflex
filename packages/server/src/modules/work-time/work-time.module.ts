@@ -39,6 +39,7 @@ import { WorkSchedulesService } from './work-schedules.service';
     WorkScheduleResolver,
     PersonasRepository,
   ],
-  exports: [WorkSchedulesService, WorkSchedulesRepository, WorkScheduleResolver],
+  // Табель (шаг 154) читает смены, графики, отсутствия и праздники периода.
+  exports: [WorkSchedulesService, WorkSchedulesRepository, WorkScheduleResolver, AbsencesRepository, HolidaysRepository],
 })
 export class WorkTimeModule {}

@@ -5,7 +5,6 @@ import {
   REPORT_MESSAGES,
   formatErrorMessage,
   personaFullName,
-  type Permission,
   type ReportPeriodKind,
   type ReportPreset,
   type ReportType,
@@ -23,20 +22,6 @@ import { PermissionsService } from '../../permissions/permissions.service';
 import { ReportPresetsRepository, type ReportPresetRow } from './report-presets.repository';
 
 /**
- * Право на открытие отчёта каждого типа — из `REPORT_CATALOG`. Токен, а не
- * прямое чтение каталога: пока все отчёты под `reports.view`, тест «нельзя
- * сохранить отчёт без права на него» подменяет право одного отчёта.
- */
-export const REPORT_PRESET_PERMISSIONS = Symbol('REPORT_PRESET_PERMISSIONS');
-export type ReportPresetPermissions = Readonly<Record<ReportType, Permission>>;
-
-export function reportPresetPermissionsFromCatalog(): ReportPresetPermissions {
-  return Object.fromEntries(
-    Object.entries(REPORT_CATALOG).map(([type, meta]) => [type, meta.permission]),
-  ) as Record<ReportType, Permission>;
-}
-
-/**
  * «Мои отчёты» (шаг 147): наборы параметров оператора. Только свои — чужой
  * набор не находится (404). Сохранить можно лишь отчёт, который оператор сам
  * может открыть: иначе рассылка этапа 5 выдала бы его по чужим правам.
@@ -50,7 +35,6 @@ export class ReportPresetsService {
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
-    @Inject(REPORT_PRESET_PERMISSIONS) private readonly reportPermissions: ReportPresetPermissions,
   ) {}
 
   async list(actor: User): Promise<ReportPreset[]> {
@@ -122,7 +106,7 @@ export class ReportPresetsService {
   }
 
   private async assertCanOpen(type: ReportType, actor: User): Promise<void> {
-    if (!(await this.permissions.has(actor, this.reportPermissions[type]))) {
+    if (!(await this.permissions.has(actor, REPORT_CATALOG[type].permission))) {
       throw new AppException('permission.denied');
     }
   }

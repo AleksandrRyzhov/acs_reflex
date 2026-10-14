@@ -14,7 +14,8 @@ export const REPORT_MAX_SCOPE_IDS = 100;
  */
 export const reportQuerySchema = z
   .object({
-    period: z.enum(REPORT_PERIOD_KINDS, 'Неизвестный период').default('today'),
+    // Без периода — умолчание отчёта (`REPORT_CATALOG[тип].defaultPeriod`, шаг 154): его знает каркас.
+    period: z.enum(REPORT_PERIOD_KINDS, 'Неизвестный период').optional(),
     from: dateOnlySchema.optional(),
     to: dateOnlySchema.optional(),
     departments: listParam(entityIdSchema, REPORT_MAX_SCOPE_IDS),

@@ -1,10 +1,19 @@
 import { ActionIcon, Alert, Anchor, Badge, Button, Group, Menu, Skeleton, Stack, Text } from '@mantine/core';
-import { UI_MESSAGES, addDays, daysInclusive, localDateString, type AbsenceItem, type PersonaDetail } from '@reflex/shared';
+import {
+  REPORT_CATALOG,
+  UI_MESSAGES,
+  addDays,
+  daysInclusive,
+  localDateString,
+  type AbsenceItem,
+  type PersonaDetail,
+} from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { absencesApi } from '../../api/work-time';
 import { usePermission } from '../../hooks/usePermission';
+import { PermissionGate } from '../PermissionGate';
 import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
 import { SectionCard } from '../common/SectionCard';
@@ -31,6 +40,21 @@ export function PersonaWorkTimeBlocks({ persona }: { persona: PersonaDetail }) {
     <>
       <SectionCard title={UI_MESSAGES.workTime.assignment.blockTitle} icon={<IconClock size={16} />}>
         <WorkScheduleAssignment owner={{ kind: 'persona', id: persona.id }} />
+        <PermissionGate permission={REPORT_CATALOG.timesheetDays.permission}>
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/reports/$reportType"
+                params={{ reportType: 'timesheetDays' }}
+                search={{ personas: persona.id, period: 'thisMonth' }}
+              />
+            )}
+          >
+            {UI_MESSAGES.workTime.assignment.timesheetLink}
+          </Anchor>
+        </PermissionGate>
       </SectionCard>
       <PersonaAbsencesBlock persona={persona} />
     </>

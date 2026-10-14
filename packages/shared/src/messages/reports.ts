@@ -6,6 +6,8 @@
 
 import type { ReportGroup, ReportType } from '../reports/catalog';
 import { dateOnlyToDots } from '../time/zoned';
+import type { AbsenceKind } from '../work-time/absences';
+import { WORK_TIME_MESSAGES } from './work-time';
 
 /** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
 const OUTSIDE = 'Снаружи';
@@ -34,6 +36,31 @@ function passagesCount(count: number): string {
   return `${formatReportCount(count)} ${pluralizePassages(count)}`;
 }
 
+/** Минуты → «8:10», «176:30» — часы табеля (шаг 154). */
+export function formatHoursMinutes(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+/** «у 1 сотрудника», «у 5 сотрудников» — родительный падеж по числу. */
+function personasGenitive(count: number): string {
+  const lastTwo = count % 100;
+  return count % 10 === 1 && lastTwo !== 11 ? 'сотрудника' : 'сотрудников';
+}
+
+/** День недели даты табеля по дням: 0 = Пн (`isoWeekday`). */
+const WEEKDAYS_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'] as const;
+
+/** Отметка «приходил во время отсутствия» — по виду отсутствия. */
+const DURING_ABSENCE = {
+  vacation: 'в отпуске',
+  sick: 'на больничном',
+  businessTrip: 'в командировке',
+  dayOff: 'в отгуле',
+  other: 'во время отсутствия',
+} as const satisfies Record<AbsenceKind, string>;
+
+const ABSENCE_CODES = WORK_TIME_MESSAGES.absenceKinds;
+
 function scopeNames(names: readonly string[]): string {
   if (names.length <= SCOPE_NAMES_SHOWN) return names.join(', ');
   return `${names.slice(0, SCOPE_NAMES_SHOWN).join(', ')} и ещё ${names.length - SCOPE_NAMES_SHOWN}`;
@@ -59,6 +86,14 @@ export const REPORT_MESSAGES = {
     evacuation: {
       title: 'Эвакуационный список',
       description: 'Все, кто сейчас внутри, по зонам — с колонкой для отметки при проверке',
+    },
+    timesheet: {
+      title: 'Табель',
+      description: 'Месяц сеткой: по дням — отработанные часы, прогулы, отпуска и выходные; справа — итоги',
+    },
+    timesheetDays: {
+      title: 'Табель по дням',
+      description: 'Каждый день сотрудника: план, когда пришёл и ушёл, сколько отработал, опоздания и отметки',
     },
   } satisfies Record<ReportType, { title: string; description: string }>,
 
@@ -179,5 +214,108 @@ export const REPORT_MESSAGES = {
     /** «Сформирован 13.10.2026 в 14:05 — проходы после этого времени не учтены». */
     generatedLine: (date: string, time: string): string =>
       `Сформирован ${date} в ${time} — проходы после этого времени не учтены`,
+  },
+
+  /** Табель и табель по дням (шаг 154) — общие тексты дня. Буквы — как в Т-13. */
+  attendance: {
+    /** Отработанное время неизвестно: нет выхода. */
+    unknownWorked: '?',
+    /** Прогул. */
+    absentCode: 'НН',
+    /** Выходной или праздник. */
+    dayOffCode: 'В',
+    /** Буква вида отсутствия: «ОТ», «Б», «К», «ОГ», «ДР». */
+    absenceCode: (kind: AbsenceKind): string => ABSENCE_CODES[kind].code,
+    /** «отпуск: 01.11.2026 — 14.11.2026». */
+    absenceHint: (kind: AbsenceKind, from: string, to: string): string =>
+      `${ABSENCE_CODES[kind].name}: ${dateOnlyToDots(from)} — ${dateOnlyToDots(to)}`,
+    absentHint: 'рабочий день без проходов',
+    dayOffHint: 'выходной',
+    holidayHint: 'праздник',
+    noScheduleHint: 'нет графика',
+    /** «пришёл 09:07 (опоздание 7 мин)». */
+    arrived: (time: string, lateMinutes: number): string =>
+      lateMinutes > 0 ? `пришёл ${time} (опоздание ${lateMinutes} мин)` : `пришёл ${time}`,
+    /** «ушёл 17:30 (ранний уход 30 мин)». */
+    left: (time: string, earlyMinutes: number): string =>
+      earlyMinutes > 0 ? `ушёл ${time} (ранний уход ${earlyMinutes} мин)` : `ушёл ${time}`,
+    /** Время на другой день, чем день табеля (ночная смена): «08:10 (15.10)». */
+    timeOnDate: (time: string, dayMonth: string): string => `${time} (${dayMonth})`,
+    insideNow: 'сейчас на объекте',
+    /** Отметки дня — подсказка сетки и колонка «Отметки» табеля по дням. */
+    marks: {
+      noExit: 'нет выхода',
+      noEntry: 'вход мимо размеченных дверей',
+      workedOnDayOff: 'работа в выходной',
+      duringAbsence: (kind: AbsenceKind): string => DURING_ABSENCE[kind],
+      anomalies: (count: number): string => `аномалий: ${count}`,
+      absent: 'прогул',
+      absence: (kind: AbsenceKind): string => ABSENCE_CODES[kind].name,
+    },
+    /** Подсказки и отметки дня — через запятую. */
+    joinMarks: (marks: readonly string[]): string => marks.join(', '),
+    /** Строка-группа подразделения сетки: «Склад — 12 чел.». */
+    departmentGroup: (name: string, count: number): string => `${name} — ${formatReportCount(count)} чел.`,
+    kpis: {
+      personas: 'Сотрудников',
+      hours: 'Отработано часов',
+      late: 'Опозданий',
+      absent: 'Прогулов',
+    },
+    // Буквы отсутствий — из словаря видов (`WORK_TIME_MESSAGES.absenceKinds`): заказчик меняет их в одном месте.
+    legendNote: `Обозначения: НН — прогул; ${Object.values(ABSENCE_CODES)
+      .map((kind) => `${kind.code} — ${kind.name}`)
+      .join('; ')}; В — выходной или праздник; ? — нет выхода, время не посчитано. Наведите на день — время прихода и ухода`,
+    noScheduleNote: (count: number): string =>
+      `У ${formatReportCount(count)} ${personasGenitive(count)} нет графика работы — опоздания и прогулы не считаются`,
+    /** Двери, где выход только кнопкой (ADR-0031, п. 7): кнопка человека не знает. */
+    exitButtonNote: (doors: readonly string[]): string =>
+      `Выход только по кнопке: ${scopeNames(doors)}. Кто выходит через эти двери, получает отметку «нет выхода» — ` +
+      'отработанное время за такой день не считается',
+  },
+
+  /** «Табель» (шаг 154) — месяц сеткой. */
+  timesheet: {
+    columns: {
+      persona: 'Сотрудник',
+      workedDays: 'Дней',
+      hours: 'Часов',
+      late: 'Опозд.',
+      absent: 'Прогул',
+    },
+    /** Заголовок колонки дня — число месяца. */
+    dayTitle: (date: string): string => String(Number(date.slice(8, 10))),
+  },
+
+  /** «Табель по дням» (шаг 154). */
+  timesheetDays: {
+    columns: {
+      date: 'Дата',
+      plan: 'План',
+      firstIn: 'Пришёл',
+      lastOut: 'Ушёл',
+      worked: 'Отработано',
+      late: 'Опоздание',
+      earlyLeave: 'Ранний уход',
+      marks: 'Отметки',
+    },
+    /** «Иванов И. И. — Склад». */
+    personaGroup: (name: string, department: string): string => `${name} — ${department}`,
+    /** «01.10.2026, чт»; `weekday` — 0 = Пн. */
+    date: (date: string, weekday: number): string => `${dateOnlyToDots(date)}, ${WEEKDAYS_SHORT[weekday]}`,
+    plan: {
+      /** «09:00–18:00». */
+      shift: (start: string, end: string): string => `${start}–${end}`,
+      /** Смена через полночь: «20:00→08:00». */
+      overnight: (start: string, end: string): string => `${start}→${end}`,
+      norm: (hours: string): string => `норма ${hours}`,
+      dayOff: 'выходной',
+      noSchedule: 'нет графика',
+    },
+    total: 'Итого',
+    /** «явок: 20, прогулов: 1». */
+    totalMarks: (workedDays: number, absentDays: number): string => `явок: ${workedDays}, прогулов: ${absentDays}`,
+    truncatedNote: (limit: number): string =>
+      `Показаны первые ${formatReportCount(limit)} дней — сузьте период или выберите меньше сотрудников`,
   },
 } as const;

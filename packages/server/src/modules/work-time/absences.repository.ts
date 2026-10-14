@@ -50,6 +50,18 @@ export class AbsencesRepository {
     });
   }
 
+  /**
+   * Отсутствия сотрудников, задевающие период, — одним запросом на всех
+   * (табель, шаг 154): вид и даты, без ФИО.
+   */
+  async findForPersonas(db: PrismaLike, personaIds: readonly string[], from: string, to: string): Promise<Absence[]> {
+    if (personaIds.length === 0) return [];
+    return db.absence.findMany({
+      where: { personaId: { in: [...personaIds] }, ...overlapping(from, to) },
+      orderBy: [{ personaId: 'asc' }, { dateFrom: 'asc' }],
+    });
+  }
+
   async findById(db: PrismaLike, id: string): Promise<AbsenceWithPersona | null> {
     return db.absence.findUnique({ where: { id }, include: withPersona });
   }

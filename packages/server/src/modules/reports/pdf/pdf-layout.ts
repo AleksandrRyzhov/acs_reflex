@@ -1,4 +1,5 @@
 import {
+  REPORT_COMPACT_COLUMNS,
   REPORT_MESSAGES,
   type ReportColumn,
   type ReportKpi,
@@ -26,16 +27,22 @@ export const PAGE_MARGIN = 36;
 export const TITLE_SIZE = 16;
 export const SUBTITLE_SIZE = 10;
 export const TABLE_FONT_SIZE = 9;
-/** Альбомная таблица с > 20 колонками — мельче, иначе колонки упрутся в минимум. */
+/**
+ * Компактный раздел (> `REPORT_COMPACT_COLUMNS` колонок, сетка табеля — шаг 154): мельче шрифт, уже
+ * поле ячейки и минимум колонки — 31 день месяца и итоги влезают в альбомный лист.
+ */
 export const TABLE_FONT_SIZE_DENSE = 7;
-const DENSE_COLUMNS = 20;
 export const MIN_COLUMN_WIDTH = 28;
+export const MIN_COLUMN_WIDTH_DENSE = 14;
+/** Текст в одно слово («12:20») в узкой колонке компактного раздела ужимается, но не мельче этого. */
+export const MIN_FIT_FONT_SIZE = 5;
 /** Ячейка — не больше трёх строк, дальше «…». */
 export const MAX_CELL_LINES = 3;
 const ELLIPSIS = '…';
 
 export const LINE_HEIGHT = 1.25;
 export const CELL_PADDING_X = 3;
+export const CELL_PADDING_X_DENSE = 1.5;
 export const CELL_PADDING_Y = 3;
 /** Место под QR-код справа вверху первой страницы (рисует шаг 143). */
 export const QR_SLOT_SIZE = 72;
@@ -66,8 +73,13 @@ export function pageGeometry(orientation: ReportResult['orientation']): PageGeom
   return { width, height, contentWidth: width - 2 * PAGE_MARGIN, bodyBottom: height - PAGE_MARGIN - FOOTER_HEIGHT };
 }
 
-export function tableFontSize(orientation: ReportResult['orientation'], columnCount: number): number {
-  return orientation === 'landscape' && columnCount > DENSE_COLUMNS ? TABLE_FONT_SIZE_DENSE : TABLE_FONT_SIZE;
+/** Раздел шире `REPORT_COMPACT_COLUMNS` колонок — компактный (то же правило на экране). */
+export function isCompactTable(columnCount: number): boolean {
+  return columnCount > REPORT_COMPACT_COLUMNS;
+}
+
+export function tableFontSize(columnCount: number): number {
+  return isCompactTable(columnCount) ? TABLE_FONT_SIZE_DENSE : TABLE_FONT_SIZE;
 }
 
 /**
@@ -202,6 +214,8 @@ export interface LaidOutCell {
   readonly lines: readonly string[];
   readonly align: 'left' | 'right' | 'center';
   readonly tone?: ReportTone;
+  /** Кегль ячейки, если текст ужат под узкую колонку; иначе — кегль строки. */
+  readonly size?: number;
 }
 
 /**
@@ -214,6 +228,8 @@ export interface RowItem {
   readonly y: number;
   readonly height: number;
   readonly size: number;
+  /** Поле ячейки слева и справа: у компактного раздела уже. */
+  readonly paddingX: number;
   /** Левые края и ширины колонок; у `group` — одна колонка во всю ширину. */
   readonly columns: readonly { readonly x: number; readonly width: number }[];
   readonly cells: readonly LaidOutCell[];
@@ -253,30 +269,53 @@ function rowHeight(lineCount: number, size: number): number {
 function prepareTable(
   section: ReportTableSection,
   reportTitle: string,
-  orientation: ReportResult['orientation'],
   geometry: PageGeometry,
   measure: MeasureText,
 ): PreparedTable {
-  const size = tableFontSize(orientation, section.columns.length);
+  const compact = isCompactTable(section.columns.length);
+  const size = tableFontSize(section.columns.length);
+  const paddingX = compact ? CELL_PADDING_X_DENSE : CELL_PADDING_X;
   const widths = columnWidths(
     section.columns.map((column) => column.weight),
     geometry.contentWidth,
+    compact ? MIN_COLUMN_WIDTH_DENSE : MIN_COLUMN_WIDTH,
   );
   const columns = widths.reduce<{ x: number; width: number }[]>((acc, width) => {
     const x = acc.length === 0 ? PAGE_MARGIN : acc[acc.length - 1]!.x + acc[acc.length - 1]!.width;
     acc.push({ x, width });
     return acc;
   }, []);
-  const textWidth = (width: number) => Math.max(1, width - 2 * CELL_PADDING_X);
+  const textWidth = (width: number) => Math.max(1, width - 2 * paddingX);
 
-  const headerCells = section.columns.map((column, index) => ({
-    lines: wrapText(column.title, textWidth(columns[index]!.width), size, true, measure),
-    align: columnAlign(column),
-  }));
+  /**
+   * Текст ячейки: по словам в ширину колонки. В компактном разделе одно
+   * слово, которое не влезает («12:20», «Прогул»), ужимается кеглем, а не
+   * режется по буквам — пока не мельче `MIN_FIT_FONT_SIZE`.
+   */
+  const layoutCell = (text: string, width: number, bold: boolean): Pick<LaidOutCell, 'lines' | 'size'> => {
+    const available = textWidth(width);
+    if (compact && text !== '' && !/\s/.test(text)) {
+      const natural = measure(text, size, bold);
+      if (natural > available) {
+        const fitted = Math.floor(((size * available) / natural) * 10) / 10;
+        if (fitted >= MIN_FIT_FONT_SIZE) return { lines: [text], size: fitted };
+      }
+    }
+    return { lines: wrapText(text, available, size, bold, measure) };
+  };
+
+  const headerCells = section.columns.map(
+    (column, index): LaidOutCell => ({
+      ...layoutCell(column.title, columns[index]!.width, true),
+      align: columnAlign(column),
+      ...(column.headerTone && column.headerTone !== 'default' && { tone: column.headerTone }),
+    }),
+  );
   const header: Omit<RowItem, 'y'> = {
     kind: 'row',
     rowKind: 'header',
     size,
+    paddingX,
     columns,
     cells: headerCells,
     height: rowHeight(Math.max(...headerCells.map((cell) => cell.lines.length)), size),
@@ -290,6 +329,7 @@ function prepareTable(
         kind: 'row',
         rowKind: 'group',
         size,
+        paddingX,
         columns: fullWidth,
         cells: [{ lines, align: 'left' }],
         height: rowHeight(lines.length, size),
@@ -300,7 +340,7 @@ function prepareTable(
     const cells = section.columns.map((column, index): LaidOutCell => {
       const cell = row.cells[column.key];
       return {
-        lines: wrapText(cell?.text ?? '', textWidth(columns[index]!.width), size, bold, measure),
+        ...layoutCell(cell?.text ?? '', columns[index]!.width, bold),
         align: columnAlign(column),
         ...(cell?.tone && cell.tone !== 'default' && { tone: cell.tone }),
       };
@@ -309,6 +349,7 @@ function prepareTable(
       kind: 'row',
       rowKind: row.kind,
       size,
+      paddingX,
       columns,
       cells,
       height: rowHeight(Math.max(...cells.map((cell) => cell.lines.length)), size),
@@ -409,7 +450,7 @@ export function layoutReport(result: ReportResult, measure: MeasureText): Report
 
   const sectionTitleHeight = lineHeight(SECTION_TITLE_SIZE) + 4;
   for (const section of sections) {
-    const table = prepareTable(section, result.title, result.orientation, geometry, measure);
+    const table = prepareTable(section, result.title, geometry, measure);
 
     const placeTitle = (continued: boolean) => {
       if (!continued && !table.hasOwnTitle) return;
