@@ -258,6 +258,36 @@ export class PersonasRepository {
   }
 
   /**
+   * ФИО и текущее подразделение активного сотрудника — назначение графика
+   * работы (шаг 150). `null` — нет или мягко удалён: назначения удалённому
+   * не показываются и не меняются.
+   */
+  async findActiveNameAndDepartment(
+    db: PrismaLike,
+    id: string,
+  ): Promise<{ lastName: string; firstName: string; middleName: string | null; departmentId: string } | null> {
+    return db.persona.findFirst({
+      where: { id, deletedAt: null },
+      select: { lastName: true, firstName: true, middleName: true, departmentId: true },
+    });
+  }
+
+  /**
+   * Текущее подразделение пачкой — график по подразделению для табеля (шаг
+   * 150), **включая удалённых** — намеренное исключение, названное в имени:
+   * отчёт за прошлый период показывает и уволенного. Подразделение на прошлую
+   * дату не хранится — берётся текущее (ADR-0031, «Последствия»).
+   */
+  async findDepartmentIdsByIdsIncludingDeleted(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, departmentId: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.departmentId]));
+  }
+
+  /**
    * Terminal numbers of people to erase from a terminal (step 108): the
    * reconciliation finds them in `device_personas` only, and the deleted are
    * exactly the people the desired state no longer has — so deleted included.

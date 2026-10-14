@@ -8,13 +8,14 @@ import {
   type WorkScheduleKind,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
-import { isUniqueViolation } from '../../common/database/prisma-errors';
+import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker';
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { fromDbDate } from '../../common/time/date-only';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
+import { WorkScheduleAssignmentsRepository } from './work-schedule-assignments.repository';
 import { WorkSchedulesRepository, type WorkScheduleWithDays } from './work-schedules.repository';
 
 /**
@@ -26,6 +27,7 @@ export class WorkSchedulesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: WorkSchedulesRepository,
+    private readonly assignments: WorkScheduleAssignmentsRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -89,23 +91,46 @@ export class WorkSchedulesService {
     return this.get(id);
   }
 
-  /** Удаление простое: назначения графика и FK `Restrict` на него появятся в шаге 150. */
+  /**
+   * Назначенный график не удаляется (шаг 150): FK `Restrict` из назначений.
+   * Предварительная проверка даёт понятный ответ со счётчиками; перехват
+   * `P2003` вокруг транзакции — тот же ответ, если назначение появилось
+   * между проверкой и удалением.
+   */
   async remove(id: string, actor: User): Promise<void> {
     const existing = await this.repository.findById(this.prisma, id);
     if (!existing) throw new AppException('common.notFound');
+    await this.throwIfInUse(existing);
 
-    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-      await this.audit.write(tx, {
-        type: 'workSchedule.deleted',
-        actor,
-        target: { workSchedule: { id: existing.id } },
-        params: { name: existing.name },
+    try {
+      await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+        await this.audit.write(tx, {
+          type: 'workSchedule.deleted',
+          actor,
+          target: { workSchedule: { id: existing.id } },
+          params: { name: existing.name },
+        });
+
+        await this.repository.deleteById(tx, id);
+
+        return { result: undefined };
       });
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        await this.throwIfInUse(existing, error);
+      }
+      throw error;
+    }
+  }
 
-      await this.repository.deleteById(tx, id);
-
-      return { result: undefined };
-    });
+  private async throwIfInUse(schedule: WorkScheduleWithDays, cause?: unknown): Promise<void> {
+    const usage = await this.assignments.countUsage(this.prisma, schedule.id);
+    if (usage.departments === 0 && usage.personas === 0) return;
+    throw new AppException(
+      'workSchedule.inUse',
+      { workScheduleId: schedule.id, name: schedule.name, ...usage },
+      cause === undefined ? undefined : { cause },
+    );
   }
 
   /**
@@ -158,7 +183,8 @@ function toDay(day: WorkScheduleItem['days'][number]): WorkScheduleItem['days'][
   };
 }
 
-function toWorkScheduleItem(schedule: WorkScheduleWithDays): WorkScheduleItem {
+/** Строка БД → ответ API; он же — `WorkScheduleDefinition` для `planDay` (шаг 150). */
+export function toWorkScheduleItem(schedule: WorkScheduleWithDays): WorkScheduleItem {
   return {
     name: schedule.name,
     // Значения ограничены CHECK в БД — приведение к литералам безопасно.

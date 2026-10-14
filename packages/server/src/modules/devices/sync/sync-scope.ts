@@ -133,6 +133,9 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'absence.created': 'none',
   'absence.updated': 'none',
   'absence.deleted': 'none',
+  // Work schedule assignments (step 150): timesheet only, the terminal does not know shifts.
+  'workScheduleAssignment.saved': 'none',
+  'workScheduleAssignment.deleted': 'none',
 
   'system.activated': 'none',
   'system.licenseReplaced': 'none',

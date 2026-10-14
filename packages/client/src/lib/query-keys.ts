@@ -167,6 +167,14 @@ export const queryKeys = {
     list: (params: Readonly<Record<string, string | boolean | undefined>>) => ['absences', 'list', params] as const,
     persona: (personaId: string) => ['absences', 'persona', personaId] as const,
   },
+  // Назначения графиков работы (шаг 150): будят workScheduleAssignment.* и workSchedule.*.
+  // Назначение подразделению меняет «действует сегодня» у вложенных и у сотрудников —
+  // поэтому событие перечитывает все назначения, а не одно. Экраны — шаг 152.
+  workScheduleAssignments: {
+    all: ['workScheduleAssignments'] as const,
+    department: (departmentId: string) => ['workScheduleAssignments', 'department', departmentId] as const,
+    persona: (personaId: string) => ['workScheduleAssignments', 'persona', personaId] as const,
+  },
   // Кто на объекте (шаг 146): живое — будят journal.appended и journal.passageDecided.
   presence: {
     all: ['presence'] as const,

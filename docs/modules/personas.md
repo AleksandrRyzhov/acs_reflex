@@ -68,12 +68,17 @@
 | `POST /api/personas/bulk/update` | `personas.bulk` | `bulkUpdateRequestSchema` | `BulkApplyResult` |
 | `POST /api/personas/bulk/delete` | `personas.bulk` + `personas.delete` | `bulkDeleteRequestSchema` | `BulkApplyResult` |
 | `GET /api/personas/:id/devices` | `personas.view` + `devices.view` | — | `PersonaDeviceSync[]` (контроллер в `devices/sync`) |
+| `GET /api/personas/:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — личные графики с даты и что действует сегодня (контроллер в `work-time`, шаг 150) |
+| `PUT /api/personas/:id/work-schedules` | `workTime.manage` | `savePersonaWorkScheduleSchema` (`workScheduleId: null` — как у подразделения) | `WorkScheduleAssignments` |
+| `DELETE /api/personas/:id/work-schedules/:validFrom` | `workTime.manage` | — | `WorkScheduleAssignments`; только ещё не вступившее |
 
 ## Где используется
 
 - `devices`: `PersonasRepository`, `PersonaPinsRepository`, `PersonaCardsRepository` подключены провайдерами;
   `PhotoFiles` — для удаления фото после отказа терминала.
 - `journal`, `photo-control`: ФИО по `persona_id`, включая удалённых.
+- `work-time` (шаг 150): `findActiveNameAndDepartment` — назначения графика (удалённый — 404);
+  `findDepartmentIdsByIdsIncludingDeleted` — текущее подразделение для `WorkScheduleResolver`.
 - `reports`: сырой SQL берёт активных сотрудников только через `activePersonasSql()` из `personas.repository.ts`
   (шаг 145) — единственное место фильтра удалённых для отчётов.
 - Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`.

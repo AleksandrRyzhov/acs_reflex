@@ -21,7 +21,7 @@
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
-| Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149 | work-time |
+| Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
 
 ## Связи
 
@@ -54,6 +54,10 @@ erDiagram
   territories |o--o{ devices : "outer_territory_id, Restrict"
   personas ||--o{ device_personas : applied
   personas ||--o{ absences : "Cascade"
+  departments ||--o{ department_work_schedules : "Cascade"
+  personas ||--o{ persona_work_schedules : "Cascade"
+  department_work_schedules }o--|| work_schedules : "Restrict"
+  persona_work_schedules }o--o| work_schedules : "Restrict"
   device_templates |o--o{ device_personas : "applied_template_no"
   access_groups |o--o{ device_templates : "SetNull"
 ```
@@ -88,6 +92,7 @@ erDiagram
 | День графика: номер `1..28`; рабочий ⇔ задана длительность (начало не обязательно — у свободного графика только норма); выходной — без начала, перерыв 0; начало `0..1439`, длительность `1..1440`, перерыв меньше длительности. Число дней и номер по виду графика — Zod | CHECK `work_schedule_days_day_index_check`, `_working_check`, `_start_check`, `_duration_check`, `_break_check`; PK `(work_schedule_id, day_index)` |
 | День календаря: вид из `HOLIDAY_KINDS`; перенос `workday` ⇔ `replaces_weekday 1..7`; название `1..100`; одна строка на дату | CHECK `holidays_kind_check`, `_replaces_weekday_check`, `_name_check`; PK `date` |
 | Отсутствие: вид из `ABSENCE_KINDS`; `date_from ≤ date_to`; примечание ≤ 500. **Пересечение** отсутствий одного сотрудника — не CHECK и не EXCLUDE (нужен `btree_gist`): сервис под `SELECT … FOR UPDATE` строки сотрудника | CHECK `absences_kind_check`, `_dates_check`, `_note_check`; индекс `(persona_id, date_from)` |
+| Назначение графика: одна строка на дату у подразделения и у сотрудника (у сотрудника `work_schedule_id NULL` — «как у подразделения»); назначенный график не удаляется. «`valid_from` не раньше 1-го числа текущего месяца» и «удалить — только ещё не вступившую» — сервис (`localDateString`), не CHECK: «сегодня» меняется | PK `(department_id, valid_from)`, `(persona_id, valid_from)`; FK на `work_schedules` `Restrict` (→ `workSchedule.inUse`); на владельца — `Cascade` |
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 

@@ -659,6 +659,20 @@ export const EVENT_CATALOG = {
     requiredPermission: 'workTime.view',
     template: 'Удалён график работы «{name}»',
   },
+  // Шаг 150: назначение графика с даты (ADR-0031, п. 4) — с сотрудником или подразделением.
+  // subject — ФИО или «подразделение «…»», validFrom — ДД.ММ.ГГГГ (WORK_TIME_MESSAGES.assignment).
+  'workScheduleAssignment.saved': {
+    group: 'workTime',
+    title: 'Назначение графика работы',
+    requiredPermission: 'workTime.view',
+    template: '{subject}: с {validFrom} — {name}',
+  },
+  'workScheduleAssignment.deleted': {
+    group: 'workTime',
+    title: 'Отмена назначения графика работы',
+    requiredPermission: 'workTime.view',
+    template: '{subject}: отменено назначение с {validFrom} — {name}',
+  },
   // Шаг 149: производственный календарь (ADR-0031, п. 3). date — ДД.ММ.ГГГГ, kind — из WORK_TIME_MESSAGES.
   'holiday.saved': {
     group: 'workTime',

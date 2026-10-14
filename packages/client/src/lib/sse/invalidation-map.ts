@@ -77,10 +77,10 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'position.deleted': [queryKeys.positions.all, queryKeys.personas.all],
 
   'department.created': [queryKeys.departments.all, queryKeys.personas.all],
-  'department.updated': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.updated': [queryKeys.departments.all, queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
   'department.deleted': [queryKeys.departments.all, queryKeys.personas.all],
-  'department.moved': [queryKeys.departments.all, queryKeys.personas.all],
-  'department.movedToRoot': [queryKeys.departments.all, queryKeys.personas.all],
+  'department.moved': [queryKeys.departments.all, queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
+  'department.movedToRoot': [queryKeys.departments.all, queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
 
   // Шаг 132: экран «Территории», размещение в карточке устройства, имена зон в строках журнала (шаг 135)
   // и в форме группы доступа (шаг 137).
@@ -101,10 +101,10 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'accessGroup.deleted': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
 
   'persona.created': [queryKeys.personas.all],
-  'persona.updated': [queryKeys.personas.all],
+  'persona.updated': [queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
   'persona.deleted': [queryKeys.personas.all],
   'persona.restored': [queryKeys.personas.all],
-  'persona.bulkUpdated': [queryKeys.personas.all],
+  'persona.bulkUpdated': [queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
   'persona.bulkDeleted': [queryKeys.personas.all],
   'persona.cardAssigned': [queryKeys.personas.all],
   'persona.cardRevoked': [queryKeys.personas.all],
@@ -124,7 +124,7 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
 
   // Графики работы (шаг 148): список и карточка справочника.
   'workSchedule.created': [queryKeys.workSchedules.all],
-  'workSchedule.updated': [queryKeys.workSchedules.all],
+  'workSchedule.updated': [queryKeys.workSchedules.all, queryKeys.workScheduleAssignments.all],
   'workSchedule.deleted': [queryKeys.workSchedules.all],
 
   // Производственный календарь и отсутствия (шаг 149). absences.all — и список, и отсутствия сотрудника.
@@ -134,6 +134,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'absence.created': [queryKeys.absences.all],
   'absence.updated': [queryKeys.absences.all],
   'absence.deleted': [queryKeys.absences.all],
+
+  // Назначения графиков (шаг 150): назначение подразделению меняет «действует сегодня» у
+  // вложенных и у сотрудников — все назначения. Их же будят перенос подразделения или
+  // сотрудника и переименование графика (выше).
+  'workScheduleAssignment.saved': [queryKeys.workScheduleAssignments.all],
+  'workScheduleAssignment.deleted': [queryKeys.workScheduleAssignments.all],
 };
 
 /**

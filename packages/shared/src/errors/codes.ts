@@ -476,6 +476,30 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'График работы «{name}» уже есть',
   },
+  // Шаг 150: график назначен — FK Restrict. params: workScheduleId, name, departments, personas.
+  'workSchedule.inUse': {
+    status: ErrorStatus.conflict,
+    template:
+      'График работы «{name}» нельзя удалить: он назначен подразделениям ({departments}) и сотрудникам ({personas}), в том числе в истории назначений',
+  },
+
+  // --- Назначение графиков (шаг 150, ADR-0031, п. 4) ---
+  // params: validFrom, minDate — ДД.ММ.ГГГГ.
+  'workScheduleAssignment.closedMonth': {
+    status: ErrorStatus.badRequest,
+    template: 'Месяц закрыт: назначить график можно с {minDate} или позже',
+  },
+  // params: validFrom — ДД.ММ.ГГГГ.
+  'workScheduleAssignment.alreadyActive': {
+    status: ErrorStatus.conflict,
+    template:
+      'Назначение с {validFrom} уже действует — удалить можно только будущее. Чтобы отменить, назначьте другой график с сегодняшнего дня',
+  },
+  // params: workScheduleId.
+  'workScheduleAssignment.scheduleNotFound': {
+    status: ErrorStatus.unprocessable,
+    template: 'График работы не найден — обновите страницу',
+  },
 
   // --- Отсутствия (шаг 149) ---
   // params: absenceId, personaId, dateFrom, dateTo — даты уже в виде ДД.ММ.ГГГГ.

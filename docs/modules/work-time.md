@@ -6,13 +6,16 @@
 расписание доступа («пускать 7:00–22:00») — не рабочее время («работает 9:00–18:00»).
 
 Устроен как справочник: `controller` → `service` (транзакция через `withDomainEvents` + `AuditWriter`) →
-`repository(db: PrismaLike, …)`. Устройства не затрагивает: в `SYNC_RULES` события `workSchedule.*`, `holiday.*`, `absence.*` — `none`.
+`repository(db: PrismaLike, …)`. Устройства не затрагивает: в `SYNC_RULES` события `workSchedule.*`, `holiday.*`, `absence.*`,
+`workScheduleAssignment.*` — `none`.
 
 ```
 work-time.module.ts
 work-schedules.controller.ts / .service.ts / .repository.ts
 holidays.controller.ts / .service.ts / .repository.ts      — производственный календарь (шаг 149)
 absences.controller.ts / .service.ts / .repository.ts      — отсутствия (шаг 149)
+work-schedule-assignments.controller.ts / .service.ts / .repository.ts — назначения с даты (шаг 150)
+work-schedule-resolver.ts · department-chain.ts — смены сотрудников на период для отчётов (шаг 150)
 ```
 
 ## Графики работы (шаг 148)
@@ -33,7 +36,9 @@ absences.controller.ts / .service.ts / .repository.ts      — отсутств�
 - Сохранение — целиком: `PUT` обновляет строку графика (блокирует её от параллельного `PUT`), затем
   `deleteMany` + один `createMany` дней. Без изменений — без записи и события.
 - У не-цикла длина и опорная дата цикла обнуляются схемой, а не отвергаются: форма может прислать их при смене вида.
-- Удаление пока свободное; запрет удалить назначенный график (FK `Restrict`) — шаг 150.
+- Назначенный график не удаляется (шаг 150, ниже): предварительный подсчёт назначений + перехват `P2003` вокруг
+  транзакции → `workSchedule.inUse` (409, `params`: `workScheduleId`, `name`, `departments`, `personas` — в любой
+  строке истории, сотрудники включая удалённых).
 
 ### «Смена на дату» — `shared/src/work-time/schedule.ts`
 
@@ -120,10 +125,69 @@ absences.controller.ts / .service.ts / .repository.ts      — отсутств�
   `entityType = 'absence'`. ФИО — именительный падеж: «Иванов Иван: отпуск с 01.11.2026 по 14.11.2026». SSE →
   `queryKeys.absences.all` (список и отсутствия сотрудника).
 
+## Назначение графиков с даты (шаг 150)
+
+Таблицы `department_work_schedules (department_id, valid_from)` и `persona_work_schedules (persona_id, valid_from)` —
+одна строка на дату, история не переписывается (ADR-0031, п. 4). У сотрудника `work_schedule_id NULL` — с этой даты
+«как у подразделения». FK на график — `Restrict`, на владельца — `Cascade`.
+
+**Правило даты** — `scheduleOnDate(date, personaRows, departmentChain)` в `shared/src/work-time/assignments.ts`:
+строка сотрудника с наибольшей `valid_from ≤ дата` (если не `null`) → иначе ближайшее подразделение вверх по дереву, у
+которого есть строка `≤ дата` → иначе «без графика». Строки — в любом порядке. Подразделение сотрудника на прошлую
+дату не хранится — берётся **текущее** (ADR-0031, «Последствия»): перевод меняет график по подразделению и для
+прошлых дней текущего месяца; нужна точность — личное назначение.
+
+- **Закрытый месяц:** `valid_from` раньше первого числа текущего месяца (`firstOpenAssignmentDate(localDateString)`)
+  → `workScheduleAssignment.closedMonth` (400, `fieldErrors.validFrom`, `params.minDate` — с какой даты можно).
+- `PUT` с уже существующей `valid_from` — замена строки (`upsert` одной командой); то же значение — без записи и
+  события.
+- `DELETE` — только строка с `valid_from > сегодня`; иначе `workScheduleAssignment.alreadyActive` (409). Отменить
+  действующий график = назначить другой (у сотрудника — `null`) с сегодняшнего дня. Строки нет — 404.
+- Сотрудник мягко удалён — `persona.notFound` (404): чтение через `PersonasRepository.findActiveNameAndDepartment`,
+  в транзакции — `lockById` (параллельное удаление не проскочит). Подразделения нет — `common.notFound`.
+- График не найден (или удалён между проверкой и записью — `P2003`) —
+  `workScheduleAssignment.scheduleNotFound` (422, `fieldErrors.workScheduleId`).
+- **Ответ** всех шести маршрутов — `WorkScheduleAssignments`: `history` (свои строки, новые сверху, с именем
+  графика) и `effective` — что действует **сегодня**: `{ workScheduleId, name, source: 'persona' | 'department' |
+  'none', departmentId?, departmentName? }` («по подразделению «Склад»» — `source: 'department'` с подразделением,
+  чья строка действует: своим или выше по дереву). Цепочка подразделений строится в памяти из всего дерева
+  (`department-chain.ts`, один запрос; цикл в повреждённом дереве обход обрывает).
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/departments/:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` |
+| `PUT /api/departments/:id/work-schedules` | `workTime.manage` | `{ validFrom, workScheduleId }` | то же |
+| `DELETE /api/departments/:id/work-schedules/:validFrom` | `workTime.manage` | — | то же |
+| `GET /api/personas/:id/work-schedules` | `workTime.view` | — | то же |
+| `PUT /api/personas/:id/work-schedules` | `workTime.manage` | `{ validFrom, workScheduleId: string \| null }` | то же |
+| `DELETE /api/personas/:id/work-schedules/:validFrom` | `workTime.manage` | — | то же |
+
+Маршруты у подразделения и сотрудника, но контроллер — в `work-time` (права `workTime.*`).
+
+- Журнал: `workScheduleAssignment.saved/deleted` с сотрудником (`persona_id`) или подразделением (`department_id`);
+  график — `entityType = 'workSchedule'`. Текст: «Иванов Иван: с 01.11.2026 — график «Сутки через трое»»,
+  «подразделение «Склад»: с 01.11.2026 — график «Пятидневка»», «…— как у подразделения» (подстановки —
+  `WORK_TIME_MESSAGES.assignment`). SSE → `queryKeys.workScheduleAssignments.all` (назначение подразделению меняет
+  «действует сегодня» у вложенных и сотрудников); тот же ключ будят `department.updated/moved/movedToRoot`,
+  `persona.updated/bulkUpdated`, `workSchedule.updated`.
+
+### `WorkScheduleResolver` — смены на период (для отчётов шагов 153–156)
+
+`resolve(db, personaIds, from, to) → Map<personaId, ResolvedDay[]>`, `ResolvedDay = { date, workScheduleId, planned:
+PlannedDay | { kind: 'noSchedule' } }`. Загрузка — **шесть запросов на любое число сотрудников**: сотрудники с текущим
+подразделением (`PersonasRepository.findDepartmentIdsByIdsIncludingDeleted` — удалённые входят: отчёт за прошлое
+показывает и уволенного; несуществующий id в результат не попадает), дерево подразделений, строки назначений
+сотрудников и подразделений их цепочек (`valid_from ≤ to`), графики с днями, праздники периода. Дальше — в памяти:
+`scheduleOnDate` → `planDay`; план «график + дата» считается один раз на всех. Тест
+`work-schedule-resolver.integration.spec.ts` считает запросы через `$extends` (`$allOperations`): 10 и 200 сотрудников
+— одинаково.
+
 ## Таблицы
 
-`work_schedules`, `work_schedule_days`, `holidays`, `absences` — [DATA_MODEL](../DATA_MODEL.md). CHECK руками в миграциях
-`20261014104721_work_schedules` и `20261014111552_holidays_absences`.
+`work_schedules`, `work_schedule_days`, `holidays`, `absences`, `department_work_schedules`, `persona_work_schedules` —
+[DATA_MODEL](../DATA_MODEL.md). CHECK руками в миграциях
+`20261014104721_work_schedules` и `20261014111552_holidays_absences`; назначения (`20261014120337_work_schedule_assignments`) —
+без CHECK: «не раньше 1-го числа текущего месяца» зависит от «сегодня», проверяет сервис.
 
 ## Файлы
 
@@ -135,4 +199,6 @@ absences.controller.ts / .service.ts / .repository.ts      — отсутств�
 | `shared/src/work-time/absences.ts` | `ABSENCE_KINDS`, лимиты |
 | `shared/src/schemas/holiday.ts` · `absence.ts` | `saveHolidaySchema`, `saveAbsenceSchema`, `absenceListQuerySchema`, `HolidayItem`, `AbsenceItem` |
 | `shared/src/messages/work-time.ts` | `WORK_TIME_MESSAGES`: названия праздников, виды дня, виды отсутствий и буквы табеля |
-| `server/src/modules/work-time/` | Модуль: графики, календарь, отсутствия |
+| `shared/src/work-time/assignments.ts` | `scheduleOnDate` (какой график на дату), `firstOpenAssignmentDate`, `isAssignmentPending`, `datesBetween` |
+| `shared/src/schemas/work-schedule-assignment.ts` | `saveDepartmentWorkScheduleSchema`, `savePersonaWorkScheduleSchema`, `WorkScheduleAssignments` |
+| `server/src/modules/work-time/` | Модуль: графики, календарь, отсутствия, назначения, `WorkScheduleResolver` |

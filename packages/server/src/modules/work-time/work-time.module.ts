@@ -11,17 +11,22 @@ import { AbsencesService } from './absences.service';
 import { HolidaysController } from './holidays.controller';
 import { HolidaysRepository } from './holidays.repository';
 import { HolidaysService } from './holidays.service';
+import { WorkScheduleAssignmentsController } from './work-schedule-assignments.controller';
+import { WorkScheduleAssignmentsRepository } from './work-schedule-assignments.repository';
+import { WorkScheduleAssignmentsService } from './work-schedule-assignments.service';
+import { WorkScheduleResolver } from './work-schedule-resolver';
 import { WorkSchedulesController } from './work-schedules.controller';
 import { WorkSchedulesRepository } from './work-schedules.repository';
 import { WorkSchedulesService } from './work-schedules.service';
 
 // Рабочее время (этап 4, ADR-0031): графики работы — шаг 148; праздники и
-// отсутствия — шаг 149. AuditModule — сервисы пишут события в журнал.
+// отсутствия — шаг 149; назначения графиков с даты и WorkScheduleResolver
+// для отчётов — шаг 150. AuditModule — сервисы пишут события в журнал.
 // PersonasRepository — провайдером, как у отчётов: репозиторий без состояния
-// (блокировка строки сотрудника и ФИО для журнала).
+// (блокировка строки сотрудника, ФИО и подразделение).
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, DepartmentsModule],
-  controllers: [WorkSchedulesController, HolidaysController, AbsencesController],
+  controllers: [WorkSchedulesController, HolidaysController, AbsencesController, WorkScheduleAssignmentsController],
   providers: [
     WorkSchedulesRepository,
     WorkSchedulesService,
@@ -29,8 +34,11 @@ import { WorkSchedulesService } from './work-schedules.service';
     HolidaysService,
     AbsencesRepository,
     AbsencesService,
+    WorkScheduleAssignmentsRepository,
+    WorkScheduleAssignmentsService,
+    WorkScheduleResolver,
     PersonasRepository,
   ],
-  exports: [WorkSchedulesService, WorkSchedulesRepository],
+  exports: [WorkSchedulesService, WorkSchedulesRepository, WorkScheduleResolver],
 })
 export class WorkTimeModule {}

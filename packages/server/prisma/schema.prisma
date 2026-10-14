@@ -216,6 +216,9 @@ model Department {
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetDepartment[]
 
+  /// Назначения графика работы с даты (шаг 150): уходят каскадом с подразделением.
+  workSchedules DepartmentWorkSchedule[]
+
   // Уникальность имени среди соседей обеспечивается частичными
   // индексами в миграции: для корневых узлов parentId IS NULL,
   // а в SQL NULL <> NULL, поэтому обычный @@unique не сработал бы.
@@ -795,6 +798,9 @@ model Persona {
 
   /// Отсутствия (шаг 149): остаются и после мягкого удаления — история табеля.
   absences Absence[]
+
+  /// Личные назначения графика работы с даты (шаг 150): тоже история табеля.
+  workSchedules PersonaWorkSchedule[]
 
   @@index([departmentId])
   @@index([accessGroupId])
@@ -1395,7 +1401,39 @@ model WorkSchedule {
 
   days WorkScheduleDay[]
 
+  /// Назначения (шаг 150): FK `Restrict` — назначенный график не удаляется.
+  departments DepartmentWorkSchedule[]
+  personas    PersonaWorkSchedule[]
+
   @@map("work_schedules")
+}
+
+/// График подразделения с даты (шаг 150, ADR-0031, п. 4): действует на всех в нём
+/// и во вложенных, пока у вложенного или у сотрудника нет своего. Одна строка на дату.
+model DepartmentWorkSchedule {
+  departmentId   String       @map("department_id") @db.Uuid
+  department     Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  validFrom      DateTime     @map("valid_from") @db.Date
+  workScheduleId String       @map("work_schedule_id") @db.Uuid
+  workSchedule   WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Restrict)
+
+  @@id([departmentId, validFrom])
+  @@index([workScheduleId])
+  @@map("department_work_schedules")
+}
+
+/// Личный график сотрудника с даты (шаг 150). `work_schedule_id NULL` — с этой даты
+/// «как у подразделения». Cascade — только на физическое удаление сотрудника.
+model PersonaWorkSchedule {
+  personaId      String        @map("persona_id") @db.Uuid
+  persona        Persona       @relation(fields: [personaId], references: [id], onDelete: Cascade)
+  validFrom      DateTime      @map("valid_from") @db.Date
+  workScheduleId String?       @map("work_schedule_id") @db.Uuid
+  workSchedule   WorkSchedule? @relation(fields: [workScheduleId], references: [id], onDelete: Restrict)
+
+  @@id([personaId, validFrom])
+  @@index([workScheduleId])
+  @@map("persona_work_schedules")
 }
 
 /// День графика: день недели (1 = Пн … 7 = Вс) или день цикла (1..N).

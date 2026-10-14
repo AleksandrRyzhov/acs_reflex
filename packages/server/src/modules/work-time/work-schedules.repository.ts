@@ -24,6 +24,12 @@ export class WorkSchedulesRepository {
     return db.workSchedule.findUnique({ where: { id }, include: WITH_DAYS });
   }
 
+  /** Графики пачкой — расчёт смен на период (шаг 150), одним запросом. */
+  async findByIds(db: PrismaLike, ids: readonly string[]): Promise<WorkScheduleWithDays[]> {
+    if (ids.length === 0) return [];
+    return db.workSchedule.findMany({ where: { id: { in: [...new Set(ids)] } }, include: WITH_DAYS });
+  }
+
   async create(db: PrismaLike, dto: SaveWorkScheduleDto): Promise<WorkSchedule> {
     const schedule = await db.workSchedule.create({ data: scheduleColumns(dto) });
     await createDays(db, schedule.id, dto);

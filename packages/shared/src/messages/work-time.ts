@@ -44,4 +44,12 @@ export const WORK_TIME_MESSAGES = {
     dayOff: { name: 'отгул', code: 'ОГ' },
     other: { name: 'другое', code: 'ДР' },
   } satisfies Record<AbsenceKind, { name: string; code: string }>,
+
+  /** Назначение графика (шаг 150) — подстановки в журнал: «Иванов Иван: с 01.11.2026 — график «Сутки через трое»». */
+  assignment: {
+    departmentSubject: (name: string) => `подразделение «${name}»`,
+    schedule: (name: string) => `график «${name}»`,
+    /** Строка сотрудника с `null`. */
+    asDepartment: 'как у подразделения',
+  },
 } as const;

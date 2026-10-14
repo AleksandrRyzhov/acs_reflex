@@ -32,6 +32,12 @@
 | `PUT /:id` | `departments.manage` | `renameDepartmentSchema` | `DepartmentItem` |
 | `POST /:id/move` | `departments.manage` | `moveDepartmentSchema` | `DepartmentItem` |
 | `DELETE /:id` | `departments.manage` | — | 204 |
+| `GET /:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — графики работы с даты и что действует сегодня (контроллер в `work-time`, шаг 150) |
+| `PUT /:id/work-schedules` | `workTime.manage` | `saveDepartmentWorkScheduleSchema` | `WorkScheduleAssignments` |
+| `DELETE /:id/work-schedules/:validFrom` | `workTime.manage` | — | `WorkScheduleAssignments`; только ещё не вступившее |
+
+Назначения графиков уходят каскадом при удалении подразделения; действуют на всех внутри и во вложенных — правило
+даты в [work-time](work-time.md#назначение-графиков-с-даты-шаг-150).
 
 ## schedules — расписания
 
