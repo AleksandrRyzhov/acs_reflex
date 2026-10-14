@@ -63,6 +63,7 @@ export * from './schemas/holiday';
 export * from './schemas/work-schedule';
 export * from './schemas/work-schedule-assignment';
 export * from './work-time/absences';
+export * from './work-time/attendance';
 export * from './work-time/assignments';
 export * from './work-time/holidays';
 export * from './work-time/schedule';

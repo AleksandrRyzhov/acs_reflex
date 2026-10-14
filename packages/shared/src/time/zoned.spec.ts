@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { addDays, daysInclusive, formatZonedDateTime, isoWeekday, zonedDateString, zonedDayStart } from './zoned';
+import {
+  addDays,
+  daysInclusive,
+  formatZonedDateTime,
+  isoWeekday,
+  zonedDateString,
+  zonedDayStart,
+  zonedInstant,
+  zonedMinuteOfDay,
+} from './zoned';
 
 const HOUR = 3_600_000;
 
@@ -71,5 +80,33 @@ describe('календарь дат', () => {
 
   it('formatZonedDateTime — ДД.ММ.ГГГГ ЧЧ:ММ:СС в поясе', () => {
     expect(formatZonedDateTime(new Date('2026-10-12T22:05:09Z'), 'Europe/Moscow')).toBe('13.10.2026 01:05:09');
+  });
+});
+
+describe('zonedInstant — момент «дата + минута суток» в поясе', () => {
+  it('Europe/Moscow: 09:00, минута за пределами суток — соседние дни', () => {
+    expect(zonedInstant('2026-10-12', 540, 'Europe/Moscow').toISOString()).toBe('2026-10-12T06:00:00.000Z');
+    // −240 — 20:00 предыдущего дня; 1920 — 08:00 следующего.
+    expect(zonedInstant('2026-10-12', -240, 'Europe/Moscow').toISOString()).toBe('2026-10-11T17:00:00.000Z');
+    expect(zonedInstant('2026-10-12', 1920, 'Europe/Moscow').toISOString()).toBe('2026-10-13T05:00:00.000Z');
+  });
+
+  it('Europe/Berlin: время настенное по обе стороны перехода', () => {
+    // 2026-03-29: в 02:00 часы прыгают на 03:00 (UTC+1 → UTC+2).
+    expect(zonedInstant('2026-03-29', 60, 'Europe/Berlin').toISOString()).toBe('2026-03-29T00:00:00.000Z');
+    expect(zonedInstant('2026-03-29', 540, 'Europe/Berlin').toISOString()).toBe('2026-03-29T07:00:00.000Z');
+    // 02:30 не существует — как у new Date: 03:30 летнего времени.
+    expect(zonedInstant('2026-03-29', 150, 'Europe/Berlin').toISOString()).toBe('2026-03-29T01:30:00.000Z');
+    // 2026-10-25: 02:30 бывает дважды — берётся более ранний момент (летнее время).
+    expect(zonedInstant('2026-10-25', 150, 'Europe/Berlin').toISOString()).toBe('2026-10-25T00:30:00.000Z');
+  });
+});
+
+describe('zonedMinuteOfDay — минута местных суток', () => {
+  it('один момент — разные минуты в разных поясах', () => {
+    const instant = new Date('2026-10-12T06:30:00Z');
+    expect(zonedMinuteOfDay(instant, 'Europe/Moscow')).toBe(570);
+    expect(zonedMinuteOfDay(instant, 'Asia/Vladivostok')).toBe(990);
+    expect(zonedMinuteOfDay(zonedInstant('2026-10-12', 1439, 'Asia/Vladivostok'), 'Asia/Vladivostok')).toBe(1439);
   });
 });

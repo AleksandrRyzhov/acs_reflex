@@ -189,6 +189,30 @@ PlannedDay | { kind: 'noSchedule' } }`. Загрузка — **шесть зап
 `work-schedule-resolver.integration.spec.ts` считает запросы через `$extends` (`$allOperations`): 10 и 200 сотрудников
 — одинаково.
 
+## Расчёт дня (шаг 153) — `shared/src/work-time/attendance.ts`
+
+`computeAttendance({ timeZone, now, days, moves, absences }) → AttendanceDay[]` — одна чистая функция на табель,
+опоздания и нарушения (шаги 154–156): без БД, без `Date.now()` (время — `now`), местное время — только через
+`time/zoned.ts` (`zonedInstant`, `zonedDayStart`, `zonedDateString`), от пояса процесса не зависит.
+`summarizeAttendance(days)` — строка «Итого». Правила — [ADR-0031](../adr/0031-work-time-accounting.md), п. 6–7,
+уточнённые до кода в задании [шага 153](../plan/steps/153-attendance-engine.md) (номера правил 1–13 — оттуда же, они
+перечислены в шапке файла).
+
+- **Константы:** `EARLY_ARRIVAL_WINDOW = 240` и `LATE_DEPARTURE_WINDOW = 360` — окно смены `[начало − 4 ч, конец + 6 ч)`;
+  `BREAK_DEDUCT_AFTER = 240` — перерыв вычитается, только если пробыл не меньше 4 ч.
+- **Куда идёт проход:** в окно смены, к интервалу которой он ближе (при равенстве — более ранней); вне окон — в местные
+  сутки своего дня, если у дня нет смены (выходной, праздник, `norm`, без графика); иначе игнорируется. Окно дня без
+  смены — местные сутки: по нему же `pending` у свободного графика.
+- **Минуты** — полные (отбрасывается остаток): опоздание 09:05:40 при допуске 5 — 5 минут, не опоздание.
+- **День отсутствия** (решение заказчика 2026-10-14): только времена (`firstIn`, `lastOut`, `workedMinutes`) и
+  `workedDuringAbsence`; `plannedMinutes = null`, опоздания, раннего ухода, недоработки и переработки нет. Поэтому
+  норма итога — без дней отсутствия.
+- **`noEntry`** — первый вход окна не снаружи (переход между зонами) **или** проходы есть, а входа нет вовсе (только
+  выходы). `workedOnDayOff` — выходной и праздник; у «без графика» — нет (иначе весь период такого сотрудника — нарушения).
+- **Вход:** проходы — с запасом окна (см. `AttendanceInput.moves`); проход без направления (`from` и `to` пусты)
+  отбрасывается. Окна считаются только у дней из `days`: ночная смена дня **до** периода свои утренние проходы не
+  заберёт — они лягут в окно или сутки первого дня периода (лишний выход, «работал в выходной»). Табелю — передавать в `days` и день до периода, отбрасывая его строку.
+
 ## Таблицы
 
 `work_schedules`, `work_schedule_days`, `holidays`, `absences`, `department_work_schedules`, `persona_work_schedules` —
@@ -207,5 +231,6 @@ PlannedDay | { kind: 'noSchedule' } }`. Загрузка — **шесть зап
 | `shared/src/schemas/holiday.ts` · `absence.ts` | `saveHolidaySchema`, `saveAbsenceSchema`, `absenceListQuerySchema`, `HolidayItem`, `AbsenceItem` |
 | `shared/src/messages/work-time.ts` | `WORK_TIME_MESSAGES`: названия праздников, виды дня, виды отсутствий и буквы табеля |
 | `shared/src/work-time/assignments.ts` | `scheduleOnDate` (какой график на дату), `firstOpenAssignmentDate`, `isAssignmentPending`, `datesBetween` |
+| `shared/src/work-time/attendance.ts` | `computeAttendance`, `summarizeAttendance`, константы окон и перерыва |
 | `shared/src/schemas/work-schedule-assignment.ts` | `saveDepartmentWorkScheduleSchema`, `savePersonaWorkScheduleSchema`, `WorkScheduleAssignments` |
 | `server/src/modules/work-time/` | Модуль: графики, календарь, отсутствия, назначения, `WorkScheduleResolver` |

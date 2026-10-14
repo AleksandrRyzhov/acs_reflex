@@ -110,3 +110,30 @@ export function formatZonedDateTime(instant: Date, timeZone: string): string {
   const p = zonedParts(instant, timeZone);
   return `${pad(p.day)}.${pad(p.month)}.${pad(p.year, 4)} ${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`;
 }
+
+/**
+ * Момент местного времени «дата + минута суток» в поясе (шаг 153). Минута
+ * может выходить за сутки: `-240` — 20:00 предыдущего дня, `1920` — 08:00
+ * следующего; так считаются окна смен через полночь.
+ *
+ * Время — настенное: смена 09:00–18:00 в день перехода на летнее время
+ * начинается в 09:00 по часам. Неоднозначное время (осенний час дважды) —
+ * более ранний момент; несуществующее (весенний пропуск) — по смещению до
+ * перехода, как у `new Date(…)`: 02:30 пропущенного часа — это 03:30.
+ */
+export function zonedInstant(date: string, minuteOfDay: number, timeZone: string): Date {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const wall = Date.UTC(year, month - 1, day) + minuteOfDay * 60_000;
+  // Смещения за сутки до и после — оба смещения вокруг перехода времени.
+  const before = wall - zonedOffsetMs(wall - DAY_MS, timeZone);
+  const candidates = [before, wall - zonedOffsetMs(wall, timeZone), wall - zonedOffsetMs(wall + DAY_MS, timeZone)].filter(
+    (instant) => instant + zonedOffsetMs(instant, timeZone) === wall,
+  );
+  return new Date(candidates.length > 0 ? Math.min(...candidates) : before);
+}
+
+/** Минута местных суток момента в поясе: 0..1439. */
+export function zonedMinuteOfDay(instant: Date, timeZone: string): number {
+  const p = zonedParts(instant, timeZone);
+  return p.hour * 60 + p.minute;
+}
