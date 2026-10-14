@@ -7,6 +7,9 @@ export type ReportPeriodKind = (typeof REPORT_PERIOD_KINDS)[number];
 /** Не больше стольких id в одном списке области (ADR-0029, п. 2). */
 export const REPORT_MAX_SCOPE_IDS = 100;
 
+/** Порог «Не показывать меньше, мин» (шаг 155): опоздания и ранние уходы короче — не в отчёте. */
+export const REPORT_MAX_THRESHOLD_MINUTES = 600;
+
 /**
  * Общая форма параметров отчёта — query-строка `GET /reports/<отчёт>`
  * (ADR-0029, п. 2). Списки — через запятую, как у журнала; `includeNested` —
@@ -23,6 +26,13 @@ export const reportQuerySchema = z
     personas: listParam(entityIdSchema, REPORT_MAX_SCOPE_IDS),
     territories: listParam(territoryIdParam, REPORT_MAX_SCOPE_IDS),
     devices: listParam(entityIdSchema, REPORT_MAX_SCOPE_IDS),
+    // Минуты; поле формы — только у отчётов с `threshold` в `fields` (шаг 155).
+    threshold: z.coerce
+      .number('Ожидается число минут')
+      .int('Ожидается целое число минут')
+      .min(0, 'Не меньше 0')
+      .max(REPORT_MAX_THRESHOLD_MINUTES, `Не больше ${REPORT_MAX_THRESHOLD_MINUTES}`)
+      .default(0),
   })
   .superRefine((query, ctx) => {
     if (query.period !== 'custom') return;

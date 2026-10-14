@@ -1,6 +1,7 @@
-import { Button, Group, SegmentedControl, Select, SimpleGrid, Stack, Switch } from '@mantine/core';
+import { Button, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
 import {
+  REPORT_MAX_THRESHOLD_MINUTES,
   REPORT_PERIOD_KINDS,
   UI_MESSAGES,
   daysInclusive,
@@ -128,6 +129,18 @@ export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportPara
           )}
           {has('devices') && (
             <DevicePicker label={T.devices} placeholder={T.any} value={draft.devices} onChange={(devices) => change({ devices })} />
+          )}
+          {has('threshold') && (
+            <NumberInput
+              label={T.threshold}
+              min={0}
+              max={REPORT_MAX_THRESHOLD_MINUTES}
+              allowDecimal={false}
+              allowNegative={false}
+              clampBehavior="strict"
+              value={draft.threshold}
+              onChange={(value) => change({ threshold: typeof value === 'number' ? value : 0 })}
+            />
           )}
         </SimpleGrid>
 

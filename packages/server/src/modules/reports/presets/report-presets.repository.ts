@@ -84,5 +84,7 @@ function columns(dto: SaveReportPresetDto) {
     dateFrom: toDbDate(dto.from),
     dateTo: toDbDate(dto.to),
     includeNested: dto.includeNested,
+    // 0 — без порога: в колонке NULL.
+    thresholdMinutes: dto.threshold > 0 ? dto.threshold : null,
   };
 }

@@ -1,6 +1,7 @@
 import {
   REPORT_CATALOG,
   REPORT_MAX_SCOPE_IDS,
+  REPORT_MAX_THRESHOLD_MINUTES,
   REPORT_PERIOD_KINDS,
   dateOnlySchema,
   entityIdSchema,
@@ -37,6 +38,7 @@ const rawSearchSchema = z.object({
   personas: stringParam,
   territories: stringParam,
   devices: stringParam,
+  threshold: z.coerce.number().int().min(1).max(REPORT_MAX_THRESHOLD_MINUTES).optional().catch(undefined),
   // Открыт из сохранённого отчёта (шаг 147): id набора, параметры — рядом, как обычно.
   preset: entityIdSchema.optional().catch(undefined),
 });
@@ -51,6 +53,8 @@ export interface ReportSearch {
   personas?: string;
   territories?: string;
   devices?: string;
+  /** Порог, минуты (шаг 155); 0 — без порога, в URL не пишется. */
+  threshold?: number;
   /** Сохранённый отчёт, из которого открыт экран; в запрос отчёта не уходит. */
   preset?: string;
 }
@@ -69,6 +73,7 @@ export function parseReportSearch(search: Record<string, unknown>): ReportSearch
     personas: joinIds(splitIds(raw.personas, isEntityId)),
     territories: joinIds(splitIds(raw.territories, (id) => TERRITORY_ID.test(id))),
     devices: joinIds(splitIds(raw.devices, isEntityId)),
+    threshold: raw.threshold,
     preset: raw.preset,
   };
 }
@@ -98,6 +103,7 @@ export function reportQueryParams(search: ReportSearch): ReportQueryParams {
     personas: search.personas,
     territories: search.territories,
     devices: search.devices,
+    threshold: search.threshold ? String(search.threshold) : undefined,
   };
 }
 
@@ -111,6 +117,8 @@ export interface ReportDraft {
   personas: string[];
   territories: string[];
   devices: string[];
+  /** Минуты; 0 — без порога. */
+  threshold: number;
 }
 
 export function draftFromSearch(search: ReportSearch, defaultPeriod: ReportPeriodKind): ReportDraft {
@@ -123,6 +131,7 @@ export function draftFromSearch(search: ReportSearch, defaultPeriod: ReportPerio
     personas: splitIds(search.personas, isEntityId),
     territories: splitIds(search.territories, (id) => TERRITORY_ID.test(id)),
     devices: splitIds(search.devices, isEntityId),
+    threshold: search.threshold ?? 0,
   };
 }
 
@@ -139,12 +148,14 @@ export function searchFromDraft(draft: ReportDraft, defaultPeriod: ReportPeriodK
     personas: joinIds(draft.personas),
     territories: joinIds(draft.territories),
     devices: joinIds(draft.devices),
+    threshold: draft.threshold > 0 ? draft.threshold : undefined,
   };
 }
 
 /** Сколько условий задано — число на кнопке «Параметры» узкого экрана: период не по умолчанию и непустые списки. */
 export function reportParamCount(search: ReportSearch): number {
-  return [search.period, search.departments, search.personas, search.territories, search.devices].filter(Boolean).length;
+  const { period, departments, personas, territories, devices, threshold } = search;
+  return [period, departments, personas, territories, devices, threshold].filter(Boolean).length;
 }
 
 /** Одинаковы ли параметры: повторное «Сформировать» с теми же — перезапрос, а не переход. */
@@ -166,6 +177,7 @@ export function searchFromPreset(preset: ReportPresetParams & Pick<ReportPreset,
       personas: preset.personas.map((item) => item.id),
       territories: preset.territories.map((item) => String(item.id)),
       devices: preset.devices.map((item) => item.id),
+      threshold: preset.threshold,
     },
     REPORT_CATALOG[preset.reportType].defaultPeriod,
   );
@@ -185,5 +197,6 @@ export function presetInputFromSearch(search: ReportSearch, reportType: ReportTy
     personas: draft.personas,
     territories: draft.territories.map(Number),
     devices: draft.devices,
+    threshold: draft.threshold,
   };
 }

@@ -565,6 +565,8 @@ export const UI_MESSAGES = {
     territories: 'Зоны',
     territoriesHint: 'Проход в зону или из неё',
     devices: 'Двери',
+    /** Порог отчёта опозданий (шаг 155). */
+    threshold: 'Не показывать меньше, мин',
     any: 'Все',
     /** Время формирования справа от подзаголовка. */
     generatedAt: (time: string) => `Сформирован ${time}`,

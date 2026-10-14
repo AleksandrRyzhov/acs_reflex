@@ -5,7 +5,7 @@ import type { ReportPeriodKind } from './params';
 export type ReportGroup = 'presence' | 'workTime' | 'security';
 
 /** Поле общей формы параметров (`reportQuerySchema`), которое отчёт показывает. */
-export type ReportField = 'period' | 'departments' | 'personas' | 'territories' | 'devices';
+export type ReportField = 'period' | 'departments' | 'personas' | 'territories' | 'devices' | 'threshold';
 
 /**
  * Что сервер и клиент знают об отчёте (ADR-0029, п. 1). Названия и описания —
@@ -64,6 +64,24 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 62,
     orientation: 'portrait',
     defaultPeriod: 'thisMonth',
+  },
+  // Опоздания и ранние уходы (шаг 155): тот же расчёт, порог в минутах.
+  lateness: {
+    group: 'workTime',
+    permission: 'reports.timesheet',
+    fields: ['period', 'departments', 'personas', 'threshold'],
+    maxPeriodDays: 93,
+    orientation: 'portrait',
+    defaultPeriod: 'thisMonth',
+  },
+  // «Не пришли сегодня» (шаг 155): оперативная картина, не табель — право просмотра; без периода — «сейчас».
+  notArrived: {
+    group: 'presence',
+    permission: 'reports.view',
+    fields: ['departments', 'personas'],
+    maxPeriodDays: 0,
+    orientation: 'portrait',
+    defaultPeriod: 'today',
   },
 } as const satisfies Record<string, ReportDefinitionMeta>;
 

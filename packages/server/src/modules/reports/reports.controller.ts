@@ -125,6 +125,42 @@ export class ReportsController {
     return this.exportPdf('timesheetDays', query, request, response);
   }
 
+  @Get('lateness')
+  @RequirePermissions(REPORT_CATALOG.lateness.permission)
+  lateness(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('lateness', query);
+  }
+
+  @Post('lateness/pdf')
+  @RequirePermissions(REPORT_CATALOG.lateness.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  latenessPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('lateness', query, request, response);
+  }
+
+  @Get('notArrived')
+  @RequirePermissions(REPORT_CATALOG.notArrived.permission)
+  notArrived(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('notArrived', query);
+  }
+
+  @Post('notArrived/pdf')
+  @RequirePermissions(REPORT_CATALOG.notArrived.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  notArrivedPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('notArrived', query, request, response);
+  }
+
   private async exportPdf(
     type: ReportType,
     query: ReportQueryDto,

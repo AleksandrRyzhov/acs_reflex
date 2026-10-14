@@ -1,7 +1,7 @@
 # Отчёты: reports
 
 `packages/server/src/modules/reports/` · Решения — [ADR-0029](../adr/0029-reports-result-and-effective-passages.md),
-план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145, табель — 154.
+план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145, табель — 154, опоздания и «Не пришли сегодня» — 155.
 
 ## Структура
 
@@ -10,13 +10,15 @@ modules/reports/
   reports.module.ts            DepartmentsModule, DevicesModule, TerritoriesModule, WorkTimeModule; PersonasRepository — провайдером
   reports.controller.ts        маршрут на отчёт: GET /reports/passages → service.run('passages', query); POST …/pdf — документ
   reports.service.ts           период, проверка длины, раскрытие подразделений, лимитер, транзакция чтения, подзаголовок; document()
-  report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
+  report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_CLOCK, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
   report-limiter.ts            семафор 1 + очередь 2 → reports.busy
   definitions/passages.report.ts
   definitions/presence.report.ts      «Кто на объекте» (шаг 145)
   definitions/evacuation.report.ts    «Эвакуационный список»
   definitions/timesheet.report.ts     «Табель» — месяц сеткой (шаг 154); loadCalendar — праздники периода
   definitions/timesheet-days.report.ts «Табель по дням»
+  definitions/lateness.report.ts     «Опоздания и ранние уходы» (шаг 155)
+  definitions/not-arrived.report.ts  «Не пришли сегодня» (шаг 155)
   attendance/attendance-loader.ts     AttendanceLoader: сотрудники, смены, отсутствия, проходы → computeAttendance (154–156)
   attendance/attendance-cells.ts      ячейка дня, подсказки, отметки, показатели и примечания табелей
   presence/presence.service.ts        снимок «кто где»: табло, плашка главной, read() для отчётов
@@ -55,6 +57,9 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `POST /api/reports/presence/pdf`, `/evacuation/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ |
 | `GET /api/reports/timesheet`, `/timesheetDays` | `reports.timesheet` | `ReportResult` — «Табель», «Табель по дням» (шаг 154, ниже «Табель») |
 | `POST /api/reports/timesheet/pdf`, `/timesheetDays/pdf` | `reports.timesheet`, `@AllowInRestrictedMode` | PDF-документ |
+| `GET /api/reports/lateness` | `reports.timesheet` | `ReportResult` — «Опоздания и ранние уходы» (шаг 155, ниже «Опоздания») |
+| `GET /api/reports/notArrived` | `reports.view` | `ReportResult` — «Не пришли сегодня» (шаг 155) |
+| `POST /api/reports/lateness/pdf`, `/notArrived/pdf` | право отчёта, `@AllowInRestrictedMode` | PDF-документ |
 | `GET /api/presence` | `reports.view` | `PresenceSnapshot` — табло |
 | `GET /api/presence/summary` | `reports.view` | `PresenceSummary` — зоны и общее число |
 | `GET/POST /api/report-presets`, `GET/PUT/DELETE /api/report-presets/:id` | `reports.view` | «Мои отчёты» (шаг 147, ниже «Сохранённые отчёты») |
@@ -76,8 +81,10 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `includeNested` | `1` (по умолчанию) / `0` |
 | `personas`, `devices` | id через запятую, ≤ 100 |
 | `territories` | номера зон через запятую, ≤ 100; зона — откуда **или** куда |
+| `threshold` | минуты `0..600`, по умолчанию 0; поле формы «Не показывать меньше, мин» — у отчёта с `threshold` в `fields` (шаг 155) |
 
-Период — в часовом поясе сервера (`Intl…resolvedOptions().timeZone`, токен `REPORT_TIME_ZONE`). Неделя — с
+Период — в часовом поясе сервера (`Intl…resolvedOptions().timeZone`, токен `REPORT_TIME_ZONE`). «Сейчас» — токен
+`REPORT_CLOCK` (`() => Date`, шаг 155): тест «Не пришли сегодня» подставляет свою минуту. Неделя — с
 понедельника; «эта неделя» и «этот месяц» — по сегодня включительно. Границы — `[полночь from, полночь после to)`
 через `zonedDayStart` (смещение берётся на нужный момент: переход на летнее время учтён).
 
@@ -265,8 +272,8 @@ Telegram. Таблицы «где сейчас» и кэша положения 
 именем. Хранение реляционное — его же будет рассылать этап 5 (`presetToReportQuery`).
 
 **Таблицы** ([DATA_MODEL](../DATA_MODEL.md)): `report_presets` (владелец → `users` Cascade, имя, `report_type`,
-`period_kind`, `date_from`/`date_to` только у `custom`, `include_nested`, заведённые заранее `group_by` и
-`threshold_minutes`) и область `report_preset_departments` · `_personas` · `_territories` · `_devices` (PK пары, FK
+`period_kind`, `date_from`/`date_to` только у `custom`, `include_nested`, заведённая заранее `group_by`,
+`threshold_minutes` — порог отчёта, шаг 155; 0 хранится как `NULL`) и область `report_preset_departments` · `_personas` · `_territories` · `_devices` (PK пары, FK
 Cascade на обе стороны). CHECK — в `migration.sql`; `report_type` без CHECK — проверяет Zod по ключам `REPORT_CATALOG`.
 
 | Маршрут | Право | Вход → ответ |
@@ -279,7 +286,8 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 
 - `saveReportPresetSchema` (`shared/src/reports/presets.ts`): `name` (1–100, обрезается), `reportType`, `period`,
   `from`/`to` (у не `custom` отбрасываются), `departments`, `includeNested`, `personas`, `territories` (номера), `devices` —
-  массивы ≤ 100, повторы схлопываются.
+  массивы ≤ 100, повторы схлопываются. `threshold` (0..600, шаг 155) — только у отчёта с полем
+  `threshold` в `fields`, у остальных обнуляется; в ответе `ReportPreset.threshold` (0 — без порога).
 - **Право на отчёт** — при `POST`/`PUT`: нет права открыть отчёт этого типа — 403 `permission.denied`. Право — прямо
   из `REPORT_CATALOG` (тест — «Табель» под `reports.timesheet` у владельца с `reports.view`, шаг 154).
 - **Чужой набор — 404** (`common.notFound`) на чтение, изменение и удаление: владелец — в каждом запросе репозитория.
@@ -354,6 +362,30 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 `warning`), Отметки («прогул» — `danger`, вид отсутствия, «в отпуске» и т. п. при проходах в отсутствие, «нет выхода»,
 «вход мимо размеченных дверей», «работа в выходной», «аномалий: 2»). Итог: норма, отработано, опоздания и ранние уходы
 (минуты), «явок: N, прогулов: M». Лимит строк — на строки дней; сверх — `truncated` (итог только у показанных целиком).
+
+## Опоздания и «Не пришли сегодня»
+
+Шаг 155. Оба отчёта — на `AttendanceLoader` и `computeAttendance` (допуски графика уже учтены расчётом).
+
+**«Опоздания и ранние уходы»** (`lateness`, `reports.timesheet`, книжная, до 93 дней, по умолчанию «этот месяц»;
+поля — период, подразделения, сотрудники, `threshold`). Случай — опоздание или ранний уход дня со сменой; короче порога
+— не попадает ни в разделы, ни в показатели (порог > 0 — строка «Не короче N мин» в подзаголовке).
+
+- «По сотрудникам» — только у кого есть случаи; по сумме опозданий (убывание), затем ранних уходов, затем ФИО.
+  Колонки: Сотрудник (ссылка на карточку), Подразделение, Опозданий, Всего опозданий (`H:MM`), Ранних уходов, Всего
+  (`H:MM`), Прогулов (`summary.absentDays`, без порога). Три строки с наибольшей суммой опозданий (> 0) — `danger`.
+- «Все случаи» — по дате, времени, ФИО: Дата (ссылка на журнал дня), Сотрудник, Что, По графику (начало или конец
+  смены), Факт (первый вход или последний выход), На сколько («7 мин», «1 ч 05 мин», «2 ч» — `formatLateness`). Лимит
+  строк — на этот раздел.
+- Показатели: опозданий, сотрудников опаздывали, среднее опоздание, ранних уходов. Примечания: допуск (`info`);
+  «нет графика» (как у табеля); «нет выхода» не даёт ранних уходов (`info`, если такие дни были).
+
+**«Не пришли сегодня»** (`notArrived`, `reports.view`, группа «Присутствие», без периода — сегодня; поля —
+подразделения, сотрудники). Загрузчик на один день: один запрос проходов. В списке — у кого сегодня **смена** (не
+отсутствие, не выходной, не норма без времени), статус дня `pending` или `absent` (прохода нет вовсе) и с начала смены
+прошло больше допуска опоздания. Колонки: Сотрудник (ссылка), Подразделение, Начало смены, Опаздывает на (на момент
+формирования); порядок — подразделение, ФИО. Показатели: не пришли; запланировано сегодня (рабочий день без
+отсутствия, включая норму). Подзаголовок — «На 09:20».
 
 ## Состоявшийся проход
 

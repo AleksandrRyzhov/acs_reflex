@@ -97,6 +97,7 @@ describe('Сохранённые отчёты — /report-presets (e2e)', () => 
       personas: [personaId],
       territories: [territoryId],
       devices: [deviceId],
+      threshold: 0,
     });
 
     // Даты у не своего периода не хранятся.

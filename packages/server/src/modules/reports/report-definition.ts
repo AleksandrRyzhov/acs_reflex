@@ -5,6 +5,10 @@ import type { PassageScope } from './sql/effective-passages.sql';
 /** Часовой пояс отчётов — пояс сервера; тесты подставляют `Europe/Moscow` и не зависят от машины. */
 export const REPORT_TIME_ZONE = Symbol('REPORT_TIME_ZONE');
 
+/** «Сейчас» отчётов (шаг 155): «Не пришли сегодня» зависит от минуты формирования — тест подставляет свою. */
+export const REPORT_CLOCK = Symbol('REPORT_CLOCK');
+export type ReportClock = () => Date;
+
 /** Строк на экран (ADR-0029, п. 5); тест лимита подставляет маленькое число. */
 export const REPORT_ROW_LIMIT = Symbol('REPORT_ROW_LIMIT');
 

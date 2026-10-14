@@ -41,6 +41,14 @@ export function formatHoursMinutes(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+/** Минуты → «7 мин», «1 ч 05 мин», «2 ч» — на сколько опоздал (шаг 155). */
+export function formatLateness(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} мин`;
+  return rest === 0 ? `${hours} ч` : `${hours} ч ${String(rest).padStart(2, '0')} мин`;
+}
+
 /** «у 1 сотрудника», «у 5 сотрудников» — родительный падеж по числу. */
 function personasGenitive(count: number): string {
   const lastTwo = count % 100;
@@ -94,6 +102,14 @@ export const REPORT_MESSAGES = {
     timesheetDays: {
       title: 'Табель по дням',
       description: 'Каждый день сотрудника: план, когда пришёл и ушёл, сколько отработал, опоздания и отметки',
+    },
+    lateness: {
+      title: 'Опоздания и ранние уходы',
+      description: 'Кто и насколько опаздывает и уходит раньше: итоги по сотрудникам и каждый случай по дням',
+    },
+    notArrived: {
+      title: 'Не пришли сегодня',
+      description: 'У кого смена уже началась, а прохода ещё нет — и на сколько они опаздывают',
     },
   } satisfies Record<ReportType, { title: string; description: string }>,
 
@@ -317,5 +333,60 @@ export const REPORT_MESSAGES = {
     totalMarks: (workedDays: number, absentDays: number): string => `явок: ${workedDays}, прогулов: ${absentDays}`,
     truncatedNote: (limit: number): string =>
       `Показаны первые ${formatReportCount(limit)} дней — сузьте период или выберите меньше сотрудников`,
+  },
+
+  /** «Опоздания и ранние уходы» (шаг 155). */
+  lateness: {
+    sections: {
+      personas: 'По сотрудникам',
+      cases: 'Все случаи',
+    },
+    columns: {
+      persona: 'Сотрудник',
+      department: 'Подразделение',
+      lateCount: 'Опозданий',
+      lateTotal: 'Всего опозданий',
+      earlyCount: 'Ранних уходов',
+      earlyTotal: 'Всего',
+      absent: 'Прогулов',
+      date: 'Дата',
+      what: 'Что',
+      planned: 'По графику',
+      actual: 'Факт',
+      by: 'На сколько',
+    },
+    kinds: {
+      late: 'Опоздание',
+      early: 'Ранний уход',
+    },
+    /** Подзаголовок: какие случаи отброшены порогом. */
+    thresholdLine: (minutes: number): string => `Не короче ${formatLateness(minutes)}`,
+    kpis: {
+      late: 'Опозданий',
+      latePersonas: 'Сотрудников опаздывали',
+      averageLate: 'Среднее опоздание',
+      early: 'Ранних уходов',
+    },
+    toleranceNote: 'Опоздания и ранние уходы в пределах допуска графика не считаются',
+    noExitNote: 'Дни с отметкой «нет выхода» не дают ранних уходов: время ухода неизвестно',
+    truncatedNote: (limit: number): string =>
+      `Показаны первые ${formatReportCount(limit)} случаев — сузьте период, область или поднимите порог`,
+  },
+
+  /** «Не пришли сегодня» (шаг 155). */
+  notArrived: {
+    /** Подзаголовок вместо периода: «На 09:20». */
+    asOfLine: (time: string): string => `На ${time}`,
+    columns: {
+      persona: 'Сотрудник',
+      department: 'Подразделение',
+      shiftStart: 'Начало смены',
+      lateBy: 'Опаздывает на',
+    },
+    kpis: {
+      notArrived: 'Не пришли',
+      planned: 'Запланировано сегодня',
+    },
+    truncatedNote: (limit: number): string => `Показаны первые ${formatReportCount(limit)} чел. — сузьте область`,
   },
 } as const;

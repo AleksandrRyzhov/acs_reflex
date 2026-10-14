@@ -134,7 +134,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   `includeNested=1`. Без `period` в URL сервер берёт то же умолчание.
 - **Форма** (`ReportParamsForm`): черновик → «Сформировать» пишет в URL (те же параметры — `refetch`). Форма монтируется
   заново по `key` от параметров («Назад», ссылка). Свой период проверяется на клиенте: обе даты и не длиннее
-  `maxPeriodDays`. Узкий экран — кнопка «Параметры (N)» → `Drawer` снизу, период — `Select`.
+  `maxPeriodDays`. Узкий экран — кнопка «Параметры (N)» → `Drawer` снизу, период — `Select`. Поле `threshold` (шаг 155) —
+  `NumberInput` «Не показывать меньше, мин» (0..600); в URL — `threshold`, 0 не пишется, в наборе — `ReportPreset.threshold`.
 - **Запрос**: `queryKeys.reports.result(type, params)`, `staleTime` 30 с, `keepPreviousData`; прошлый результат — под
   маской `rx-report-result[data-stale]`, первый раз — `ReportViewSkeleton`. SSE отчёт не трогает. Ошибка — `Alert` с
   `message` сервера и «Повторить»; `reports.busy` — оранжевый.

@@ -64,8 +64,8 @@ describe('resolveReportPeriod — виды периода', () => {
 
 describe('reportQuerySchema', () => {
   // Период без параметра — умолчание отчёта (`REPORT_CATALOG[тип].defaultPeriod`, шаг 154): его подставляет каркас.
-  it('без параметров — период не задан, с вложенными подразделениями', () => {
-    expect(reportQuerySchema.parse({})).toEqual({ includeNested: true } as never);
+  it('без параметров — период не задан, с вложенными подразделениями, без порога', () => {
+    expect(reportQuerySchema.parse({})).toEqual({ includeNested: true, threshold: 0 } as never);
   });
 
   it('custom без дат — ошибки по полям from и to', () => {

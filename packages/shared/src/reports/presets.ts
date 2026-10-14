@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { dateOnlySchema, directoryNameSchema, entityIdSchema } from '../schemas/common';
 import { REPORT_CATALOG, type ReportType } from './catalog';
-import { REPORT_MAX_SCOPE_IDS, REPORT_PERIOD_KINDS, type ReportPeriodKind, type ReportQueryDto } from './params';
+import {
+  REPORT_MAX_SCOPE_IDS,
+  REPORT_MAX_THRESHOLD_MINUTES,
+  REPORT_PERIOD_KINDS,
+  type ReportPeriodKind,
+  type ReportQueryDto,
+} from './params';
 
 /**
  * Группировка сводных отчётов (колонка `report_presets.group_by`, CHECK в
@@ -38,6 +44,13 @@ export const saveReportPresetSchema = z
     personas: idList(entityIdSchema),
     territories: idList(z.number().int().positive('Некорректный идентификатор')),
     devices: idList(entityIdSchema),
+    // Порог отчёта (шаг 155), минуты; у отчёта без поля `threshold` отбрасывается.
+    threshold: z
+      .number('Ожидается число минут')
+      .int('Ожидается целое число минут')
+      .min(0, 'Не меньше 0')
+      .max(REPORT_MAX_THRESHOLD_MINUTES, `Не больше ${REPORT_MAX_THRESHOLD_MINUTES}`)
+      .default(0),
   })
   .superRefine((dto, ctx) => {
     if (dto.period !== 'custom') return;
@@ -49,7 +62,13 @@ export const saveReportPresetSchema = z
   })
   .transform((dto) => {
     const custom = dto.period === 'custom';
-    return { ...dto, from: custom ? (dto.from ?? null) : null, to: custom ? (dto.to ?? null) : null };
+    const fields: readonly string[] = REPORT_CATALOG[dto.reportType].fields;
+    return {
+      ...dto,
+      from: custom ? (dto.from ?? null) : null,
+      to: custom ? (dto.to ?? null) : null,
+      threshold: fields.includes('threshold') ? dto.threshold : 0,
+    };
   });
 
 export type SaveReportPresetInput = z.input<typeof saveReportPresetSchema>;
@@ -77,6 +96,8 @@ export interface ReportPreset {
   /** Скрытая зона остаётся в наборе. */
   territories: (ReportPresetScopeItem<number> & { hidden: boolean })[];
   devices: ReportPresetScopeItem[];
+  /** Порог в минутах (шаг 155); 0 — без порога. */
+  threshold: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,7 +105,7 @@ export interface ReportPreset {
 /** Параметры набора — то, что нужно для перевода в запрос отчёта. */
 export type ReportPresetParams = Pick<
   ReportPreset,
-  'period' | 'from' | 'to' | 'includeNested' | 'departments' | 'personas' | 'territories' | 'devices'
+  'period' | 'from' | 'to' | 'includeNested' | 'departments' | 'personas' | 'territories' | 'devices' | 'threshold'
 >;
 
 /**
@@ -103,5 +124,6 @@ export function presetToReportQuery(preset: ReportPresetParams): ReportQueryDto 
     personas: ids(preset.personas),
     territories: ids(preset.territories),
     devices: ids(preset.devices),
+    threshold: preset.threshold,
   };
 }

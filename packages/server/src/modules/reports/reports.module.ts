@@ -10,6 +10,8 @@ import { TerritoriesModule } from '../territories/territories.module';
 import { WorkTimeModule } from '../work-time/work-time.module';
 import { AttendanceLoader } from './attendance/attendance-loader';
 import { EvacuationReport } from './definitions/evacuation.report';
+import { LatenessReport } from './definitions/lateness.report';
+import { NotArrivedReport } from './definitions/not-arrived.report';
 import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
 import { TimesheetDaysReport } from './definitions/timesheet-days.report';
@@ -20,7 +22,7 @@ import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
 import { VerifyController } from './documents/verify.controller';
 import { QR_FACTORY, createQrMatrix } from './pdf/qr';
 import { ReportPdfRenderer } from './pdf/report-pdf-renderer';
-import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE } from './report-definition';
+import { REPORT_CLOCK, REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportClock } from './report-definition';
 import { ReportLimiter } from './report-limiter';
 import { PresenceController } from './presence/presence.controller';
 import { PresenceService } from './presence/presence.service';
@@ -49,6 +51,8 @@ import { ReportsService } from './reports.service';
     EvacuationReport,
     TimesheetReport,
     TimesheetDaysReport,
+    LatenessReport,
+    NotArrivedReport,
     AttendanceLoader,
     PresenceService,
     PersonasRepository,
@@ -63,6 +67,7 @@ import { ReportsService } from './reports.service';
     { provide: QR_FACTORY, useValue: createQrMatrix },
     // Пояс сервера — как в SystemService.
     { provide: REPORT_TIME_ZONE, useFactory: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
+    { provide: REPORT_CLOCK, useValue: (() => new Date()) satisfies ReportClock },
     { provide: REPORT_ROW_LIMIT, useValue: REPORT_SCREEN_ROW_LIMIT },
     { provide: REPORT_PDF_ROW_LIMIT, useValue: REPORT_PDF_MAX_ROWS },
   ],

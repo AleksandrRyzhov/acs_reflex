@@ -20,11 +20,20 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { EvacuationReport } from './definitions/evacuation.report';
+import { LatenessReport } from './definitions/lateness.report';
+import { NotArrivedReport } from './definitions/not-arrived.report';
 import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
 import { TimesheetDaysReport } from './definitions/timesheet-days.report';
 import { TimesheetReport } from './definitions/timesheet.report';
-import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
+import {
+  REPORT_CLOCK,
+  REPORT_PDF_ROW_LIMIT,
+  REPORT_ROW_LIMIT,
+  REPORT_TIME_ZONE,
+  type ReportClock,
+  type ReportDefinition,
+} from './report-definition';
 import { ReportLimiter } from './report-limiter';
 
 /**
@@ -55,16 +64,19 @@ export class ReportsService {
     @Inject(REPORT_TIME_ZONE) private readonly timeZone: string,
     @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
     @Inject(REPORT_PDF_ROW_LIMIT) private readonly pdfRowLimit: number,
+    @Inject(REPORT_CLOCK) private readonly clock: ReportClock,
     passages: PassagesReport,
     presence: PresenceReport,
     evacuation: EvacuationReport,
     timesheet: TimesheetReport,
     timesheetDays: TimesheetDaysReport,
+    lateness: LatenessReport,
+    notArrived: NotArrivedReport,
   ) {
-    this.definitions = { passages, presence, evacuation, timesheet, timesheetDays };
+    this.definitions = { passages, presence, evacuation, timesheet, timesheetDays, lateness, notArrived };
   }
 
-  async run(type: ReportType, query: ReportQueryDto, now: Date = new Date()): Promise<ReportResult> {
+  async run(type: ReportType, query: ReportQueryDto, now: Date = this.clock()): Promise<ReportResult> {
     const period = this.period(type, query, now);
     return this.limited(() => this.build(type, query, period, now, this.rowLimit));
   }
@@ -79,7 +91,7 @@ export class ReportsService {
     type: ReportType,
     query: ReportQueryDto,
     render: (result: ReportResult) => Promise<T>,
-    now: Date = new Date(),
+    now: Date = this.clock(),
   ): Promise<T> {
     const period = this.period(type, query, now);
     return this.limited(async () => {
