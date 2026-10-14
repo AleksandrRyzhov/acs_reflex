@@ -25,6 +25,7 @@ export const PERMISSION_GROUPS = {
   journal: 'Журнал событий',
   photoControl: 'Фотоконтроль',
   reports: 'Отчёты',
+  workTime: 'Рабочее время',
   system: 'Система',
 } as const;
 
@@ -128,6 +129,15 @@ export const PERMISSION_CATALOG = {
   // Проходы, присутствие, нарушения, посещаемость, эвакуация (ADR-0029, п. 6).
   // Не требует personas.view: право на отчёт и есть право видеть эти сведения.
   'reports.view': { group: 'reports', title: 'Просмотр отчётов' },
+
+  // --- Рабочее время ---
+  // Графики, праздники, назначения, отсутствия (ADR-0031, п. 8). Табель — не здесь.
+  'workTime.view': { group: 'workTime', title: 'Просмотр графиков работы' },
+  'workTime.manage': {
+    group: 'workTime',
+    title: 'Управление графиками работы',
+    implies: ['workTime.view'],
+  },
 
   // --- Система ---
   // Раздел «Система» (аудит 2026-10): лицензия, версия, часы и пояс сервера,

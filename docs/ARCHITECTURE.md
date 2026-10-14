@@ -107,6 +107,7 @@ flowchart LR
 | `personas` | Сотрудники, идентификаторы, фото, история, массовые операции, корзина | [personas](modules/personas.md) |
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
 | `reports` | Отчёты (этап 4): каркас `ReportResult`, период в поясе сервера, ограничитель, `GET /api/reports/<отчёт>` (`reports.view`); «состоявшийся проход» — `effectivePassagesSql` | [reports](modules/reports.md) |
+| `work-time` | Рабочее время (этап 4, ADR-0031): справочник графиков работы `GET/POST/PUT/DELETE /api/work-schedules` (`workTime.view` / `workTime.manage`); «смена на дату» — `planDay` в `shared` | [work-time](modules/work-time.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
 | `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства; `down` — 503 | [devices](modules/devices.md#health) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера; поток мониторинга `GET /api/system/metrics/stream` ([ADR-0028](adr/0028-system-metrics-stream.md)) | [client](modules/client.md) |

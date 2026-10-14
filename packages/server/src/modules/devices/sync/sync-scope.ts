@@ -122,6 +122,10 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'reportPreset.updated': 'none',
   'reportPreset.deleted': 'none',
 
+  'workSchedule.created': 'none',
+  'workSchedule.updated': 'none',
+  'workSchedule.deleted': 'none',
+
   'system.activated': 'none',
   'system.licenseReplaced': 'none',
   'system.started': 'none',

@@ -1370,3 +1370,44 @@ model ReportPresetDevice {
   @@index([deviceId])
   @@map("report_preset_devices")
 }
+
+/// График работы (шаг 148, ADR-0031, п. 1) — когда сотрудник **должен** работать.
+/// Не расписание доступа (`schedules`). CHECK — в migration.sql руками.
+model WorkSchedule {
+  id                    String    @id @default(uuid()) @db.Uuid
+  name                  String    @unique
+  /// WORK_SCHEDULE_KINDS: `weekly`, `cycle`, `flexible`.
+  kind                  String
+  /// Только у `cycle`: 2..28 дней.
+  cycleLength           Int?      @map("cycle_length") @db.SmallInt
+  /// Только у `cycle`: день №1 цикла.
+  cycleAnchor           DateTime? @map("cycle_anchor") @db.Date
+  lateToleranceMinutes  Int       @map("late_tolerance_minutes") @db.SmallInt
+  earlyToleranceMinutes Int       @map("early_tolerance_minutes") @db.SmallInt
+  /// WORK_CALCULATIONS: `firstLast`, `intervals`.
+  calculation           String
+  respectHolidays       Boolean   @map("respect_holidays")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  days WorkScheduleDay[]
+
+  @@map("work_schedules")
+}
+
+/// День графика: день недели (1 = Пн … 7 = Вс) или день цикла (1..N).
+/// Смена — начало + длительность; может кончаться на следующий день (ADR-0031, п. 2).
+model WorkScheduleDay {
+  workScheduleId  String       @map("work_schedule_id") @db.Uuid
+  workSchedule    WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Cascade)
+  dayIndex        Int          @map("day_index") @db.SmallInt
+  isWorking       Boolean      @map("is_working")
+  /// null у выходного и у свободного графика.
+  startMinute     Int?         @map("start_minute") @db.SmallInt
+  /// Длительность смены; у свободного графика — норма. null у выходного.
+  durationMinutes Int?         @map("duration_minutes") @db.SmallInt
+  breakMinutes    Int          @map("break_minutes") @db.SmallInt
+
+  @@id([workScheduleId, dayIndex])
+  @@map("work_schedule_days")
+}

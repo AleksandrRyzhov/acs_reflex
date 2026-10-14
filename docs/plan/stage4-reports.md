@@ -74,7 +74,7 @@
 | Таблица | Колонки | Ограничения |
 |---|---|---|
 | `work_schedules` | `id`, `name`, `kind` (`weekly`/`cycle`/`flexible`), `cycle_length smallint?`, `cycle_anchor date?`, `late_tolerance_minutes`, `early_tolerance_minutes`, `calculation` (`firstLast`/`intervals`), `respect_holidays bool`, `created_at`, `updated_at` | unique `name`; CHECK: `cycle` ⇔ `cycle_length 2..28` и `cycle_anchor`; допуски `0..120` |
-| `work_schedule_days` | `work_schedule_id` (Cascade), `day_index smallint`, `is_working`, `start_minute smallint?`, `duration_minutes smallint?`, `break_minutes smallint` | PK `(work_schedule_id, day_index)`; CHECK: рабочий ⇔ начало и длительность; `start 0..1439`, `duration 1..1440`, `break 0..duration` |
+| `work_schedule_days` | `work_schedule_id` (Cascade), `day_index smallint`, `is_working`, `start_minute smallint?`, `duration_minutes smallint?`, `break_minutes smallint` | PK `(work_schedule_id, day_index)`; CHECK: рабочий ⇔ длительность (начало — кроме `flexible`, проверяет Zod); выходной без начала и с перерывом 0; `start 0..1439`, `duration 1..1440`, `break < duration` (шаг 148) |
 | `holidays` | `date` PK, `kind` (`holiday`/`workday`/`short`), `replaces_weekday smallint?`, `name` | CHECK: `workday` ⇔ `replaces_weekday 1..7` |
 | `department_work_schedules` | `department_id` (Cascade), `valid_from date`, `work_schedule_id` (Restrict) | PK `(department_id, valid_from)` |
 | `persona_work_schedules` | `persona_id` (Cascade), `valid_from date`, `work_schedule_id?` (Restrict; `NULL` — как у подразделения) | PK `(persona_id, valid_from)` |

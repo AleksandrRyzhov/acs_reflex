@@ -78,6 +78,7 @@
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
 | Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`) и их выгрузка в PDF (`POST /api/reports/*/pdf`, открыта в ограниченном режиме лицензии); не требует `personas.view` (ADR-0029, п. 6) |
+| Рабочее время | `workTime.view` — графики работы (позже праздники, назначения, отсутствия); `workTime.manage` (→ view) — их изменение (ADR-0031, п. 8). Табель и опоздания — не здесь: `reports.timesheet` (шаг 154) |
 | Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера, ключ подписи документов `reportSigningKey`) |
 
 ## API

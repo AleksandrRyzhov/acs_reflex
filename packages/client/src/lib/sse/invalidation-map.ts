@@ -121,6 +121,11 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'reportPreset.created': [queryKeys.reportPresets.all],
   'reportPreset.updated': [queryKeys.reportPresets.all],
   'reportPreset.deleted': [queryKeys.reportPresets.all],
+
+  // Графики работы (шаг 148): список и карточка справочника.
+  'workSchedule.created': [queryKeys.workSchedules.all],
+  'workSchedule.updated': [queryKeys.workSchedules.all],
+  'workSchedule.deleted': [queryKeys.workSchedules.all],
 };
 
 /**

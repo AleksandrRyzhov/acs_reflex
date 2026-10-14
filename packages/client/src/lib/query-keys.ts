@@ -149,6 +149,12 @@ export const queryKeys = {
     list: ['reportPresets', 'list'] as const,
     detail: (id: string) => ['reportPresets', 'detail', id] as const,
   },
+  // Графики работы (шаг 148): будят workSchedule.*. Экраны — шаг 151.
+  workSchedules: {
+    all: ['workSchedules'] as const,
+    list: ['workSchedules', 'list'] as const,
+    detail: (id: string) => ['workSchedules', 'detail', id] as const,
+  },
   // Кто на объекте (шаг 146): живое — будят journal.appended и journal.passageDecided.
   presence: {
     all: ['presence'] as const,

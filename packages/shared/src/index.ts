@@ -57,5 +57,7 @@ export * from './schemas/persona-pin';
 export * from './schemas/persona-plate';
 export * from './schemas/photo-control';
 export * from './schemas/user';
+export * from './schemas/work-schedule';
+export * from './work-time/schedule';
 export * from './territories/movement';
 export { setupZodLocale } from './schemas/setup';

@@ -24,6 +24,7 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
 import { SseModule } from './modules/sse/sse.module';
 import { TerritoriesModule } from './modules/territories/territories.module';
 import { UsersModule } from './modules/users/users.module';
+import { WorkTimeModule } from './modules/work-time/work-time.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { UsersModule } from './modules/users/users.module';
     PersonasModule,
     PhotoControlModule,
     ReportsModule,
+    WorkTimeModule,
   ],
   providers: [
     {

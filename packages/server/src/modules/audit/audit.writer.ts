@@ -22,6 +22,7 @@ export const AUDIT_ENTITY_TYPES = {
   territory: 'territory',
   reportDocument: 'reportDocument',
   reportPreset: 'reportPreset',
+  workSchedule: 'workSchedule',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -56,6 +57,8 @@ export interface AuditTarget {
   readonly reportDocument?: { number: string };
   /** Сохранённый отчёт (шаг 147): `entityId` — id набора. */
   readonly reportPreset?: { id: string };
+  /** График работы (шаг 148): `entityId` — id графика. */
+  readonly workSchedule?: { id: string };
 }
 
 export interface AuditWriteInput {
@@ -159,6 +162,9 @@ function auditEntity(target: AuditTarget | undefined): { entityType: string | nu
   }
   if (target?.reportPreset) {
     return { entityType: AUDIT_ENTITY_TYPES.reportPreset, entityId: target.reportPreset.id };
+  }
+  if (target?.workSchedule) {
+    return { entityType: AUDIT_ENTITY_TYPES.workSchedule, entityId: target.workSchedule.id };
   }
   return { entityType: null, entityId: null };
 }

@@ -34,6 +34,7 @@ export const EVENT_GROUPS = {
   territories: 'Территории',
   devices: 'Устройства',
   reports: 'Отчёты',
+  workTime: 'Рабочее время',
   system: 'Система',
 } as const;
 
@@ -636,6 +637,27 @@ export const EVENT_CATALOG = {
     title: 'Удаление сохранённого отчёта',
     requiredPermission: 'reports.view',
     template: 'Удалён сохранённый отчёт «{name}» ({report})',
+  },
+
+  // --- Рабочее время ---
+  // Шаг 148: справочник графиков работы (ADR-0031, п. 1).
+  'workSchedule.created': {
+    group: 'workTime',
+    title: 'Создание графика работы',
+    requiredPermission: 'workTime.view',
+    template: 'Создан график работы «{name}»',
+  },
+  'workSchedule.updated': {
+    group: 'workTime',
+    title: 'Изменение графика работы',
+    requiredPermission: 'workTime.view',
+    template: 'Изменён график работы «{name}»',
+  },
+  'workSchedule.deleted': {
+    group: 'workTime',
+    title: 'Удаление графика работы',
+    requiredPermission: 'workTime.view',
+    template: 'Удалён график работы «{name}»',
   },
 
   // --- Система ---

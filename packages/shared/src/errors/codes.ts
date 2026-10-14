@@ -471,6 +471,12 @@ export const ERROR_CATALOG = {
     template: 'Расписание «{name}» используется в группах доступа: {accessGroups}',
   },
 
+  // --- Графики работы (шаг 148) ---
+  'workSchedule.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'График работы «{name}» уже есть',
+  },
+
   // --- Группы доступа ---
   'accessGroup.nameTaken': {
     status: ErrorStatus.conflict,
