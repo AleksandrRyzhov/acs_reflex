@@ -80,6 +80,24 @@ export class DevicesRepository {
     await db.device.update({ where: { id }, data: placement });
   }
 
+  /**
+   * Размещённые двери, где наружу выпускает только кнопка (шаг 145, ADR-0025):
+   * `button_direction = 'out'`, а терминал не `out` (или не учитывается).
+   * Вышедший через такую дверь числится внутри — отчёты присутствия об этом пишут.
+   */
+  async findExitButtonOnlyDoors(db: PrismaLike): Promise<Array<{ id: string; name: string }>> {
+    return db.device.findMany({
+      where: {
+        territoryId: { not: null },
+        buttonDirection: 'out',
+        // `not: 'out'` в Prisma не пропускает NULL — отсюда OR (IS DISTINCT FROM).
+        OR: [{ terminalDirection: null }, { terminalDirection: { not: 'out' } }],
+      },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+  }
+
   /** Current names by id — the journal of passages (step 103); a deleted device is absent. */
   async findNamesByIds(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();

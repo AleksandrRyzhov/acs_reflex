@@ -22,6 +22,7 @@ export * from './reports/document';
 export * from './reports/document-number';
 export * from './reports/params';
 export * from './reports/period';
+export * from './reports/presence';
 export * from './reports/result';
 export * from './time/zoned';
 export * from './permissions/catalog';

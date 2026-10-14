@@ -6,7 +6,9 @@ import { DepartmentsModule } from '../departments/departments.module';
 import { DevicesModule } from '../devices/devices.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesModule } from '../territories/territories.module';
+import { EvacuationReport } from './definitions/evacuation.report';
 import { PassagesReport } from './definitions/passages.report';
+import { PresenceReport } from './definitions/presence.report';
 import { ReportDocumentsRepository } from './documents/report-documents.repository';
 import { ReportDocumentsService } from './documents/report-documents.service';
 import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
@@ -15,6 +17,8 @@ import { QR_FACTORY, createQrMatrix } from './pdf/qr';
 import { ReportPdfRenderer } from './pdf/report-pdf-renderer';
 import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE } from './report-definition';
 import { ReportLimiter } from './report-limiter';
+import { PresenceController } from './presence/presence.controller';
+import { PresenceService } from './presence/presence.service';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
@@ -24,7 +28,7 @@ import { ReportsService } from './reports.service';
 // ключ показывает раздел «Система».
 @Module({
   imports: [AuditModule, DepartmentsModule, DevicesModule, TerritoriesModule],
-  controllers: [ReportsController, VerifyController],
+  controllers: [ReportsController, PresenceController, VerifyController],
   providers: [
     ReportsService,
     ReportLimiter,
@@ -32,6 +36,9 @@ import { ReportsService } from './reports.service';
     ReportDocumentsService,
     ReportDocumentsRepository,
     PassagesReport,
+    PresenceReport,
+    EvacuationReport,
+    PresenceService,
     PersonasRepository,
     // Ключ подписи — производный от PIN_MASTER_KEY, как у DeviceSecretCipher (ADR-0030, п. 5).
     {

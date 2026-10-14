@@ -52,6 +52,14 @@ export const REPORT_MESSAGES = {
       title: 'Проходы за период',
       description: 'Каждый состоявшийся проход сотрудника: когда, через какую дверь и в какую зону',
     },
+    presence: {
+      title: 'Кто на объекте',
+      description: 'Кто сейчас внутри и в какой зоне — по последнему проходу сотрудника',
+    },
+    evacuation: {
+      title: 'Эвакуационный список',
+      description: 'Все, кто сейчас внутри, по зонам — с колонкой для отметки при проверке',
+    },
   } satisfies Record<ReportType, { title: string; description: string }>,
 
   /** Значения нет. */
@@ -133,5 +141,43 @@ export const REPORT_MESSAGES = {
     noDirectionNote: 'У части проходов направление не записано (дверь не была размещена)',
     truncatedNote: (limit: number): string =>
       `Показаны первые ${passagesCount(limit)} — сузьте период или область`,
+  },
+
+  /** «Кто на объекте» (шаг 145). */
+  presence: {
+    /** Подзаголовок вместо периода: «На 13.10.2026 14:05». */
+    asOfLine: (date: string, time: string): string => `На ${date} ${time}`,
+    /** Строка-группа раздела: «Офис — 42 чел.». */
+    zoneGroup: (zone: string, count: number): string => `${zone} — ${formatReportCount(count)} чел.`,
+    columns: {
+      persona: 'Сотрудник',
+      department: 'Подразделение',
+      since: 'С какого времени',
+      device: 'Дверь',
+    },
+    overDayHint: 'на объекте дольше суток',
+    kpis: {
+      inside: 'Всего внутри',
+      zones: 'Зон',
+      overDay: 'Дольше суток',
+    },
+    /** Двери, где выход только кнопкой (ADR-0025): кнопка человека не знает. */
+    exitButtonNote: (doors: readonly string[]): string =>
+      `Выход только по кнопке: ${scopeNames(doors)}. Вышедшие через эти двери числятся внутри`,
+    truncatedNote: (limit: number): string => `Показаны первые ${formatReportCount(limit)} чел. — сузьте область`,
+  },
+
+  /** «Эвакуационный список» (шаг 145). */
+  evacuation: {
+    columns: {
+      number: '№',
+      persona: 'Сотрудник',
+      department: 'Подразделение',
+      since: 'С',
+      mark: 'Отметка',
+    },
+    /** «Сформирован 13.10.2026 в 14:05 — проходы после этого времени не учтены». */
+    generatedLine: (date: string, time: string): string =>
+      `Сформирован ${date} в ${time} — проходы после этого времени не учтены`,
   },
 } as const;

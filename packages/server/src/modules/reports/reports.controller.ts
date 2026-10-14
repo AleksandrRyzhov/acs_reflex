@@ -53,6 +53,42 @@ export class ReportsController {
     return this.exportPdf('passages', query, request, response);
   }
 
+  @Get('presence')
+  @RequirePermissions(REPORT_CATALOG.presence.permission)
+  presence(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('presence', query);
+  }
+
+  @Post('presence/pdf')
+  @RequirePermissions(REPORT_CATALOG.presence.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  presencePdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('presence', query, request, response);
+  }
+
+  @Get('evacuation')
+  @RequirePermissions(REPORT_CATALOG.evacuation.permission)
+  evacuation(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('evacuation', query);
+  }
+
+  @Post('evacuation/pdf')
+  @RequirePermissions(REPORT_CATALOG.evacuation.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  evacuationPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('evacuation', query, request, response);
+  }
+
   private async exportPdf(
     type: ReportType,
     query: ReportQueryDto,

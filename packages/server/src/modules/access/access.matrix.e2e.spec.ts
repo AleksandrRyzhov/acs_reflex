@@ -68,6 +68,8 @@ const RESTRICTED_MODE_MUTATIONS = [
   'POST /personas/bulk/delete',
   // ADR-0030, п. 8: эвакуационный список нужен всегда; проверка документа — чтение.
   'POST /reports/passages/pdf',
+  'POST /reports/presence/pdf',
+  'POST /reports/evacuation/pdf',
   'POST /verify',
 ];
 

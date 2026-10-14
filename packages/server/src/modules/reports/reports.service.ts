@@ -19,7 +19,9 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
+import { EvacuationReport } from './definitions/evacuation.report';
 import { PassagesReport } from './definitions/passages.report';
+import { PresenceReport } from './definitions/presence.report';
 import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportDefinition } from './report-definition';
 import { ReportLimiter } from './report-limiter';
 
@@ -52,8 +54,10 @@ export class ReportsService {
     @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
     @Inject(REPORT_PDF_ROW_LIMIT) private readonly pdfRowLimit: number,
     passages: PassagesReport,
+    presence: PresenceReport,
+    evacuation: EvacuationReport,
   ) {
-    this.definitions = { passages };
+    this.definitions = { passages, presence, evacuation };
   }
 
   async run(type: ReportType, query: ReportQueryDto, now: Date = new Date()): Promise<ReportResult> {
@@ -90,9 +94,14 @@ export class ReportsService {
     }
   }
 
-  /** Период в поясе сервера; длина проверяется до очереди и транзакции. */
+  /**
+   * Период в поясе сервера; длина проверяется до очереди и транзакции. Отчёт
+   * без поля `period` (присутствие, шаг 145) — «сейчас»: параметры периода
+   * не проверяются, в контекст уходит сегодняшний день, отчёт его не читает.
+   */
   private period(type: ReportType, query: ReportQueryDto, now: Date): ResolvedReportPeriod {
     const meta = REPORT_CATALOG[type];
+    if (!hasPeriod(type)) return resolveReportPeriod({ period: 'today' }, now, this.timeZone);
     const period = resolveReportPeriod(query, now, this.timeZone);
     if (reportPeriodDays(period) > meta.maxPeriodDays) {
       const params = { maxDays: meta.maxPeriodDays };
@@ -119,7 +128,10 @@ export class ReportsService {
           query.departments && query.includeNested
             ? await this.departments.findSubtreeIdsMany(tx, query.departments)
             : query.departments;
-        const subtitle = [REPORT_MESSAGES.periodLine(period.from, period.to), ...(await this.scopeLines(tx, query))];
+        const subtitle = [
+          ...(hasPeriod(type) ? [REPORT_MESSAGES.periodLine(period.from, period.to)] : []),
+          ...(await this.scopeLines(tx, query)),
+        ];
 
         return this.definitions[type].run({
           tx,
@@ -178,4 +190,9 @@ export class ReportsService {
     }
     return lines;
   }
+}
+
+/** Отчёт с периодом — в его форме есть поле `period`; без него — снимок «сейчас». */
+function hasPeriod(type: ReportType): boolean {
+  return (REPORT_CATALOG[type].fields as readonly string[]).includes('period');
 }

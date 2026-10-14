@@ -694,3 +694,12 @@ export class PersonasRepository {
 export function personaValidity(persona: Persona): { validFrom: string | null; validUntil: string | null } {
   return { validFrom: fromDbDate(persona.validFrom), validUntil: fromDbDate(persona.validUntil) };
 }
+
+/**
+ * Active (not soft-deleted) personas — the only place the deleted filter is
+ * written for raw SQL (reports, step 145). Columns: id, department_id,
+ * last_name, first_name, middle_name.
+ */
+export function activePersonasSql(): Prisma.Sql {
+  return Prisma.sql`SELECT id, department_id, last_name, first_name, middle_name FROM personas WHERE deleted_at IS NULL`;
+}

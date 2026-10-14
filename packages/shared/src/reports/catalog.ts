@@ -27,6 +27,21 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 93,
     orientation: 'landscape',
   },
+  // Без периода (шаг 145): «сейчас», `period` в результате — `null`.
+  presence: {
+    group: 'presence',
+    permission: 'reports.view',
+    fields: ['departments', 'territories'],
+    maxPeriodDays: 0,
+    orientation: 'portrait',
+  },
+  evacuation: {
+    group: 'presence',
+    permission: 'reports.view',
+    fields: ['departments', 'territories'],
+    maxPeriodDays: 0,
+    orientation: 'portrait',
+  },
 } as const satisfies Record<string, ReportDefinitionMeta>;
 
 export type ReportType = keyof typeof REPORT_CATALOG;

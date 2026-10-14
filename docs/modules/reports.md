@@ -1,7 +1,7 @@
 # Отчёты: reports
 
 `packages/server/src/modules/reports/` · Решения — [ADR-0029](../adr/0029-reports-result-and-effective-passages.md),
-план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)).
+план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145.
 
 ## Структура
 
@@ -13,7 +13,13 @@ modules/reports/
   report-definition.ts         ReportDefinition, ReportContext, DI-токены REPORT_TIME_ZONE, REPORT_ROW_LIMIT, REPORT_PDF_ROW_LIMIT
   report-limiter.ts            семафор 1 + очередь 2 → reports.busy
   definitions/passages.report.ts
+  definitions/presence.report.ts      «Кто на объекте» (шаг 145)
+  definitions/evacuation.report.ts    «Эвакуационный список»
+  presence/presence.service.ts        снимок «кто где»: табло, плашка главной, read() для отчётов
+  presence/presence.controller.ts     GET /presence, GET /presence/summary
+  presence/presence-groups.ts         люди по зонам, примечания — общее для двух отчётов
   sql/effective-passages.sql.ts
+  sql/presence.sql.ts                 presenceSql, PRESENCE_LOOKBACK_DAYS
   pdf/pdf-layout.ts            чистая раскладка: ширины колонок, перенос, страницы (без pdf-lib)
   pdf/report-pdf-renderer.ts   ReportResult → PDF: ReportPdfRenderer, PageDrawer
   pdf/pdf-fonts.ts             байты шрифтов (кэш), plainFontkit — fontkit без shaping
@@ -28,7 +34,7 @@ modules/reports/
 Шрифты — `packages/server/assets/fonts/` (Noto Sans Regular/Bold и Noto Sans Math, `hinted/ttf`, OFL; README там же).
 
 shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`), `reports/params.ts`
-(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/document-number.ts`, `reports/document.ts`
+(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/presence.ts` (`presenceQuerySchema`, `PresenceSnapshot`), `reports/document-number.ts`, `reports/document.ts`
 (`ReportDocumentPublic`), `time/zoned.ts`, тексты — `messages/reports.ts`
 (`REPORT_MESSAGES`).
 
@@ -38,6 +44,10 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 |---|---|---|
 | `GET /api/reports/passages` | `reports.view` | `ReportResult` — «Проходы за период» |
 | `POST /api/reports/passages/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ того же отчёта (шаг 143, ниже «Документы и проверка») |
+| `GET /api/reports/presence`, `/evacuation` | `reports.view` | `ReportResult` — «Кто на объекте», «Эвакуационный список» (шаг 145, ниже «Присутствие») |
+| `POST /api/reports/presence/pdf`, `/evacuation/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ |
+| `GET /api/presence` | `reports.view` | `PresenceSnapshot` — табло |
+| `GET /api/presence/summary` | `reports.view` | `PresenceSummary` — зоны и общее число |
 | `GET /api/verify/:number` | `@Public` | `ReportDocumentPublic` — метаданные документа |
 | `POST /api/verify` | `@Public`, `@AllowInRestrictedMode` | `{ match: true, document }` или `{ match: false }` |
 
@@ -191,6 +201,50 @@ loopback) `GET` — 30, `POST` — 10 в минуту; сверх — 429 `commo
 | Итог | 2 | `confirmed` → «Прошёл, дверь открыта» (`success`), иначе «—» |
 
 Показатели: проходов, сотрудников, дверей. Примечания: есть строки без направления; `truncated`.
+
+## Присутствие
+
+Шаг 145, [ADR-0029](../adr/0029-reports-result-and-effective-passages.md), п. 4. Один ответ на «кто сейчас внутри и в
+какой зоне» — `presenceSql(scope)` (`sql/presence.sql.ts`); на нём табло, плашка главной, оба отчёта и (этап 5)
+Telegram. Таблицы «где сейчас» и кэша положения нет — ни в БД, ни в памяти.
+
+**Правило.** Для каждого неудалённого сотрудника (`activePersonasSql()` из `personas.repository.ts` — фильтр удалённых
+только там) — последний проход `effectivePassagesSql` за `[now − 14 дней, now + 5 мин)` (`PRESENCE_LOOKBACK_DAYS`;
+5 мин — часы терминала спешат), у которого есть направление; порядок `occurred_at DESC, id DESC`, `DISTINCT ON`
+(замер — шаг 157; медленно — `LATERAL` по индексу `persona_id`). `to_territory_id` задан — внутри этой зоны, иначе
+снаружи; прохода нет — снаружи. Проход без направления (дверь не размещена, строки до шага 134) **пропускается**, а
+не обнуляет положение. Отказ, `abandoned` и кнопка выхода не проходы (`effectivePassagesSql`) — положение не меняют.
+
+**Область** — `PresenceScope`: `now`; `departmentIds` — **текущее** подразделение сотрудника (`p.department_id`), уже
+раскрытое; `territoryIds` — зона, где человек сейчас. Оба — на внешнем запросе, а не в `effectivePassagesSql` (там
+они значили бы «на момент прохода» и «откуда или куда»). `[]` — «ничего». Колонки: `persona_id`, `department_id`,
+`territory_id`, `since`, `device_id`; только люди внутри.
+
+**Снимок** — `PresenceService`:
+
+- `snapshot(query)` (`GET /presence`, параметры `departments`, `includeNested`, `territories` — `presenceQuerySchema`, без
+  периода) и `summary()` (`GET /presence/summary`, без параметров и без имён). **Мимо лимитера отчётов** (табло зовут
+  на каждый проход), но в своей транзакции `READ ONLY` с `SET LOCAL statement_timeout = '5s'`; отмена →
+  `reports.presenceTimeout` (503).
+- `read(tx, scope)` — тот же снимок в транзакции вызывающего: отчёты зовут его в транзакции каркаса, под лимитером.
+- `zones` — все нескрытые зоны (и с нулём: табло отличает «никого нет» от «зон нет»), скрытая — только если в ней
+  кто-то числится; при `territories` — только они. По убыванию числа, затем по имени.
+- `people` — по ФИО; имена текущие; `deviceName` — `null`, если дверь удалена; `overDay` — `since` старше 24 ч.
+- `exitButtonOnlyDoors` — размещённые двери с `button_direction = 'out'` и `terminal_direction IS DISTINCT FROM 'out'`
+  (`DevicesRepository.findExitButtonOnlyDoors`), все, без учёта фильтра.
+
+**Отчёты** `presence` и `evacuation` — книжные, без периода: в каталоге `fields: ['departments', 'territories']`,
+`maxPeriodDays: 0`; каркас для отчёта без поля `period` не проверяет длину, не пишет строку периода, `period` в
+результате — `null`. Разделы — по зонам с людьми, в порядке снимка, строка `group` «Офис — 42 чел.» (число — всех в
+зоне). Лимит строк — на людей; сверх — `truncated` (PDF — `reports.tooLarge`). Примечание `warning` о дверях «выход
+только кнопкой», если есть.
+
+| Отчёт | Подзаголовок | Колонки | Показатели |
+|---|---|---|---|
+| «Кто на объекте» | «На 13.10.2026 14:05» + область | Сотрудник (ссылка), Подразделение, С какого времени (`overDay` → `warning`, подсказка «на объекте дольше суток»), Дверь | всего внутри, зон, дольше суток |
+| «Эвакуационный список» | «Сформирован 13.10.2026 в 14:05 — проходы после этого времени не учтены» + область | №, Сотрудник, Подразделение, С, Отметка (пустая) | всего внутри, зон |
+
+Номер в эвакуационном списке сквозной (последний = сколько людей в списке), внутри зоны — по ФИО.
 
 ## Как добавить отчёт
 

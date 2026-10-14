@@ -15,6 +15,7 @@ export const REPORT_PDF_ROW_LIMIT = Symbol('REPORT_PDF_ROW_LIMIT');
 export interface ReportContext {
   /** Транзакция `READ ONLY` с `statement_timeout` — только чтение. */
   readonly tx: TransactionClient;
+  /** У отчёта без поля `period` (присутствие) — сегодняшний день; такой отчёт его не читает. */
   readonly period: ResolvedReportPeriod;
   /** Подразделения уже раскрыты, если `includeNested`. */
   readonly scope: PassageScope;

@@ -74,6 +74,8 @@
 - `devices`: `PersonasRepository`, `PersonaPinsRepository`, `PersonaCardsRepository` подключены провайдерами;
   `PhotoFiles` — для удаления фото после отказа терминала.
 - `journal`, `photo-control`: ФИО по `persona_id`, включая удалённых.
+- `reports`: сырой SQL берёт активных сотрудников только через `activePersonasSql()` из `personas.repository.ts`
+  (шаг 145) — единственное место фильтра удалённых для отчётов.
 - Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`.
 
 ## Нагрузка (цели)

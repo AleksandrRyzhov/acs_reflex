@@ -628,6 +628,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Отчёт не успел сформироваться за 30 секунд. Сузьте период или область и повторите',
   },
+  // Табло «Кто на объекте» (шаг 145): мимо очереди отчётов, но не дольше 5 с.
+  'reports.presenceTimeout': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Список «Кто на объекте» не успел обновиться за 5 секунд. Повторите',
+  },
   // Поле — в fieldErrors.period.
   'reports.periodTooLong': {
     status: ErrorStatus.badRequest,
