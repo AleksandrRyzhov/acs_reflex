@@ -61,11 +61,19 @@ export class TelegramClient {
     return { id: me.id, username: me.username ?? '', firstName: me.first_name };
   }
 
-  /** Long polling (ADR-0032, п. 1): Telegram держит запрос до `timeoutSeconds`. */
-  getUpdates(offset: number, timeoutSeconds: number, signal: AbortSignal): Promise<TelegramUpdate[]> {
+  /**
+   * Long polling (ADR-0032, п. 1): Telegram держит запрос до `timeoutSeconds`.
+   * `allowedUpdates` Telegram запоминает до следующего вызова с другим списком.
+   */
+  getUpdates(
+    offset: number,
+    timeoutSeconds: number,
+    signal: AbortSignal,
+    allowedUpdates?: readonly string[],
+  ): Promise<TelegramUpdate[]> {
     return this.call<TelegramUpdate[]>(
       'getUpdates',
-      { offset, timeout: timeoutSeconds },
+      { offset, timeout: timeoutSeconds, ...(allowedUpdates ? { allowed_updates: allowedUpdates } : {}) },
       timeoutSeconds * 1000 + TELEGRAM_LONG_POLL_MARGIN_MS,
       signal,
     );

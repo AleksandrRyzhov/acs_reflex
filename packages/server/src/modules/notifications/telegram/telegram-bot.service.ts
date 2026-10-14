@@ -13,6 +13,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { NotificationRecipientsRepository } from '../recipients/notification-recipients.repository';
 import { TelegramApiError } from './telegram-api-error';
 import { TelegramBotRepository, storedSecret } from './telegram-bot.repository';
 import { TelegramBotState } from './telegram-bot-state';
@@ -33,6 +34,9 @@ const TOKEN_REJECTED_CODES = new Set([401, 403, 404]);
  */
 @Injectable()
 export class TelegramBotService implements OnModuleInit {
+  /** Кто ждёт сохранения настроек — опрос бота перезапускается (шаг 160). */
+  private readonly savedListeners = new Set<() => void>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: TelegramBotRepository,
@@ -42,6 +46,7 @@ export class TelegramBotService implements OnModuleInit {
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
     @Inject(TELEGRAM_SECRET_CIPHER) private readonly cipher: MasterKeyCipher,
     @Inject(TELEGRAM_API_BASE) private readonly apiBase: string,
+    private readonly recipients: NotificationRecipientsRepository,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -106,6 +111,19 @@ export class TelegramBotService implements OnModuleInit {
           }),
         },
       });
+      // Другой бот (шаг 160, п. 5): он не может писать в чаты, которые его не
+      // запускали (ADR-0032, «Последствия») — все чаты Telegram нужно подключить заново.
+      if (me && current?.botId != null && current.botId !== BigInt(me.id)) {
+        const count = await this.recipients.unlinkAllTelegramChats(tx);
+        if (count > 0) {
+          await this.audit.write(tx, {
+            type: 'notificationRecipient.botReplaced',
+            actor,
+            params: { count },
+            affectedCount: count,
+          });
+        }
+      }
       return { result: row };
     });
 
@@ -115,7 +133,24 @@ export class TelegramBotService implements OnModuleInit {
       this.state.record({ ok: true });
     }
     this.applyConfig(saved);
+    for (const listener of this.savedListeners) listener();
     return this.view();
+  }
+
+  /** Подписка на сохранение настроек: опрос бота перезапускается с новым токеном или останавливается. */
+  onSaved(listener: () => void): void {
+    this.savedListeners.add(listener);
+  }
+
+  /** Строка настроек — для опроса и ответов в чат. */
+  findBot(): Promise<TelegramBot | null> {
+    return this.repository.find(this.prisma);
+  }
+
+  /** Клиент включённого и настроенного бота; `null` — бот выключен, не настроен или под чужим ключом. */
+  async activeClient(): Promise<TelegramClient | null> {
+    const row = await this.repository.find(this.prisma);
+    return row?.enabled ? this.clientFor(row) : null;
   }
 
   /** `POST /telegram/bot/check`: `getMe` сейчас. Неудача — не ошибка запроса, а статус. */

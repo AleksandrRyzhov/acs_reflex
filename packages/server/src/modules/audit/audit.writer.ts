@@ -20,6 +20,7 @@ import type { TransactionClient } from '../../database/transaction.types';
 export const AUDIT_ENTITY_TYPES = {
   position: 'position',
   territory: 'territory',
+  notificationRecipient: 'notificationRecipient',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -50,6 +51,8 @@ export interface AuditTarget {
   readonly position?: Pick<Position, 'id' | 'name'>;
   /** Тоже в entityType/entityId; номер зоны (Int, ADR-0025) пишется строкой. */
   readonly territory?: { id: number; name: string };
+  /** Получатель рассылок (шаг 160) — тоже в entityType/entityId. */
+  readonly notificationRecipient?: { id: string; name: string };
 }
 
 export interface AuditWriteInput {
@@ -147,6 +150,9 @@ function auditEntity(target: AuditTarget | undefined): { entityType: string | nu
   if (target?.position) return { entityType: AUDIT_ENTITY_TYPES.position, entityId: target.position.id };
   if (target?.territory) {
     return { entityType: AUDIT_ENTITY_TYPES.territory, entityId: String(target.territory.id) };
+  }
+  if (target?.notificationRecipient) {
+    return { entityType: AUDIT_ENTITY_TYPES.notificationRecipient, entityId: target.notificationRecipient.id };
   }
   return { entityType: null, entityId: null };
 }

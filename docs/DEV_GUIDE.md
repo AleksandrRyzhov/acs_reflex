@@ -58,6 +58,10 @@ bun run dev                          # сервер :3000 + клиент :5173 (
    (экран «Рассылки» — шаг 161). Сервер проверит его `getMe` и ответит `botUsername` и `status: "ok"`;
    `POST /api/telegram/bot/check` — проверка связи заново.
 3. Telegram недоступен из сети объекта — `"proxyUrl": "http://логин:пароль@host:port"` (HTTP или HTTPS-прокси).
+4. Получатель: `POST /api/notification-recipients/telegram` `{ "name": "Я", "kind": "private" }` → в ответе
+   `link.url` — открыть в Telegram, нажать «Start» → получатель `pendingConfirm` →
+   `POST /api/notification-recipients/<id>/telegram-confirm` → в чат придёт «Чат подключён». Опрос бота идёт в dev-сервере
+   сам; два сервера с одним токеном мешают друг другу (Telegram отвечает 409 — в логе одна строка).
 
 Токен хранится зашифрованным ключом от `PIN_MASTER_KEY`: сменили ключ или восстановили базу без `.env` — статус
 `keyMismatch`, токен вводится заново. Отозвать токен — `/revoke` у @BotFather.

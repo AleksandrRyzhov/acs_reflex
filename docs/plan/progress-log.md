@@ -420,3 +420,32 @@
   unit. `bun run test:unit`: 2355 из 2356; упал только «GATE: Prisma на Bun + PostgreSQL 18» — в облачном окружении
   нет Docker, тесты шли на локальном PostgreSQL 16 (на коде до шага падает так же). `test:load` — 16 из 16;
   `typecheck`, проверка кириллицы — чисто.
+- [x] 160. Получатели: общая таблица, Telegram-подключение, опрос бота. Таблица `notification_recipients` (миграция
+  `notification_recipients`): общие колонки и колонки Telegram, CHECK канала, статуса, вида чата, «код ⇔ `pendingLink`»,
+  «нет чата ⇔ `unlinked`/`pendingLink`», код и срок вместе, код — 64 hex; unique `name`, `chat_id`, `link_code_hash`.
+  `recipients/`: репозиторий, сервис, контроллер (7 маршрутов из шага), `telegram-link-code.ts` (20 знаков Крокфорда из 100
+  бит, SHA-256, ссылка `start`/`startgroup`), `TelegramUpdatesHandler`; `telegram/telegram-poller.ts` — `TelegramPoller`.
+  Смена бота — в транзакции `PUT /telegram/bot`. Тексты бота — `shared/src/messages/telegram.ts`.
+  **Решения по ходу:**
+  - Фон опроса в тестах — DI-токен `TELEGRAM_POLLING_ENABLED` (`!config.isTest`), а не новая переменная окружения; паузы
+    — `TELEGRAM_POLL_DELAYS` (тест укорачивает). `DEVICE_WORKERS_ENABLED` не использован — он про терминалы.
+  - Перезапуск опроса при сохранении бота — подписка `TelegramBotService.onSaved` (поллер зависит от сервиса бота, а не
+    наоборот — без цикла DI). `TelegramClient.getUpdates` получил необязательный `allowedUpdates`.
+  - Аудит перевыпуска ссылки — два новых типа сверх списка шага: `notificationRecipient.linkIssued` (чата не было) и
+    `notificationRecipient.unlinked` (прежний чат отвязан); смена бота — `notificationRecipient.botReplaced` (одна запись,
+    число в `affectedCount`, пишется только если отвязан хотя бы один). Так все изменения получателей попадают в
+    `notificationRecipient.*` и SSE. Сущность в журнале — `entityType = notificationRecipient`.
+  - `/start` без кода отвечает справкой; лимит «5 ответов на чат в час» общий для неверного кода и справки (иначе
+    `/help` был бы способом заставить бота писать без ограничений).
+  - `my_chat_member` переводит в `blocked`/`left` и получателя в `pendingConfirm` (не только `active`): подтверждать
+    заблокировавший бота чат бессмысленно. `/stop` — только от `active`, как в шаге.
+  - В группе @username — того, кто прислал код; имя — название группы. В личном — имя и фамилия человека.
+  - `PUT /notification-recipients/:id` — полная замена: `userId` не передан — отметка оператора снимается.
+  - Перевыпуск ссылки разрешён из любого статуса; у получателя с чатом чат, имя, @username, `linked_at`, подтверждение
+    очищаются. Смена бота не трогает `pendingLink` (ссылка ведёт на прежнего бота и истечёт сама).
+  - Ответы после подтверждения и отклонения уходят, только если бот включён (`TelegramBotService.activeClient()`).
+  - Фейк: `fake.pendingFaults` — чтобы тест дождался обрыва соединения.
+  **Проверено:** `telegram-recipients.e2e.spec.ts` — 16 тестов (15 из шага слово в слово + «без бота —
+  telegram.botNotConfigured»); прогон файла трижды подряд зелёный. `bun run test:unit`: 2371 из 2372 — упал только «GATE:
+  Prisma на Bun + PostgreSQL 18» (в облачном окружении PostgreSQL 16, как и на шаге 159); `test:load` — 16 из 16;
+  `typecheck`, проверка кириллицы — чисто. Живой Telegram не проверялся — шаг 172.

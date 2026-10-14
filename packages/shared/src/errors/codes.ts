@@ -232,6 +232,34 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.badGateway,
     template: 'Нет связи с Telegram — проверьте доступ в интернет или адрес прокси',
   },
+  // Шаг 160: ссылка подключения строится по имени бота из getMe.
+  'telegram.botNotConfigured': {
+    status: ErrorStatus.conflict,
+    template: 'Telegram-бот не подключён — сначала укажите токен бота',
+  },
+  // --- Рассылки: получатели (шаг 160) ---
+  'notificationRecipient.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Получатель рассылок не найден',
+  },
+  'notificationRecipient.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Получатель «{name}» уже есть',
+  },
+  // Поле — в fieldErrors.userId.
+  'notificationRecipient.userNotFound': {
+    status: ErrorStatus.badRequest,
+    template: 'Оператор не найден',
+  },
+  // Маршрут одного канала на получателе другого (Telegram — на почтовом).
+  'notificationRecipient.wrongChannel': {
+    status: ErrorStatus.badRequest,
+    template: 'Получатель «{name}» получает рассылку по другому каналу',
+  },
+  'notificationRecipient.wrongState': {
+    status: ErrorStatus.conflict,
+    template: 'Получатель «{name}» не ждёт подтверждения подключения',
+  },
   'device.credentialsKeyMismatch': {
     status: ErrorStatus.serviceUnavailable,
     template: 'Пароль устройства «{name}» зашифрован другим ключом сервера — введите пароль устройства заново',

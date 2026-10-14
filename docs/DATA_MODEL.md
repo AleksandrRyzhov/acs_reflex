@@ -20,7 +20,7 @@
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
-| Рассылки | `telegram_bot` (1 строка) | notifications |
+| Рассылки | `telegram_bot` (1 строка), `notification_recipients` | notifications |
 
 ## Связи
 
@@ -54,6 +54,7 @@ erDiagram
   personas ||--o{ device_personas : applied
   device_templates |o--o{ device_personas : "applied_template_no"
   access_groups |o--o{ device_templates : "SetNull"
+  users |o--o{ notification_recipients : "user_id, confirmed_by_user_id, SetNull"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -80,6 +81,7 @@ erDiagram
 | Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |
 | Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
+| Получатель Telegram: код подключения есть ровно в `pendingLink`, чата нет ровно в `unlinked`/`pendingLink`; один чат — один получатель | CHECK `notification_recipients_telegram_*`; unique `chat_id`, `link_code_hash`, `name` |
 
 ## Ключевые сущности
 
@@ -116,6 +118,15 @@ erDiagram
 - CHECK `devices_placement` (только в миграции): при `territory_id IS NULL` остальные три `NULL`;
   `outer_territory_id <> territory_id`; направления — только `in`/`out`. Индексы по обеим колонкам зон.
 
+**`notification_recipients`** — получатель рассылок (этап 5, шаг 160, [ADR-0034](adr/0034-email-notifications.md), п. 1).
+- Одна таблица на все каналы: `channel` (`telegram`; шаг 170 добавит `email`), `status` (`unlinked`, `pendingLink`,
+  `pendingConfirm`, `active`, `blocked`, `left`), колонки каждого канала необязательные — «какое поле у какого канала»
+  держит CHECK (только в миграции).
+- Telegram: `telegram_kind` (`private`/`group`), `chat_id bigint` (unique), имя и @username из Telegram, `linked_at`;
+  одноразовый код — только SHA-256 hex в `link_code_hash` (unique) со сроком `link_code_expires_at`.
+- `user_id` → `users` (`SetNull`) — получатель отмечен как оператор, права это не меняет; `confirmed_by_user_id` — кто
+  подтвердил (`SetNull`).
+
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 
 **`device_personas` / `device_templates`** — что реально записано на каждый терминал (хэши применённого).
@@ -134,6 +145,7 @@ erDiagram
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
 | Токен Telegram-бота и адрес прокси | AES-256-GCM (`telegram_bot.token_*`, `proxy_*`), `MasterKeyCipher` с назначением `telegram` (HKDF `reflex/telegram/v1`), AAD = `telegram-bot`; все четыре колонки или ни одной (CHECK). Наружу — только «задан» и имя бота | `PIN_MASTER_KEY` |
+| Код подключения Telegram | SHA-256 hex (`notification_recipients.link_code_hash`, CHECK на 64 hex), 15 минут, стирается при подключении. Открытый код — только в ответе выпуска | — |
 | Код первичной настройки | SHA-256 (`licenses.setup_code_hash`, CHECK на 64 hex), гасится после создания администратора | — |
 
 `key_id` / `password_key_id` / `token_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД

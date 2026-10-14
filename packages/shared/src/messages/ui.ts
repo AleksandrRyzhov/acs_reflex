@@ -1806,6 +1806,15 @@ export const UI_MESSAGES = {
         p.tokenChanged ? 'токен заменён' : 'токен прежний',
         p.proxyConfigured ? 'через прокси' : 'без прокси',
       ].join(', '),
+    /** {chat} аудита получателя (шаг 160): имя из Telegram и @username, если есть. */
+    telegramChatLabel: (title: string | null, username: string | null): string =>
+      [title ? `«${title}»` : null, username ? `(@${username})` : null].filter(Boolean).join(' ') || 'без имени',
+    /** {reason} аудита `notificationRecipient.lost`. */
+    recipientLostReasons: {
+      blocked: 'пользователь заблокировал бота',
+      left: 'бота исключили из группы',
+      stopped: 'в чате отправлена команда /stop',
+    },
   },
 } as const;
 

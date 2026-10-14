@@ -127,6 +127,11 @@ export class FakeTelegram {
     this.faults.push({ fault, method: method ?? null });
   }
 
+  /** Сколько отказов из `failNext` ещё не случилось. */
+  get pendingFaults(): number {
+    return this.faults.length;
+  }
+
   /** Останавливает сервер, обрывая ждущие `getUpdates`. */
   async stop(): Promise<void> {
     for (const wake of [...this.waiters]) wake();
