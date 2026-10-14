@@ -29,12 +29,15 @@ modules/reports/
   documents/report-documents.repository.ts  report_documents: только create и чтение
   documents/report-signer.ts   Ed25519, ключ HKDF из PIN_MASTER_KEY; REPORT_SIGNER экспортируется (раздел «Система»)
   documents/verify.controller.ts  публичные GET /verify/:number, POST /verify; лимит частоты по IP
+  presets/report-presets.controller.ts   «Мои отчёты» (шаг 147): /report-presets
+  presets/report-presets.service.ts      свои наборы, право на тип, аудит; REPORT_PRESET_PERMISSIONS
+  presets/report-presets.repository.ts   report_presets и четыре таблицы области
 ```
 
 Шрифты — `packages/server/assets/fonts/` (Noto Sans Regular/Bold и Noto Sans Math, `hinted/ttf`, OFL; README там же).
 
 shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`), `reports/params.ts`
-(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/presence.ts` (`presenceQuerySchema`, `PresenceSnapshot`), `reports/document-number.ts`, `reports/document.ts`
+(`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/presence.ts` (`presenceQuerySchema`, `PresenceSnapshot`), `reports/presets.ts` (`saveReportPresetSchema`, `ReportPreset`, `presetToReportQuery`), `reports/document-number.ts`, `reports/document.ts`
 (`ReportDocumentPublic`), `time/zoned.ts`, тексты — `messages/reports.ts`
 (`REPORT_MESSAGES`).
 
@@ -48,6 +51,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `POST /api/reports/presence/pdf`, `/evacuation/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ |
 | `GET /api/presence` | `reports.view` | `PresenceSnapshot` — табло |
 | `GET /api/presence/summary` | `reports.view` | `PresenceSummary` — зоны и общее число |
+| `GET/POST /api/report-presets`, `GET/PUT/DELETE /api/report-presets/:id` | `reports.view` | «Мои отчёты» (шаг 147, ниже «Сохранённые отчёты») |
 | `GET /api/verify/:number` | `@Public` | `ReportDocumentPublic` — метаданные документа |
 | `POST /api/verify` | `@Public`, `@AllowInRestrictedMode` | `{ match: true, document }` или `{ match: false }` |
 
@@ -245,6 +249,39 @@ Telegram. Таблицы «где сейчас» и кэша положения 
 | «Эвакуационный список» | «Сформирован 13.10.2026 в 14:05 — проходы после этого времени не учтены» + область | №, Сотрудник, Подразделение, С, Отметка (пустая) | всего внутри, зон |
 
 Номер в эвакуационном списке сквозной (последний = сколько людей в списке), внутри зоны — по ФИО.
+
+## Сохранённые отчёты
+
+Шаг 147, [ADR-0029](../adr/0029-reports-result-and-effective-passages.md), п. 8 — «Мои отчёты»: набор параметров под
+именем. Хранение реляционное — его же будет рассылать этап 5 (`presetToReportQuery`).
+
+**Таблицы** ([DATA_MODEL](../DATA_MODEL.md)): `report_presets` (владелец → `users` Cascade, имя, `report_type`,
+`period_kind`, `date_from`/`date_to` только у `custom`, `include_nested`, заведённые заранее `group_by` и
+`threshold_minutes`) и область `report_preset_departments` · `_personas` · `_territories` · `_devices` (PK пары, FK
+Cascade на обе стороны). CHECK — в `migration.sql`; `report_type` без CHECK — проверяет Zod по ключам `REPORT_CATALOG`.
+
+| Маршрут | Право | Вход → ответ |
+|---|---|---|
+| `GET /api/report-presets` | `reports.view` | `ReportPreset[]` — только свои, по имени |
+| `GET /api/report-presets/:id` | `reports.view` | `ReportPreset`; чужой — 404 |
+| `POST /api/report-presets` | `reports.view` | `saveReportPresetSchema` → `ReportPreset` |
+| `PUT /api/report-presets/:id` | `reports.view` | `saveReportPresetSchema` → `ReportPreset` (замена целиком) |
+| `DELETE /api/report-presets/:id` | `reports.view` | 204 |
+
+- `saveReportPresetSchema` (`shared/src/reports/presets.ts`): `name` (1–100, обрезается), `reportType`, `period`,
+  `from`/`to` (у не `custom` отбрасываются), `departments`, `includeNested`, `personas`, `territories` (номера), `devices` —
+  массивы ≤ 100, повторы схлопываются.
+- **Право на отчёт** — при `POST`/`PUT`: нет права открыть отчёт этого типа — 403 `permission.denied`. Право берётся
+  из каталога через токен `REPORT_PRESET_PERMISSIONS` (тест подменяет право одного отчёта: пока все под `reports.view`).
+- **Чужой набор — 404** (`common.notFound`) на чтение, изменение и удаление: владелец — в каждом запросе репозитория.
+- Имя уникально у владельца: `P2002` вокруг транзакции → 409 `reportPreset.nameTaken` с `fieldErrors.name`; `P2003`
+  (сущность области удалили, пока открыта форма) → 400 `common.validation`. `PUT` без изменений ничего не пишет.
+- Удалённая физически дверь (зона, сотрудник, подразделение) уходит из области каскадом; мягко удалённый сотрудник
+  (`deleted: true`) и скрытая зона (`hidden: true`) остаются. Имена — текущие, по запросу на вид сущности, по алфавиту.
+- Аудит `reportPreset.created/updated/deleted` (`entity_type = 'reportPreset'`, `params` — имя и название отчёта,
+  `requiredPermission: 'reports.view'`), транзакция — `withDomainEvents`; терминалы не трогает (`sync-scope`: `none`).
+  SSE → `queryKeys.reportPresets.all`.
+- Отчёт набора, убранный из каталога, в списке не показывается.
 
 ## Как добавить отчёт
 

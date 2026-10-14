@@ -617,6 +617,26 @@ export const EVENT_CATALOG = {
     severity: 'info',
     template: 'Выгружен отчёт «{title}» ({period}), документ № {number}',
   },
+  // Шаг 147: «Мои отчёты». Набор свой у оператора, но запись журнала — как
+  // остальной аудит: видна по праву на отчёты.
+  'reportPreset.created': {
+    group: 'reports',
+    title: 'Сохранение отчёта',
+    requiredPermission: 'reports.view',
+    template: 'Сохранён отчёт «{name}» ({report})',
+  },
+  'reportPreset.updated': {
+    group: 'reports',
+    title: 'Изменение сохранённого отчёта',
+    requiredPermission: 'reports.view',
+    template: 'Изменён сохранённый отчёт «{name}» ({report})',
+  },
+  'reportPreset.deleted': {
+    group: 'reports',
+    title: 'Удаление сохранённого отчёта',
+    requiredPermission: 'reports.view',
+    template: 'Удалён сохранённый отчёт «{name}» ({report})',
+  },
 
   // --- Система ---
   'system.activated': {

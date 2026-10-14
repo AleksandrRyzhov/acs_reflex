@@ -1,8 +1,10 @@
 import {
   type ReportDocumentPublic,
+  type ReportPreset,
   type ReportResult,
   type ReportType,
   type ReportVerifyResult,
+  type SaveReportPresetInput,
 } from '@reflex/shared';
 import { api, apiRequestBlob } from './client';
 
@@ -56,3 +58,12 @@ function fileNameOf(header: string | null): string | null {
   }
   return /filename="([^"]+)"/i.exec(header)?.[1] ?? null;
 }
+
+/** «Мои отчёты» (шаг 147): только свои наборы; чужой — 404. */
+export const reportPresetsApi = {
+  list: () => api.get<ReportPreset[]>('/report-presets'),
+  get: (id: string) => api.get<ReportPreset>(`/report-presets/${id}`),
+  create: (dto: SaveReportPresetInput) => api.post<ReportPreset>('/report-presets', dto),
+  update: (id: string, dto: SaveReportPresetInput) => api.put<ReportPreset>(`/report-presets/${id}`, dto),
+  remove: (id: string) => api.delete<void>(`/report-presets/${id}`),
+};

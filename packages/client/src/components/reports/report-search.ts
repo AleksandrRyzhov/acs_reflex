@@ -4,6 +4,9 @@ import {
   dateOnlySchema,
   entityIdSchema,
   type ReportPeriodKind,
+  type ReportPresetParams,
+  type ReportType,
+  type SaveReportPresetInput,
 } from '@reflex/shared';
 import { z } from 'zod';
 import type { ReportQueryParams } from '../../api/reports';
@@ -31,6 +34,8 @@ const rawSearchSchema = z.object({
   personas: stringParam,
   territories: stringParam,
   devices: stringParam,
+  // Открыт из сохранённого отчёта (шаг 147): id набора, параметры — рядом, как обычно.
+  preset: entityIdSchema.optional().catch(undefined),
 });
 
 export interface ReportSearch {
@@ -42,6 +47,8 @@ export interface ReportSearch {
   personas?: string;
   territories?: string;
   devices?: string;
+  /** Сохранённый отчёт, из которого открыт экран; в запрос отчёта не уходит. */
+  preset?: string;
 }
 
 export function parseReportSearch(search: Record<string, unknown>): ReportSearch {
@@ -58,6 +65,7 @@ export function parseReportSearch(search: Record<string, unknown>): ReportSearch
     personas: joinIds(splitIds(raw.personas, isEntityId)),
     territories: joinIds(splitIds(raw.territories, (id) => TERRITORY_ID.test(id))),
     devices: joinIds(splitIds(raw.devices, isEntityId)),
+    preset: raw.preset,
   };
 }
 
@@ -140,4 +148,35 @@ export function sameReportSearch(a: ReportSearch, b: ReportSearch): boolean {
   const left = reportQueryParams(a);
   const right = reportQueryParams(b);
   return (Object.keys(left) as (keyof ReportQueryParams)[]).every((key) => left[key] === right[key]);
+}
+
+/** Сохранённый отчёт → параметры в URL (без `preset`: его добавляет вызывающий). */
+export function searchFromPreset(preset: ReportPresetParams): ReportSearch {
+  return searchFromDraft({
+    period: preset.period,
+    from: preset.from,
+    to: preset.to,
+    departments: preset.departments.map((item) => item.id),
+    includeNested: preset.includeNested,
+    personas: preset.personas.map((item) => item.id),
+    territories: preset.territories.map((item) => String(item.id)),
+    devices: preset.devices.map((item) => item.id),
+  });
+}
+
+/** Параметры из URL → тело сохранения набора (`POST`/`PUT /report-presets`). */
+export function presetInputFromSearch(search: ReportSearch, reportType: ReportType, name: string): SaveReportPresetInput {
+  const draft = draftFromSearch(search);
+  return {
+    name,
+    reportType,
+    period: draft.period,
+    from: draft.from,
+    to: draft.to,
+    departments: draft.departments,
+    includeNested: draft.includeNested,
+    personas: draft.personas,
+    territories: draft.territories.map(Number),
+    devices: draft.devices,
+  };
 }

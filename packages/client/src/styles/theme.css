@@ -1248,3 +1248,26 @@ table.rx-table td.rx-report-cell--muted {
     outline-offset: 2px;
   }
 }
+
+/* «Мои отчёты» (шаг 147): строка-карточка — ссылка на всю ширину и меню «⋯» справа. */
+.rx-preset-row {
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+
+  &:has(.rx-preset-link:where(a):hover) {
+    border-color: var(--mantine-color-brand-4);
+    box-shadow: var(--mantine-shadow-sm);
+  }
+
+  &[data-disabled] .rx-preset-link {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.rx-preset-link {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}

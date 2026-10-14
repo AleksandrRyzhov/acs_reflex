@@ -656,6 +656,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unsupportedMediaType,
     template: 'Для проверки загрузите файл PDF',
   },
+  // Сохранённые отчёты (шаг 147): имя уникально у владельца. Поле — fieldErrors.name.
+  'reportPreset.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Отчёт с названием «{name}» уже сохранён',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

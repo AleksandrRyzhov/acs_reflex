@@ -1,11 +1,11 @@
-import { Alert, Button, Card, Drawer, Stack } from '@mantine/core';
+import { Alert, Button, Card, Drawer, Stack, Text } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { REPORT_CATALOG, REPORT_MESSAGES, UI_MESSAGES, type ReportType } from '@reflex/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { ApiError } from '../api/client';
-import { reportsApi } from '../api/reports';
+import { reportPresetsApi, reportsApi } from '../api/reports';
 import { PermissionGate } from '../components/PermissionGate';
 import { BackButton } from '../components/common/BackButton';
 import { NoAccess } from '../components/common/NoAccess';
@@ -14,6 +14,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { IconDownload, IconFilter } from '../components/icons';
 import { ReportParamsForm } from '../components/reports/ReportParamsForm';
 import { ReportView, ReportViewSkeleton } from '../components/reports/ReportView';
+import { SavePresetButton } from '../components/reports/SavePresetButton';
 import { reportParamCount, reportQueryParams, sameReportSearch, type ReportSearch } from '../components/reports/report-search';
 import { useReportPdf } from '../components/reports/useReportPdf';
 import { queryKeys } from '../lib/query-keys';
@@ -45,9 +46,19 @@ function ReportPage({ type }: { type: ReportType }) {
     placeholderData: keepPreviousData,
   });
   const pdf = useReportPdf(type, params);
+  // Открыт из сохранённого отчёта (шаг 147): чужой или удалённый набор — 404, экран работает как без него.
+  const presetQuery = useQuery({
+    queryKey: queryKeys.reportPresets.detail(search.preset ?? ''),
+    queryFn: () => reportPresetsApi.get(search.preset ?? ''),
+    enabled: search.preset !== undefined,
+    retry: false,
+  });
+  const preset = search.preset !== undefined && presetQuery.data?.reportType === type ? presetQuery.data : undefined;
 
   const submit = (next: ReportSearch) => {
     closeParams();
+    // Набор остаётся открытым: новые параметры — его несохранённые изменения.
+    next = { ...next, preset: search.preset };
     // Те же параметры — пересчитать (данные могли прибавиться), а не «перейти» на тот же адрес.
     if (sameReportSearch(next, search)) void query.refetch();
     else void navigate({ search: next });
@@ -62,7 +73,16 @@ function ReportPage({ type }: { type: ReportType }) {
   return (
     <Stack gap="md">
       <PageHeader
-        above={<BackButton onClick={() => void navigate({ to: '/reports' })}>{T.back}</BackButton>}
+        above={
+          <>
+            <BackButton onClick={() => void navigate({ to: '/reports' })}>{T.back}</BackButton>
+            {preset && (
+              <Text fw={600} c="brand" truncate>
+                {preset.name}
+              </Text>
+            )}
+          </>
+        }
         title={messages.title}
         description={messages.description}
         actions={
@@ -72,6 +92,12 @@ function ReportPage({ type }: { type: ReportType }) {
                 {T.paramsButton(reportParamCount(search))}
               </Button>
             )}
+            <SavePresetButton
+              type={type}
+              search={search}
+              preset={preset}
+              onCreated={(created) => void navigate({ search: { ...search, preset: created.id } })}
+            />
             <Button variant="default" leftSection={<IconDownload size={16} />} loading={pdf.isPending} onClick={() => pdf.mutate()}>
               {T.downloadPdf}
             </Button>

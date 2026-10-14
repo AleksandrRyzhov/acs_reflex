@@ -143,6 +143,12 @@ export const queryKeys = {
     all: ['reports'] as const,
     result: (type: ReportType, params: ReportQueryParams) => ['reports', 'result', type, params] as const,
   },
+  // «Мои отчёты» (шаг 147): будят reportPreset.*.
+  reportPresets: {
+    all: ['reportPresets'] as const,
+    list: ['reportPresets', 'list'] as const,
+    detail: (id: string) => ['reportPresets', 'detail', id] as const,
+  },
   // Кто на объекте (шаг 146): живое — будят journal.appended и journal.passageDecided.
   presence: {
     all: ['presence'] as const,

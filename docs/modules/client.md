@@ -147,6 +147,17 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   `GET /verify/:number` (`queryKeys.verifyDocument`); файл — своя область перетаскивания (`rx-drop`, `FileButton` +
   `onDragOver`/`onDrop`), больше 25 МБ — отказ до отправки, тело уходит как `application/octet-stream` (файл чужого типа
   получает «не совпадает», а не 415).
+- **«Мои отчёты»** (шаг 147, сервер — [reports.md, «Сохранённые отчёты»](reports.md#сохранённые-отчёты)): над каталогом
+  — `ReportPresetsSection` (нет наборов — нет раздела): строки-карточки `rx-preset-row` «имя · отчёт · период ·
+  область» (первые два имени и «+ N»), клик — `/reports/<тип>?<параметры набора>&preset=<id>` (`searchFromPreset`),
+  меню «⋯» — «Переименовать» (`PUT` с прежними параметрами), «Удалить» (`ConfirmModal`). Нет права на отчёт набора —
+  строка приглушена с подсказкой. На экране отчёта `SavePresetButton` (`subtle`): без набора — модалка с именем
+  (`PresetNameModal`, `POST`, затем `preset` в URL); из набора — меню «Сохранить изменения» (`PUT` параметров из URL,
+  неактивно без изменений) и «Сохранить как новый»; параметры URL ≠ набор (`sameReportSearch`) — оранжевая точка
+  `Indicator` и строка в меню. Имя набора — над заголовком. Набор — `GET /report-presets/:id`
+  (`queryKeys.reportPresets.detail`), список — `queryKeys.reportPresets.list`; SSE `reportPreset.*` →
+  `queryKeys.reportPresets.all`. «Сформировать» оставляет `preset` в URL; чужой или удалённый набор (404) — экран
+  как без него.
 
 ## Кто на объекте (шаг 146)
 

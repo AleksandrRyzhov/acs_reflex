@@ -4,6 +4,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { AuditModule } from '../audit/audit.module';
 import { DepartmentsModule } from '../departments/departments.module';
 import { DevicesModule } from '../devices/devices.module';
+import { PermissionsModule } from '../permissions/permissions.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesModule } from '../territories/territories.module';
 import { EvacuationReport } from './definitions/evacuation.report';
@@ -19,16 +20,23 @@ import { REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE } from './repo
 import { ReportLimiter } from './report-limiter';
 import { PresenceController } from './presence/presence.controller';
 import { PresenceService } from './presence/presence.service';
+import { ReportPresetsController } from './presets/report-presets.controller';
+import { ReportPresetsRepository } from './presets/report-presets.repository';
+import {
+  REPORT_PRESET_PERMISSIONS,
+  ReportPresetsService,
+  reportPresetPermissionsFromCatalog,
+} from './presets/report-presets.service';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
 // Отчёты (этап 4, ADR-0029): только чтение журнала и справочников; документы
-// PDF и их проверка (ADR-0030). PersonasRepository — провайдером, как у
+// PDF и их проверка (ADR-0030); «Мои отчёты» (шаг 147). PersonasRepository — провайдером, как у
 // журнала: репозиторий без состояния. REPORT_SIGNER экспортируется — публичный
 // ключ показывает раздел «Система».
 @Module({
-  imports: [AuditModule, DepartmentsModule, DevicesModule, TerritoriesModule],
-  controllers: [ReportsController, PresenceController, VerifyController],
+  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, TerritoriesModule],
+  controllers: [ReportsController, PresenceController, VerifyController, ReportPresetsController],
   providers: [
     ReportsService,
     ReportLimiter,
@@ -40,6 +48,10 @@ import { ReportsService } from './reports.service';
     EvacuationReport,
     PresenceService,
     PersonasRepository,
+    ReportPresetsService,
+    ReportPresetsRepository,
+    // Право на отчёт каждого типа — из каталога; токен — ради теста права (шаг 147).
+    { provide: REPORT_PRESET_PERMISSIONS, useFactory: reportPresetPermissionsFromCatalog },
     // Ключ подписи — производный от PIN_MASTER_KEY, как у DeviceSecretCipher (ADR-0030, п. 5).
     {
       provide: REPORT_SIGNER,

@@ -118,6 +118,9 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'persona.photoDiscarded': 'persona',
 
   'report.exported': 'none',
+  'reportPreset.created': 'none',
+  'reportPreset.updated': 'none',
+  'reportPreset.deleted': 'none',
 
   'system.activated': 'none',
   'system.licenseReplaced': 'none',

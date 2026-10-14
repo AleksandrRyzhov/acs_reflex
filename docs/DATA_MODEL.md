@@ -20,7 +20,7 @@
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
-| Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора) | reports |
+| Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 
 ## Связи
 
@@ -80,6 +80,8 @@ erDiagram
 | Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |
 | Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |
 | Документ отчёта: номер — 12 символов base32 Крокфорда, хэш — 64 hex, подпись — 64 байта, `source` из списка; файл выдан один раз | CHECK `report_documents_id_format`, `_file_sha256_format`, `_signature_length`, `_source_check`, `_period_check`; unique `file_sha256` |
+| Сохранённый отчёт: период из `REPORT_PERIOD_KINDS`, `custom` ⇔ обе даты (у остальных дат нет), `date_from ≤ date_to`; `group_by` из `REPORT_GROUP_BY_KINDS`; порог `0..10080`; имя уникально у владельца. `report_type` — без CHECK (проверяет Zod) | CHECK `report_presets_period_kind_check`, `_custom_dates_check`, `_dates_order_check`, `_group_by_check`, `_threshold_minutes_check`; unique `(owner_user_id, name)` |
+| Область набора: пара «набор — сущность» одна; сущность удалена физически или удалён оператор — строки уходят | PK пары; FK `Cascade` на обе стороны и на `users` |
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 

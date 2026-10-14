@@ -13,6 +13,7 @@ import { PermissionGate } from '../components/PermissionGate';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { IconClock, IconDoor, IconShieldCheck, type IconProps } from '../components/icons';
+import { ReportPresetsSection } from '../components/reports/ReportPresetsSection';
 import { usePermissions } from '../hooks/usePermission';
 
 const T = UI_MESSAGES.reports;
@@ -32,6 +33,7 @@ const REPORT_TYPES = Object.keys(REPORT_CATALOG) as ReportType[];
  * Каталог отчётов (шаг 144): разделы по `group` каталога, в каждом —
  * карточки. Отчёт без права — на месте, но неактивен с подсказкой, какое
  * право нужно. Новый отчёт появляется здесь сам — строкой `REPORT_CATALOG`.
+ * Сверху — «Мои отчёты» (шаг 147), если они есть.
  */
 function ReportsPage() {
   const permissions = usePermissions();
@@ -39,6 +41,8 @@ function ReportsPage() {
   return (
     <Stack gap="lg">
       <PageHeader title={T.title} description={T.description} />
+
+      <ReportPresetsSection />
 
       {GROUPS.map((group) => {
         const types = REPORT_TYPES.filter((type) => REPORT_CATALOG[type].group === group);

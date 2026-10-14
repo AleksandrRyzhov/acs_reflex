@@ -116,6 +116,11 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Терминал отказал фото: пометка в карточке и списке, уведомление на любом экране.
   'persona.photoRejected': [queryKeys.personas.all, queryKeys.personas.photoRejections],
   'persona.photoDiscarded': [queryKeys.personas.all, queryKeys.personas.photoRejections],
+
+  // «Мои отчёты» (шаг 147): список в каталоге и набор открытого отчёта.
+  'reportPreset.created': [queryKeys.reportPresets.all],
+  'reportPreset.updated': [queryKeys.reportPresets.all],
+  'reportPreset.deleted': [queryKeys.reportPresets.all],
 };
 
 /**
