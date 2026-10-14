@@ -8,6 +8,7 @@ import {
   IconFaceId,
   IconHistory,
   IconMapPin,
+  IconPresence,
   IconRemote,
   IconReport,
   IconSettings,
@@ -47,6 +48,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/reports', label: UI_MESSAGES.nav.reports, permission: 'reports.view', icon: IconReport },
       // Тоже рабочий экран поста: охранник сверяет лицо у двери с фото в базе.
       { to: '/photo-control', label: UI_MESSAGES.nav.photoControl, permission: 'photoControl.view', icon: IconCamera },
+      // Живое табло поста (шаг 146): кто сейчас внутри и в какой зоне, эвакуационный список.
+      { to: '/presence', label: UI_MESSAGES.nav.presence, permission: 'reports.view', icon: IconPresence },
       // Двери и перезагрузка терминалов — тоже работа поста, а не настройка устройства.
       { to: '/remote', label: UI_MESSAGES.nav.remote, permission: 'devices.control', icon: IconRemote },
     ],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { UI_MESSAGES, formatBitsPerSecond, formatBytes, formatDowntime, pluralizeMinutes } from './ui';
+import { UI_MESSAGES, formatBitsPerSecond, formatBytes, formatDowntime, insideFor, pluralizeMinutes } from './ui';
 
 describe('formatDowntime', () => {
   it('два старших разряда, без нулевых', () => {
@@ -13,6 +13,18 @@ describe('formatDowntime', () => {
   it('меньше секунды и отрицательное (часы сервера сдвинулись) — «0 с»', () => {
     expect(formatDowntime(300)).toBe('0 с');
     expect(formatDowntime(-5_000)).toBe('0 с');
+  });
+});
+
+describe('insideFor — сколько человек на объекте', () => {
+  it('соседние разряды, дни со склонением', () => {
+    expect(insideFor(0)).toBe('меньше минуты');
+    expect(insideFor(7)).toBe('7 мин');
+    expect(insideFor(5 * 60 + 12)).toBe('5 ч 12 мин');
+    expect(insideFor(3 * 60)).toBe('3 ч');
+    expect(insideFor(1_440 + 5)).toBe('1 день');
+    expect(insideFor(2 * 1_440 + 3 * 60 + 5)).toBe('2 дня 3 ч');
+    expect(insideFor(5 * 1_440)).toBe('5 дней');
   });
 });
 

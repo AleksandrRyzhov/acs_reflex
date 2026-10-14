@@ -3,6 +3,7 @@ import { UI_MESSAGES, welcomeMessage } from '@reflex/shared';
 import { PageHeader } from '../components/common/PageHeader';
 import { DevicesOverviewCard } from '../components/home/DevicesOverviewCard';
 import { LatestPassagesCard } from '../components/home/LatestPassagesCard';
+import { PresenceCard } from '../components/home/PresenceCard';
 import { QuickActions } from '../components/home/QuickActions';
 import { SystemStatusCard } from '../components/home/SystemStatusCard';
 import { PermissionGate } from '../components/PermissionGate';
@@ -25,10 +26,14 @@ function IndexPage() {
 
       <QuickActions />
 
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+      {/* Карточки одной высоты — ячейки сетки тянутся по самой высокой (шаг 146). */}
+      <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="lg">
         <SystemStatusCard />
         <PermissionGate permission="devices.view">
           <DevicesOverviewCard />
+        </PermissionGate>
+        <PermissionGate permission="reports.view">
+          <PresenceCard />
         </PermissionGate>
       </SimpleGrid>
 

@@ -28,6 +28,15 @@ describe('SSE_INVALIDATION_MAP', () => {
   });
 });
 
+describe('кто на объекте', () => {
+  test('новый проход и решённый по датчику проход перечитывают табло и плашку главной', () => {
+    for (const type of ['journal.appended', 'journal.passageDecided'] as const) {
+      expect(invalidationKeysFor(type)).toContainEqual(queryKeys.presence.all);
+    }
+    expect(TRANSIENT_INVALIDATION_KEYS).toContainEqual(queryKeys.presence.all);
+  });
+});
+
 describe('ключи по данным кадра', () => {
   test('проход фотоконтроля будит только окно своего устройства', () => {
     expect(invalidationNeedsData('photoControl.passage')).toBe(true);

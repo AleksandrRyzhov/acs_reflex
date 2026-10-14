@@ -17,6 +17,7 @@ import { personasBulkRoute } from './routes/personasBulk';
 import { personasDeletedRoute } from './routes/personasDeleted';
 import { photoControlRoute } from './routes/photo-control';
 import { positionsRoute } from './routes/positions';
+import { presenceRoute } from './routes/presence';
 import { remoteRoute } from './routes/remote';
 import { reportRoute, reportsRoute } from './routes/reports';
 import { rootRoute } from './routes/root';
@@ -49,6 +50,7 @@ const routeTree = rootRoute.addChildren([
   reportRoute,
   accessEventsRoute,
   photoControlRoute,
+  presenceRoute,
   remoteRoute,
   devicesRoute,
   deviceRoute,

@@ -41,9 +41,11 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // журнала добавляет invalidationKeysFor, как у любой записи аудита.
   // После переподключения они перечитываются через TRANSIENT_INVALIDATION_KEYS —
   // пропущенные события догружаются тем же запросом хвоста.
-  'journal.appended': [],
-  // ADR-0024: решён проход по датчику — итоги у показанных строк ленты и последние события в карточках.
-  'journal.passageDecided': [queryKeys.journal.outcomes, queryKeys.journal.recentAll],
+  // Табло «Кто на объекте» и плашка главной (шаг 146): новый проход меняет, кто где.
+  'journal.appended': [queryKeys.presence.all],
+  // ADR-0024: решён проход по датчику — итоги у показанных строк ленты и последние события в карточках;
+  // «не прошёл» (abandoned) возвращает человека туда, где он был (шаг 145).
+  'journal.passageDecided': [queryKeys.journal.outcomes, queryKeys.journal.recentAll, queryKeys.presence.all],
   // Шаг 105: перечитать свежие тревоги — нотификацию показывает DoorAlarmNotifier.
   'journal.doorAlarm': [queryKeys.journal.doorAlarms],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.

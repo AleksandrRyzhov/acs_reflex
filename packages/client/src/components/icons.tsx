@@ -599,3 +599,26 @@ export const IconFileCheck = createIcon(
     <path d="M9 15l2 2l4 -4" />
   </>,
 );
+
+/** Кто на объекте: двое у открытой двери (табло присутствия, шаг 146). */
+export const IconPresence = createIcon(
+  <>
+    <path d="M3 21h18" />
+    <path d="M14 21v-16a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v16" />
+    <path d="M17 13v.01" />
+    <path d="M5 6.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+    <path d="M4 21v-6a3 3 0 0 1 6 0v6" />
+    <path d="M10.5 9.6a1.75 1.75 0 1 0 0 -3.2" />
+    <path d="M11.5 12.5a2.5 2.5 0 0 1 0.5 1.5v7" />
+  </>,
+);
+
+/** Эвакуация: человек бежит к выходу. */
+export const IconRun = createIcon(
+  <>
+    <path d="M13 4a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    <path d="M4 17l5 1l.75 -1.5" />
+    <path d="M15 21l0 -4l-4 -3l1 -6" />
+    <path d="M7 12l0 -3l5 -1l3 3l3 1" />
+  </>,
+);

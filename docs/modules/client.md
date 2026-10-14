@@ -21,9 +21,10 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport` |
 | `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения) |
 | `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
-| `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `LatestPassagesCard`, `QuickActions` |
+| `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`, шаг 146), `LatestPassagesCard`, `QuickActions` |
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
+| `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -36,7 +37,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/activation`, `/setup` | Активация / фабричная настройка | без входа |
 | `/login` | Вход | без входа |
 | `/verify`, `/verify/$documentNumber` | Проверка документа отчёта: номер, карточка документа, сверка файла (`AuthLayout`, без каркаса и без редиректа на вход — `isPublicPath` в `routes/root.tsx`) | без входа |
-| `/` | Главная: состояние системы, устройства не на связи, последние проходы, быстрые действия (блоки — под своими правами) | вход |
+| `/` | Главная: состояние системы, устройства не на связи, кто на объекте, последние проходы, быстрые действия (блоки — под своими правами) | вход |
 | `/sessions` | Мои сессии | вход |
 | `/personas`, `/personas/new`, `/personas/$personaId` | Сотрудники: список, карточка | `personas.view` |
 | `/personas/bulk` | Массовые операции | `personas.bulk` |
@@ -44,6 +45,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный) | `journal.view` |
 | `/access-events` | Старый адрес журнала проходов → редирект в `/journal` | — |
 | `/photo-control` | Фотоконтроль | `photoControl.view` |
+| `/presence?zone=&department=` | Кто на объекте: плашки зон, список, эвакуационный список (см. ниже) | `reports.view` |
 | `/reports` | Каталог отчётов: разделы по `group`, карточка без права — приглушена с подсказкой | `reports.view` |
 | `/reports/$reportType` | Экран отчёта (общий): параметры в URL (`?period=&from=&to=&departments=&includeNested=0&personas=&territories=&devices=`) | право отчёта из `REPORT_CATALOG` |
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
@@ -145,3 +147,24 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   `GET /verify/:number` (`queryKeys.verifyDocument`); файл — своя область перетаскивания (`rx-drop`, `FileButton` +
   `onDragOver`/`onDrop`), больше 25 МБ — отказ до отправки, тело уходит как `application/octet-stream` (файл чужого типа
   получает «не совпадает», а не 415).
+
+## Кто на объекте (шаг 146)
+
+`pages/presence.tsx`, маршрут `routes/presence.tsx` (`presence.search.ts`), компоненты — `components/presence/`,
+плашка главной — `components/home/PresenceCard.tsx`. Сервер — [reports.md, «Присутствие»](reports.md).
+
+- **Данные**: `GET /presence?departments=` → `queryKeys.presence.snapshot(params)`, `staleTime` 5 с, `refetchInterval`
+  60 с (страховка без SSE и пересчёт «дольше суток»), `keepPreviousData`. Плашка главной — `GET /presence/summary`,
+  `queryKeys.presence.summary`. Оба под `queryKeys.presence.all = ['presence']`.
+- **SSE**: `journal.appended` и `journal.passageDecided` → `queryKeys.presence.all` (кадры троттлятся сервером раз в
+  секунду). Оба сигнала требуют `journal.view` (каталог событий): у оператора только с `reports.view` табло обновляется
+  раз в минуту.
+- **URL**: `zone` — номер зоны, фильтрует **на клиенте** (счётчики плашек — по всем зонам); зона, которой нет в ответе, —
+  как «Все зоны». `department` — id подразделений через запятую (пикер шага 144, с вложенными), уходит в запрос.
+  Поиск по ФИО — на клиенте, в URL не пишется.
+- **Список**: сортировка по ФИО и по «Внутри с» (`rx-sort`, по умолчанию — ФИО); «08:57 · 5 ч 12 мин» пересчитывается
+  локальным таймером раз в 30 с (`useNow`); «дольше суток» — по ответу или уже по местным часам. Новая строка (ключ —
+  человек + время прохода, переход в другую зону — тоже «новая») подсвечивается 3 с (`rx-row-fresh` / `rx-card-fresh`);
+  смена фильтров подсветки не даёт. Узкий экран — карточки.
+- **PDF**: «Выгрузить PDF» — отчёт `presence` с текущими зоной и подразделениями; «Эвакуационный список» (и «Эвакуация»
+  на главной) — отчёт `evacuation` **без параметров**, без подтверждения. Оба — `useReportPdf`.

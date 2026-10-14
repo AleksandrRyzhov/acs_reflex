@@ -482,6 +482,48 @@ export const UI_MESSAGES = {
     loadError: 'Не удалось загрузить проходы',
   },
 
+  /** Табло «Кто на объекте» и плашка на главной (шаг 146). */
+  presence: {
+    title: 'Кто на объекте',
+    description: 'Обновляется само при каждом проходе',
+    evacuation: 'Эвакуационный список',
+    /** Подсказка у кнопки эвакуации: фильтры экрана к списку не применяются. */
+    evacuationHint: 'Все зоны, все подразделения',
+    downloadPdf: 'Выгрузить PDF',
+    allZones: 'Все зоны',
+    hiddenZone: 'скрыта',
+    search: 'Сотрудник',
+    searchPlaceholder: 'Поиск по ФИО',
+    departments: 'Подразделения',
+    departmentsPlaceholder: 'Все подразделения',
+    /** Предупреждение о дверях, где выход только по кнопке (ADR-0025). */
+    exitButtonOnly: (doors: readonly string[]) =>
+      `Выход только по кнопке: ${doors.join(', ')}. Вышедшие через эти двери числятся внутри`,
+    columnPersona: 'Сотрудник',
+    columnDepartment: 'Подразделение',
+    columnZone: 'Зона',
+    columnSince: 'Внутри с',
+    columnDoor: 'Дверь',
+    overDay: 'дольше суток',
+    overDayHint: 'На объекте дольше суток — возможно, вышел по кнопке',
+    /** «08:57 · 5 ч 12 мин» — время прохода и сколько человек внутри. */
+    sinceValue: (time: string, minutes: number) => `${time} · ${insideFor(minutes)}`,
+    insideFor,
+    updatedAt: (time: string) => `Обновлено ${time}`,
+    loadError: 'Не удалось загрузить, кто на объекте',
+    empty: 'Сейчас на объекте никого нет',
+    emptySearch: 'Никого не найдено',
+    emptySearchHint: 'Измените поиск или выберите другую зону',
+    noZones: 'Двери не размещены по зонам',
+    noZonesHint: 'Положение людей считается по проходам через двери, размещённые в зонах',
+    openTerritories: 'Открыть «Территории»',
+    // Плашка на главной.
+    cardTitle: 'Кто на объекте',
+    onSite: (count: number) => `На объекте: ${count.toLocaleString('ru-RU')}`,
+    openBoard: 'Открыть табло',
+    evacuationShort: 'Эвакуация',
+  },
+
   /**
    * Раздел «Отчёты» (шаг 144): каталог и общий экран отчёта. Названия отчётов,
    * разделов каталога и колонок — в `REPORT_MESSAGES`: их же видят PDF и Telegram.
@@ -582,6 +624,7 @@ export const UI_MESSAGES = {
     journal: 'Журнал',
     reports: 'Отчёты',
     photoControl: 'Фотоконтроль',
+    presence: 'Кто на объекте',
     remote: 'Виртуальный пульт',
     users: 'Пользователи',
     personas: 'Сотрудники',
@@ -2008,6 +2051,25 @@ export function pluralizeMinutes(count: number): string {
   if (last === 1) return 'минуту';
   if (last >= 2 && last <= 4) return 'минуты';
   return 'минут';
+}
+
+/**
+ * Сколько человек внутри (табло «Кто на объекте», шаг 146): «5 ч 12 мин»,
+ * «2 дня 3 ч», «меньше минуты» — два старших разряда, как у простоя.
+ */
+export function insideFor(minutes: number): string {
+  const total = Math.max(0, Math.floor(minutes));
+  if (total < 1) return 'меньше минуты';
+  const days = Math.floor(total / 1_440);
+  const hours = Math.floor((total % 1_440) / 60);
+  const rest = total % 60;
+
+  // Соседние разряды: «2 дня 5 мин» без часов читалось бы как опечатка.
+  const parts =
+    days > 0
+      ? [`${days} ${pluralizeDays(days)}`, hours > 0 ? `${hours} ч` : '']
+      : [hours > 0 ? `${hours} ч` : '', rest > 0 ? `${rest} мин` : ''];
+  return parts.filter(Boolean).join(' ');
 }
 
 /** Склоняет слово «ядро» по числу: 1 ядро, 2 ядра, 8 ядер. */

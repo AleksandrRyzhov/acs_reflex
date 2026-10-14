@@ -1,5 +1,6 @@
 import type { DeletedPersonaListQueryDto, PersonaListQueryDto, ReportType } from '@reflex/shared';
 import type { JournalListParams } from '../api/journal';
+import type { PresenceParams } from '../api/presence';
 import type { ReportQueryParams } from '../api/reports';
 
 /** Параметры запроса списка сотрудников, участвующие в ключе кэша (шаг 60). */
@@ -141,6 +142,13 @@ export const queryKeys = {
   reports: {
     all: ['reports'] as const,
     result: (type: ReportType, params: ReportQueryParams) => ['reports', 'result', type, params] as const,
+  },
+  // Кто на объекте (шаг 146): живое — будят journal.appended и journal.passageDecided.
+  presence: {
+    all: ['presence'] as const,
+    snapshot: (params: PresenceParams) => ['presence', 'snapshot', params] as const,
+    // Плашка на главной — под тем же 'presence', тот же SSE-ключ.
+    summary: ['presence', 'summary'] as const,
   },
   // Проверка документа — без входа; документ неизменен (шаг 143).
   verifyDocument: (number: string) => ['verifyDocument', number] as const,

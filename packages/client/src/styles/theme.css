@@ -1225,3 +1225,26 @@ table.rx-table td.rx-report-cell--muted {
     background: var(--mantine-color-brand-light);
   }
 }
+
+/* ── Кто на объекте (шаг 146) ─────────────────────────────────────────── */
+
+/* Плашка зоны — кнопка-фильтр: выбранная в рамке акцента (и `aria-pressed` для чтения с экрана). */
+.rx-zone-tile {
+  display: block;
+  height: 100%;
+  border-radius: var(--mantine-radius-lg);
+
+  & > [data-selected] {
+    border-color: var(--mantine-color-brand-filled);
+    box-shadow: 0 0 0 1px var(--mantine-color-brand-filled);
+  }
+
+  &:hover > :not([data-selected]) {
+    border-color: var(--mantine-color-brand-4);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mantine-color-brand-filled);
+    outline-offset: 2px;
+  }
+}
