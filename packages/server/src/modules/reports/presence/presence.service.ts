@@ -144,6 +144,9 @@ export class PresenceService {
         async (tx) => {
           await tx.$executeRaw`SET TRANSACTION READ ONLY`;
           await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
+          // DISTINCT ON сортирует проходы 14 дней (~66 тыс. строк на 2000 человек): при
+          // 4 МБ по умолчанию — сортировка на диске, ~390 мс; с 16 МБ — в памяти, ~100 мс (шаг 157).
+          await tx.$executeRaw`SET LOCAL work_mem = '16MB'`;
           return work(tx);
         },
         { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },

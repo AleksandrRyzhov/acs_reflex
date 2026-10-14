@@ -45,7 +45,8 @@ export function presenceSql(scope: PresenceScope): Prisma.Sql {
   narrow(scope.departmentIds, (ids) => Prisma.sql`p.department_id = ANY(${ids}::uuid[])`);
   narrow(scope.territoryIds, (ids) => Prisma.sql`last.to_territory_id = ANY(${ids}::int[])`);
 
-  // DISTINCT ON — проще и читается; замер — шаг 157 (медленно — LATERAL по индексу persona_id).
+  // DISTINCT ON, а не LATERAL по индексу persona_id (шаг 157, 2000 человек): LATERAL — ~140 мс
+  // без JIT, но его оценка стоимости включает JIT Postgres (+650 мс); DISTINCT ON с work_mem 16 МБ — ~100 мс.
   return Prisma.sql`SELECT p.id AS persona_id, p.department_id, last.to_territory_id AS territory_id,
       last.occurred_at AS since, last.device_id
     FROM (${activePersonasSql()}) p
