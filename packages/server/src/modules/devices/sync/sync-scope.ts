@@ -121,6 +121,9 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'system.licenseReplaced': 'none',
   'system.started': 'none',
   'system.clockConfirmed': 'none',
+
+  // Рассылки (этап 5) терминалов не касаются.
+  'telegram.botSaved': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

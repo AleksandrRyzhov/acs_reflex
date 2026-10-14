@@ -34,6 +34,7 @@ export const EVENT_GROUPS = {
   territories: 'Территории',
   devices: 'Устройства',
   system: 'Система',
+  notifications: 'Рассылки',
 } as const;
 
 export type EventGroup = keyof typeof EVENT_GROUPS;
@@ -634,6 +635,16 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Время сервера подтверждено: {serverTime}',
   },
+  // --- Рассылки ---
+  // Шаг 159: {changes} — UI_MESSAGES.notifications.botSavedSummary: включён ли бот,
+  // сменён ли токен, задан ли прокси. Без значений: ни токена, ни адреса прокси.
+  'telegram.botSaved': {
+    group: 'notifications',
+    title: 'Изменение настроек Telegram-бота',
+    requiredPermission: 'notifications.view',
+    template: 'Сохранены настройки Telegram-бота: {changes}',
+  },
+
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID
   // не удаётся догнать (лимит 500 или запись уже вычищена) — не через

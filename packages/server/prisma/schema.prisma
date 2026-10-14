@@ -78,6 +78,9 @@ model User {
   /// Записи истории сотрудников, где этот пользователь — автор изменения.
   personaChanges PersonaChange[] @relation("PersonaChangeActor")
 
+  /// Кто последним сохранил настройки Telegram-бота (шаг 159).
+  telegramBotUpdates TelegramBot[] @relation("TelegramBotUpdatedBy")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1250,3 +1253,39 @@ model ServerClockConfirmation {
   @@map("server_clock_confirmations")
 }
 
+/// Telegram-бот рассылок (этап 5, шаг 159, ADR-0032) — одна строка, `id = 1` (CHECK).
+///
+/// Токен и адрес прокси (в нём может быть пароль) — секреты: AES-256-GCM
+/// (MasterKeyCipher, назначение `telegram`), AAD `telegram-bot`. Четыре колонки
+/// шифра заполнены все или ни одной — для токена и для прокси отдельно (CHECK).
+/// Наружу не выходят — только признаки «задан».
+model TelegramBot {
+  id Int @id @default(1)
+
+  /// Выключен — сервер не обращается к Telegram (опрос и отправка — шаги 160, 162).
+  /// Включить без токена нельзя (CHECK).
+  enabled Boolean @default(false)
+
+  tokenNonce  Bytes?  @map("token_nonce")
+  tokenCipher Bytes?  @map("token_cipher")
+  tokenTag    Bytes?  @map("token_tag")
+  /// Отпечаток ключа: не совпал с текущим PIN_MASTER_KEY — токен нужно ввести заново.
+  tokenKeyId  String? @map("token_key_id")
+
+  /// Id и имя бота из `getMe` при сохранении токена. Другой `bot_id` после
+  /// смены токена — другой бот: получатели перепривязываются (шаг 160).
+  botId       BigInt? @map("bot_id")
+  botUsername String? @map("bot_username")
+
+  proxyNonce  Bytes?  @map("proxy_nonce")
+  proxyCipher Bytes?  @map("proxy_cipher")
+  proxyTag    Bytes?  @map("proxy_tag")
+  proxyKeyId  String? @map("proxy_key_id")
+
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  /// SetNull: удаление оператора не трогает настройки.
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedBy       User?    @relation("TelegramBotUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("telegram_bot")
+}

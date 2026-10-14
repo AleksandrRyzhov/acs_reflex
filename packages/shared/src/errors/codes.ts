@@ -218,6 +218,20 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Этот терминал уже подключён как устройство «{name}»',
   },
+  // --- Рассылки: Telegram (шаг 159) ---
+  // Токен проверяется getMe до сохранения. Поле — в fieldErrors.token.
+  'telegram.tokenRejected': {
+    status: ErrorStatus.badRequest,
+    template: 'Telegram не принял токен бота — проверьте его у @BotFather',
+  },
+  'telegram.tokenRequired': {
+    status: ErrorStatus.badRequest,
+    template: 'Чтобы включить бота, укажите его токен',
+  },
+  'telegram.unreachable': {
+    status: ErrorStatus.badGateway,
+    template: 'Нет связи с Telegram — проверьте доступ в интернет или адрес прокси',
+  },
   'device.credentialsKeyMismatch': {
     status: ErrorStatus.serviceUnavailable,
     template: 'Пароль устройства «{name}» зашифрован другим ключом сервера — введите пароль устройства заново',

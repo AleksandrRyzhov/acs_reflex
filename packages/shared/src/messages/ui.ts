@@ -183,6 +183,8 @@ export const UI_MESSAGES = {
       'backup.missing': 'Резервных копий ещё нет — подключите носитель (раздел «Система»)',
       'backup.failed': 'Последнее резервное копирование не удалось',
       'backup.stale': 'Резервной копии больше двух суток',
+      'telegram.unreachable': 'Telegram недоступен больше 15 минут — рассылка не уходит',
+      'telegram.keyMismatch': 'Токен Telegram-бота зашифрован другим ключом — введите токен заново',
     } satisfies Record<HealthProblem, string>,
     lastBackup: 'Последняя резервная копия',
     version: 'Версия',
@@ -1794,6 +1796,16 @@ export const UI_MESSAGES = {
     // ФИО — только в именительном падеже: «уже у {fio}» дало бы «уже у Петров Пётр».
     personnelNumberCleared: (number: string, ownerFio: string) =>
       `Табельный номер ${number} уже занят — владелец: ${ownerFio}. У восстановленного сотрудника он очищен`,
+  },
+  /** Раздел «Рассылки» (этап 5). Экран — шаг 161; здесь пока тексты сервера. */
+  notifications: {
+    /** {changes} аудита `telegram.botSaved` (шаг 159): только признаки, без токена и адреса прокси. */
+    botSavedSummary: (p: { enabled: boolean; tokenChanged: boolean; proxyConfigured: boolean }): string =>
+      [
+        p.enabled ? 'бот включён' : 'бот выключен',
+        p.tokenChanged ? 'токен заменён' : 'токен прежний',
+        p.proxyConfigured ? 'через прокси' : 'без прокси',
+      ].join(', '),
   },
 } as const;
 

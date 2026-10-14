@@ -376,3 +376,47 @@
   браузере: `ERR_ABORTED` при переходе на «Обзор»). Тесты: разбор показаний и сэмплер (unit), поток e2e — 401/403,
   кадры, остановка без зрителей, отзыв прав. Визуально: светлая, тёмная, 390 px. **Не проверено:** на Linux/Pi —
   сеть и температура (на Windows их нет, разбор покрыт unit-тестами на образцах `/proc/net/dev`, `/sys`).
+
+## Фаза S. Каналы, правила, отчёты по расписанию
+
+- [x] 159. Бот: настройки, клиент Telegram, шифрование токена. **Зависимость:** шаг 139 ([GATE] на живом терминале)
+  не пройден — заказчик разрешил вести 159 до него (2026-10-14): шаг серверный и терминалов не касается. Шаг 139 по-прежнему
+  нужен до приёмки. **Шифр:** `common/crypto/master-key-cipher.ts` — `MasterKeyCipher(masterKey, purpose)`, HKDF
+  `reflex/<purpose>/v1`, отпечаток — `reflex/<purpose>/key-id/v1`, AAD = `<aad>/<keyId>`; чужой отпечаток —
+  `MasterKeyCipherError('keyMismatch')` до попытки, порча — `corrupted`. `DeviceSecretCipher` не тронут (хвост).
+  **Таблица** `telegram_bot` (миграция `telegram_bot`): CHECK `id = 1`, шифр токена и прокси — все четыре колонки или
+  ни одной, длины nonce/тега, **плюс** `telegram_bot_enabled_needs_token` (включён ⇒ токен есть). **Клиент**
+  `notifications/telegram/telegram-client.ts`: `fetch` с `proxy`, `AbortSignal.any(timeout, signal)`, 15 с /
+  `timeout + 10` с; исходная ошибка `fetch` отбрасывается — проверено, что Bun пишет URL с токеном в `message`
+  («Unable to connect… http://…/bot<токен>/getMe»); лог — `ThrottledLog`, только метод/вид/код. **Фейк**
+  `testing/fake-telegram.ts` (`startFakeTelegram`, `registerBot`, `pushUpdate`, `failNext`, `sent`, `calls`,
+  `fakeBotToken`). **API** `/telegram/bot` (GET/PUT/POST check), `TelegramBotState` в памяти, health
+  `telegram.unreachable`, `telegram.keyMismatch`; права `notifications.view/manage`; аудит `telegram.botSaved`
+  (группа событий «Рассылки», `SYNC_RULES` — `none`).
+  **Решения по ходу:**
+  1. Коды health — `telegram.unreachable` и `telegram.keyMismatch` (в шаге — `telegramUnreachable`,
+     `telegramKeyMismatch`): все коды `HEALTH_PROBLEMS` в форме `домен.что`. Тексты для дашборда — в
+     `UI_MESSAGES.dashboard.problems`.
+  2. `proxyUrl` в `saveTelegramBotSchema` — необязательный: не передан — прежний, `null` — убрать (в шаге —
+     обязательный `string | null`). Иначе форма шага 161, которой прокси не отдаётся, стирала бы его при каждом
+     сохранении.
+  3. Включить бота без токена — `telegram.tokenRequired` (`fieldErrors.token`) плюс CHECK в БД.
+  4. Отказ токена — `telegram.tokenRejected` на 401/403/404 Telegram; остальное (нет связи, 429, 5xx) —
+     `telegram.unreachable` (502). Новый токен проверяется через прокси, который будет действовать (новый или
+     сохранённый); проверка идёт клиентом без `onOutcome` — неудачная проба не портит статус работающего бота.
+  5. Смена только прокси `getMe` не вызывает (в шаге проверка — только для нового токена); связь покажет «Проверить».
+  6. `status`: нет токена → `off`; чужой ключ токена или прокси → `keyMismatch`; выключен → `off`; последний вызов
+     неудачен → `error`; иначе `ok` (в том числе до первого вызова после запуска). `lastErrorCode` — код Telegram
+     числом или `network`/`timeout`. `unreachable` — 15 минут с первой неудачи подряд при включённом боте.
+  7. `check` при ошибке Telegram отвечает 200 со `status: 'error'`; новое имя бота из `getMe` пишется без аудита.
+  8. Строка настроек сохраняется `findUnique` + `update`/`create`, не `upsert`: Prisma делает upsert через
+     `INSERT … ON CONFLICT`, а Postgres проверяет CHECK вставляемой строки до конфликта — CHECK «включён ⇒ токен»
+     падал на строке, где токен уже есть (ловушка — в DEV_GUIDE).
+  9. Клиентский ключ запроса и строка `SSE_INVALIDATION_MAP` для `telegram.*` — в шаге 161 (там они названы); в
+     этом шаге на клиенте только тексты проблем health в словаре.
+  **Проверено:** `master-key-cipher.spec.ts` (5), `telegram-client.spec.ts` (7: getMe, 401, 429, migrate, обрыв,
+  отправка файлов, токен не в ошибке и логе — отказ соединения, обрыв, 403, чужой токен), `telegram-bot-state.spec.ts`
+  (3), `telegram-bot.e2e.spec.ts` (8: шесть из шага + «нет связи — telegram.unreachable», «проверка связи»), health
+  unit. `bun run test:unit`: 2355 из 2356; упал только «GATE: Prisma на Bun + PostgreSQL 18» — в облачном окружении
+  нет Docker, тесты шли на локальном PostgreSQL 16 (на коде до шага падает так же). `test:load` — 16 из 16;
+  `typecheck`, проверка кириллицы — чисто.

@@ -20,6 +20,7 @@
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
+| Рассылки | `telegram_bot` (1 строка) | notifications |
 
 ## Связи
 
@@ -132,9 +133,10 @@ erDiagram
 | Токен сессии | хэш значения cookie | — |
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
+| Токен Telegram-бота и адрес прокси | AES-256-GCM (`telegram_bot.token_*`, `proxy_*`), `MasterKeyCipher` с назначением `telegram` (HKDF `reflex/telegram/v1`), AAD = `telegram-bot`; все четыре колонки или ни одной (CHECK). Наружу — только «задан» и имя бота | `PIN_MASTER_KEY` |
 | Код первичной настройки | SHA-256 (`licenses.setup_code_hash`, CHECK на 64 hex), гасится после создания администратора | — |
 
-`key_id` / `password_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД
+`key_id` / `password_key_id` / `token_key_id` — отпечаток ключа: при старте сервер замечает чужой `PIN_MASTER_KEY` (БД
 восстановили без `.env`) и блокирует установку пинов, а не ломает уникальность молча.
 
 ## Файлы вне БД

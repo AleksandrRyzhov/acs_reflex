@@ -28,6 +28,7 @@ interface Stubs {
   license: { restricted: boolean; degraded: boolean };
   devices: DevicesHealth;
   backup: BackupStatusReading;
+  telegram: { keyMismatch: boolean; unreachable: boolean };
 }
 
 const HEALTHY: Stubs = {
@@ -39,6 +40,7 @@ const HEALTHY: Stubs = {
   license: { restricted: false, degraded: false },
   devices: HEALTHY_DEVICES,
   backup: { configured: false },
+  telegram: { keyMismatch: false, unreachable: false },
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -65,6 +67,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
       return stubs.freeBytes;
     },
     { read: async () => stubs.backup } as never,
+    { keyMismatch: stubs.telegram.keyMismatch, unreachable: () => stubs.telegram.unreachable } as never,
   );
   return { service, asked };
 }
@@ -145,6 +148,12 @@ describe('HealthService', () => {
 
     expect(result.status).toBe('degraded');
     expect(result.problems).toEqual(['deviceKey.mismatch', 'events.partitionsLow']);
+  });
+
+  it('Telegram-бот: чужой ключ токена и нет связи дольше 15 минут — свои коды, сервер работает (шаг 159)', async () => {
+    const result = await createService({ telegram: { keyMismatch: true, unreachable: true } }).service.check();
+    expect(result.status).toBe('degraded');
+    expect(result.problems).toEqual(['telegram.keyMismatch', 'telegram.unreachable']);
   });
 
   describe('резервное копирование (шаг 83)', () => {

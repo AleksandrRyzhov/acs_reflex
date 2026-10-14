@@ -73,6 +73,7 @@
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
 | Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера) |
+| Рассылки | `notifications.view`, `notifications.manage` (→ view) — Telegram-бот ([notifications](notifications.md)) |
 
 ## API
 
