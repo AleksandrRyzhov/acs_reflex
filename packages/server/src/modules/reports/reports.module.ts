@@ -9,6 +9,7 @@ import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesModule } from '../territories/territories.module';
 import { WorkTimeModule } from '../work-time/work-time.module';
 import { AttendanceLoader } from './attendance/attendance-loader';
+import { DepartmentAttendanceReport } from './definitions/department-attendance.report';
 import { EvacuationReport } from './definitions/evacuation.report';
 import { LatenessReport } from './definitions/lateness.report';
 import { NotArrivedReport } from './definitions/not-arrived.report';
@@ -16,6 +17,7 @@ import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
 import { TimesheetDaysReport } from './definitions/timesheet-days.report';
 import { TimesheetReport } from './definitions/timesheet.report';
+import { ViolationsReport } from './definitions/violations.report';
 import { ReportDocumentsRepository } from './documents/report-documents.repository';
 import { ReportDocumentsService } from './documents/report-documents.service';
 import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
@@ -53,6 +55,8 @@ import { ReportsService } from './reports.service';
     TimesheetDaysReport,
     LatenessReport,
     NotArrivedReport,
+    ViolationsReport,
+    DepartmentAttendanceReport,
     AttendanceLoader,
     PresenceService,
     PersonasRepository,

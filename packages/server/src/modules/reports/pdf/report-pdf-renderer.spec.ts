@@ -1,8 +1,9 @@
 import fontkit from '@pdf-lib/fontkit';
 import { describe, expect, it } from 'bun:test';
-import { REPORT_MESSAGES, type ReportResult, type ReportRow } from '@reflex/shared';
+import { REPORT_MESSAGES, type ReportChartSection, type ReportResult, type ReportRow } from '@reflex/shared';
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { pdfFontBytes, plainFontkit } from './pdf-fonts';
+import { layoutChart, pageGeometry } from './pdf-layout';
 import { ReportPdfRenderer } from './report-pdf-renderer';
 
 const renderer = new ReportPdfRenderer('Europe/Moscow');
@@ -107,6 +108,60 @@ describe('ReportPdfRenderer', () => {
       );
       expect(odd).toHaveLength(0);
     }
+  });
+
+  describe('раздел chart (шаг 156)', () => {
+    /** Отчёт: график из `values` и под ним таблица из `rowCount` строк. */
+    function withChart(values: readonly number[], rowCount: number): ReportResult {
+      const base = report(rowCount);
+      const chart: ReportChartSection = {
+        kind: 'chart',
+        id: 'chart',
+        title: REPORT_MESSAGES.departmentAttendance.chartTitle,
+        unit: '%',
+        target: 90,
+        bars: values.map((value, index) => ({
+          label: `${String(index + 1).padStart(2, '0')}.10`,
+          value,
+          ...(value < 70 ? { tone: 'danger' as const } : value < 90 ? { tone: 'warning' as const } : {}),
+        })),
+      };
+      return { ...base, sections: [chart, ...base.sections] };
+    }
+
+    it('chart рисуется: страниц не меньше, чем без него', async () => {
+      const without = await renderer.render(report(60), { operatorName: 'Иванов И. И.' });
+      const withIt = await renderer.render(withChart([92, 71, 100], 60), { operatorName: 'Иванов И. И.' });
+      expect(withIt.pageCount).toBeGreaterThanOrEqual(without.pageCount);
+      expect(withIt.bytes.byteLength).toBeGreaterThan(without.bytes.byteLength);
+      expect((await PDFDocument.load(withIt.bytes)).getPageCount()).toBe(withIt.pageCount);
+    });
+
+    it('не падает на 31 столбце, на 1 столбце и на всех нулях', async () => {
+      const month = Array.from({ length: 31 }, (_, index) => 40 + index * 2);
+      for (const values of [month, [85], Array.from({ length: 31 }, () => 0)]) {
+        const { bytes, pageCount } = await renderer.render(withChart(values, 0), { operatorName: 'Иванов И. И.' });
+        expect(pageCount).toBe(1);
+        expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+      }
+    });
+
+    it('раскладка: 31 столбец на книжном листе — подписи через одну и реже, столбцы в поле графика', () => {
+      const measure = (text: string, size: number) => text.length * size * 0.55;
+      const chart = withChart(Array.from({ length: 31 }, () => 50), 0).sections[0] as ReportChartSection;
+      const item = layoutChart(chart, 100, pageGeometry('portrait'), measure);
+      expect(item.bars).toHaveLength(31);
+      expect(item.labels.length).toBeLessThan(31);
+      expect(item.labels[0]!.text).toBe('01.10');
+      for (const bar of item.bars) {
+        expect(bar.x).toBeGreaterThanOrEqual(item.plot.x);
+        expect(bar.x + bar.width).toBeLessThanOrEqual(item.plot.x + item.plot.width + 0.001);
+        expect(bar.y + bar.height).toBeCloseTo(item.plot.y + item.plot.height);
+      }
+      // Ось — 0…100, линия нормы на 90 %: выше середины поля.
+      expect(item.ticks.map((tick) => tick.text)).toEqual(['0', '25', '50', '75', '100']);
+      expect(item.target!.y).toBeLessThan(item.plot.y + item.plot.height / 2);
+    });
   });
 
   it('у кириллицы нет нулевых глифов — «тофу» не будет', async () => {

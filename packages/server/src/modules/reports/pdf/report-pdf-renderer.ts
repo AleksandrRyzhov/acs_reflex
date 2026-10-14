@@ -14,6 +14,7 @@ import {
   rgb,
   setFillingColor,
   setFontAndSize,
+  setDashPattern,
   setLineWidth,
   setStrokingColor,
   setTextMatrix,
@@ -35,6 +36,7 @@ import {
   LINE_HEIGHT,
   PAGE_MARGIN,
   layoutReport,
+  type ChartItem,
   type KpiItem,
   type NoteItem,
   type PageGeometry,
@@ -80,6 +82,18 @@ const TONES: Record<Exclude<ReportTone, 'default'>, { fill?: Color; text: Color 
   warning: { fill: rgb(0.99, 0.86, 0.66), text: rgb(0.55, 0.28, 0) },
   danger: { fill: rgb(0.97, 0.76, 0.76), text: rgb(0.6, 0.08, 0.08) },
   muted: { text: MUTED },
+};
+
+/**
+ * Столбцы графика (шаг 156): обычный — акцентом, тона — насыщенной заливкой
+ * (заливки ячеек слишком светлые для столбца); `muted` — серый.
+ */
+const BAR_FILLS: Record<ReportTone, Color> = {
+  default: rgb(0.24, 0.36, 0.86),
+  success: rgb(0.2, 0.6, 0.3),
+  warning: rgb(0.93, 0.6, 0.2),
+  danger: rgb(0.78, 0.18, 0.18),
+  muted: rgb(0.75, 0.75, 0.78),
 };
 
 /** Тона ячеек шапки: фон темнее серой шапки (`HEADER_FILL`), текст — как у шапки. */
@@ -185,6 +199,8 @@ class PageDrawer {
         return this.note(item);
       case 'row':
         return this.row(item);
+      case 'chart':
+        return this.chart(item);
       case 'qrSlot':
         return this.qr(item);
     }
@@ -241,6 +257,34 @@ class PageDrawer {
     const caption = REPORT_MESSAGES.pdf.qrCaption;
     const captionWidth = this.pdfText.width(caption, QR_CAPTION_SIZE, false);
     this.line(caption, item.x + (item.size - captionWidth) / 2, item.y + side + 1, QR_CAPTION_SIZE, false, MUTED);
+  }
+
+  /**
+   * График (шаг 156): серые деления с подписями, столбцы — заливкой по тону,
+   * подписи оси X, линия нормы пунктиром с подписью справа.
+   */
+  private chart(item: ChartItem): void {
+    const { plot, size } = item;
+    this.line(item.unitLabel.text, item.unitLabel.x, item.unitLabel.y, size, false, MUTED);
+    for (const tick of item.ticks) {
+      this.hline(plot.x, plot.x + plot.width, tick.y, 0.4, RULE);
+      const width = this.pdfText.width(tick.text, size, false);
+      this.line(tick.text, item.labelRight - width, tick.y - (size * LINE_HEIGHT) / 2, size, false, MUTED);
+    }
+    for (const bar of item.bars) {
+      if (bar.height <= 0) continue;
+      this.rect(bar.x, bar.y, bar.width, bar.height, BAR_FILLS[bar.tone ?? 'default']);
+    }
+    for (const label of item.labels) this.line(label.text, label.x, label.y, size, false, MUTED);
+    if (item.target) {
+      this.graphics.push(setDashPattern([3, 2], 0));
+      this.hline(plot.x, plot.x + plot.width, item.target.y, 0.8, TEXT);
+      // Образец пунктира перед подписью легенды.
+      const legendY = item.target.textY + (size * LINE_HEIGHT) / 2;
+      this.hline(item.target.textX - 18, item.target.textX - 4, legendY, 0.8, TEXT);
+      this.graphics.push(setDashPattern([], 0));
+      this.line(item.target.text, item.target.textX, item.target.textY, size, false, TEXT);
+    }
   }
 
   private text(item: TextItem): void {

@@ -83,6 +83,24 @@ export const REPORT_CATALOG = {
     orientation: 'portrait',
     defaultPeriod: 'today',
   },
+  // Нарушения (шаг 156): отказы, тревоги дверей, работа в выходные, дни без выхода, дольше суток.
+  violations: {
+    group: 'security',
+    permission: 'reports.view',
+    fields: ['period', 'departments', 'devices'],
+    maxPeriodDays: 31,
+    orientation: 'portrait',
+    defaultPeriod: 'lastWeek',
+  },
+  // Посещаемость подразделений (шаг 156): только числа, без времён прихода — не кадровые данные.
+  departmentAttendance: {
+    group: 'workTime',
+    permission: 'reports.view',
+    fields: ['period', 'departments'],
+    maxPeriodDays: 31,
+    orientation: 'landscape',
+    defaultPeriod: 'thisMonth',
+  },
 } as const satisfies Record<string, ReportDefinitionMeta>;
 
 export type ReportType = keyof typeof REPORT_CATALOG;

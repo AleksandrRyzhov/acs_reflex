@@ -60,8 +60,40 @@ export interface ReportTableSection {
   readonly rows: readonly ReportRow[];
 }
 
-/** Объединение из одного вида намеренно: следующие виды (график — шаг 156) добавляются сюда. */
-export type ReportSection = ReportTableSection;
+/** Единица значений графика: проценты, люди, часы. */
+export type ReportChartUnit = '%' | 'people' | 'hours';
+
+export interface ReportChartBar {
+  /** Подпись оси X — короткая («01.10»). */
+  readonly label: string;
+  readonly value: number;
+  readonly tone?: ReportTone;
+  /** Подсказка при наведении (экран); без неё — «01.10: 92 %». */
+  readonly hint?: string;
+}
+
+/**
+ * Столбчатый график (шаг 156, ADR-0029, «Последствия»): экран рисует его
+ * своим SVG, PDF — прямоугольниками; деления оси — `chartScale` (`reports/chart.ts`),
+ * одни и те же в обоих видах.
+ */
+export interface ReportChartSection {
+  readonly kind: 'chart';
+  readonly id: string;
+  readonly title: string;
+  readonly unit: ReportChartUnit;
+  /** По порядку оси X. */
+  readonly bars: readonly ReportChartBar[];
+  /** Горизонтальная линия нормы, например 90 %. */
+  readonly target?: number;
+}
+
+export type ReportSection = ReportTableSection | ReportChartSection;
+
+/** Пустой раздел: таблица без строк или график без столбцов. */
+export function isReportSectionEmpty(section: ReportSection): boolean {
+  return section.kind === 'chart' ? section.bars.length === 0 : section.rows.length === 0;
+}
 
 export interface ReportKpi {
   readonly label: string;

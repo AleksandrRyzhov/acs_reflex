@@ -146,6 +146,14 @@ Mantine — готовый и хороший набор компонентов. 
 `rx-report-cell--success|warning|danger|muted` (цвет текста из `--mantine-color-*-text`, светлая и тёмная тема);
 строка-группа — `rx-report-group`, итог — `rx-report-total`. Узкий экран — кнопка «Параметры (N)» и `Drawer` снизу.
 
+**График в отчёте** (`components/reports/ReportChart.tsx`, шаг 156) — раздел `chart` результата, свой SVG без библиотек:
+заголовок `Title order={4}`, под ним `Paper withBorder`; высота 220 px, ширина — по контейнеру (`useElementSize`). Деления оси Y
+(`chartScale`) и шаг подписей оси X (`chartLabelEvery`) — общие с PDF. Цвета — только классы `rx-chart-*` на переменных:
+столбец — `--mantine-color-brand-filled`, тона — `green/orange/red-filled`, «нет данных» — `--rx-border-strong`, сетка —
+`--rx-border`, подписи — `--rx-text-subtle` 11 px; норма — пунктир через всё поле, её подпись — легендой справа вверху (над
+линией она наезжала бы на столбцы). Наведение на место столбца — `Tooltip` (`hint` или «01.10: 92 %»). Доступность:
+`role="img"` и `aria-label` «название: от … до …», под графиком `subtle`-кнопка «Показать таблицей» — те же значения таблицей.
+
 **Редактор с предпросмотром календаря** (образец — редактор графика работы `components/work-time/WorkScheduleEditor.tsx`,
 шаг 151): `BackButton` → `PageHeader` (имя объекта или «Новый …») → `Grid` 7/5 (на узком — одна колонка): слева форма в
 `Card padding="md"` с прилипающим `rx-savebar` «Отмена / Сохранить», справа — предпросмотр в `Card` с классом

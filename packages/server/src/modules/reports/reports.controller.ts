@@ -161,6 +161,42 @@ export class ReportsController {
     return this.exportPdf('notArrived', query, request, response);
   }
 
+  @Get('violations')
+  @RequirePermissions(REPORT_CATALOG.violations.permission)
+  violations(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('violations', query);
+  }
+
+  @Post('violations/pdf')
+  @RequirePermissions(REPORT_CATALOG.violations.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  violationsPdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('violations', query, request, response);
+  }
+
+  @Get('departmentAttendance')
+  @RequirePermissions(REPORT_CATALOG.departmentAttendance.permission)
+  departmentAttendance(@Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto): Promise<ReportResult> {
+    return this.reports.run('departmentAttendance', query);
+  }
+
+  @Post('departmentAttendance/pdf')
+  @RequirePermissions(REPORT_CATALOG.departmentAttendance.permission)
+  @AllowInRestrictedMode()
+  @HttpCode(HttpStatus.OK)
+  departmentAttendancePdf(
+    @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return this.exportPdf('departmentAttendance', query, request, response);
+  }
+
   private async exportPdf(
     type: ReportType,
     query: ReportQueryDto,

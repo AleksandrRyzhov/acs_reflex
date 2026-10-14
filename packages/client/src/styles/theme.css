@@ -1257,6 +1257,62 @@ table.rx-table.rx-report-sticky-first {
   }
 }
 
+/*
+ * График отчёта (шаг 156): свой SVG. Цвета — только переменные палитры: тёмная
+ * тема работает сама. Столбец — акцент, тона — цвета статусов, «нет данных» — серый.
+ */
+.rx-chart {
+  width: 100%;
+  min-height: 220px;
+
+  & svg {
+    display: block;
+    overflow: visible;
+  }
+}
+
+.rx-chart-text {
+  fill: var(--rx-text-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rx-chart-grid {
+  stroke: var(--rx-border);
+  stroke-width: 1;
+}
+
+.rx-chart-target {
+  stroke: var(--mantine-color-text);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.rx-chart-bar {
+  fill: var(--mantine-color-brand-filled);
+  transition: opacity 120ms ease;
+
+  &[data-tone='success'] {
+    fill: var(--mantine-color-green-filled);
+  }
+
+  &[data-tone='warning'] {
+    fill: var(--mantine-color-orange-filled);
+  }
+
+  &[data-tone='danger'] {
+    fill: var(--mantine-color-red-filled);
+  }
+
+  &[data-tone='muted'] {
+    fill: var(--rx-border-strong);
+  }
+}
+
+.rx-chart-slot:hover .rx-chart-bar {
+  opacity: 0.75;
+}
+
 /* Хэш документа на странице проверки — моноширинно, с переносом в любом месте. */
 .rx-hash {
   font-family: var(--mantine-font-family-monospace);

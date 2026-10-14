@@ -1,0 +1,57 @@
+import { ACCESS_EVENT_CATALOG, type AccessEventCategory } from '@reflex/shared';
+import { Prisma } from '../../../../generated/prisma/client';
+import type { PassageScope } from './effective-passages.sql';
+
+// Коды каждой категории по каталогу — один раз при загрузке модуля.
+const CODES_BY_CATEGORY = new Map<AccessEventCategory, Prisma.Sql[]>();
+for (const [major, minors] of Object.entries(ACCESS_EVENT_CATALOG)) {
+  for (const [minor, definition] of Object.entries(minors)) {
+    const codes = CODES_BY_CATEGORY.get(definition.category) ?? [];
+    codes.push(Prisma.sql`(${Number(major)}, ${Number(minor)})`);
+    CODES_BY_CATEGORY.set(definition.category, codes);
+  }
+}
+
+/** «Доступ разрешён» сюда не передаётся — только `effectivePassagesSql`: ошибка компиляции, а не ревью. */
+export type TerminalEventCategory = Exclude<AccessEventCategory, 'passage'>;
+
+/**
+ * Terminal events of the given catalog categories (step 156): `denied`,
+ * `door`, `alarm` for the violations report. Passages are never read here —
+ * a passage that took place is `effectivePassagesSql` only (ADR-0029, п. 3).
+ * A subquery for the callers' own FROM. Columns: occurred_at, id, device_id,
+ * serial_no, persona_id, department_id, from_territory_id, to_territory_id,
+ * major, minor, card_no, employee_no, device_user_name, persona_name_snapshot,
+ * department_name_snapshot, device_name_snapshot.
+ *
+ * Без условия на сотрудника: отказ неизвестной карте и тревога двери человека
+ * не знают. Область — та же `PassageScope`, что у проходов: пустой список —
+ * «ничего не подходит», `undefined` — без ограничения; подразделение — на
+ * момент события (у строки без сотрудника его нет — она отсекается фильтром
+ * подразделений). Код, которого нет в каталоге, сюда не попадает.
+ */
+export function terminalEventsSql(scope: PassageScope, categories: readonly TerminalEventCategory[]): Prisma.Sql {
+  const codes = categories.flatMap((category) => CODES_BY_CATEGORY.get(category) ?? []);
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`e.occurred_at >= ${scope.from}`,
+    Prisma.sql`e.occurred_at < ${scope.to}`,
+    Prisma.sql`e.type IS NULL`,
+    codes.length === 0 ? Prisma.sql`FALSE` : Prisma.sql`(e.major, e.minor) IN (${Prisma.join(codes)})`,
+  ];
+  const narrow = <T>(ids: readonly T[] | undefined, condition: (ids: T[]) => Prisma.Sql): void => {
+    if (ids === undefined) return;
+    conditions.push(ids.length === 0 ? Prisma.sql`FALSE` : condition([...ids]));
+  };
+  narrow(scope.personaIds, (ids) => Prisma.sql`e.persona_id = ANY(${ids}::uuid[])`);
+  narrow(scope.departmentIds, (ids) => Prisma.sql`e.department_id = ANY(${ids}::uuid[])`);
+  narrow(
+    scope.territoryIds,
+    (ids) => Prisma.sql`(e.from_territory_id = ANY(${ids}::int[]) OR e.to_territory_id = ANY(${ids}::int[]))`,
+  );
+  narrow(scope.deviceIds, (ids) => Prisma.sql`e.device_id = ANY(${ids}::uuid[])`);
+  return Prisma.sql`SELECT e.occurred_at, e.id, e.device_id, e.serial_no, e.persona_id, e.department_id,
+      e.from_territory_id, e.to_territory_id, e.major, e.minor, e.card_no, e.employee_no, e.device_user_name,
+      e.persona_name_snapshot, e.department_name_snapshot, e.device_name_snapshot
+    FROM events e
+    WHERE ${Prisma.join(conditions, ' AND ')}`;
+}

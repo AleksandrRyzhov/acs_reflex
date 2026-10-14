@@ -74,6 +74,8 @@ const RESTRICTED_MODE_MUTATIONS = [
   'POST /reports/timesheetDays/pdf',
   'POST /reports/lateness/pdf',
   'POST /reports/notArrived/pdf',
+  'POST /reports/violations/pdf',
+  'POST /reports/departmentAttendance/pdf',
   'POST /verify',
 ];
 

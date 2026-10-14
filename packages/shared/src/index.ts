@@ -19,6 +19,7 @@ export * from './messages/ui';
 export * from './messages/reports';
 export * from './messages/work-time';
 export * from './reports/catalog';
+export * from './reports/chart';
 export * from './reports/document';
 export * from './reports/document-number';
 export * from './reports/params';

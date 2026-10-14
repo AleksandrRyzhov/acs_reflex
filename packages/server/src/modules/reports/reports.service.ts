@@ -19,6 +19,7 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
+import { DepartmentAttendanceReport } from './definitions/department-attendance.report';
 import { EvacuationReport } from './definitions/evacuation.report';
 import { LatenessReport } from './definitions/lateness.report';
 import { NotArrivedReport } from './definitions/not-arrived.report';
@@ -26,6 +27,7 @@ import { PassagesReport } from './definitions/passages.report';
 import { PresenceReport } from './definitions/presence.report';
 import { TimesheetDaysReport } from './definitions/timesheet-days.report';
 import { TimesheetReport } from './definitions/timesheet.report';
+import { ViolationsReport } from './definitions/violations.report';
 import {
   REPORT_CLOCK,
   REPORT_PDF_ROW_LIMIT,
@@ -72,8 +74,20 @@ export class ReportsService {
     timesheetDays: TimesheetDaysReport,
     lateness: LatenessReport,
     notArrived: NotArrivedReport,
+    violations: ViolationsReport,
+    departmentAttendance: DepartmentAttendanceReport,
   ) {
-    this.definitions = { passages, presence, evacuation, timesheet, timesheetDays, lateness, notArrived };
+    this.definitions = {
+      passages,
+      presence,
+      evacuation,
+      timesheet,
+      timesheetDays,
+      lateness,
+      notArrived,
+      violations,
+      departmentAttendance,
+    };
   }
 
   async run(type: ReportType, query: ReportQueryDto, now: Date = this.clock()): Promise<ReportResult> {

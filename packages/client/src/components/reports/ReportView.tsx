@@ -2,6 +2,7 @@ import { Alert, Anchor, Button, Group, Paper, SimpleGrid, Skeleton, Stack, Table
 import {
   REPORT_COMPACT_COLUMNS,
   UI_MESSAGES,
+  isReportSectionEmpty,
   type ReportCell,
   type ReportColumn,
   type ReportKpi,
@@ -18,6 +19,7 @@ import { formatDateTime } from '../../lib/format';
 import { EmptyBlock } from '../common/EmptyBlock';
 import { IconChevronDown, IconChevronUp, IconReport } from '../icons';
 import { toLocalValue } from '../journal/journal-search';
+import { ReportChart } from './ReportChart';
 
 const T = UI_MESSAGES.reports;
 
@@ -42,11 +44,11 @@ const KPI_COLORS: Record<ReportTone, string | undefined> = {
 
 /**
  * Результат отчёта на экране (шаг 144, ADR-0029, п. 1) — общий для всех
- * отчётов: подзаголовок, показатели, примечания, разделы-таблицы. О
+ * отчётов: подзаголовок, показатели, примечания, разделы — таблицы и графики (шаг 156). О
  * конкретных отчётах не знает: всё берёт из `ReportResult`.
  */
 export function ReportView({ result }: { result: ReportResult }) {
-  const empty = result.rowCount === 0 && result.sections.every((section) => section.rows.length === 0);
+  const empty = result.rowCount === 0 && result.sections.every(isReportSectionEmpty);
 
   return (
     <Stack gap="md">
@@ -81,7 +83,13 @@ export function ReportView({ result }: { result: ReportResult }) {
         <EmptyBlock icon={<IconReport size={22} />} title={T.empty} description={T.emptyHint} />
       ) : (
         // key — новый результат начинает с первых строк и без сортировки.
-        result.sections.map((section) => <TableSection key={`${result.generatedAt}-${section.id}`} section={section} />)
+        result.sections.map((section) =>
+          section.kind === 'chart' ? (
+            <ReportChart key={`${result.generatedAt}-${section.id}`} section={section} />
+          ) : (
+            <TableSection key={`${result.generatedAt}-${section.id}`} section={section} />
+          ),
+        )
       )}
     </Stack>
   );

@@ -5,6 +5,7 @@
  */
 
 import type { ReportGroup, ReportType } from '../reports/catalog';
+import type { ReportChartUnit } from '../reports/result';
 import { dateOnlyToDots } from '../time/zoned';
 import type { AbsenceKind } from '../work-time/absences';
 import { WORK_TIME_MESSAGES } from './work-time';
@@ -69,6 +70,31 @@ const DURING_ABSENCE = {
 
 const ABSENCE_CODES = WORK_TIME_MESSAGES.absenceKinds;
 
+/** Сколько дверей называть в строке отказов; остальные — «и ещё N». */
+const DOORS_SHOWN = 3;
+
+/** «92 %» — с неразрывным пробелом: число и знак не расходятся по строкам (и в PDF). */
+export function formatPercent(value: number): string {
+  return `${value} %`;
+}
+
+/** Подписи единиц графика (шаг 156). */
+const CHART_UNITS = { '%': '%', people: 'чел.', hours: 'ч' } as const satisfies Record<ReportChartUnit, string>;
+
+/** Значение графика с единицей: «92 %», «23 чел.», «8 ч». */
+function chartValue(value: number, unit: ReportChartUnit): string {
+  return unit === '%' ? formatPercent(value) : `${formatReportCount(value)} ${CHART_UNITS[unit]}`;
+}
+
+/** Подсказка дня посещаемости: «в отпуске 2» — кто отсутствовал и почему. */
+const ABSENT_FOR = {
+  vacation: 'в отпуске',
+  sick: 'на больничном',
+  businessTrip: 'в командировке',
+  dayOff: 'в отгуле',
+  other: 'отсутствуют',
+} as const satisfies Record<AbsenceKind, string>;
+
 function scopeNames(names: readonly string[]): string {
   if (names.length <= SCOPE_NAMES_SHOWN) return names.join(', ');
   return `${names.slice(0, SCOPE_NAMES_SHOWN).join(', ')} и ещё ${names.length - SCOPE_NAMES_SHOWN}`;
@@ -110,6 +136,14 @@ export const REPORT_MESSAGES = {
     notArrived: {
       title: 'Не пришли сегодня',
       description: 'У кого смена уже началась, а прохода ещё нет — и на сколько они опаздывают',
+    },
+    violations: {
+      title: 'Нарушения',
+      description: 'Отказы в доступе, тревоги дверей, работа в выходные, дни без выхода и кто на объекте дольше суток',
+    },
+    departmentAttendance: {
+      title: 'Посещаемость подразделений',
+      description: 'Сколько пришло из тех, кому день был рабочим: по дням и подразделениям — таблицей и графиком',
     },
   } satisfies Record<ReportType, { title: string; description: string }>,
 
@@ -388,5 +422,108 @@ export const REPORT_MESSAGES = {
       planned: 'Запланировано сегодня',
     },
     truncatedNote: (limit: number): string => `Показаны первые ${formatReportCount(limit)} чел. — сузьте область`,
+  },
+
+  /** «Нарушения» (шаг 156). */
+  violations: {
+    sections: {
+      denied: 'Отказы в доступе',
+      doorAlarms: 'Тревоги дверей',
+      dayOff: 'Работа в выходные и праздники',
+      noExit: 'Дни без выхода',
+      /** Раздел — «сейчас», независимо от периода: «… — на 14.10.2026 15:20». */
+      overDay: (date: string, time: string): string => `Сейчас на объекте дольше суток — на ${date} ${time}`,
+    },
+    columns: {
+      who: 'Кто',
+      denied: 'Отказов',
+      doors: 'Двери',
+      last: 'Последний',
+      door: 'Дверь',
+      breakIn: 'Взлом',
+      heldOpen: 'Дверь долго открыта',
+      lastAlarm: 'Последняя тревога',
+      persona: 'Сотрудник',
+      date: 'Дата',
+      firstIn: 'Пришёл',
+      lastOut: 'Ушёл',
+      worked: 'Отработано',
+      days: 'Дней',
+      lastDay: 'Последний такой день',
+      department: 'Подразделение',
+      zone: 'Зона',
+      since: 'С какого времени',
+    },
+    /** Отказ без сотрудника — по номеру карты, иначе по имени с терминала. */
+    unknownCard: (cardNo: string): string => `Неизвестный — карта ${cardNo}`,
+    unknownName: (name: string): string => `Неизвестный — ${name}`,
+    unknown: 'Неизвестный',
+    /** «Проходная, Склад, Офис и ещё 2». */
+    doors: (names: readonly string[]): string =>
+      names.length <= DOORS_SHOWN
+        ? names.join(', ')
+        : `${names.slice(0, DOORS_SHOWN).join(', ')} и ещё ${names.length - DOORS_SHOWN}`,
+    kpis: {
+      denied: 'Отказов',
+      alarms: 'Тревог дверей',
+      dayOff: 'Дней работы в выходные',
+      noExit: 'Дней без выхода',
+    },
+    /** Пустой раздел не выводится — вместо него строка в примечаниях. */
+    emptyNotes: {
+      denied: 'Отказов в доступе нет',
+      doorAlarms: 'Тревог дверей нет',
+      dayOff: 'Работы в выходные и праздники нет',
+      noExit: 'Дней без выхода нет',
+      overDay: 'Дольше суток на объекте никого нет',
+    },
+    noExitNote: 'Дни без выхода: чаще всего — выход по кнопке или проход вслед за другим',
+    truncatedNote: (limit: number): string =>
+      `В разделах показаны первые ${formatReportCount(limit)} строк — сузьте период или область`,
+  },
+
+  /** «Посещаемость подразделений» (шаг 156). */
+  departmentAttendance: {
+    chartTitle: 'Явка по дням, %',
+    columns: {
+      department: 'Подразделение',
+      personas: 'Сотрудников',
+      average: 'Средняя явка',
+    },
+    total: 'Итого',
+    /** Подпись столбца графика: «01.10». */
+    barLabel: (date: string): string => dateOnlyToDots(date).slice(0, 5),
+    /** «пришли 23 из 25, в отпуске 2, прогулов 1». */
+    dayHint: (came: number, planned: number, absences: Readonly<Partial<Record<AbsenceKind, number>>>, absent: number): string =>
+      [
+        `пришли ${formatReportCount(came)} из ${formatReportCount(planned)}`,
+        ...Object.entries(absences).flatMap(([kind, count]) =>
+          count ? [`${ABSENT_FOR[kind as AbsenceKind]} ${formatReportCount(count)}`] : [],
+        ),
+        ...(absent > 0 ? [`прогулов ${formatReportCount(absent)}`] : []),
+      ].join(', '),
+    /** Подсказка дня графика: «01.10, ср: пришли 23 из 25». */
+    barHint: (date: string, weekday: number, detail: string): string =>
+      `${dateOnlyToDots(date).slice(0, 5)}, ${WEEKDAYS_SHORT[weekday]}: ${detail}`,
+    noPlannedHint: 'нет запланированных',
+    kpis: {
+      average: 'Средняя явка',
+      worst: 'Худший день',
+      absent: 'Прогулов',
+      absence: 'Дней отсутствия',
+    },
+    /** «71 % (03.10)». */
+    worstValue: (percent: number, date: string): string => `${formatPercent(percent)} (${dateOnlyToDots(date).slice(0, 5)})`,
+    explainNote:
+      'Явка — сколько пришли из тех, кому день был рабочим по графику. Отпуск, больничный и другие отсутствия явку не ' +
+      'снижают. Сегодня считаются только те, чья смена уже началась',
+  },
+
+  /** График отчёта (шаг 156): подписи единиц и значений — экран и PDF. */
+  chart: {
+    units: CHART_UNITS,
+    value: chartValue,
+    /** Подпись линии нормы: «норма 90 %». */
+    target: (value: number, unit: ReportChartUnit): string => `норма ${chartValue(value, unit)}`,
   },
 } as const;

@@ -1,6 +1,10 @@
 import {
   REPORT_COMPACT_COLUMNS,
   REPORT_MESSAGES,
+  chartLabelEvery,
+  chartScale,
+  isReportSectionEmpty,
+  type ReportChartSection,
   type ReportColumn,
   type ReportKpi,
   type ReportNote,
@@ -39,6 +43,11 @@ export const MIN_FIT_FONT_SIZE = 5;
 /** Ячейка — не больше трёх строк, дальше «…». */
 export const MAX_CELL_LINES = 3;
 const ELLIPSIS = '…';
+/**
+ * Пробел, по которому можно перенести строку: любой, кроме неразрывного —
+ * «92 %» и «10 000» (шаг 156) не расходятся по строкам, а ужимаются как одно слово.
+ */
+const BREAKING_SPACE = /[^\S ]+/;
 
 export const LINE_HEIGHT = 1.25;
 export const CELL_PADDING_X = 3;
@@ -54,6 +63,18 @@ const NOTE_SIZE = 9;
 const NOTE_PADDING = 6;
 const BLOCK_GAP = 10;
 const SECTION_TITLE_SIZE = 11;
+/** График (шаг 156): блок целиком — поле, деления и подписи. */
+export const CHART_HEIGHT = 160;
+const CHART_FONT_SIZE = 7;
+/** Слева — подписи делений оси Y. */
+const CHART_AXIS_WIDTH = 26;
+/** Сверху — подпись единиц и линии нормы, снизу — подписи оси X. */
+const CHART_TOP_GAP = 12;
+const CHART_BOTTOM_GAP = 12;
+/** Столбец — доля места на него, но не шире этого. */
+const CHART_BAR_SHARE = 0.7;
+const CHART_BAR_MAX_WIDTH = 40;
+const CHART_LABEL_GAP = 4;
 /** Подвал: строка номера документа и строка «сформирован … / Стр. N из M». */
 export const FOOTER_SIZE = 8;
 export const FOOTER_HEIGHT = 2 * FOOTER_SIZE * LINE_HEIGHT + 6;
@@ -151,7 +172,7 @@ export function wrapText(
   };
 
   for (const paragraph of text.split(/\r?\n/)) {
-    for (const word of paragraph.split(/\s+/).filter((part) => part !== '')) pushWord(word);
+    for (const word of paragraph.split(BREAKING_SPACE).filter((part) => part !== '')) pushWord(word);
     lines.push(current);
     current = '';
   }
@@ -237,7 +258,33 @@ export interface RowItem {
   readonly rowIndex?: number;
 }
 
-export type PageItem = TextItem | KpiItem | NoteItem | QrSlotItem | RowItem;
+/**
+ * График раздела (шаг 156) — уже разложенный: столбцы, деления оси Y, подписи
+ * оси X (каждая N-я, `chartLabelEvery`) и линия нормы. Рендерер только рисует.
+ */
+export interface ChartItem {
+  readonly kind: 'chart';
+  /** Поле графика — прямоугольник, где стоят столбцы. */
+  readonly plot: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly size: number;
+  /** Подпись единиц над осью Y: «%», «чел.». */
+  readonly unitLabel: { readonly x: number; readonly y: number; readonly text: string };
+  /** Деления оси Y: линия на высоте `y`, подпись справа налево до `labelRight`. */
+  readonly ticks: readonly { readonly y: number; readonly text: string }[];
+  readonly labelRight: number;
+  readonly bars: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly tone?: ReportTone;
+  }[];
+  /** Подписи оси X — по центру столбца. */
+  readonly labels: readonly { readonly x: number; readonly y: number; readonly text: string }[];
+  readonly target?: { readonly y: number; readonly text: string; readonly textX: number; readonly textY: number };
+}
+
+export type PageItem = TextItem | KpiItem | NoteItem | QrSlotItem | RowItem | ChartItem;
 
 export interface LaidOutPage {
   readonly items: readonly PageItem[];
@@ -294,7 +341,7 @@ function prepareTable(
    */
   const layoutCell = (text: string, width: number, bold: boolean): Pick<LaidOutCell, 'lines' | 'size'> => {
     const available = textWidth(width);
-    if (compact && text !== '' && !/\s/.test(text)) {
+    if (compact && text !== '' && !BREAKING_SPACE.test(text)) {
       const natural = measure(text, size, bold);
       if (natural > available) {
         const fitted = Math.floor(((size * available) / natural) * 10) / 10;
@@ -364,6 +411,65 @@ function prepareTable(
     columns,
     header,
     rows,
+  };
+}
+
+/**
+ * График `CHART_HEIGHT` в ширину страницы, верх — `top` (шаг 156). Деления оси Y —
+ * `chartScale`, подписи оси X — каждая N-я (`chartLabelEvery`): те же правила, что
+ * у графика на экране.
+ */
+export function layoutChart(section: ReportChartSection, top: number, geometry: PageGeometry, measure: MeasureText): ChartItem {
+  const size = CHART_FONT_SIZE;
+  const plot = {
+    x: PAGE_MARGIN + CHART_AXIS_WIDTH,
+    y: top + CHART_TOP_GAP,
+    width: geometry.contentWidth - CHART_AXIS_WIDTH,
+    height: CHART_HEIGHT - CHART_TOP_GAP - CHART_BOTTOM_GAP,
+  };
+  const scale = chartScale(section);
+  const yOf = (value: number) => plot.y + plot.height - (Math.min(Math.max(value, 0), scale.max) / scale.max) * plot.height;
+
+  const slot = plot.width / Math.max(1, section.bars.length);
+  const barWidth = Math.min(slot * CHART_BAR_SHARE, CHART_BAR_MAX_WIDTH);
+  const labelWidth = Math.max(0, ...section.bars.map((bar) => measure(bar.label, size, false))) + CHART_LABEL_GAP;
+  const every = chartLabelEvery(section.bars.length, slot, labelWidth);
+  const labelY = plot.y + plot.height + 2;
+
+  const bars = section.bars.map((bar, index) => {
+    const y = yOf(bar.value);
+    return {
+      x: plot.x + slot * index + (slot - barWidth) / 2,
+      y,
+      width: barWidth,
+      height: plot.y + plot.height - y,
+      ...(bar.tone && bar.tone !== 'default' && { tone: bar.tone }),
+    };
+  });
+  const labels = section.bars.flatMap((bar, index) =>
+    index % every === 0
+      ? [{ x: plot.x + slot * index + slot / 2 - measure(bar.label, size, false) / 2, y: labelY, text: bar.label }]
+      : [],
+  );
+
+  let target: ChartItem['target'];
+  if (section.target !== undefined) {
+    const y = yOf(section.target);
+    const text = REPORT_MESSAGES.chart.target(section.target, section.unit);
+    // Подпись — легендой в верхнем поле справа: над линией она наезжала бы на столбцы.
+    target = { y, text, textX: plot.x + plot.width - measure(text, size, false), textY: top };
+  }
+
+  return {
+    kind: 'chart',
+    plot,
+    size,
+    unitLabel: { x: PAGE_MARGIN, y: top, text: REPORT_MESSAGES.chart.units[section.unit] },
+    ticks: scale.ticks.map((tick) => ({ y: yOf(tick), text: String(tick) })),
+    labelRight: plot.x - 3,
+    bars,
+    labels,
+    ...(target && { target }),
   };
 }
 
@@ -442,7 +548,7 @@ export function layoutReport(result: ReportResult, measure: MeasureText): Report
     y = PAGE_MARGIN;
   };
 
-  const sections = result.sections.filter((section) => section.rows.length > 0);
+  const sections = result.sections.filter((section) => !isReportSectionEmpty(section));
   if (sections.length === 0) {
     items.push({ kind: 'text', x: PAGE_MARGIN, y, text: REPORT_MESSAGES.pdf.noData, size: SUBTITLE_SIZE, bold: false });
     return { geometry, pages: pages.map((page) => ({ items: page })) };
@@ -450,6 +556,16 @@ export function layoutReport(result: ReportResult, measure: MeasureText): Report
 
   const sectionTitleHeight = lineHeight(SECTION_TITLE_SIZE) + 4;
   for (const section of sections) {
+    // График не делится: целиком с заголовком — здесь или на следующей странице.
+    if (section.kind === 'chart') {
+      if (y > PAGE_MARGIN && y + sectionTitleHeight + CHART_HEIGHT > geometry.bodyBottom) newPage();
+      items.push({ kind: 'text', x: PAGE_MARGIN, y, text: section.title, size: SECTION_TITLE_SIZE, bold: true });
+      y += sectionTitleHeight;
+      items.push(layoutChart(section, y, geometry, measure));
+      y += CHART_HEIGHT + BLOCK_GAP;
+      continue;
+    }
+
     const table = prepareTable(section, result.title, geometry, measure);
 
     const placeTitle = (continued: boolean) => {

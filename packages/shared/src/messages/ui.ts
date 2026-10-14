@@ -576,6 +576,16 @@ export const UI_MESSAGES = {
     shownRows: (shown: number, total: number) =>
       `Показано ${shown.toLocaleString('ru-RU')} из ${total.toLocaleString('ru-RU')}`,
     showMore: (count: number) => `Показать ещё ${count.toLocaleString('ru-RU')}`,
+    /** График отчёта (шаг 156). */
+    chart: {
+      showTable: 'Показать таблицей',
+      hideTable: 'Скрыть таблицу',
+      /** Для экранного диктора: «Явка по дням, %: от 71 % до 100 %». */
+      ariaLabel: (title: string, min: string, max: string) => `${title}: от ${min} до ${max}`,
+      /** Подсказка столбца без своей: «01.10: 92 %». */
+      defaultHint: (label: string, value: string) => `${label}: ${value}`,
+      columns: { label: 'Подпись', value: 'Значение', hint: 'Подробно' },
+    },
     /** Нотификация после выгрузки PDF. */
     documentSaved: (number: string) => `Документ № ${number} сохранён`,
     copyNumber: 'Скопировать номер',

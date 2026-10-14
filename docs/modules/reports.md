@@ -1,7 +1,7 @@
 # Отчёты: reports
 
 `packages/server/src/modules/reports/` · Решения — [ADR-0029](../adr/0029-reports-result-and-effective-passages.md),
-план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145, табель — 154, опоздания и «Не пришли сегодня» — 155.
+план — [stage4-reports.md](../plan/stage4-reports.md). Каркас и первый отчёт — шаг 141; PDF — шаг 142, документы — 143, экран и страница проверки — 144 ([client.md](client.md#отчёты-шаг-144)), присутствие и эвакуация — 145, табель — 154, опоздания и «Не пришли сегодня» — 155, нарушения, посещаемость и график — 156.
 
 ## Структура
 
@@ -19,6 +19,8 @@ modules/reports/
   definitions/timesheet-days.report.ts «Табель по дням»
   definitions/lateness.report.ts     «Опоздания и ранние уходы» (шаг 155)
   definitions/not-arrived.report.ts  «Не пришли сегодня» (шаг 155)
+  definitions/violations.report.ts   «Нарушения» (шаг 156)
+  definitions/department-attendance.report.ts «Посещаемость подразделений» (шаг 156)
   attendance/attendance-loader.ts     AttendanceLoader: сотрудники, смены, отсутствия, проходы → computeAttendance (154–156)
   attendance/attendance-cells.ts      ячейка дня, подсказки, отметки, показатели и примечания табелей
   presence/presence.service.ts        снимок «кто где»: табло, плашка главной, read() для отчётов
@@ -26,7 +28,8 @@ modules/reports/
   presence/presence-groups.ts         люди по зонам, примечания — общее для двух отчётов
   sql/effective-passages.sql.ts
   sql/presence.sql.ts                 presenceSql, PRESENCE_LOOKBACK_DAYS
-  pdf/pdf-layout.ts            чистая раскладка: ширины колонок, перенос, страницы (без pdf-lib)
+  sql/terminal-events.sql.ts          terminalEventsSql — отказы, двери, тревоги по категории каталога (шаг 156)
+  pdf/pdf-layout.ts            чистая раскладка: ширины колонок, перенос, страницы, график (без pdf-lib)
   pdf/report-pdf-renderer.ts   ReportResult → PDF: ReportPdfRenderer, PageDrawer
   pdf/pdf-fonts.ts             байты шрифтов (кэш), plainFontkit — fontkit без shaping
   pdf/pdf-text.ts              PdfText: куски строки по шрифтам (запасной для «→»), ширина
@@ -42,7 +45,7 @@ modules/reports/
 
 Шрифты — `packages/server/assets/fonts/` (Noto Sans Regular/Bold и Noto Sans Math, `hinted/ttf`, OFL; README там же).
 
-shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`), `reports/params.ts`
+shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportResult`, `isReportSectionEmpty`), `reports/chart.ts` (`chartScale`, `chartLabelEvery` — шаг 156), `reports/params.ts`
 (`reportQuerySchema`), `reports/period.ts` (`resolveReportPeriod`), `reports/presence.ts` (`presenceQuerySchema`, `PresenceSnapshot`), `reports/presets.ts` (`saveReportPresetSchema`, `ReportPreset`, `presetToReportQuery`), `reports/document-number.ts`, `reports/document.ts`
 (`ReportDocumentPublic`), `time/zoned.ts`, тексты — `messages/reports.ts`
 (`REPORT_MESSAGES`).
@@ -60,6 +63,8 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `GET /api/reports/lateness` | `reports.timesheet` | `ReportResult` — «Опоздания и ранние уходы» (шаг 155, ниже «Опоздания») |
 | `GET /api/reports/notArrived` | `reports.view` | `ReportResult` — «Не пришли сегодня» (шаг 155) |
 | `POST /api/reports/lateness/pdf`, `/notArrived/pdf` | право отчёта, `@AllowInRestrictedMode` | PDF-документ |
+| `GET /api/reports/violations`, `/departmentAttendance` | `reports.view` | `ReportResult` — «Нарушения», «Посещаемость подразделений» (шаг 156, ниже) |
+| `POST /api/reports/violations/pdf`, `/departmentAttendance/pdf` | `reports.view`, `@AllowInRestrictedMode` | PDF-документ |
 | `GET /api/presence` | `reports.view` | `PresenceSnapshot` — табло |
 | `GET /api/presence/summary` | `reports.view` | `PresenceSummary` — зоны и общее число |
 | `GET/POST /api/report-presets`, `GET/PUT/DELETE /api/report-presets/:id` | `reports.view` | «Мои отчёты» (шаг 147, ниже «Сохранённые отчёты») |
@@ -107,7 +112,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 ## Результат — `ReportResult`
 
 Содержимое, а не вёрстка: заголовок, `subtitle` (период и область), `period`, `generatedAt`, `orientation`, `kpis`,
-`sections` (пока только `table`: колонки с видом значения и относительной шириной `weight`, строки
+`sections` (`table` и `chart` — ниже «Раздел-график»; `table`: колонки с видом значения и относительной шириной `weight`, строки
 `data | group | total` из ячеек `{ text, sort?, tone?, hint?, link? }`), `notes`, `truncated`, `rowCount`. Текст ячейки
 готовит сервер (дата и время — `ДД.ММ.ГГГГ ЧЧ:ММ:СС` в поясе сервера) — экран, PDF и Telegram показывают одно и то же.
 Все тексты — из `REPORT_MESSAGES`; русских строк в `modules/reports` нет (проверка кириллицы в CLAUDE.md охватывает
@@ -115,6 +120,23 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 Подзаголовок строит каркас и передаёт в `ReportContext.subtitle`: строка периода и по строке на заданный фильтр
 (имена в порядке запроса, первые 5 и «и ещё N»; сотрудники и зоны — включая удалённых и скрытых).
+
+## Раздел-график — `chart`
+
+Шаг 156, ADR-0029, «Последствия». `ReportChartSection`: `title`, `unit` (`%` | `people` | `hours`), `bars` по порядку
+оси X (`label` «01.10», `value`, `tone?`, `hint?`), `target?` — линия нормы. Пустой раздел (`isReportSectionEmpty`) — без столбцов.
+Общие правила (`shared/src/reports/chart.ts`): ось Y — `chartScale` (проценты — 0…100 четвертями; люди и часы — целый шаг
+1/2/5 × 10ⁿ, 3–5 делений; все нули — 0…2; норма попадает в шкалу), подписи оси X — каждая N-я (`chartLabelEvery` по ширине
+подписи и месту на столбец). Подписи единиц и значений — `REPORT_MESSAGES.chart` («92 %», «23 чел.», «норма 90 %»).
+
+- **Экран** — `components/reports/ReportChart.tsx` ([DESIGN](../ui/DESIGN.md), «График в отчёте»).
+- **PDF** — `layoutChart` (`pdf-layout.ts`) раскладывает блок 160 pt (поле, деления, подписи), рендерер рисует: серые
+  деления, столбцы заливкой по тону (`BAR_FILLS` — насыщеннее заливок ячеек), подписи оси X, норма — пунктиром, её
+  подпись — легендой справа вверху. График не делится между страницами.
+- **Telegram** (этап 5, `summarizeReport`) — график не рисуется: строка «минимум 71 % (03.10), среднее 92 %».
+
+Неразрывный пробел (`U+00A0`) в PDF не переносится: «92 %» и «10 000» ужимаются как одно слово (`BREAKING_SPACE` в
+`pdf-layout.ts`).
 
 ## PDF
 
@@ -387,6 +409,40 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 формирования); порядок — подразделение, ФИО. Показатели: не пришли; запланировано сегодня (рабочий день без
 отсутствия, включая норму). Подзаголовок — «На 09:20».
 
+## Нарушения и посещаемость
+
+Шаг 156. Оба — `reports.view`, до 31 дня.
+
+**«Нарушения»** (`violations`, группа «Безопасность», книжная, по умолчанию «прошлая неделя»; поля — период, подразделения,
+двери). Пустой раздел не выводится — вместо него примечание (`info`) «Отказов в доступе нет» и т. п.
+
+| Раздел | Источник | Колонки |
+|---|---|---|
+| Отказы в доступе | `terminalEventsSql(scope, ['denied'])`, агрегат «кто × дверь» в SQL | Кто (сотрудник — ссылка, удалённый — «(удалён)»; без сотрудника — «Неизвестный — карта N», иначе «Неизвестный — <имя с терминала>», иначе «Неизвестный»), Отказов, Двери (по числу отказов, до 3 + «и ещё N», полный список — подсказка), Последний. По числу отказов |
+| Тревоги дверей | `terminalEventsSql(…, ['door'])` + `DOOR_ALARM_CODES` | Дверь, Взлом, Дверь долго открыта (`danger`), Последняя тревога. По числу тревог |
+| Работа в выходные и праздники | `AttendanceLoader`, `flags.workedOnDayOff` | Сотрудник, Дата (подсказка «выходной»/«праздник», ссылка на журнал дня), Пришёл, Ушёл, Отработано |
+| Дни без выхода | `flags.noExit` | Сотрудник, Подразделение, Дней, Последний такой день; примечание «чаще всего — выход по кнопке или проход вслед за другим» |
+| Сейчас на объекте дольше суток — на ДД.ММ.ГГГГ ЧЧ:ММ | `PresenceService.read`, `overDay`; от периода не зависит | Сотрудник, Подразделение, Зона, С какого времени |
+
+Область: двери сужают отказы и тревоги; подразделения — отказы (на момент события; отказ без сотрудника при этом
+отсекается), расчёт и присутствие (текущее подразделение). Тревога двери человека не знает — подразделения её **не**
+сужают. Показатели: отказов, тревог дверей, дней работы в выходные, дней без выхода. Лимит строк — на каждый раздел.
+Расчёт — те же ограничения, что у табеля (≤ 2000 сотрудников, иначе `reports.tooLarge`).
+
+**«Посещаемость подразделений»** (`departmentAttendance`, группа «Рабочее время», альбомная, по умолчанию «этот месяц»;
+поле — подразделения). Только числа, без времён прихода. По дню и **текущему** подразделению:
+
+- запланировано — рабочий по графику день без отсутствия (`plannedMinutes`); сегодняшний `pending` — только если смена с
+  допуском уже началась (как «Не пришли сегодня»); норма без времени до прихода не считается;
+- пришли — `worked` из запланированных; прогулы — `absent`; отсутствия — `absence` в рабочий по графику день, по видам;
+- **явка** = пришли / запланировано, целые проценты; нет запланированных — «—».
+
+Разделы: `chart` «Явка по дням, %» (столбец на день по всему отбору, `target: 90`, `danger` < 70 %, `warning` < 90 %,
+день без запланированных — 0 и `muted`, подсказка «01.10, ср: 92 %, пришли 23 из 25, в отпуске 2») и таблица:
+Подразделение, Сотрудников, день (заголовок — число, серый у выходного по календарю; «92 %» с тоном по тем же порогам и
+подсказкой), «Средняя явка» (пришли / запланировано за весь период); строка `total` «Итого». Показатели: средняя явка,
+худший день «71 % (03.10)», прогулов, дней отсутствия. Примечания: что такое явка (`info`), «нет графика» (как у табеля).
+
 ## Состоявшийся проход
 
 `effectivePassagesSql(scope)` — `modules/reports/sql/effective-passages.sql.ts` (шаг 140). Единственный ответ на
@@ -430,5 +486,11 @@ Telegram. Чистая функция без DI, возвращает подза
 
 Индексы: период — по ключу партиций, сотрудник — частичный `(persona_id, occurred_at DESC, id DESC)`
 ([ADR-0023](../adr/0023-unified-events-journal.md)); миграций фрагмент не требует.
+
+**События терминала по категории** — `terminalEventsSql(scope, categories)` (`sql/terminal-events.sql.ts`, шаг 156): строки
+терминала (`type IS NULL`) с кодами категорий каталога (список кодов строится из `ACCESS_EVENT_CATALOG` при загрузке модуля;
+кода нет в каталоге — не попадает), та же `PassageScope`, **без** условия на сотрудника. Категория `passage` в тип не
+входит (`TerminalEventCategory`) — проходы только через `effectivePassagesSql`. Колонки — как у проходов без `outcome`,
+плюс `card_no`, `employee_no`, `device_user_name`. Тесты — `terminal-events.integration.spec.ts`.
 
 Тесты — `effective-passages.integration.spec.ts` рядом (своя схема, строки журнала — `prisma.event.createMany`).
