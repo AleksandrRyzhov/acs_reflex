@@ -155,6 +155,18 @@ export const queryKeys = {
     list: ['workSchedules', 'list'] as const,
     detail: (id: string) => ['workSchedules', 'detail', id] as const,
   },
+  // Производственный календарь (шаг 149): будят holiday.*. Событие не знает год — перечитываются все годы.
+  holidays: {
+    all: ['holidays'] as const,
+    year: (year: number) => ['holidays', 'year', year] as const,
+  },
+  // Отсутствия (шаг 149): будят absence.*; список и отсутствия сотрудника — под одним префиксом.
+  // Экраны — шаг 152.
+  absences: {
+    all: ['absences'] as const,
+    list: (params: Readonly<Record<string, string | boolean | undefined>>) => ['absences', 'list', params] as const,
+    persona: (personaId: string) => ['absences', 'persona', personaId] as const,
+  },
   // Кто на объекте (шаг 146): живое — будят journal.appended и journal.passageDecided.
   presence: {
     all: ['presence'] as const,

@@ -78,7 +78,7 @@
 | `holidays` | `date` PK, `kind` (`holiday`/`workday`/`short`), `replaces_weekday smallint?`, `name` | CHECK: `workday` ⇔ `replaces_weekday 1..7` |
 | `department_work_schedules` | `department_id` (Cascade), `valid_from date`, `work_schedule_id` (Restrict) | PK `(department_id, valid_from)` |
 | `persona_work_schedules` | `persona_id` (Cascade), `valid_from date`, `work_schedule_id?` (Restrict; `NULL` — как у подразделения) | PK `(persona_id, valid_from)` |
-| `absences` | `id`, `persona_id` (Cascade), `kind`, `date_from`, `date_to`, `note?`, `created_at`, `updated_at` | CHECK `kind` из списка, `date_from ≤ date_to`; индекс `(persona_id, date_from)` |
+| `absences` | `id`, `persona_id` (Cascade), `kind`, `date_from`, `date_to`, `note?`, `created_at`, `updated_at` | CHECK `kind` из списка, `date_from ≤ date_to`, `note` ≤ 500; индекс `(persona_id, date_from)`; пересечения — сервис под блокировкой сотрудника (шаг 149) |
 
 ## Шаги
 

@@ -24,7 +24,9 @@
 | `personas/filter.ts`, `search-date.ts` | Модель фильтра списка / массовых операций, разбор дат в поиске | `PersonaFilterService`, клиент |
 | `departments/tree.ts` | Построение дерева подразделений | сервер и клиент |
 | `schedules/intervals.ts` | Проверка пересечений и лимита интервалов | сервер и клиент |
-| `work-time/schedule.ts` | Графики работы (ADR-0031): виды, `WorkScheduleDefinition`, `planDay` — смена графика на дату | сервер (табель) и клиент (календарь) |
+| `work-time/schedule.ts` | Графики работы (ADR-0031): виды, `WorkScheduleDefinition`, `planDay(schedule, date, holiday)` — смена графика на дату с учётом календаря | сервер (табель) и клиент (календарь) |
+| `work-time/holidays.ts`, `absences.ts` | Виды дня календаря, `HolidayInfo`, `FIXED_RU_HOLIDAYS`; виды отсутствий (шаг 149) | сервер и клиент |
+| `messages/work-time.ts` | `WORK_TIME_MESSAGES`: названия праздников (сервер вставляет в БД), виды отсутствий и буквы табеля | сервер и клиент |
 | `text/template.ts` | Подстановка `{param}` в шаблоны | ошибки, события |
 
 ## Правила

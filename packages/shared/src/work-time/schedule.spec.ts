@@ -45,19 +45,19 @@ const twoByTwo: WorkScheduleDefinition = {
 describe('planDay — смена графика на дату', () => {
   it('пятидневка — понедельник рабочий, воскресенье выходной', () => {
     // 2026-10-12 — понедельник, 2026-10-18 — воскресенье.
-    expect(planDay(fiveDay, '2026-10-12')).toEqual({
+    expect(planDay(fiveDay, '2026-10-12', null)).toEqual({
       kind: 'shift',
       date: '2026-10-12',
       startMinute: 540,
       durationMinutes: 540,
       breakMinutes: 60,
     });
-    expect(planDay(fiveDay, '2026-10-17')).toEqual({ kind: 'dayOff', date: '2026-10-17' });
-    expect(planDay(fiveDay, '2026-10-18')).toEqual({ kind: 'dayOff', date: '2026-10-18' });
+    expect(planDay(fiveDay, '2026-10-17', null)).toEqual({ kind: 'dayOff', date: '2026-10-17' });
+    expect(planDay(fiveDay, '2026-10-18', null)).toEqual({ kind: 'dayOff', date: '2026-10-18' });
   });
 
   it('цикл 2/2 от опорной даты и до неё', () => {
-    const kinds = (dates: string[]) => dates.map((date) => planDay(twoByTwo, date).kind);
+    const kinds = (dates: string[]) => dates.map((date) => planDay(twoByTwo, date, null).kind);
 
     expect(kinds(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05'])).toEqual([
       'shift',
@@ -88,17 +88,17 @@ describe('planDay — смена графика на дату', () => {
       days: [shift(1, 480, 1440), off(2), off(3), off(4)],
     };
 
-    expect(planDay(dayThreeOff, '2026-10-10')).toEqual({
+    expect(planDay(dayThreeOff, '2026-10-10', null)).toEqual({
       kind: 'shift',
       date: '2026-10-10',
       startMinute: 480,
       durationMinutes: 1440,
       breakMinutes: 0,
     });
-    expect(planDay(dayThreeOff, '2026-10-11').kind).toBe('dayOff');
-    expect(planDay(dayThreeOff, '2026-10-13').kind).toBe('dayOff');
-    expect(planDay(dayThreeOff, '2026-10-14').kind).toBe('shift');
-    expect(planDay(dayThreeOff, '2026-10-06').kind).toBe('shift');
+    expect(planDay(dayThreeOff, '2026-10-11', null).kind).toBe('dayOff');
+    expect(planDay(dayThreeOff, '2026-10-13', null).kind).toBe('dayOff');
+    expect(planDay(dayThreeOff, '2026-10-14', null).kind).toBe('shift');
+    expect(planDay(dayThreeOff, '2026-10-06', null).kind).toBe('shift');
   });
 
   it('ночная смена 20:00 + 720 — смена даты начала', () => {
@@ -108,15 +108,15 @@ describe('planDay — смена графика на дату', () => {
     };
 
     // Вторник 20:00 → среда 08:00 — смена вторника; пятничная смена кончается в субботу.
-    expect(planDay(night, '2026-10-13')).toEqual({
+    expect(planDay(night, '2026-10-13', null)).toEqual({
       kind: 'shift',
       date: '2026-10-13',
       startMinute: 1200,
       durationMinutes: 720,
       breakMinutes: 0,
     });
-    expect(planDay(night, '2026-10-16').kind).toBe('shift');
-    expect(planDay(night, '2026-10-17').kind).toBe('dayOff');
+    expect(planDay(night, '2026-10-16', null).kind).toBe('shift');
+    expect(planDay(night, '2026-10-17', null).kind).toBe('dayOff');
   });
 
   it('свободный график — норма', () => {
@@ -128,13 +128,13 @@ describe('planDay — смена графика на дату', () => {
         .concat([off(6), off(7)]),
     };
 
-    expect(planDay(flexible, '2026-10-14')).toEqual({
+    expect(planDay(flexible, '2026-10-14', null)).toEqual({
       kind: 'norm',
       date: '2026-10-14',
       normMinutes: 480,
       breakMinutes: 30,
     });
-    expect(planDay(flexible, '2026-10-18')).toEqual({ kind: 'dayOff', date: '2026-10-18' });
+    expect(planDay(flexible, '2026-10-18', null)).toEqual({ kind: 'dayOff', date: '2026-10-18' });
   });
 
   it('разные часовые пояса машины не меняют результат', () => {
@@ -148,9 +148,9 @@ describe('planDay — смена графика на дату', () => {
       };
     }
     try {
-      expect(planDay(fiveDay, '2026-10-12').kind).toBe('shift');
-      expect(planDay(fiveDay, '2026-10-18').kind).toBe('dayOff');
-      expect(planDay(twoByTwo, '2026-09-28').kind).toBe('shift');
+      expect(planDay(fiveDay, '2026-10-12', null).kind).toBe('shift');
+      expect(planDay(fiveDay, '2026-10-18', null).kind).toBe('dayOff');
+      expect(planDay(twoByTwo, '2026-09-28', null).kind).toBe('shift');
     } finally {
       for (const [name, original] of originals) Date.prototype[name] = original as never;
     }

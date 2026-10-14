@@ -477,6 +477,17 @@ export const ERROR_CATALOG = {
     template: 'График работы «{name}» уже есть',
   },
 
+  // --- Отсутствия (шаг 149) ---
+  // params: absenceId, personaId, dateFrom, dateTo — даты уже в виде ДД.ММ.ГГГГ.
+  'absence.overlaps': {
+    status: ErrorStatus.conflict,
+    template: 'Даты пересекаются с другим отсутствием сотрудника: {dateFrom}–{dateTo}',
+  },
+  'absence.personaChanged': {
+    status: ErrorStatus.badRequest,
+    template: 'Сотрудника в записи об отсутствии сменить нельзя — удалите запись и создайте новую',
+  },
+
   // --- Группы доступа ---
   'accessGroup.nameTaken': {
     status: ErrorStatus.conflict,
@@ -572,6 +583,11 @@ export const ERROR_CATALOG = {
   'persona.cardNotFound': {
     status: ErrorStatus.notFound,
     template: 'Карта {cardNo} в системе не найдена',
+  },
+  // Сотрудника нет или он удалён (шаг 149: отсутствие удалённому не создаётся).
+  'persona.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Сотрудник не найден или удалён',
   },
   'persona.cardLimit': {
     status: ErrorStatus.conflict,

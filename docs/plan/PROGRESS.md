@@ -260,7 +260,7 @@
 ## Фаза R. Рабочее время
 
 - [x] 148. [Графики работы](steps/148-work-schedules.md)
-- [ ] 149. [Праздники и отсутствия](steps/149-holidays-absences.md)
+- [x] 149. [Праздники и отсутствия](steps/149-holidays-absences.md)
 - [ ] 150. [Назначение графиков с даты](steps/150-work-schedule-assignments.md)
 - [ ] 151. **[UI]** [Экраны графиков и календаря](steps/151-work-time-ui.md)
 - [ ] 152. **[UI]** [Назначения и отсутствия в интерфейсе](steps/152-assignments-absences-ui.md)

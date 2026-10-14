@@ -21,7 +21,7 @@
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
-| Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148 | work-time |
+| Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149 | work-time |
 
 ## Связи
 
@@ -53,6 +53,7 @@ erDiagram
   territories |o--o{ devices : "territory_id, Restrict"
   territories |o--o{ devices : "outer_territory_id, Restrict"
   personas ||--o{ device_personas : applied
+  personas ||--o{ absences : "Cascade"
   device_templates |o--o{ device_personas : "applied_template_no"
   access_groups |o--o{ device_templates : "SetNull"
 ```
@@ -85,6 +86,8 @@ erDiagram
 | Область набора: пара «набор — сущность» одна; сущность удалена физически или удалён оператор — строки уходят | PK пары; FK `Cascade` на обе стороны и на `users` |
 | График работы: вид из `WORK_SCHEDULE_KINDS`, способ — из `WORK_CALCULATIONS`; `cycle` ⇔ длина `2..28` и опорная дата (у остальных их нет); допуски `0..120`; имя уникально | CHECK `work_schedules_kind_check`, `_calculation_check`, `_cycle_check`, `_cycle_length_check`, `_tolerances_check`; unique `name` |
 | День графика: номер `1..28`; рабочий ⇔ задана длительность (начало не обязательно — у свободного графика только норма); выходной — без начала, перерыв 0; начало `0..1439`, длительность `1..1440`, перерыв меньше длительности. Число дней и номер по виду графика — Zod | CHECK `work_schedule_days_day_index_check`, `_working_check`, `_start_check`, `_duration_check`, `_break_check`; PK `(work_schedule_id, day_index)` |
+| День календаря: вид из `HOLIDAY_KINDS`; перенос `workday` ⇔ `replaces_weekday 1..7`; название `1..100`; одна строка на дату | CHECK `holidays_kind_check`, `_replaces_weekday_check`, `_name_check`; PK `date` |
+| Отсутствие: вид из `ABSENCE_KINDS`; `date_from ≤ date_to`; примечание ≤ 500. **Пересечение** отсутствий одного сотрудника — не CHECK и не EXCLUDE (нужен `btree_gist`): сервис под `SELECT … FOR UPDATE` строки сотрудника | CHECK `absences_kind_check`, `_dates_check`, `_note_check`; индекс `(persona_id, date_from)` |
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 

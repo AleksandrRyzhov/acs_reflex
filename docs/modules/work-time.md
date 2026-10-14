@@ -6,11 +6,13 @@
 расписание доступа («пускать 7:00–22:00») — не рабочее время («работает 9:00–18:00»).
 
 Устроен как справочник: `controller` → `service` (транзакция через `withDomainEvents` + `AuditWriter`) →
-`repository(db: PrismaLike, …)`. Устройства не затрагивает: в `SYNC_RULES` события `workSchedule.*` — `none`.
+`repository(db: PrismaLike, …)`. Устройства не затрагивает: в `SYNC_RULES` события `workSchedule.*`, `holiday.*`, `absence.*` — `none`.
 
 ```
 work-time.module.ts
 work-schedules.controller.ts / .service.ts / .repository.ts
+holidays.controller.ts / .service.ts / .repository.ts      — производственный календарь (шаг 149)
+absences.controller.ts / .service.ts / .repository.ts      — отсутствия (шаг 149)
 ```
 
 ## Графики работы (шаг 148)
@@ -35,11 +37,11 @@ work-schedules.controller.ts / .service.ts / .repository.ts
 
 ### «Смена на дату» — `shared/src/work-time/schedule.ts`
 
-`planDay(schedule, date) → PlannedDay` — `shift` (начало, длительность, перерыв), `norm` (свободный график:
-норма и перерыв) или `dayOff`. Одна функция для сервера (табель, шаг 153) и клиента (предпросмотр календаря, шаг
+`planDay(schedule, date, holiday) → PlannedDay` — `shift` (начало, длительность, перерыв), `norm` (свободный график:
+норма и перерыв), `dayOff` или `holiday`. Одна функция для сервера (табель, шаг 153) и клиента (предпросмотр календаря, шаг
 151). День недели и разница дат считаются в UTC от строки `ГГГГ-ММ-ДД` (`isoWeekday`, `daysInclusive` из
 `time/zoned.ts`) — пояс машины не сдвигает день. День цикла — математический остаток: даты до опорной тоже
-работают. Праздники — параметром в шаге 149.
+работают. Праздники — третьим параметром (шаг 149, ниже).
 
 ### API
 
@@ -56,10 +58,72 @@ work-schedules.controller.ts / .service.ts / .repository.ts
 - Журнал: `workSchedule.created/updated/deleted` (группа «Рабочее время», `workTime.view`), `entityType =
   'workSchedule'`, `entityId` — id графика. SSE на клиенте → `queryKeys.workSchedules.all`.
 
+## Производственный календарь (шаг 149)
+
+Таблица `holidays` — одна строка на дату (ADR-0031, п. 3). Виды (`HOLIDAY_KINDS`):
+
+| Вид | Что значит | `planDay` у `weekly` / `flexible` | у `cycle` с `respectHolidays` |
+|---|---|---|---|
+| `holiday` | нерабочий праздник | `{ kind: 'holiday' }` — даже если день и так выходной | `holiday` |
+| `workday` | рабочий перенос: работают по графику дня недели `replaces_weekday` | план дня `replaces_weekday` на эту дату | не действует — переносы для пятидневки |
+| `short` | предпраздничный | смена (норма) короче на 60 мин, не короче 60 мин; перерыв ужимается до «меньше длительности»; `shortened: true`. Выходной так и остаётся выходным | то же |
+
+У цикла без `respectHolidays` календарь не действует совсем (суточная охрана работает и 1 января).
+
+- Заполняет оператор. `POST /holidays/fixed` добавляет неизменные праздники РФ года (`FIXED_RU_HOLIDAYS`: 1–8
+  января, 23 февраля, 8 марта, 1 и 9 мая, 12 июня, 4 ноября; названия — `WORK_TIME_MESSAGES.fixedHolidays`)
+  одной командой `INSERT … ON CONFLICT DO NOTHING`: дату, которую оператор уже внёс, не трогает. Переносы года не
+  зашиты — их ежегодно устанавливает постановление. Из интернета календарь не загружается.
+- `PUT /holidays/:date` — вставка или замена (upsert одной командой). У не-переноса `replacesWeekday` обнуляется
+  схемой, а не отвергается. Без изменений — без записи и события.
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/holidays?year=2027` | `workTime.view` | год 2000–2100 | `HolidayItem[]` по дате |
+| `PUT /api/holidays/:date` | `workTime.manage` | `saveHolidaySchema` (`kind`, `name` 1–100, `replacesWeekday?`) | `HolidayItem` |
+| `DELETE /api/holidays/:date` | `workTime.manage` | — | 204; даты нет — 404 |
+| `POST /api/holidays/fixed` | `workTime.manage` | `{ year }` | 200 `{ added }` |
+
+- Ошибки: перенос без дня недели — 400, `fieldErrors.replacesWeekday`; год вне диапазона — 400.
+- Журнал: `holiday.saved/deleted` (`entityType = 'holiday'`, `entityId` — дата `ГГГГ-ММ-ДД`), `holiday.fixedAdded`
+  (год и число в тексте, `affectedCount`); ничего не добавлено — записи нет. SSE → `queryKeys.holidays.all` (событие
+  не знает год).
+
+## Отсутствия (шаг 149)
+
+Таблица `absences` (ADR-0031, п. 5): `vacation` (отпуск), `sick` (больничный), `businessTrip` (командировка),
+`dayOff` (отгул), `other`. Даты включительно, любое прошлое допустимо, длительность ≤ 366 дней. Названия и буквы
+для табеля (как в Т-13: «ОТ», «Б», «К», «ОГ», «ДР») — `WORK_TIME_MESSAGES.absenceKinds`, заказчик меняет там.
+
+**Правило пересечений.** Отсутствия одного сотрудника не пересекаются (`date_from <= :to AND date_to >= :from`;
+стык «по 10-е» и «с 11-го» — можно). Без гонок: транзакция сервиса сначала блокирует строку активного сотрудника
+(`PersonasRepository.lockById` — `SELECT … WHERE deleted_at IS NULL FOR UPDATE`), потом ищет пересечения (при
+изменении — кроме себя). Второй параллельный запрос ждёт блокировку и видит первое отсутствие → 409. Удаление
+встаёт в ту же очередь. Не `EXCLUDE`: нужен `btree_gist`.
+
+- Мягко удалённый сотрудник: отсутствия остаются (история, в списке — `personaDeleted: true`), новые и изменение —
+  `persona.notFound` (404); удалить старую запись можно.
+- Сотрудника в записи сменить нельзя — `absence.personaChanged` (400).
+- Список читает ФИО и подразделение через связь `absence → persona`, без фильтра удалённых (история) — поэтому не
+  через `PersonasRepository`.
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/absences?from=&to=&personas=&departments=&includeNested=` | `workTime.view` | период ≤ 366 дней; `includeNested` `1`/`0`, по умолчанию `1` | `AbsenceItem[]` (с ФИО и подразделением) — задевающие период, по дате начала |
+| `POST /api/absences` | `workTime.manage` | `saveAbsenceSchema` | 201 `AbsenceItem` |
+| `PUT /api/absences/:id` | `workTime.manage` | `saveAbsenceSchema` | `AbsenceItem` |
+| `DELETE /api/absences/:id` | `workTime.manage` | — | 204 |
+
+- Ошибки: `absence.overlaps` (409, `params`: `absenceId`, `personaId`, `dateFrom`, `dateTo` в виде `ДД.ММ.ГГГГ`);
+  `persona.notFound` (404); `absence.personaChanged` (400); конец раньше начала / длиннее 366 дней — 400 на `dateTo`.
+- Журнал: `absence.created/updated/deleted` с сотрудником (`persona_id` — запись видна в журнале по нему) и
+  `entityType = 'absence'`. ФИО — именительный падеж: «Иванов Иван: отпуск с 01.11.2026 по 14.11.2026». SSE →
+  `queryKeys.absences.all` (список и отсутствия сотрудника).
+
 ## Таблицы
 
-`work_schedules`, `work_schedule_days` — [DATA_MODEL](../DATA_MODEL.md). CHECK руками в миграции
-`20261014104721_work_schedules`.
+`work_schedules`, `work_schedule_days`, `holidays`, `absences` — [DATA_MODEL](../DATA_MODEL.md). CHECK руками в миграциях
+`20261014104721_work_schedules` и `20261014111552_holidays_absences`.
 
 ## Файлы
 
@@ -67,4 +131,8 @@ work-schedules.controller.ts / .service.ts / .repository.ts
 |---|---|
 | `shared/src/work-time/schedule.ts` | Виды, способы подсчёта, `WorkScheduleDefinition`, `planDay` |
 | `shared/src/schemas/work-schedule.ts` | `saveWorkScheduleSchema` (правила по виду графика — `superRefine`), `WorkScheduleItem` |
-| `server/src/modules/work-time/` | Модуль, справочник графиков |
+| `shared/src/work-time/holidays.ts` | `HOLIDAY_KINDS`, `HolidayInfo`, `FIXED_RU_HOLIDAYS` |
+| `shared/src/work-time/absences.ts` | `ABSENCE_KINDS`, лимиты |
+| `shared/src/schemas/holiday.ts` · `absence.ts` | `saveHolidaySchema`, `saveAbsenceSchema`, `absenceListQuerySchema`, `HolidayItem`, `AbsenceItem` |
+| `shared/src/messages/work-time.ts` | `WORK_TIME_MESSAGES`: названия праздников, виды дня, виды отсутствий и буквы табеля |
+| `server/src/modules/work-time/` | Модуль: графики, календарь, отсутствия |

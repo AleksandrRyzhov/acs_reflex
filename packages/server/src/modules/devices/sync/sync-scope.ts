@@ -126,6 +126,14 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'workSchedule.updated': 'none',
   'workSchedule.deleted': 'none',
 
+  // Calendar and absences only feed the timesheet (step 149): nothing on a terminal.
+  'holiday.saved': 'none',
+  'holiday.deleted': 'none',
+  'holiday.fixedAdded': 'none',
+  'absence.created': 'none',
+  'absence.updated': 'none',
+  'absence.deleted': 'none',
+
   'system.activated': 'none',
   'system.licenseReplaced': 'none',
   'system.started': 'none',

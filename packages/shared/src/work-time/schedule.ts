@@ -8,6 +8,7 @@
  */
 
 import { daysInclusive, isoWeekday } from '../time/zoned';
+import { SHORT_DAY_MIN_MINUTES, SHORT_DAY_REDUCTION_MINUTES, type HolidayInfo } from './holidays';
 
 export const WORK_SCHEDULE_KINDS = ['weekly', 'cycle', 'flexible'] as const;
 export type WorkScheduleKind = (typeof WORK_SCHEDULE_KINDS)[number];
@@ -54,20 +55,72 @@ export type PlannedDay =
       readonly startMinute: number;
       readonly durationMinutes: number;
       readonly breakMinutes: number;
+      /** Предпраздничный день: смена короче на час (шаг 149). */
+      readonly shortened?: true;
     }
   // flexible: только норма, без времени начала — опоздания не считаются.
-  | { readonly kind: 'norm'; readonly date: string; readonly normMinutes: number; readonly breakMinutes: number }
-  | { readonly kind: 'dayOff'; readonly date: string };
+  | {
+      readonly kind: 'norm';
+      readonly date: string;
+      readonly normMinutes: number;
+      readonly breakMinutes: number;
+      readonly shortened?: true;
+    }
+  | { readonly kind: 'dayOff'; readonly date: string }
+  // Нерабочий праздник (шаг 149): в табеле — «праздник», не выходной и не прогул.
+  | { readonly kind: 'holiday'; readonly date: string };
 
 /**
- * Что график планирует на местную дату. Праздники — шаг 149 добавит параметр.
+ * Что график планирует на местную дату с учётом производственного календаря
+ * (`holiday` — запись календаря на эту дату или `null`).
  *
  * Смена, которая кончается на следующий день (`startMinute + durationMinutes
  * > 1440`), — всё равно смена **этой** даты: смена относится к дню начала
  * (ADR-0031, п. 2).
+ *
+ * Праздники (ADR-0031, п. 3): у `weekly` и `flexible` действуют всегда, у
+ * `cycle` — только при `respectHolidays` (суточная охрана работает и 1
+ * января); перенос `workday` у цикла не действует — переносы для пятидневки.
  */
-export function planDay(schedule: WorkScheduleDefinition, date: string): PlannedDay {
-  const day = schedule.days.find((candidate) => candidate.dayIndex === dayIndexFor(schedule, date));
+export function planDay(schedule: WorkScheduleDefinition, date: string, holiday: HolidayInfo | null): PlannedDay {
+  const calendar = schedule.kind === 'cycle' && !schedule.respectHolidays ? null : holiday;
+
+  if (calendar?.kind === 'holiday') return { kind: 'holiday', date };
+
+  // Рабочий перенос: выходной работает по графику дня недели replacesWeekday.
+  const dayIndex =
+    calendar?.kind === 'workday' && schedule.kind !== 'cycle' && calendar.replacesWeekday !== null
+      ? calendar.replacesWeekday
+      : dayIndexFor(schedule, date);
+
+  const planned = planScheduleDay(schedule, date, dayIndex);
+  return calendar?.kind === 'short' ? shorten(planned) : planned;
+}
+
+/**
+ * Предпраздничный день: смена (норма) короче на час, но не короче часа; смена
+ * и так не длиннее часа не меняется. Перерыв остаётся меньше длительности,
+ * как у любого дня графика, — иначе отработано вышло бы ≤ 0.
+ */
+function shorten(planned: PlannedDay): PlannedDay {
+  if (planned.kind === 'shift') {
+    const durationMinutes = shortDuration(planned.durationMinutes);
+    return { ...planned, durationMinutes, breakMinutes: Math.min(planned.breakMinutes, durationMinutes - 1), shortened: true };
+  }
+  if (planned.kind === 'norm') {
+    const normMinutes = shortDuration(planned.normMinutes);
+    return { ...planned, normMinutes, breakMinutes: Math.min(planned.breakMinutes, normMinutes - 1), shortened: true };
+  }
+  return planned;
+}
+
+function shortDuration(minutes: number): number {
+  return Math.max(Math.min(minutes, SHORT_DAY_MIN_MINUTES), minutes - SHORT_DAY_REDUCTION_MINUTES);
+}
+
+/** День графика с номером `dayIndex` — без календаря. */
+function planScheduleDay(schedule: WorkScheduleDefinition, date: string, dayIndex: number): PlannedDay {
+  const day = schedule.days.find((candidate) => candidate.dayIndex === dayIndex);
   if (!day || !day.isWorking || day.durationMinutes === null) return { kind: 'dayOff', date };
 
   if (schedule.kind === 'flexible' || day.startMinute === null) {

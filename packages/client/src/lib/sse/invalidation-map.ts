@@ -126,6 +126,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'workSchedule.created': [queryKeys.workSchedules.all],
   'workSchedule.updated': [queryKeys.workSchedules.all],
   'workSchedule.deleted': [queryKeys.workSchedules.all],
+
+  // Производственный календарь и отсутствия (шаг 149). absences.all — и список, и отсутствия сотрудника.
+  'holiday.saved': [queryKeys.holidays.all],
+  'holiday.deleted': [queryKeys.holidays.all],
+  'holiday.fixedAdded': [queryKeys.holidays.all],
+  'absence.created': [queryKeys.absences.all],
+  'absence.updated': [queryKeys.absences.all],
+  'absence.deleted': [queryKeys.absences.all],
 };
 
 /**

@@ -793,6 +793,9 @@ model Persona {
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetPersona[]
 
+  /// Отсутствия (шаг 149): остаются и после мягкого удаления — история табеля.
+  absences Absence[]
+
   @@index([departmentId])
   @@index([accessGroupId])
   @@index([positionId])
@@ -1410,4 +1413,38 @@ model WorkScheduleDay {
 
   @@id([workScheduleId, dayIndex])
   @@map("work_schedule_days")
+}
+
+/// Производственный календарь (шаг 149, ADR-0031, п. 3): одна строка на дату.
+/// Заполняет оператор; кнопка добавляет только неизменные праздники РФ — переносы
+/// года устанавливает постановление, в код их не зашить.
+model Holiday {
+  date            DateTime @id @db.Date
+  /// HOLIDAY_KINDS: `holiday` — праздник, `workday` — рабочий перенос, `short` — предпраздничный.
+  kind            String
+  /// Только у `workday`: по графику какого дня недели работают (1 = Пн … 7 = Вс).
+  replacesWeekday Int?     @map("replaces_weekday") @db.SmallInt
+  name            String
+
+  @@map("holidays")
+}
+
+/// Отсутствие сотрудника (шаг 149, ADR-0031, п. 5): отпуск, больничный, командировка…
+/// Даты включительно. Пересечение у одного сотрудника запрещает сервис под блокировкой
+/// строки сотрудника, а не EXCLUDE-ограничение (нужен btree_gist — ADR-0031, п. 5).
+/// Cascade — только на физическое удаление сотрудника: мягко удалённому записи остаются историей.
+model Absence {
+  id        String   @id @default(uuid()) @db.Uuid
+  personaId String   @map("persona_id") @db.Uuid
+  persona   Persona  @relation(fields: [personaId], references: [id], onDelete: Cascade)
+  /// ABSENCE_KINDS: `vacation`, `sick`, `businessTrip`, `dayOff`, `other`.
+  kind      String
+  dateFrom  DateTime @map("date_from") @db.Date
+  dateTo    DateTime @map("date_to") @db.Date
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([personaId, dateFrom])
+  @@map("absences")
 }

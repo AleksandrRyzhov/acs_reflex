@@ -659,6 +659,44 @@ export const EVENT_CATALOG = {
     requiredPermission: 'workTime.view',
     template: 'Удалён график работы «{name}»',
   },
+  // Шаг 149: производственный календарь (ADR-0031, п. 3). date — ДД.ММ.ГГГГ, kind — из WORK_TIME_MESSAGES.
+  'holiday.saved': {
+    group: 'workTime',
+    title: 'Изменение производственного календаря',
+    requiredPermission: 'workTime.view',
+    template: 'Календарь: {date} — {kind} «{name}»',
+  },
+  'holiday.deleted': {
+    group: 'workTime',
+    title: 'Удаление дня из производственного календаря',
+    requiredPermission: 'workTime.view',
+    template: 'Календарь: {date} удалён ({kind} «{name}»)',
+  },
+  'holiday.fixedAdded': {
+    group: 'workTime',
+    title: 'Добавление фиксированных праздников',
+    requiredPermission: 'workTime.view',
+    template: 'Календарь {year} года: добавлено фиксированных праздников — {count}',
+  },
+  // Шаг 149: отсутствия (ADR-0031, п. 5) — с сотрудником, видны в журнале по нему.
+  'absence.created': {
+    group: 'workTime',
+    title: 'Добавление отсутствия',
+    requiredPermission: 'workTime.view',
+    template: '{fio}: {kind} с {dateFrom} по {dateTo}',
+  },
+  'absence.updated': {
+    group: 'workTime',
+    title: 'Изменение отсутствия',
+    requiredPermission: 'workTime.view',
+    template: '{fio}: отсутствие изменено — {kind} с {dateFrom} по {dateTo}',
+  },
+  'absence.deleted': {
+    group: 'workTime',
+    title: 'Удаление отсутствия',
+    requiredPermission: 'workTime.view',
+    template: '{fio}: отсутствие удалено — {kind} с {dateFrom} по {dateTo}',
+  },
 
   // --- Система ---
   'system.activated': {

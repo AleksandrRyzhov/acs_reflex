@@ -23,6 +23,8 @@ export const AUDIT_ENTITY_TYPES = {
   reportDocument: 'reportDocument',
   reportPreset: 'reportPreset',
   workSchedule: 'workSchedule',
+  holiday: 'holiday',
+  absence: 'absence',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -59,6 +61,10 @@ export interface AuditTarget {
   readonly reportPreset?: { id: string };
   /** График работы (шаг 148): `entityId` — id графика. */
   readonly workSchedule?: { id: string };
+  /** День производственного календаря (шаг 149): `entityId` — дата ГГГГ-ММ-ДД. */
+  readonly holiday?: { date: string };
+  /** Отсутствие (шаг 149): `entityId` — id записи; сотрудник — в `persona`. */
+  readonly absence?: { id: string };
 }
 
 export interface AuditWriteInput {
@@ -166,5 +172,7 @@ function auditEntity(target: AuditTarget | undefined): { entityType: string | nu
   if (target?.workSchedule) {
     return { entityType: AUDIT_ENTITY_TYPES.workSchedule, entityId: target.workSchedule.id };
   }
+  if (target?.holiday) return { entityType: AUDIT_ENTITY_TYPES.holiday, entityId: target.holiday.date };
+  if (target?.absence) return { entityType: AUDIT_ENTITY_TYPES.absence, entityId: target.absence.id };
   return { entityType: null, entityId: null };
 }
