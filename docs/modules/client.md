@@ -25,6 +25,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
+| `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal` |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -51,6 +52,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
 | `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
+| `/work-time?tab=schedules\|calendar` | Рабочее время: графики работы и производственный календарь года (см. ниже) | `workTime.view` |
+| `/work-time/schedules/new`, `/work-time/schedules/$scheduleId` | Редактор графика с предпросмотром на два месяца; без `workTime.manage` — только чтение | `workTime.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
 | `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием | `system.view` |
@@ -179,3 +182,25 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   смена фильтров подсветки не даёт. Узкий экран — карточки.
 - **PDF**: «Выгрузить PDF» — отчёт `presence` с текущими зоной и подразделениями; «Эвакуационный список» (и «Эвакуация»
   на главной) — отчёт `evacuation` **без параметров**, без подтверждения. Оба — `useReportPdf`.
+
+## Рабочее время (шаг 151)
+
+`pages/work-time.tsx` (раздел с вкладками), `pages/workScheduleEditor.tsx` (редактор); маршруты — `routes/work-time.tsx`;
+компоненты — `components/work-time/`; API — `api/work-time.ts` (`workSchedulesApi`, `holidaysApi`). Меню — секция
+«Учёт времени» между «Доступом» и «Справочниками».
+
+- **Графики**: `GET /work-schedules` (`WorkScheduleListItem` со счётчиками `usage`) → `queryKeys.workSchedules.list`.
+  «Кратко» и «Применяется» — функции словаря `UI_MESSAGES.workTime.scheduleSummary` / `usageLine`. Удаление
+  используемого — подтверждение называет, где он назначен; отказ сервера (`workSchedule.inUse`) — общая нотификация.
+- **Редактор**: форма держит время строками «ЧЧ:ММ», `schedule-form.ts` переводит их в начало + длительность (конец
+  ≤ начала — следующий день, бейдж «+1 день»). Проверка перед отправкой — `saveWorkScheduleSchema`; ошибки
+  `days.N.startMinute|durationMinutes` (схемы и сервера) — на поля «начало» / «конец» (у свободного — «норма»),
+  `formFieldPath`. Шаблон заменяет вид и дни (правленые дни — с подтверждением); пустое название берёт имя шаблона.
+  Уход с несохранённым — `useBlocker`.
+- **Предпросмотр**: текущий и следующий месяц, день — `planDay` из shared (та же функция, что у сервера), праздники —
+  `GET /holidays?year=` нужных лет (`queryKeys.holidays.year`). Нераспознанный день считается выходным — календарь
+  не пропадает, пока оператор печатает; цикл без первого дня — подсказка вместо календаря. Под каждым месяцем —
+  «В месяце: N рабочих дней, H ч» (часы — без перерыва).
+- **Календарь**: год стрелками (в состоянии экрана, не в URL), 12 месяцев — клик по дню открывает окно этого дня
+  (только с `workTime.manage`); таблица дней года; «Добавить фиксированные праздники РФ» — `POST /holidays/fixed`,
+  нотификация «Добавлено N дат». Дата существующего дня в окне не меняется (ключ записи).

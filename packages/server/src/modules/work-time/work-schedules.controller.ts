@@ -4,6 +4,7 @@ import {
   saveWorkScheduleSchema,
   type SaveWorkScheduleDto,
   type WorkScheduleItem,
+  type WorkScheduleListItem,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../auth/session.guard';
@@ -16,7 +17,7 @@ export class WorkSchedulesController {
 
   @Get()
   @RequirePermissions('workTime.view')
-  list(): Promise<WorkScheduleItem[]> {
+  list(): Promise<WorkScheduleListItem[]> {
     return this.workSchedules.list();
   }
 

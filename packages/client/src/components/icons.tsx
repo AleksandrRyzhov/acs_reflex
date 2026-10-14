@@ -262,6 +262,8 @@ export const IconFolder = createIcon(
 
 export const IconChevronRight = createIcon(<path d="M9 6l6 6l-6 6" />);
 
+export const IconChevronLeft = createIcon(<path d="M15 6l-6 6l6 6" />);
+
 export const IconGripVertical = createIcon(
   <>
     <path d="M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />

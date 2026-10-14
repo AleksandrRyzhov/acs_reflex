@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { ErrorResponse, WorkScheduleItem } from '@reflex/shared';
+import type { ErrorResponse, WorkScheduleItem, WorkScheduleListItem } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 
 const workday = (dayIndex: number, startMinute = 540, durationMinutes = 540, breakMinutes = 60) => ({
@@ -139,6 +139,49 @@ describe('Графики работы — /work-schedules (e2e)', () => {
     const rename = await manager.put<ErrorResponse>(`/work-schedules/${other.body.id}`, fiveDay('Пятидневка'));
     expect(rename.status).toBe(409);
     expect(rename.body.code).toBe('workSchedule.nameTaken');
+  });
+
+  it('список — счётчики использования: подразделения и неудалённые сотрудники (шаг 151)', async () => {
+    const used = await manager.post<WorkScheduleItem>('/work-schedules', fiveDay('Счётчики'));
+    const free = await manager.post<WorkScheduleItem>('/work-schedules', fiveDay('Без назначений'));
+    const workScheduleId = used.body.id;
+    const { _max } = await e2e.prisma.accessGroup.aggregate({ _max: { slot: true } });
+    const accessGroupId = (await e2e.prisma.accessGroup.create({ data: { name: 'Счётчики', slot: (_max.slot ?? 0) + 1 } })).id;
+    const departmentId = (await e2e.prisma.department.create({ data: { name: 'Счётчики 1', depth: 0 } })).id;
+    const otherDepartmentId = (await e2e.prisma.department.create({ data: { name: 'Счётчики 2', depth: 0 } })).id;
+    const persona = async (lastName: string, deletedAt: Date | null = null) =>
+      (
+        await e2e.prisma.persona.create({
+          data: { lastName, firstName: 'Иван', searchName: `${lastName.toLowerCase()} иван`, departmentId, accessGroupId, deletedAt },
+        })
+      ).id;
+    const active = await persona('Активов');
+    const deleted = await persona('Удалёнов', new Date());
+    const asDepartment = await persona('Какподразделение');
+
+    // Строки назначений напрямую: правило «закрытого месяца» здесь не проверяется.
+    await e2e.prisma.departmentWorkSchedule.createMany({
+      data: [
+        // Две строки одного подразделения — одно подразделение в счётчике.
+        { departmentId, validFrom: new Date('2026-01-01'), workScheduleId },
+        { departmentId, validFrom: new Date('2026-02-01'), workScheduleId },
+        { departmentId: otherDepartmentId, validFrom: new Date('2026-01-01'), workScheduleId },
+      ],
+    });
+    await e2e.prisma.personaWorkSchedule.createMany({
+      data: [
+        { personaId: active, validFrom: new Date('2026-01-01'), workScheduleId },
+        { personaId: active, validFrom: new Date('2026-02-01'), workScheduleId },
+        { personaId: deleted, validFrom: new Date('2026-01-01'), workScheduleId },
+        // «Как у подразделения» — не использование графика.
+        { personaId: asDepartment, validFrom: new Date('2026-01-01'), workScheduleId: null },
+      ],
+    });
+
+    const list = await manager.get<WorkScheduleListItem[]>('/work-schedules');
+    expect(list.status).toBe(200);
+    expect(list.body.find((item) => item.id === workScheduleId)?.usage).toEqual({ departments: 2, personas: 1 });
+    expect(list.body.find((item) => item.id === free.body.id)?.usage).toEqual({ departments: 0, personas: 0 });
   });
 
   it('аудит записан', async () => {

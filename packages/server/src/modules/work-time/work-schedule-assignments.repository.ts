@@ -93,6 +93,18 @@ export class WorkScheduleAssignmentsRepository {
     const personas = await db.personaWorkSchedule.groupBy({ by: ['personaId'], where: { workScheduleId } });
     return { departments: departments.length, personas: personas.length };
   }
+
+  /**
+   * Число подразделений по графикам — список графиков (шаг 151), одним
+   * запросом на все графики. Любая строка истории, как у `countUsage`.
+   * Графика без подразделений в карте нет.
+   */
+  async countDepartmentsBySchedule(db: PrismaLike): Promise<Map<string, number>> {
+    const rows = await db.$queryRaw<Array<{ work_schedule_id: string; count: number }>>`
+      SELECT work_schedule_id, count(DISTINCT department_id)::int AS count
+      FROM department_work_schedules GROUP BY work_schedule_id`;
+    return new Map(rows.map((row) => [row.work_schedule_id, row.count]));
+  }
 }
 
 type RowWithName = {

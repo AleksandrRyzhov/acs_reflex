@@ -718,6 +718,21 @@ export class PersonasRepository {
     });
     return new Map(rows.map((row) => [row.departmentId, row._count._all]));
   }
+
+  /**
+   * Число неудалённых сотрудников по графикам работы — в любой строке истории
+   * личных назначений (шаг 151, список графиков). Одним запросом на все графики;
+   * строка «как у подразделения» (`NULL`) не считается. Графика без сотрудников в карте нет.
+   */
+  async countActiveByWorkSchedule(db: PrismaLike): Promise<Map<string, number>> {
+    const rows = await db.$queryRaw<Array<{ work_schedule_id: string; count: number }>>`
+      SELECT pws.work_schedule_id, count(DISTINCT pws.persona_id)::int AS count
+      FROM persona_work_schedules pws
+      JOIN (${activePersonasSql()}) p ON p.id = pws.persona_id
+      WHERE pws.work_schedule_id IS NOT NULL
+      GROUP BY pws.work_schedule_id`;
+    return new Map(rows.map((row) => [row.work_schedule_id, row.count]));
+  }
 }
 
 /** Строки дат срока доступа наружу репозитория — из Date колонки @db.Date. */

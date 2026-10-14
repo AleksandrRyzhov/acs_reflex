@@ -52,11 +52,18 @@ work-schedule-resolver.ts · department-chain.ts — смены сотрудни
 
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
-| `GET /api/work-schedules` | `workTime.view` | — | `WorkScheduleItem[]` (с днями, по имени) |
+| `GET /api/work-schedules` | `workTime.view` | — | `WorkScheduleListItem[]` (с днями, по имени; `usage` — шаг 151) |
 | `GET /api/work-schedules/:id` | `workTime.view` | — | `WorkScheduleItem` |
 | `POST /api/work-schedules` | `workTime.manage` | `saveWorkScheduleSchema` | `WorkScheduleItem` |
 | `PUT /api/work-schedules/:id` | `workTime.manage` | `saveWorkScheduleSchema` | `WorkScheduleItem` (дни заменяются целиком) |
 | `DELETE /api/work-schedules/:id` | `workTime.manage` | — | 204 |
+
+- **Счётчики в списке (шаг 151):** `usage: { departments, personas }` — сколько подразделений и **неудалённых**
+  сотрудников ссылаются на график в любой строке истории назначений (строка сотрудника «как у подразделения» не
+  считается). Два запроса группировки на весь список, а не на график: `WorkScheduleAssignmentsRepository.
+  countDepartmentsBySchedule` и `PersonasRepository.countActiveByWorkSchedule` (фильтр удалённых — в репозитории
+  сотрудников, `activePersonasSql`). Запрет удаления (`workSchedule.inUse`) считает и удалённых — график, назначенный
+  только удалённому сотруднику, в списке «Не назначен», а удалить его нельзя (хвост шага 150).
 
 - Ошибки: имя занято — `workSchedule.nameTaken` (409, `fieldErrors.name`); нарушения схемы — 400 с путями
   `days.<i>.startMinute`, `days.<i>.breakMinutes`, `cycleAnchor`, `days` (число дней).
@@ -194,7 +201,7 @@ PlannedDay | { kind: 'noSchedule' } }`. Загрузка — **шесть зап
 | Файл | Что |
 |---|---|
 | `shared/src/work-time/schedule.ts` | Виды, способы подсчёта, `WorkScheduleDefinition`, `planDay` |
-| `shared/src/schemas/work-schedule.ts` | `saveWorkScheduleSchema` (правила по виду графика — `superRefine`), `WorkScheduleItem` |
+| `shared/src/schemas/work-schedule.ts` | `saveWorkScheduleSchema` (правила по виду графика — `superRefine`), `WorkScheduleItem`, `WorkScheduleListItem` + `WorkScheduleUsage` |
 | `shared/src/work-time/holidays.ts` | `HOLIDAY_KINDS`, `HolidayInfo`, `FIXED_RU_HOLIDAYS` |
 | `shared/src/work-time/absences.ts` | `ABSENCE_KINDS`, лимиты |
 | `shared/src/schemas/holiday.ts` · `absence.ts` | `saveHolidaySchema`, `saveAbsenceSchema`, `absenceListQuerySchema`, `HolidayItem`, `AbsenceItem` |

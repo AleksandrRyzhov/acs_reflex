@@ -29,6 +29,7 @@ import { setupRoute } from './routes/setup';
 import { systemRoute } from './routes/system';
 import { usersRoute } from './routes/users';
 import { verifyDocumentRoute, verifyRoute } from './routes/verify';
+import { workScheduleEditRoute, workScheduleNewRoute, workTimeRoute } from './routes/work-time';
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -61,6 +62,9 @@ const routeTree = rootRoute.addChildren([
   scheduleNewRoute,
   scheduleEditRoute,
   accessGroupsRoute,
+  workTimeRoute,
+  workScheduleNewRoute,
+  workScheduleEditRoute,
   systemRoute,
 ]);
 

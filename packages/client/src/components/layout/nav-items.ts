@@ -5,6 +5,7 @@ import {
   IconBriefcase,
   IconCalendar,
   IconCamera,
+  IconClock,
   IconFaceId,
   IconHistory,
   IconMapPin,
@@ -62,6 +63,11 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/schedules', label: UI_MESSAGES.nav.schedules, permission: 'schedules.view', icon: IconCalendar },
       { to: '/territories', label: UI_MESSAGES.nav.territories, permission: 'territories.view', icon: IconMapPin },
     ],
+  },
+  {
+    // Графики работы и производственный календарь (шаг 151): учёт времени — не доступ.
+    title: UI_MESSAGES.nav.workTime,
+    items: [{ to: '/work-time', label: UI_MESSAGES.nav.workTimeItem, permission: 'workTime.view', icon: IconClock }],
   },
   {
     title: UI_MESSAGES.nav.directories,

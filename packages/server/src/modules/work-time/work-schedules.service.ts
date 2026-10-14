@@ -6,6 +6,7 @@ import {
   type WorkCalculation,
   type WorkScheduleItem,
   type WorkScheduleKind,
+  type WorkScheduleListItem,
 } from '@reflex/shared';
 import type { User } from '../../../generated/prisma/client';
 import { isForeignKeyViolation, isUniqueViolation } from '../../common/database/prisma-errors';
@@ -15,6 +16,7 @@ import { withDomainEvents } from '../../common/events/with-domain-events';
 import { fromDbDate } from '../../common/time/date-only';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
+import { PersonasRepository } from '../personas/personas.repository';
 import { WorkScheduleAssignmentsRepository } from './work-schedule-assignments.repository';
 import { WorkSchedulesRepository, type WorkScheduleWithDays } from './work-schedules.repository';
 
@@ -28,14 +30,25 @@ export class WorkSchedulesService {
     private readonly prisma: PrismaService,
     private readonly repository: WorkSchedulesRepository,
     private readonly assignments: WorkScheduleAssignmentsRepository,
+    private readonly personas: PersonasRepository,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
   ) {}
 
-  async list(): Promise<WorkScheduleItem[]> {
+  /**
+   * Список со счётчиками использования (шаг 151): по запросу группировки на
+   * таблицу назначений, а не на каждый график. Сотрудники — только неудалённые;
+   * запрет удаления (`throwIfInUse`) считает и удалённых.
+   */
+  async list(): Promise<WorkScheduleListItem[]> {
     const schedules = await this.repository.findAll(this.prisma);
-    return schedules.map(toWorkScheduleItem);
+    const departments = await this.assignments.countDepartmentsBySchedule(this.prisma);
+    const personas = await this.personas.countActiveByWorkSchedule(this.prisma);
+    return schedules.map((schedule) => ({
+      ...toWorkScheduleItem(schedule),
+      usage: { departments: departments.get(schedule.id) ?? 0, personas: personas.get(schedule.id) ?? 0 },
+    }));
   }
 
   async get(id: string): Promise<WorkScheduleItem> {

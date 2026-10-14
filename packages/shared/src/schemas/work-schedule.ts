@@ -106,3 +106,14 @@ export interface WorkScheduleItem extends WorkScheduleDefinition {
   readonly createdAt: string;
   readonly updatedAt: string;
 }
+
+/** Где применяется график: подразделения и неудалённые сотрудники — в любой строке истории назначений. */
+export interface WorkScheduleUsage {
+  readonly departments: number;
+  readonly personas: number;
+}
+
+/** Элемент списка `GET /work-schedules` (шаг 151): со счётчиками — для таблицы и подтверждения удаления. */
+export interface WorkScheduleListItem extends WorkScheduleItem {
+  readonly usage: WorkScheduleUsage;
+}

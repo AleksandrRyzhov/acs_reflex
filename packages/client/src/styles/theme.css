@@ -1271,3 +1271,96 @@ table.rx-table td.rx-report-cell--muted {
   color: inherit;
   text-decoration: none;
 }
+
+/* ── Рабочее время (шаг 151): календарь графика и производственный календарь ── */
+
+/* Предпросмотр рядом с формой прилипает под шапкой; на узком экране он под формой и не прилипает. */
+@media (min-width: 75em) {
+  .rx-wt-preview {
+    position: sticky;
+    top: calc(var(--rx-header-height) + var(--mantine-spacing-md));
+  }
+}
+
+/* Выходной в таблице дней: поля невидимы, но место занимают — строка не меняет высоту. */
+.rx-wt-off-field > * {
+  visibility: hidden;
+}
+
+/* Клетка дня: число и подпись часов в столбик; две класса — сильнее стилей Day из @mantine/dates. */
+.rx-wt-month .rx-wt-day {
+  height: 40px;
+  border-radius: var(--mantine-radius-sm);
+  position: relative;
+}
+
+.rx-wt-day-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.1;
+}
+
+.rx-wt-day-label {
+  font-size: 10px;
+  color: var(--rx-text-subtle);
+  white-space: nowrap;
+}
+
+.rx-wt-month .rx-wt-day[data-tone='work'],
+.rx-wt-swatch[data-tone='work'] {
+  background-color: var(--mantine-color-brand-light);
+}
+
+.rx-wt-month .rx-wt-day[data-tone='holiday'],
+.rx-wt-swatch[data-tone='holiday'] {
+  background-color: var(--mantine-color-red-light);
+  color: var(--mantine-color-red-light-color);
+}
+
+.rx-wt-month .rx-wt-day[data-tone='short'],
+.rx-wt-swatch[data-tone='short'] {
+  background-color: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+
+.rx-wt-month .rx-wt-day[data-tone='weekend'] {
+  color: var(--rx-text-subtle);
+}
+
+.rx-wt-month .rx-wt-day[data-tone='holiday'] .rx-wt-day-label,
+.rx-wt-month .rx-wt-day[data-tone='short'] .rx-wt-day-label {
+  color: inherit;
+}
+
+/* Кликабельный день календаря праздников — рамка под курсором, заливка тона остаётся. */
+.rx-wt-month .rx-wt-day:not([data-static]):hover {
+  box-shadow: inset 0 0 0 1px var(--rx-border-strong);
+}
+
+/* Рабочий перенос — точка в углу. */
+.rx-wt-month .rx-wt-day[data-transfer]::after,
+.rx-wt-swatch[data-transfer]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--mantine-color-brand-filled);
+}
+
+.rx-wt-swatch {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--rx-border);
+}
