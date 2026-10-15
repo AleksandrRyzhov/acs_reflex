@@ -2,12 +2,17 @@ import { Injectable } from '@nestjs/common';
 import type { NotificationRecipient, Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 
-/** Получатель с оператором — для `NotificationRecipientItem`. */
+/** Получатель с оператором и числом правил — для `NotificationRecipientItem`. */
 export type NotificationRecipientWithUser = NotificationRecipient & {
   user: { id: string; displayName: string } | null;
+  _count: { notificationRules: number };
 };
 
-const WITH_USER = { user: { select: { id: true, displayName: true } } } as const;
+const WITH_USER = {
+  user: { select: { id: true, displayName: true } },
+  // Правила событий с получателем (шаг 163); рассылки отчётов — шаг 166.
+  _count: { select: { notificationRules: true } },
+} as const;
 
 /** Колонки чата Telegram, которые очищаются вместе с `chat_id`. */
 const NO_TELEGRAM_CHAT = {

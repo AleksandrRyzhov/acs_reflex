@@ -22,7 +22,7 @@
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
-| Рассылки | `telegram_bot` (1 строка), `notification_recipients` | notifications |
+| Рассылки | `telegram_bot` (1 строка), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163) | notifications |
 
 ## Связи
 
@@ -62,6 +62,9 @@ erDiagram
   device_templates |o--o{ device_personas : "applied_template_no"
   access_groups |o--o{ device_templates : "SetNull"
   users |o--o{ notification_recipients : "user_id, confirmed_by_user_id, SetNull"
+  notification_rules }o--o| schedules : "active_schedule_id, Restrict"
+  notification_rules ||--o{ notification_rule_recipients : "Cascade"
+  notification_recipients ||--o{ notification_rule_recipients : "Cascade"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -98,6 +101,7 @@ erDiagram
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 | Получатель Telegram: код подключения есть ровно в `pendingLink`, чата нет ровно в `unlinked`/`pendingLink`; один чат — один получатель | CHECK `notification_recipients_telegram_*`; unique `chat_id`, `link_code_hash`, `name` |
+| Правило рассылки: триггер — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (новый триггер — новая миграция); `offline_minutes 1..1440`; имя уникально и не пустое; расписание правила не удаляется | CHECK `notification_rule_triggers_trigger`, `notification_rules_offline_minutes`, `_name_not_blank`; unique `name`; FK `active_schedule_id` `Restrict` (→ `schedule.inUseByRules`) |
 
 ## Ключевые сущности
 
@@ -142,6 +146,14 @@ erDiagram
   одноразовый код — только SHA-256 hex в `link_code_hash` (unique) со сроком `link_code_expires_at`.
 - `user_id` → `users` (`SetNull`) — получатель отмечен как оператор, права это не меняет; `confirmed_by_user_id` — кто
   подтвердил (`SetNull`).
+
+**`notification_rules`** — правило событий (шаг 163, [ADR-0032](adr/0032-telegram-notifications.md), п. 5): `name`
+(unique), `enabled`, `active_schedule_id?` → `schedules` (`Restrict`; `NULL` — активно всегда), `attach_photo`,
+`offline_minutes smallint` (порог `deviceOffline`), `created_by_user_id?` (`SetNull`).
+- Связи — отдельными таблицами с PK пары, все `Cascade` с обеих сторон: `notification_rule_triggers(rule_id, trigger)`,
+  `_departments` (всегда с вложенными), `_personas` (мягко удалённый остаётся), `_devices`, `_territories` (скрытая
+  остаётся), `_recipients` (удаление получателя убирает его из правил). `PUT` заменяет связи целиком.
+- Почтовые колонки `email_mode`, `email_digest_minutes` — шаг 170.
 
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 

@@ -11,7 +11,7 @@
 Что уже есть: настройки бота, клиент Bot API, состояние бота и проблемы health (шаг 159); получатели и опрос бота
 (шаг 160); экран «Рассылки» — вкладки «Получатели» и «Бот», окно подключения с QR-кодом (шаг 161,
 [client.md](client.md#раздел-рассылки-шаг-161)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
-Правила — 163–164.
+Справочник правил событий и каталог триггеров (шаг 163); срабатывание правил — шаг 164.
 
 ## Структура
 
@@ -42,9 +42,15 @@ notifications/
     notification-recipients.controller.ts  /api/notification-recipients
     telegram-updates.handler.ts            TelegramUpdatesHandler — /start, /stop, /help, my_chat_member, миграция чата
     telegram-link-code.ts                  одноразовый код подключения: генерация, SHA-256, ссылка t.me
+  rules/
+    notification-rules.repository.ts       notification_rules и таблицы связей
+    notification-rules.service.ts          справочник правил, подмножество прав на триггеры
+    notification-rules.controller.ts       /api/notification-rules
 shared/src/messages/notifications.ts NOTIFICATION_MESSAGES — тексты рассылок, общие для каналов
 shared/src/notifications/content.ts  NotificationContent — сообщение без разметки канала
 shared/src/notifications/delivery.ts DeliveryRecord, DeliveryStats — журнал отправки
+shared/src/notifications/triggers.ts NOTIFICATION_TRIGGERS — закрытый каталог триггеров правил
+shared/src/schemas/notification-rule.ts  saveNotificationRuleSchema, NotificationRuleItem
 shared/src/schemas/notification-recipient.ts  схемы и NotificationRecipientItem
 common/crypto/master-key-cipher.ts   MasterKeyCipher — общий шифр секретов от PIN_MASTER_KEY
 testing/fake-telegram.ts             фейковый Telegram для тестов
@@ -206,8 +212,8 @@ stateDiagram-v2
 | `POST /api/notification-recipients/:id/test` | `notifications.manage` | — | 202 — «Проверка связи с СКУД «Рефлекс»» через очередь (шаг 162) |
 
 - `NotificationRecipientItem`: `id`, `name`, `channel`, `status`, `telegramKind`, `telegramTitle`, `telegramUsername`,
-  `linkedAt`, `confirmedAt`, `codeExpiresAt` (только у `pendingLink`), `userId`, `userName`, `ruleCount`,
-  `deliveryCount` (пока 0 — шаги 163, 166), `createdAt`, `updatedAt`. **Ни кода, ни хэша, ни `chat_id`.**
+  `linkedAt`, `confirmedAt`, `codeExpiresAt` (только у `pendingLink`), `userId`, `userName`, `ruleCount` (в скольких правилах),
+  `deliveryCount` (пока 0 — шаг 166), `createdAt`, `updatedAt`. **Ни кода, ни хэша, ни `chat_id`.**
 - `userId` — оператор системы, если получатель — он (для удобства, права это не меняет). `PUT` — полная замена: не
   передан — отметка снимается. Нет такого оператора — 400 `notificationRecipient.userNotFound` (`fieldErrors.userId`).
 - Имя занято — 409 `notificationRecipient.nameTaken` (`fieldErrors.name`); нет получателя — 404
@@ -224,6 +230,83 @@ stateDiagram-v2
   действие из Telegram; в `linked` — имя и @username из Telegram), `confirmed`, `rejected`, `botReplaced`. SSE —
   `notificationRecipient.*`; ключ клиента — шаг 161.
 - Ограниченный режим лицензии: изменения — 403 `license.restricted`; чтение и опрос бота работают.
+- Удаление получателя убирает его из правил (`Cascade`); правило без получателей остаётся.
+
+## Правила событий
+
+Шаг 163; ADR-0032, п. 4–5. Правило — «что случилось» (триггеры) + «о ком и где» (область) + «когда активно»
+(расписание доступа из справочника; нет — всегда) + «кому» (получатели любого канала и статуса: неактивный просто не
+получит). Срабатывание — шаг 164; здесь только справочник, ничего не отправляется.
+
+### Каталог триггеров
+
+`NOTIFICATION_TRIGGERS` (`shared/src/notifications/triggers.ts`) — **закрытый**: ключи повторены в CHECK
+`notification_rule_triggers_trigger`, новый триггер — новая миграция. Названия, описания и группы экрана («Люди»,
+«Безопасность», «Система») — `NOTIFICATION_MESSAGES.triggers` и `.triggerGroups`.
+
+| Ключ | Смысл | `scope` | Право | Кадр | Срабатывание |
+|---|---|---|---|---|---|
+| `arrival` | вошёл на объект снаружи | `person` | `journal.view` | да | 164 |
+| `departure` | вышел наружу | `person` | `journal.view` | да | 164 |
+| `passage` | любой состоявшийся проход | `person` | `journal.view` | да | 164 |
+| `denied` | отказ сотруднику | `person` | `journal.view` | да | 164 |
+| `unknownPerson` | отказ без сотрудника: чужая карта, неизвестное лицо | `place` | `journal.view` | да | 164 |
+| `doorAlarm` | взлом, дверь долго открыта | `place` | `journal.view` | нет | 164 |
+| `deviceTamper` | вскрытие терминала и прочие тревоги, кроме двери | `place` | `journal.view` | нет | 164 |
+| `deviceOffline` | не на связи дольше N минут и снова на связи | `place` | `devices.view` | нет | 168 |
+| `emergency` | «все двери» — пожар, блокировка, отбой | `none` | `journal.view` | нет | 168 |
+| `loginFailures` | вход в систему заблокирован после неудач | `none` | `users.view` | нет | 168 |
+| `serverHealth` | проблемы сервера: диск, часы, лицензия, Telegram | `none` | `system.view` | нет | 168 |
+
+`scope`: `person` — фильтры по сотрудникам, подразделениям (всегда с вложенными), дверям, зонам; `place` — только двери
+и зоны; `none` — без фильтров. Пустой фильтр — «любые».
+
+### Схема — `saveNotificationRuleSchema`
+
+`name` (1–100), `enabled` (по умолчанию `true`), `triggers` (1+ из каталога), `personaIds`, `departmentIds`, `deviceIds`,
+`territoryIds` (каждый ≤ 100, повторы схлопываются), `activeScheduleId` (`null` — всегда), `attachPhoto` (по умолчанию
+`false`), `offlineMinutes` (1–1440, по умолчанию 5), `recipientIds` (1–100). `superRefine`:
+
+- у всех триггеров **один** `scope`, иначе `fieldErrors.triggers` (к чему фильтр сотрудников — непонятно);
+- `place` — `personaIds` и `departmentIds` пусты; `none` — пусты все четыре фильтра (ошибка — на своём поле);
+- `attachPhoto` — только если у всех триггеров `photo: true` (`fieldErrors.attachPhoto`);
+- `offlineMinutes` без `deviceOffline` сбрасывается в 5 без ошибки.
+
+### Подмножество прав
+
+Что получает получатель, решают правила, а не его права (ADR-0032, п. 4) — поэтому у редактора должно быть
+`requiredPermission` **каждого** триггера правила: при создании; при изменении — и новых триггеров, и прежних (нельзя
+переписать чужое правило с недоступными тебе событиями); при включении и выключении и при удалении — триггеров правила.
+Иначе 403 `notificationRule.triggerForbidden`, в `params` — `trigger` (ключ) и `title` (первый по порядку каталога).
+Эффективные права — `PermissionsService.getEffectivePermissions` (с `implies`), как при выдаче прав операторам.
+
+### API
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/notification-rules` | `notifications.view` | — | `NotificationRuleItem[]` по имени |
+| `GET /api/notification-rules/:id` | `notifications.view` | — | `NotificationRuleItem` |
+| `POST /api/notification-rules` | `notifications.manage` | `saveNotificationRuleSchema` | 201 `NotificationRuleItem` |
+| `PUT /api/notification-rules/:id` | `notifications.manage` | `saveNotificationRuleSchema` | `NotificationRuleItem` — связи заменяются целиком в транзакции |
+| `PUT /api/notification-rules/:id/enabled` | `notifications.manage` | `{ enabled }` | `NotificationRuleItem` |
+| `DELETE /api/notification-rules/:id` | `notifications.manage` | — | 204 |
+
+- `NotificationRuleItem`: `id`, `name`, `enabled`, `triggers` (по порядку каталога), `personas` (`{ id, name, deleted }`),
+  `departments`, `devices` (`{ id, name }`), `territories` (`{ id, name, hidden }`), `activeSchedule` (`{ id, name }` или
+  `null`), `attachPhoto`, `offlineMinutes`, `recipients` (`{ id, name, channel, status }`), `createdAt`, `updatedAt`.
+  Списки — по имени.
+- Имя занято — 409 `notificationRule.nameTaken` (`fieldErrors.name`); нет правила — 404 `notificationRule.notFound`;
+  сотрудник, дверь, зона, подразделение, получатель или расписание удалены, пока открыта форма (`P2003`) — 400
+  `common.validation`.
+- Сохранение без изменений и включение уже включённого — без записи и без строки журнала.
+- Аудит (право `notifications.view`, `entityType = notificationRule`): `created`, `updated`, `deleted`, `toggled`
+  (`{state}` — «включено»/«выключено»). Расписание в `target` не кладётся: иначе `audit.committed` запустил бы сверку
+  терминалов. SSE — ключ клиента `notifications.rules`; `notificationRule.created/updated/deleted` перечитывают и
+  получателей (счётчик `ruleCount`).
+- Доменное событие не нужно: шаг 164 перечитает правила по `audit.committed` с типами `notificationRule.*`.
+- Расписание правила удалить нельзя — `schedule.inUseByRules` / `schedule.inUseByGroupsAndRules`
+  ([directories](directories.md#schedules--расписания)).
+- Ограниченный режим лицензии: изменения — 403 `license.restricted`; чтение открыто.
 
 ## Опрос бота
 

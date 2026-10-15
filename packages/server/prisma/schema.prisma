@@ -89,6 +89,9 @@ model User {
   /// Сохранённые отчёты оператора (шаг 147): удаляются вместе с ним.
   reportPresets ReportPreset[]
 
+  /// Правила рассылки, созданные оператором (шаг 163).
+  createdNotificationRules NotificationRule[] @relation("NotificationRuleCreatedBy")
+
   @@map("users")
 }
 
@@ -188,6 +191,9 @@ model Territory {
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetTerritory[]
 
+  /// Области правил рассылки (шаг 163): строка уходит каскадом.
+  notificationRules NotificationRuleTerritory[]
+
   @@map("territories")
 }
 
@@ -221,6 +227,9 @@ model Department {
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetDepartment[]
 
+  /// Области правил рассылки (шаг 163): строка уходит каскадом.
+  notificationRules NotificationRuleDepartment[]
+
   /// Назначения графика работы с даты (шаг 150): уходят каскадом с подразделением.
   workSchedules DepartmentWorkSchedule[]
 
@@ -241,6 +250,8 @@ model Schedule {
 
   intervals        ScheduleInterval[]
   accessGroupZones AccessGroupZone[]
+  /// «Когда активно» у правил рассылки (шаг 163); Restrict — используемое не удалить.
+  notificationRules NotificationRule[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -367,6 +378,9 @@ model Device {
 
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetDevice[]
+
+  /// Области правил рассылки (шаг 163): строка уходит каскадом.
+  notificationRules NotificationRuleDevice[]
 
   @@index([territoryId])
   @@index([outerTerritoryId])
@@ -800,6 +814,9 @@ model Persona {
 
   /// Области сохранённых отчётов (шаг 147): строка уходит каскадом с записью.
   reportPresets ReportPresetPersona[]
+
+  /// Области правил рассылки (шаг 163): строка уходит каскадом.
+  notificationRules NotificationRulePersona[]
 
   /// Отсутствия (шаг 149): остаются и после мягкого удаления — история табеля.
   absences Absence[]
@@ -1567,5 +1584,112 @@ model NotificationRecipient {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  /// Правила событий с этим получателем (шаг 163): строка уходит каскадом.
+  notificationRules NotificationRuleRecipient[]
+
   @@map("notification_recipients")
+}
+
+/// Правило рассылки (шаг 163, ADR-0032, п. 5): что случилось (триггеры), о ком и где (область),
+/// когда активно (расписание) и кому (получатели). CHECK — в migration.sql руками.
+model NotificationRule {
+  id      String  @id @default(uuid()) @db.Uuid
+  name    String  @unique
+  enabled Boolean @default(true)
+
+  /// «Когда активно»; `null` — всегда. Restrict: расписание правила удалить нельзя.
+  activeScheduleId String?   @map("active_schedule_id") @db.Uuid
+  activeSchedule   Schedule? @relation(fields: [activeScheduleId], references: [id], onDelete: Restrict)
+
+  /// Прикладывать кадр с камеры терминала (только у триггеров с кадром — проверяет Zod).
+  attachPhoto    Boolean @default(false) @map("attach_photo")
+  /// `deviceOffline`: «не на связи дольше N минут», 1..1440.
+  offlineMinutes Int     @default(5) @map("offline_minutes") @db.SmallInt
+
+  createdByUserId String? @map("created_by_user_id") @db.Uuid
+  createdBy       User?   @relation("NotificationRuleCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  triggers    NotificationRuleTrigger[]
+  departments NotificationRuleDepartment[]
+  personas    NotificationRulePersona[]
+  devices     NotificationRuleDevice[]
+  territories NotificationRuleTerritory[]
+  recipients  NotificationRuleRecipient[]
+
+  @@index([activeScheduleId])
+  @@map("notification_rules")
+}
+
+/// Триггер правила — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (CHECK в миграции).
+model NotificationRuleTrigger {
+  ruleId  String           @map("rule_id") @db.Uuid
+  rule    NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  trigger String
+
+  @@id([ruleId, trigger])
+  @@map("notification_rule_triggers")
+}
+
+/// Область правила: подразделения — всегда с вложенными.
+model NotificationRuleDepartment {
+  ruleId       String           @map("rule_id") @db.Uuid
+  rule         NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  departmentId String           @map("department_id") @db.Uuid
+  department   Department       @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, departmentId])
+  @@index([departmentId])
+  @@map("notification_rule_departments")
+}
+
+/// Область правила: сотрудники. Мягко удалённый остаётся.
+model NotificationRulePersona {
+  ruleId    String           @map("rule_id") @db.Uuid
+  rule      NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  personaId String           @map("persona_id") @db.Uuid
+  persona   Persona          @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, personaId])
+  @@index([personaId])
+  @@map("notification_rule_personas")
+}
+
+/// Область правила: двери.
+model NotificationRuleDevice {
+  ruleId   String           @map("rule_id") @db.Uuid
+  rule     NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  deviceId String           @map("device_id") @db.Uuid
+  device   Device           @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, deviceId])
+  @@index([deviceId])
+  @@map("notification_rule_devices")
+}
+
+/// Область правила: зоны. Скрытая зона остаётся.
+model NotificationRuleTerritory {
+  ruleId      String           @map("rule_id") @db.Uuid
+  rule        NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  territoryId Int              @map("territory_id")
+  territory   Territory        @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, territoryId])
+  @@index([territoryId])
+  @@map("notification_rule_territories")
+}
+
+/// Получатели правила — любого канала и статуса (неактивный просто не получит).
+/// Удаление получателя убирает его из правил.
+model NotificationRuleRecipient {
+  ruleId      String                @map("rule_id") @db.Uuid
+  rule        NotificationRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  recipientId String                @map("recipient_id") @db.Uuid
+  recipient   NotificationRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, recipientId])
+  @@index([recipientId])
+  @@map("notification_rule_recipients")
 }

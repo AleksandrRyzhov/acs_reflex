@@ -154,6 +154,10 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'notificationRecipient.rejected': 'none',
   'notificationRecipient.lost': 'none',
   'notificationRecipient.botReplaced': 'none',
+  'notificationRule.created': 'none',
+  'notificationRule.updated': 'none',
+  'notificationRule.deleted': 'none',
+  'notificationRule.toggled': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

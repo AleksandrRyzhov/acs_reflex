@@ -12,6 +12,9 @@ import { OUTBOX_CLOCK, systemOutboxClock } from './delivery/outbox-clock';
 import { NotificationRecipientsController } from './recipients/notification-recipients.controller';
 import { NotificationRecipientsRepository } from './recipients/notification-recipients.repository';
 import { NotificationRecipientsService } from './recipients/notification-recipients.service';
+import { NotificationRulesController } from './rules/notification-rules.controller';
+import { NotificationRulesRepository } from './rules/notification-rules.repository';
+import { NotificationRulesService } from './rules/notification-rules.service';
 import { TelegramUpdatesHandler } from './recipients/telegram-updates.handler';
 import { TelegramBotController } from './telegram/telegram-bot.controller';
 import { TelegramBotRepository } from './telegram/telegram-bot.repository';
@@ -29,17 +32,25 @@ import { TelegramTransport } from './telegram/telegram-transport';
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
 // шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
 // шаг 162 — очередь доставки NotificationOutbox и транспорт Telegram (регистрируется сам).
+// Шаг 163 — правила событий (справочник; срабатывание — шаг 164).
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
 // провайдер, чтобы тесты подставили фейк.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
-  controllers: [TelegramBotController, NotificationRecipientsController, NotificationLogController],
+  controllers: [
+    TelegramBotController,
+    NotificationRecipientsController,
+    NotificationRulesController,
+    NotificationLogController,
+  ],
   providers: [
     TelegramBotRepository,
     NotificationRecipientsRepository,
     NotificationRecipientsService,
+    NotificationRulesRepository,
+    NotificationRulesService,
     TelegramUpdatesHandler,
     TelegramPoller,
     TelegramBotState,

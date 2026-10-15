@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  type ErrorParams,
   type SaveScheduleDto,
   type ScheduleDetail,
   type ScheduleListItem,
@@ -119,9 +120,9 @@ export class SchedulesService {
       });
     } catch (error) {
       if (isForeignKeyViolation(error)) {
-        // Расписание включили в группу между проверкой и удалением —
+        // Расписание включили в группу или правило рассылки между проверкой и удалением —
         // перечитываем группы заново, иначе в сообщении останется
-        // плейсхолдер {accessGroups} без значения.
+        // плейсхолдер {accessGroups} / {notificationRules} без значения.
         const fresh = await this.repository.findById(this.prisma, id);
         if (fresh) await this.assertNotInUse(fresh);
       }
@@ -129,17 +130,31 @@ export class SchedulesService {
     }
   }
 
+  /**
+   * Расписание держат строки групп доступа и «когда активно» правил рассылки
+   * (шаг 163) — отказ называет и те, и другие; код — по тому, что нашлось.
+   */
   private async assertNotInUse(schedule: ScheduleWithCounts): Promise<void> {
     const accessGroups = await this.repository.findAccessGroupsUsing(this.prisma, schedule.id);
-    if (accessGroups.length === 0) return;
+    const rules = await this.repository.findNotificationRulesUsing(this.prisma, schedule.id);
+    if (accessGroups.length === 0 && rules.length === 0) return;
 
-    const accessGroupNames = accessGroups.map((group) => group.name).join(', ');
-    throw new AppException('schedule.inUse', {
-      name: schedule.name,
-      scheduleId: schedule.id,
-      accessGroups: accessGroupNames,
-      accessGroupId: accessGroups[0]!.id,
-    });
+    const params: ErrorParams = { name: schedule.name, scheduleId: schedule.id };
+    if (accessGroups.length > 0) {
+      params.accessGroups = accessGroups.map((group) => group.name).join(', ');
+      params.accessGroupId = accessGroups[0]!.id;
+    }
+    if (rules.length > 0) {
+      params.notificationRules = rules.map((rule) => rule.name).join(', ');
+      params.notificationRuleId = rules[0]!.id;
+    }
+    const code =
+      rules.length === 0
+        ? 'schedule.inUse'
+        : accessGroups.length === 0
+          ? 'schedule.inUseByRules'
+          : 'schedule.inUseByGroupsAndRules';
+    throw new AppException(code, params);
   }
 
   /**

@@ -190,6 +190,8 @@ export const queryKeys = {
     bot: ['notifications', 'bot'] as const,
     // Окно подключения следит за статусом получателя по этому же ключу.
     recipients: ['notifications', 'recipients'] as const,
+    // Правила событий (шаг 163); экран — шаг 165.
+    rules: ['notifications', 'rules'] as const,
   },
   photoControl: {
     all: ['photoControl'] as const,

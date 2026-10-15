@@ -818,6 +818,31 @@ export const EVENT_CATALOG = {
     severity: 'warning',
     template: 'Подключён другой Telegram-бот — получатели отвязаны от чатов: {count}',
   },
+  // Шаг 163: правила событий. {state} — UI_MESSAGES.notifications.ruleEnabledState.
+  'notificationRule.created': {
+    group: 'notifications',
+    title: 'Добавление правила рассылки',
+    requiredPermission: 'notifications.view',
+    template: 'Добавлено правило рассылки «{name}»',
+  },
+  'notificationRule.updated': {
+    group: 'notifications',
+    title: 'Изменение правила рассылки',
+    requiredPermission: 'notifications.view',
+    template: 'Изменено правило рассылки «{name}»',
+  },
+  'notificationRule.deleted': {
+    group: 'notifications',
+    title: 'Удаление правила рассылки',
+    requiredPermission: 'notifications.view',
+    template: 'Удалено правило рассылки «{name}»',
+  },
+  'notificationRule.toggled': {
+    group: 'notifications',
+    title: 'Включение и выключение правила рассылки',
+    requiredPermission: 'notifications.view',
+    template: 'Правило рассылки «{name}» {state}',
+  },
 
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID

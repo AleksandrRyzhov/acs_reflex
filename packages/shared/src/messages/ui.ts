@@ -2383,6 +2383,8 @@ export const UI_MESSAGES = {
         p.tokenChanged ? 'токен заменён' : 'токен прежний',
         p.proxyConfigured ? 'через прокси' : 'без прокси',
       ].join(', '),
+    /** {state} аудита `notificationRule.toggled` (шаг 163). */
+    ruleEnabledState: (enabled: boolean): string => (enabled ? 'включено' : 'выключено'),
     /** {chat} аудита получателя (шаг 160): имя из Telegram и @username, если есть. */
     telegramChatLabel: (title: string | null, username: string | null): string =>
       [title ? `«${title}»` : null, username ? `(@${username})` : null].filter(Boolean).join(' ') || 'без имени',

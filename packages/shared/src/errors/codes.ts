@@ -265,6 +265,21 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Получатель «{name}» не ждёт подтверждения подключения',
   },
+  // --- Рассылки: правила событий (шаг 163) ---
+  'notificationRule.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Правило рассылки не найдено',
+  },
+  'notificationRule.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Правило рассылки «{name}» уже есть',
+  },
+  // Редактор выбирает только события, которые сам вправе видеть (ADR-0032, п. 4) —
+  // и в своём правиле, и в чужом. {trigger} — ключ каталога, {title} — его название.
+  'notificationRule.triggerForbidden': {
+    status: ErrorStatus.forbidden,
+    template: 'Недостаточно прав для события «{title}» — правило с ним может изменить только оператор с этим правом',
+  },
   'device.credentialsKeyMismatch': {
     status: ErrorStatus.serviceUnavailable,
     template: 'Пароль устройства «{name}» зашифрован другим ключом сервера — введите пароль устройства заново',
@@ -511,6 +526,16 @@ export const ERROR_CATALOG = {
   'schedule.inUse': {
     status: ErrorStatus.conflict,
     template: 'Расписание «{name}» используется в группах доступа: {accessGroups}',
+  },
+  // Шаг 163: расписание — «когда активно» у правил рассылки (Restrict).
+  'schedule.inUseByRules': {
+    status: ErrorStatus.conflict,
+    template: 'Расписание «{name}» используется в правилах рассылки: {notificationRules}',
+  },
+  'schedule.inUseByGroupsAndRules': {
+    status: ErrorStatus.conflict,
+    template:
+      'Расписание «{name}» используется в группах доступа: {accessGroups}; в правилах рассылки: {notificationRules}',
   },
 
   // --- Графики работы (шаг 148) ---

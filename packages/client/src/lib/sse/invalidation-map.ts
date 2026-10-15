@@ -92,7 +92,7 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'device.placementChanged': [queryKeys.devices.all, queryKeys.territories.all, queryKeys.accessGroups.all],
 
   'schedule.created':[queryKeys.schedules.all, queryKeys.accessGroups.all],
-  'schedule.updated': [queryKeys.schedules.all, queryKeys.accessGroups.all],
+  'schedule.updated': [queryKeys.schedules.all, queryKeys.accessGroups.all, queryKeys.notifications.rules],
   'schedule.deleted': [queryKeys.schedules.all, queryKeys.accessGroups.all],
 
   // Устройства — счётчик групп у двери; территории — «зона в группах» (шаг 137).
@@ -103,8 +103,9 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Шаг 161: раздел «Рассылки». Смена бота отвязывает получателей (botReplaced).
   'telegram.botSaved': [queryKeys.notifications.bot, queryKeys.notifications.recipients],
   'notificationRecipient.created': [queryKeys.notifications.recipients],
-  'notificationRecipient.updated': [queryKeys.notifications.recipients],
-  'notificationRecipient.deleted': [queryKeys.notifications.recipients],
+  // Имя получателя видно в правилах; удалённый уходит из них (шаг 163).
+  'notificationRecipient.updated': [queryKeys.notifications.recipients, queryKeys.notifications.rules],
+  'notificationRecipient.deleted': [queryKeys.notifications.recipients, queryKeys.notifications.rules],
   'notificationRecipient.linkIssued': [queryKeys.notifications.recipients],
   'notificationRecipient.unlinked': [queryKeys.notifications.recipients],
   // Чат прислал код — окно подключения само показывает «Подключился: …».
@@ -113,6 +114,11 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'notificationRecipient.rejected': [queryKeys.notifications.recipients],
   'notificationRecipient.lost': [queryKeys.notifications.recipients],
   'notificationRecipient.botReplaced': [queryKeys.notifications.recipients],
+  // Шаг 163: правила событий; у получателей — счётчик «в правилах».
+  'notificationRule.created': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
+  'notificationRule.updated': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
+  'notificationRule.deleted': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
+  'notificationRule.toggled': [queryKeys.notifications.rules],
 
   'persona.created': [queryKeys.personas.all],
   'persona.updated': [queryKeys.personas.all, queryKeys.workScheduleAssignments.all],

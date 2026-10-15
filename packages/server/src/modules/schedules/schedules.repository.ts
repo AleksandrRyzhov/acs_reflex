@@ -111,6 +111,18 @@ export class SchedulesRepository {
       orderBy: { name: 'asc' },
     });
   }
+
+  /** Правила рассылки с этим расписанием в «когда активно» (шаг 163) — для того же отказа. */
+  async findNotificationRulesUsing(
+    db: PrismaLike,
+    scheduleId: string,
+  ): Promise<Array<{ id: string; name: string }>> {
+    return db.notificationRule.findMany({
+      where: { activeScheduleId: scheduleId },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+  }
 }
 
 /**

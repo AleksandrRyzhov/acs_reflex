@@ -304,8 +304,8 @@ export function toRecipientItem(recipient: NotificationRecipientWithUser): Notif
     codeExpiresAt: status === 'pendingLink' ? (recipient.linkCodeExpiresAt?.toISOString() ?? null) : null,
     userId: recipient.user?.id ?? null,
     userName: recipient.user?.displayName ?? null,
-    // Правила событий — шаг 163, рассылки отчётов — шаг 166.
-    ruleCount: 0,
+    ruleCount: recipient._count.notificationRules,
+    // Рассылки отчётов — шаг 166.
     deliveryCount: 0,
     createdAt: recipient.createdAt.toISOString(),
     updatedAt: recipient.updatedAt.toISOString(),

@@ -44,7 +44,10 @@
 - `schedule_intervals(weekday 1–7, start_minute, end_minute, slot 1..8)`: минуты от полуночи, ≤ 8 интервалов в день
   (лимит Hikvision `weekPlan 7×8`).
 - Пересечения проверяет `shared/src/schedules/intervals.ts` (и на клиенте, и на сервере).
-- Расписание, использованное в группе, удалить нельзя (`Restrict`).
+- Расписание, использованное в группе или в «когда активно» правила рассылки (шаг 163), удалить нельзя (`Restrict`):
+  отказ перечисляет группы и правила — `schedule.inUse` (только группы, `{accessGroups}`, `accessGroupId`),
+  `schedule.inUseByRules` (только правила, `{notificationRules}`, `notificationRuleId`), `schedule.inUseByGroupsAndRules`
+  (оба списка). Предварительная проверка + перехват `P2003` с перечитыванием.
 
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
