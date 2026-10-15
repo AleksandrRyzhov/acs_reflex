@@ -100,6 +100,20 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'accessGroup.updated': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
   'accessGroup.deleted': [queryKeys.accessGroups.all, queryKeys.personas.all, queryKeys.devices.all, queryKeys.territories.all],
 
+  // Шаг 161: раздел «Рассылки». Смена бота отвязывает получателей (botReplaced).
+  'telegram.botSaved': [queryKeys.notifications.bot, queryKeys.notifications.recipients],
+  'notificationRecipient.created': [queryKeys.notifications.recipients],
+  'notificationRecipient.updated': [queryKeys.notifications.recipients],
+  'notificationRecipient.deleted': [queryKeys.notifications.recipients],
+  'notificationRecipient.linkIssued': [queryKeys.notifications.recipients],
+  'notificationRecipient.unlinked': [queryKeys.notifications.recipients],
+  // Чат прислал код — окно подключения само показывает «Подключился: …».
+  'notificationRecipient.linked': [queryKeys.notifications.recipients],
+  'notificationRecipient.confirmed': [queryKeys.notifications.recipients],
+  'notificationRecipient.rejected': [queryKeys.notifications.recipients],
+  'notificationRecipient.lost': [queryKeys.notifications.recipients],
+  'notificationRecipient.botReplaced': [queryKeys.notifications.recipients],
+
   'persona.created': [queryKeys.personas.all],
   'persona.updated': [queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
   'persona.deleted': [queryKeys.personas.all],

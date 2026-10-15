@@ -1473,3 +1473,31 @@ table.rx-table.rx-report-sticky-first {
   border-radius: 4px;
   border: 1px solid var(--rx-border);
 }
+
+/*
+ * QR-код (шаг 161): белая подложка и чёрные модули в любой теме — светлый код
+ * на тёмном фоне многие камеры телефонов не читают.
+ */
+.rx-qr {
+  display: block;
+  color: var(--mantine-color-black);
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--rx-border);
+}
+
+.rx-qr-bg {
+  fill: var(--mantine-color-white);
+}
+
+/*
+ * Строка, ждущая решения оператора (получатель «ждёт подтверждения», шаг 161):
+ * фон внимания и полоса слева — видно и без цвета бейджа.
+ */
+.rx-row-attention > td {
+  /* Вполовину тише бейджа: оранжевый бейдж статуса в строке не должен с ней сливаться. */
+  background-color: color-mix(in srgb, var(--mantine-color-orange-light) 50%, transparent);
+}
+
+.rx-row-attention > td:first-child {
+  box-shadow: inset 3px 0 0 var(--mantine-color-orange-filled);
+}

@@ -27,6 +27,7 @@ export const PERMISSION_GROUPS = {
   reports: 'Отчёты',
   workTime: 'Рабочее время',
   system: 'Система',
+  notifications: 'Рассылки',
 } as const;
 
 export type PermissionGroup = keyof typeof PERMISSION_GROUPS;
@@ -147,6 +148,16 @@ export const PERMISSION_CATALOG = {
   // Раздел «Система» (аудит 2026-10): лицензия, версия, часы и пояс сервера,
   // резервные копии. Для администратора объекта, не для поста охраны.
   'system.view': { group: 'system', title: 'Просмотр состояния системы' },
+
+  // --- Рассылки ---
+  // Этап 5 (ADR-0032): рассылка выносит данные наружу (Telegram, почта) —
+  // отдельное право, а не часть system.view.
+  'notifications.view': { group: 'notifications', title: 'Просмотр рассылок' },
+  'notifications.manage': {
+    group: 'notifications',
+    title: 'Управление рассылками',
+    implies: ['notifications.view'],
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSION_CATALOG;

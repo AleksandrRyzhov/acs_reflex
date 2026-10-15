@@ -15,6 +15,7 @@ import { HealthModule } from './modules/health/health.module';
 import { SystemModule } from './modules/system/system.module';
 import { JournalModule } from './modules/journal/journal.module';
 import { LicenseModule } from './modules/license/license.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { PersonasModule } from './modules/personas/personas.module';
 import { PhotoControlModule } from './modules/photo-control/photo-control.module';
@@ -51,6 +52,7 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
     PhotoControlModule,
     ReportsModule,
     WorkTimeModule,
+    NotificationsModule,
   ],
   providers: [
     {

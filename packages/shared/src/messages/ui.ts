@@ -187,6 +187,8 @@ export const UI_MESSAGES = {
       'backup.missing': 'Резервных копий ещё нет — подключите носитель (раздел «Система»)',
       'backup.failed': 'Последнее резервное копирование не удалось',
       'backup.stale': 'Резервной копии больше двух суток',
+      'telegram.unreachable': 'Telegram недоступен больше 15 минут — рассылка не уходит',
+      'telegram.keyMismatch': 'Токен Telegram-бота зашифрован другим ключом — введите токен заново',
     } satisfies Record<HealthProblem, string>,
     lastBackup: 'Последняя резервная копия',
     version: 'Версия',
@@ -678,6 +680,7 @@ export const UI_MESSAGES = {
     remote: 'Виртуальный пульт',
     users: 'Пользователи',
     personas: 'Сотрудники',
+    notifications: 'Рассылки',
   },
 
   /** Раздел «Система» (аудит 2026-10): состояние, лицензия, часы сервера. */
@@ -2243,6 +2246,153 @@ export const UI_MESSAGES = {
     personnelNumberCleared: (number: string, ownerFio: string) =>
       `Табельный номер ${number} уже занят — владелец: ${ownerFio}. У восстановленного сотрудника он очищен`,
   },
+  /** Раздел «Рассылки» (этап 5): экран — шаг 161; тексты сервера для аудита — внизу секции. */
+  notifications: {
+    title: 'Рассылки',
+    subtitle: 'Сообщения о событиях системы в Telegram',
+    tabRecipients: 'Получатели',
+    tabBot: 'Бот',
+    /** Вкладка «Бот». */
+    bot: {
+      cardTitle: 'Telegram-бот',
+      statusOk: (username: string | null) => (username ? `на связи · @${username}` : 'на связи'),
+      statusError: (reason: string) => `нет связи · ${reason}`,
+      statusKeyMismatch: 'нужно ввести токен заново',
+      statusOff: 'выключен',
+      /** Код последней ошибки Bot API словами (`TelegramBotErrorCode`). */
+      errorReason: (code: number | 'network' | 'timeout' | null): string => {
+        if (code === 'network') return 'нет сети или прокси недоступен';
+        if (code === 'timeout') return 'Telegram не ответил вовремя';
+        if (code === 401) return 'токен отозван';
+        if (code === 404) return 'токен не найден';
+        if (code === 409) return 'бота опрашивает другой сервер';
+        if (code === 429) return 'слишком частые запросы';
+        if (code === null) return 'причина неизвестна';
+        return `ошибка ${code}`;
+      },
+      token: 'Токен бота',
+      tokenReplace: 'Заменить токен',
+      tokenSet: 'Токен задан',
+      tokenHint: 'Получите у @BotFather. Токен хранится зашифрованным и больше не показывается',
+      tokenReplaceHint: 'Оставьте пустым, чтобы не менять',
+      useProxy: 'Через прокси',
+      proxyUrl: 'Адрес прокси',
+      proxyPlaceholder: 'http://логин:пароль@host:port',
+      proxyHint: 'Если Telegram недоступен из сети объекта',
+      proxySetHint: 'Адрес задан и не показывается. Оставьте пустым, чтобы не менять',
+      enabled: 'Включён',
+      check: 'Проверить связь',
+      saved: 'Настройки бота сохранены',
+      checkOk: 'Связь с Telegram есть',
+      checkFailed: (reason: string) => `Нет связи с Telegram: ${reason}`,
+      lastOkAt: (when: string) => `Последний удачный обмен: ${when}`,
+      howToTitle: 'Как создать бота',
+      howToSteps: [
+        'Откройте в Telegram @BotFather и нажмите «Запустить».',
+        'Отправьте команду /newbot, придумайте боту имя и адрес, оканчивающийся на bot.',
+        'Скопируйте токен из ответа BotFather и вставьте его в поле «Токен бота».',
+      ],
+    },
+    /** Вкладка «Получатели». */
+    recipients: {
+      add: 'Добавить получателя',
+      botRequired: 'Сначала подключите бота',
+      empty: 'Получателей пока нет',
+      emptyHint: 'Добавьте получателя и покажите ему QR-код — он подключится сам',
+      columnName: 'Имя',
+      columnChannel: 'Канал',
+      channelTelegram: 'Telegram',
+      columnKind: 'Вид',
+      columnTelegram: 'Telegram',
+      columnStatus: 'Статус',
+      columnOperator: 'Оператор',
+      columnUsage: 'Используется',
+      kindPrivate: 'личный',
+      kindGroup: 'группа',
+      statusUnlinked: 'не подключён',
+      statusPendingLink: (seconds: number) =>
+        seconds > 0 ? `ждёт входа по ссылке · ещё ${Math.ceil(seconds / 60)} мин` : 'ссылка устарела',
+      statusPendingConfirm: 'ждёт подтверждения',
+      statusActive: 'активен',
+      statusBlocked: 'заблокировал бота',
+      statusLeft: 'бот исключён из группы',
+      statusLeftPrivate: 'рассылка остановлена',
+      confirm: 'Подтвердить',
+      reject: 'Отклонить',
+      edit: 'Изменить',
+      newLink: 'Новая ссылка',
+      delete: 'Удалить',
+      confirmed: 'Получатель подключён',
+      rejected: 'Подключение отклонено',
+      updated: 'Получатель изменён',
+      deleted: 'Получатель удалён',
+      editTitle: 'Изменить получателя',
+      confirmDeleteTitle: 'Удалить получателя?',
+      confirmDeleteMessage: (name: string, rules: number, deliveries: number): string =>
+        rules + deliveries === 0
+          ? `Получатель «${name}» будет удалён.`
+          : `Получатель «${name}» будет удалён и убран из ${recipientUsageList(rules, deliveries, 'genitive')}.`,
+    },
+    /** «3 правила, 1 рассылка» — где получатель используется; нигде — прочерк. */
+    recipientUsage: (rules: number, deliveries: number): string =>
+      rules + deliveries === 0 ? '—' : recipientUsageList(rules, deliveries, 'nominative'),
+    /** Окно «Добавить получателя» / «Новая ссылка». */
+    linkModal: {
+      createTitle: 'Добавить получателя',
+      newLinkTitle: (name: string) => `Новая ссылка: ${name}`,
+      name: 'Имя',
+      namePlaceholder: 'Например, «Директор» или «Охрана — группа»',
+      kind: 'Куда отправлять',
+      kindPrivateTitle: 'Личный чат',
+      kindPrivateDescription: 'Сообщения одному человеку',
+      kindGroupTitle: 'Группа',
+      kindGroupDescription: 'Видят все участники группы',
+      user: 'Это оператор системы',
+      userPlaceholder: 'Не выбран',
+      userHint: 'Необязательно: отметка для удобства, права оператора это не меняет',
+      groupWarning: 'Всё, что придёт в группу, увидят все её участники',
+      createLink: 'Создать ссылку',
+      newLinkWarning: 'Прежний чат будет отвязан: рассылка в него прекратится, пока по новой ссылке не подключатся снова',
+      issueLink: 'Выдать ссылку',
+      linkLabel: 'Ссылка подключения',
+      copy: 'Скопировать',
+      copied: 'Скопировано',
+      expiresIn: 'Ссылка действует ещё',
+      instructionPrivate: 'Откройте ссылку на телефоне и нажмите «Запустить»',
+      instructionGroup: 'Откройте ссылку, выберите группу и добавьте бота',
+      waiting: 'Ждём, когда по ссылке подключатся…',
+      connected: (chat: string) => `Подключился: ${chat}`,
+      expired: 'Ссылка устарела',
+      createNew: 'Создать новую',
+      active: 'Получатель подключён — сообщения будут приходить в этот чат',
+      done: 'Готово',
+      close: 'Закрыть',
+    },
+    /** Обратный отсчёт срока ссылки: «14:32». */
+    linkExpiresIn: (seconds: number): string => {
+      const total = Math.max(0, Math.floor(seconds));
+      return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+    },
+    /** Чат из Telegram для экрана: «Иван Петров (@ivpetrov)». */
+    telegramChat: (title: string | null, username: string | null): string =>
+      [title, username ? `(@${username})` : null].filter(Boolean).join(' ') || '—',
+    /** {changes} аудита `telegram.botSaved` (шаг 159): только признаки, без токена и адреса прокси. */
+    botSavedSummary: (p: { enabled: boolean; tokenChanged: boolean; proxyConfigured: boolean }): string =>
+      [
+        p.enabled ? 'бот включён' : 'бот выключен',
+        p.tokenChanged ? 'токен заменён' : 'токен прежний',
+        p.proxyConfigured ? 'через прокси' : 'без прокси',
+      ].join(', '),
+    /** {chat} аудита получателя (шаг 160): имя из Telegram и @username, если есть. */
+    telegramChatLabel: (title: string | null, username: string | null): string =>
+      [title ? `«${title}»` : null, username ? `(@${username})` : null].filter(Boolean).join(' ') || 'без имени',
+    /** {reason} аудита `notificationRecipient.lost`. */
+    recipientLostReasons: {
+      blocked: 'пользователь заблокировал бота',
+      left: 'бота исключили из группы',
+      stopped: 'в чате отправлена команда /stop',
+    },
+  },
 } as const;
 
 /**
@@ -2516,6 +2666,23 @@ function workScheduleSummary(schedule: WorkScheduleDefinition): string {
       return `${days} ${group.label}`;
     })
     .join('; ');
+}
+
+/** Формы слова для `pluralForm`: [1, 2–4, 5+]. */
+const RULE_FORMS = { nominative: ['правило', 'правила', 'правил'], genitive: ['правила', 'правил', 'правил'] } as const;
+const DELIVERY_FORMS = { nominative: ['рассылка', 'рассылки', 'рассылок'], genitive: ['рассылки', 'рассылок', 'рассылок'] } as const;
+
+function pluralFormOf(count: number, [one, few, many]: readonly [string, string, string]): string {
+  return pluralForm(count, one, few, many);
+}
+
+/** «3 правила, 1 рассылка» (именительный) или «из 3 правил и 1 рассылки» (родительный); нули опускаются. */
+function recipientUsageList(rules: number, deliveries: number, grammaticalCase: 'nominative' | 'genitive'): string {
+  const parts = [
+    rules > 0 ? `${rules} ${pluralFormOf(rules, RULE_FORMS[grammaticalCase])}` : null,
+    deliveries > 0 ? `${deliveries} ${pluralFormOf(deliveries, DELIVERY_FORMS[grammaticalCase])}` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.join(grammaticalCase === 'nominative' ? ', ' : ' и ');
 }
 
 /** Текст баннера о частичной замене оборудования. */

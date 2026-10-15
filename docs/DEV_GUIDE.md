@@ -48,6 +48,24 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 случайный терминал пишет событие: проход по лицу записанного в него сотрудника или отказ «лицо не распознано».
 Состояние фейков — в памяти; после перезапуска скрипта сервер сам перезальёт людей.
 
+## Telegram-бот
+
+Тесты ходят в фейк (`testing/fake-telegram.ts`), настоящий бот — только руками:
+
+1. В Telegram открыть [@BotFather](https://t.me/BotFather) → `/newbot` → имя и `username` (оканчивается на `bot`) →
+   скопировать токен вида `123456789:AAE…`. Токен — секрет: не в чат, не в репозиторий, не в `.env`.
+2. `bun run dev`, войти администратором, сохранить токен: `PUT /api/telegram/bot` `{ "token": "…", "enabled": true }`
+   (экран «Рассылки» — шаг 161). Сервер проверит его `getMe` и ответит `botUsername` и `status: "ok"`;
+   `POST /api/telegram/bot/check` — проверка связи заново.
+3. Telegram недоступен из сети объекта — `"proxyUrl": "http://логин:пароль@host:port"` (HTTP или HTTPS-прокси).
+4. Получатель: `POST /api/notification-recipients/telegram` `{ "name": "Я", "kind": "private" }` → в ответе
+   `link.url` — открыть в Telegram, нажать «Start» → получатель `pendingConfirm` →
+   `POST /api/notification-recipients/<id>/telegram-confirm` → в чат придёт «Чат подключён». Опрос бота идёт в dev-сервере
+   сам; два сервера с одним токеном мешают друг другу (Telegram отвечает 409 — в логе одна строка).
+
+Токен хранится зашифрованным ключом от `PIN_MASTER_KEY`: сменили ключ или восстановили базу без `.env` — статус
+`keyMismatch`, токен вводится заново. Отозвать токен — `/revoke` у @BotFather.
+
 ## CI
 
 `.github/workflows/ci.yml` — на каждый PR и пуш в `main`: PostgreSQL 18, Bun 1.4.2, `prisma migrate deploy`,
@@ -167,6 +185,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | PDF собирается десятки секунд | `page.drawText` и `fontkit.layout` (shaping) на каждую ячейку. Рисовать через `PageDrawer` и `plainFontkit` (`modules/reports/pdf/`), замер — `report-pdf.load.spec.ts` |
 | `Background commands "&" are not supported yet` | В скриптах `bun run --parallel a b` вместо `&` |
 | Правки в `shared` не перезапускают сервер | `dev:server` должен запускаться из корня, не через `--filter` |
+| `upsert` строки настроек падает на CHECK, хотя строка уже верная | Prisma делает upsert через `INSERT … ON CONFLICT`, а Postgres проверяет CHECK вставляемой строки до конфликта (`telegram_bot_enabled_needs_token`). Для таблиц с CHECK между колонками — `findUnique` + `update`/`create` |
 | `ui:check` висит 30 с (`networkidle`) | Открытый SSE не даёт сети «затихнуть»; ждать `load` + пауза |
 | Логин в `ui:check` отказывает | Лимит входов; подождать минуту или `ui:unlock` + перезапуск |
 | Миграция `access_by_zones` (шаг 137) упала на PK `access_group_zones_pkey` | В группе две двери одной зоны с разными расписаниями: после переноса у пары «группа, зона» одно расписание. Миграция в явной транзакции — база осталась как была. Найти конфликт запросом ниже, развести двери по разным зонам (экран «Территории») и повторить |

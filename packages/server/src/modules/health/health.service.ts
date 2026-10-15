@@ -15,6 +15,7 @@ import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnost
 import { FREE_DISK_SPACE, type FreeDiskSpace } from '../devices/events/passage-photo-storage';
 import { DeviceClocks } from '../devices/runtime/device-clocks';
 import { LicenseService } from '../license/license.service';
+import { TelegramBotState } from '../notifications/telegram/telegram-bot-state';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
 import { BackupStatusService } from '../system/backup-status.service';
@@ -31,8 +32,8 @@ export const HEALTH_DATABASE_TIMEOUT_MS = 2_000;
 
 /**
  * Health-check (шаг 81, «Обязательства фазы I»): база, место на диске, ключ
- * пин-кодов, генератор превью фото, часы, партиции журнала, лицензия и агрегаты
- * устройств (шаг 125). Всё, кроме базы и диска, — из памяти: health
+ * пин-кодов, генератор превью фото, часы, партиции журнала, лицензия, агрегаты
+ * устройств (шаг 125) и Telegram-бот (шаг 159). Всё, кроме базы и диска, — из памяти: health
  * опрашивают часто, а запись и лишние запросы на Pi дороги.
  */
 @Injectable()
@@ -49,6 +50,7 @@ export class HealthService {
     @Inject(PHOTO_PREVIEW_GENERATOR) private readonly preview: PhotoPreviewGenerator,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
     private readonly backupStatus: BackupStatusService,
+    private readonly telegram: TelegramBotState,
   ) {}
 
   async check(now: Date = new Date()): Promise<HealthResponse> {
@@ -86,6 +88,10 @@ export class HealthService {
     }
 
     const backup = await this.checkBackup(now, problems);
+
+    // Шаг 159 (ADR-0032, п. 10): из памяти, без имени бота и токена.
+    if (this.telegram.keyMismatch) problems.push('telegram.keyMismatch');
+    if (this.telegram.unreachable(now)) problems.push('telegram.unreachable');
 
     return {
       status: statusOf(problems),

@@ -396,6 +396,14 @@ export const IconMail = createIcon(
 
 export const IconTelegram = createIcon(<path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4" />);
 
+/** Бумажный самолёт — раздел «Рассылки» (шаг 161). */
+export const IconSend = createIcon(
+  <>
+    <path d="M10 14l11 -11" />
+    <path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5" />
+  </>,
+);
+
 export const IconExternalLink = createIcon(
   <>
     <path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6" />

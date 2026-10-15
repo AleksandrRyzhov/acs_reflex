@@ -184,6 +184,13 @@ export const queryKeys = {
   },
   // Проверка документа — без входа; документ неизменен (шаг 143).
   verifyDocument: (number: string) => ['verifyDocument', number] as const,
+  // Раздел «Рассылки» (шаг 161): настройки бота и получатели.
+  notifications: {
+    all: ['notifications'] as const,
+    bot: ['notifications', 'bot'] as const,
+    // Окно подключения следит за статусом получателя по этому же ключу.
+    recipients: ['notifications', 'recipients'] as const,
+  },
   photoControl: {
     all: ['photoControl'] as const,
     // Список устройств экрана: devices.* его не накрывает — у оператора

@@ -18,8 +18,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `lib/sse/invalidation-map.ts` | `SSE_INVALIDATION_MAP`: тип события → ключи для `invalidateQueries` |
 | `lib/forms.ts` | `zodFormValidator`, `applyServerFieldErrors` для `@mantine/form` |
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
-| `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport` |
-| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения) |
+| `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport`, `useNow` (текущее время с тиком — обратный отсчёт) |
+| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения), `QrCode` (QR-код SVG-путём из матрицы `qrcode-generator` 2.0.4, ADR-0030; белая подложка `rx-qr` в любой теме) |
 | `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
 | `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`, шаг 146), `LatestPassagesCard`, `QuickActions` |
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
@@ -56,6 +56,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/work-time/schedules/new`, `/work-time/schedules/$scheduleId` | Редактор графика с предпросмотром на два месяца; без `workTime.manage` — только чтение | `workTime.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
+| `/notifications?tab=recipients\|bot` | Рассылки: получатели Telegram и бот (см. ниже); вкладки «Правила», «Отчёты по расписанию», «Журнал отправки» — шаги 165, 167 | `notifications.view` |
 | `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием | `system.view` |
 
 ## Правила
@@ -75,6 +76,25 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
 - Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
+
+## Раздел «Рассылки» (шаг 161)
+
+`pages/notifications.tsx`, компоненты — `components/notifications/`. Вкладка — в URL (`?tab=`); без неё при открытии
+выбирается «Бот», если токен не задан, иначе «Получатели» (решается один раз — сохранение токена не перебрасывает).
+
+- **Бот** (`TelegramBotTab`): статус бейджем (`ok` — зелёный «на связи · @бот», `error` — красный с причиной словами
+  `UI_MESSAGES.notifications.bot.errorReason`, `keyMismatch` — оранжевый, `off` — серый); токен и адрес прокси с
+  сервера не приходят — пустое поле при заданном значении значит «не менять» (`toDto`). Без `notifications.manage`
+  поля неактивны.
+- **Получатели** (`RecipientsTab`): таблица со статусами; строка `pendingConfirm` — `rx-row-attention` и кнопки
+  «Подтвердить» / «Отклонить»; меню «⋯» — изменить, новая ссылка, удалить. «Добавить получателя» и «Новая ссылка»
+  неактивны, пока бот не готов (`isBotReady`: токен, имя бота, включён).
+- **Окно подключения** (`RecipientLinkModal`): шаг 1 — имя, вид чата (`OptionCards`), оператор (выбор — только с
+  `users.view`, `useOperatorOptions`); у новой ссылки получателю с чатом — предупреждение об отвязке. Шаг 2 — QR,
+  ссылка с «Скопировать», отсчёт. Окно следит за получателем по ключу `notifications.recipients` (SSE
+  `notificationRecipient.linked`) и само переходит к «Подключился: …» с решением администратора; истёкшая ссылка —
+  «Создать новую».
+- Ключи `queryKeys.notifications.{bot,recipients}`; SSE `telegram.botSaved` и `notificationRecipient.*` → они.
 
 ## Экран «Территории» (шаг 132)
 

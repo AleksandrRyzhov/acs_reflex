@@ -71,3 +71,27 @@ describe('formatBytes / formatBitsPerSecond — мониторинг серве�
     expect(UI_MESSAGES.system.monitoring.cores(8)).toBe('8 ядер');
   });
 });
+
+describe('раздел «Рассылки» (шаг 161)', () => {
+  it('где используется получатель — с числом и склонением; нигде — прочерк', () => {
+    expect(UI_MESSAGES.notifications.recipientUsage(3, 1)).toBe('3 правила, 1 рассылка');
+    expect(UI_MESSAGES.notifications.recipientUsage(5, 0)).toBe('5 правил');
+    expect(UI_MESSAGES.notifications.recipientUsage(0, 2)).toBe('2 рассылки');
+    expect(UI_MESSAGES.notifications.recipientUsage(0, 0)).toBe('—');
+  });
+
+  it('удаление называет, откуда получатель будет убран', () => {
+    expect(UI_MESSAGES.notifications.recipients.confirmDeleteMessage('Директор', 1, 0)).toBe(
+      'Получатель «Директор» будет удалён и убран из 1 правила.',
+    );
+    expect(UI_MESSAGES.notifications.recipients.confirmDeleteMessage('Директор', 3, 1)).toBe(
+      'Получатель «Директор» будет удалён и убран из 3 правил и 1 рассылки.',
+    );
+  });
+
+  it('обратный отсчёт ссылки — минуты:секунды, истёкшая — 0:00', () => {
+    expect(UI_MESSAGES.notifications.linkExpiresIn(872)).toBe('14:32');
+    expect(UI_MESSAGES.notifications.linkExpiresIn(5)).toBe('0:05');
+    expect(UI_MESSAGES.notifications.linkExpiresIn(-3)).toBe('0:00');
+  });
+});

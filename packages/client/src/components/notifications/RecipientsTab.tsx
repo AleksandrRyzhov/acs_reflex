@@ -1,0 +1,280 @@
+import { ActionIcon, Alert, Badge, Button, Center, Group, Loader, Menu, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { UI_MESSAGES, type NotificationRecipientItem, type TelegramBotView } from '@reflex/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { notificationsApi } from '../../api/notifications';
+import { useNow } from '../../hooks/useNow';
+import { usePermission } from '../../hooks/usePermission';
+import { notify } from '../../lib/notify';
+import { queryKeys } from '../../lib/query-keys';
+import { ConfirmModal } from '../common/ConfirmModal';
+import { EmptyBlock } from '../common/EmptyBlock';
+import { GatedButton } from '../common/GatedButton';
+import { IconDots, IconSend, IconTelegram } from '../icons';
+import { isBotReady } from './bot-readiness';
+import { RecipientEditModal } from './RecipientEditModal';
+import { RecipientLinkModal, useDecision, type RecipientLinkTarget } from './RecipientLinkModal';
+
+const T = UI_MESSAGES.notifications.recipients;
+
+/** Вкладка «Получатели» раздела «Рассылки» (шаг 161). */
+export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
+  const queryClient = useQueryClient();
+  const recipients = useQuery({ queryKey: queryKeys.notifications.recipients, queryFn: notificationsApi.recipients });
+  const botReady = isBotReady(bot);
+  // Отсчёт «ещё N мин» у ждущих ссылки — в минутах, секундная точность таблице не нужна.
+  const now = useNow(15_000);
+
+  const [linkTarget, setLinkTarget] = useState<RecipientLinkTarget | null>(null);
+  const [editing, setEditing] = useState<NotificationRecipientItem | null>(null);
+  const [deleting, setDeleting] = useState<NotificationRecipientItem | null>(null);
+
+  const remove = useMutation({
+    mutationFn: (id: string) => notificationsApi.removeRecipient(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.recipients });
+      notify.success(T.deleted);
+      setDeleting(null);
+    },
+  });
+
+  const addButton = (
+    <AddRecipientButton botReady={botReady} onClick={() => setLinkTarget({ mode: 'create' })} />
+  );
+
+  return (
+    <Stack gap="md">
+      <Group justify="flex-end">{addButton}</Group>
+
+      {recipients.isPending && (
+        <Center py="xl">
+          <Loader />
+        </Center>
+      )}
+
+      {recipients.isError && (
+        <Alert color="red" title={recipients.error.message}>
+          <Button variant="default" size="xs" onClick={() => void recipients.refetch()}>
+            {UI_MESSAGES.common.retry}
+          </Button>
+        </Alert>
+      )}
+
+      {recipients.isSuccess && recipients.data.length === 0 && (
+        <EmptyBlock icon={<IconSend size={22} />} title={T.empty} description={T.emptyHint} action={addButton} />
+      )}
+
+      {recipients.isSuccess && recipients.data.length > 0 && (
+        <Table.ScrollContainer minWidth={1000} type="native">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{T.columnName}</Table.Th>
+                <Table.Th>{T.columnChannel}</Table.Th>
+                <Table.Th>{T.columnKind}</Table.Th>
+                <Table.Th>{T.columnTelegram}</Table.Th>
+                <Table.Th>{T.columnStatus}</Table.Th>
+                <Table.Th>{T.columnOperator}</Table.Th>
+                <Table.Th>{T.columnUsage}</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {recipients.data.map((recipient) => (
+                <RecipientRow
+                  key={recipient.id}
+                  recipient={recipient}
+                  now={now}
+                  botReady={botReady}
+                  onEdit={() => setEditing(recipient)}
+                  onNewLink={() => setLinkTarget({ mode: 'newLink', recipient })}
+                  onDelete={() => setDeleting(recipient)}
+                />
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+
+      <RecipientLinkModal target={linkTarget} onClose={() => setLinkTarget(null)} />
+      <RecipientEditModal recipient={editing} onClose={() => setEditing(null)} />
+      <ConfirmModal
+        opened={deleting !== null}
+        title={T.confirmDeleteTitle}
+        message={deleting ? T.confirmDeleteMessage(deleting.name, deleting.ruleCount, deleting.deliveryCount) : ''}
+        confirmLabel={UI_MESSAGES.common.delete}
+        cancelLabel={UI_MESSAGES.common.cancel}
+        loading={remove.isPending}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onClose={() => setDeleting(null)}
+      />
+    </Stack>
+  );
+}
+
+/** «Добавить получателя»: без права — подсказка о праве, без бота — «Сначала подключите бота». */
+function AddRecipientButton({ botReady, onClick }: { botReady: boolean; onClick: () => void }) {
+  const canManage = usePermission('notifications.manage');
+  if (canManage && !botReady) {
+    return (
+      <Tooltip label={T.botRequired}>
+        <span>
+          <Button disabled data-disabled>
+            {T.add}
+          </Button>
+        </span>
+      </Tooltip>
+    );
+  }
+  return (
+    <GatedButton permission="notifications.manage" onClick={onClick}>
+      {T.add}
+    </GatedButton>
+  );
+}
+
+interface RecipientRowProps {
+  recipient: NotificationRecipientItem;
+  now: number;
+  botReady: boolean;
+  onEdit: () => void;
+  onNewLink: () => void;
+  onDelete: () => void;
+}
+
+function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }: RecipientRowProps) {
+  const canManage = usePermission('notifications.manage');
+  const decide = useDecision();
+  const pending = recipient.status === 'pendingConfirm';
+  const empty = UI_MESSAGES.common.emptyValue;
+
+  return (
+    <Table.Tr className={pending ? 'rx-row-attention' : undefined}>
+      <Table.Td>
+        <Text size="sm" fw={500}>
+          {recipient.name}
+        </Text>
+      </Table.Td>
+      <Table.Td>
+        {/* Шаг 171 добавит почту — тогда здесь появится вторая иконка. */}
+        <Tooltip label={T.channelTelegram}>
+          <Text component="span" role="img" aria-label={T.channelTelegram} c="dimmed" display="inline-flex">
+            <IconTelegram size={16} />
+          </Text>
+        </Tooltip>
+      </Table.Td>
+      <Table.Td>
+        {recipient.telegramKind ? (
+          <Badge color="gray" miw="max-content">{recipient.telegramKind === 'group' ? T.kindGroup : T.kindPrivate}</Badge>
+        ) : (
+          empty
+        )}
+      </Table.Td>
+      <Table.Td>
+        <TelegramChatCell recipient={recipient} />
+      </Table.Td>
+      <Table.Td>
+        <RecipientStatusBadge recipient={recipient} now={now} />
+      </Table.Td>
+      <Table.Td>
+        <Text size="sm">{recipient.userName ?? empty}</Text>
+      </Table.Td>
+      <Table.Td>
+        <Text size="sm" c={recipient.ruleCount + recipient.deliveryCount === 0 ? 'dimmed' : undefined}>
+          {UI_MESSAGES.notifications.recipientUsage(recipient.ruleCount, recipient.deliveryCount)}
+        </Text>
+      </Table.Td>
+      <Table.Td>
+        <Group gap={4} justify="flex-end" wrap="nowrap">
+          {pending && (
+            <>
+              {/* Главное действие строки — filled допустимо внутри строки (шаг 161). */}
+              <GatedButton
+                permission="notifications.manage"
+                size="compact-sm"
+                loading={decide.isPending && decide.variables?.action === 'confirm'}
+                onClick={() => decide.mutate({ id: recipient.id, action: 'confirm' })}
+              >
+                {T.confirm}
+              </GatedButton>
+              <GatedButton
+                permission="notifications.manage"
+                size="compact-sm"
+                variant="subtle"
+                color="red"
+                loading={decide.isPending && decide.variables?.action === 'reject'}
+                onClick={() => decide.mutate({ id: recipient.id, action: 'reject' })}
+              >
+                {T.reject}
+              </GatedButton>
+            </>
+          )}
+          <Menu withinPortal position="bottom-end">
+            <Menu.Target>
+              <ActionIcon aria-label={UI_MESSAGES.common.actions}>
+                <IconDots size={18} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item disabled={!canManage} onClick={onEdit}>
+                {T.edit}
+              </Menu.Item>
+              <Menu.Item disabled={!canManage || !botReady} onClick={onNewLink}>
+                {T.newLink}
+              </Menu.Item>
+              <Menu.Item disabled={!canManage} color="red" onClick={onDelete}>
+                {T.delete}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </Group>
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
+/** Название чата и @username из Telegram; чата ещё нет — прочерк. */
+function TelegramChatCell({ recipient }: { recipient: NotificationRecipientItem }) {
+  if (!recipient.telegramTitle && !recipient.telegramUsername) {
+    return <Text size="sm">{UI_MESSAGES.common.emptyValue}</Text>;
+  }
+  return (
+    <Stack gap={0} miw={120}>
+      {recipient.telegramTitle && <Text size="sm">{recipient.telegramTitle}</Text>}
+      {recipient.telegramUsername && (
+        <Text size="xs" c="dimmed">
+          @{recipient.telegramUsername}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+function RecipientStatusBadge({ recipient, now }: { recipient: NotificationRecipientItem; now: number }) {
+  // miw: бейдж в узкой колонке таблицы иначе обрезал бы текст до «ли…».
+  const badge = (color: string, label: ReactNode) => (
+    <Badge color={color} miw="max-content">
+      {label}
+    </Badge>
+  );
+  switch (recipient.status) {
+    case 'unlinked':
+      return badge('gray', T.statusUnlinked);
+    case 'pendingLink': {
+      const seconds = recipient.codeExpiresAt ? (new Date(recipient.codeExpiresAt).getTime() - now) / 1000 : 0;
+      return badge(seconds > 0 ? 'blue' : 'gray', T.statusPendingLink(seconds));
+    }
+    case 'pendingConfirm':
+      return badge('orange', T.statusPendingConfirm);
+    case 'active':
+      return (
+        <Badge color="green" variant="dot" miw="max-content">
+          {T.statusActive}
+        </Badge>
+      );
+    case 'blocked':
+      return badge('red', T.statusBlocked);
+    case 'left':
+      return badge('red', recipient.telegramKind === 'group' ? T.statusLeft : T.statusLeftPrivate);
+  }
+}

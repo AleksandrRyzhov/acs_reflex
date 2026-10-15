@@ -78,6 +78,11 @@ model User {
   /// Записи истории сотрудников, где этот пользователь — автор изменения.
   personaChanges PersonaChange[] @relation("PersonaChangeActor")
 
+  /// Кто последним сохранил настройки Telegram-бота (шаг 159).
+  telegramBotUpdates TelegramBot[] @relation("TelegramBotUpdatedBy")
+  notificationRecipients          NotificationRecipient[] @relation("NotificationRecipientUser")
+  confirmedNotificationRecipients NotificationRecipient[] @relation("NotificationRecipientConfirmedBy")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1485,4 +1490,82 @@ model Absence {
 
   @@index([personaId, dateFrom])
   @@map("absences")
+}
+
+/// Telegram-бот рассылок (этап 5, шаг 159, ADR-0032) — одна строка, `id = 1` (CHECK).
+///
+/// Токен и адрес прокси (в нём может быть пароль) — секреты: AES-256-GCM
+/// (MasterKeyCipher, назначение `telegram`), AAD `telegram-bot`. Четыре колонки
+/// шифра заполнены все или ни одной — для токена и для прокси отдельно (CHECK).
+/// Наружу не выходят — только признаки «задан».
+model TelegramBot {
+  id Int @id @default(1)
+
+  /// Выключен — сервер не обращается к Telegram (опрос и отправка — шаги 160, 162).
+  /// Включить без токена нельзя (CHECK).
+  enabled Boolean @default(false)
+
+  tokenNonce  Bytes?  @map("token_nonce")
+  tokenCipher Bytes?  @map("token_cipher")
+  tokenTag    Bytes?  @map("token_tag")
+  /// Отпечаток ключа: не совпал с текущим PIN_MASTER_KEY — токен нужно ввести заново.
+  tokenKeyId  String? @map("token_key_id")
+
+  /// Id и имя бота из `getMe` при сохранении токена. Другой `bot_id` после
+  /// смены токена — другой бот: получатели перепривязываются (шаг 160).
+  botId       BigInt? @map("bot_id")
+  botUsername String? @map("bot_username")
+
+  proxyNonce  Bytes?  @map("proxy_nonce")
+  proxyCipher Bytes?  @map("proxy_cipher")
+  proxyTag    Bytes?  @map("proxy_tag")
+  proxyKeyId  String? @map("proxy_key_id")
+
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  /// SetNull: удаление оператора не трогает настройки.
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedBy       User?    @relation("TelegramBotUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("telegram_bot")
+}
+
+/// Получатель рассылок (этап 5, шаг 160, ADR-0032 п. 3, ADR-0034 п. 1) — общая
+/// таблица каналов: правила и рассылки отчётов ссылаются на получателя, не зная
+/// канала. Колонки канала необязательные, «какое поле у какого канала» держит
+/// CHECK в migration.sql. Колонки почты добавит шаг 170.
+///
+/// Статусы: `unlinked` — нужна ссылка, `pendingLink` — ссылка выдана (есть хэш
+/// кода), `pendingConfirm` — чат пришёл и ждёт администратора, `active`,
+/// `blocked` — бот заблокирован, `left` — исключён из группы или `/stop`.
+model NotificationRecipient {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique
+  /// `telegram` (шаг 170 добавит `email`) — CHECK.
+  channel String
+  status  String
+
+  /// Оператор системы, если получатель — он. Для удобства: права это не меняет (ADR-0032, п. 3).
+  userId String? @map("user_id") @db.Uuid
+  user   User?   @relation("NotificationRecipientUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  confirmedAt       DateTime? @map("confirmed_at")
+  confirmedByUserId String?   @map("confirmed_by_user_id") @db.Uuid
+  confirmedBy       User?     @relation("NotificationRecipientConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
+
+  /// Telegram: `private` / `group` (супергруппа — тоже `group`).
+  telegramKind     String?   @map("telegram_kind")
+  /// Id чата Telegram; не выходит за сервер. Есть у всех статусов, кроме `unlinked` и `pendingLink` (CHECK).
+  chatId           BigInt?   @unique @map("chat_id")
+  /// Название группы или имя человека из Telegram — для подтверждения администратором.
+  telegramTitle    String?   @map("telegram_title")
+  telegramUsername String?   @map("telegram_username")
+  /// SHA-256 (hex) одноразового кода подключения; сам код не хранится. Есть только в `pendingLink`.
+  linkCodeHash      String?   @unique @map("link_code_hash")
+  linkCodeExpiresAt DateTime? @map("link_code_expires_at")
+  linkedAt          DateTime? @map("linked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("notification_recipients")
 }

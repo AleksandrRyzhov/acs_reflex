@@ -25,6 +25,7 @@ export const AUDIT_ENTITY_TYPES = {
   workSchedule: 'workSchedule',
   holiday: 'holiday',
   absence: 'absence',
+  notificationRecipient: 'notificationRecipient',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -65,6 +66,8 @@ export interface AuditTarget {
   readonly holiday?: { date: string };
   /** Отсутствие (шаг 149): `entityId` — id записи; сотрудник — в `persona`. */
   readonly absence?: { id: string };
+  /** Получатель рассылок (шаг 160) — тоже в entityType/entityId. */
+  readonly notificationRecipient?: { id: string; name: string };
 }
 
 export interface AuditWriteInput {
@@ -174,5 +177,8 @@ function auditEntity(target: AuditTarget | undefined): { entityType: string | nu
   }
   if (target?.holiday) return { entityType: AUDIT_ENTITY_TYPES.holiday, entityId: target.holiday.date };
   if (target?.absence) return { entityType: AUDIT_ENTITY_TYPES.absence, entityId: target.absence.id };
+  if (target?.notificationRecipient) {
+    return { entityType: AUDIT_ENTITY_TYPES.notificationRecipient, entityId: target.notificationRecipient.id };
+  }
   return { entityType: null, entityId: null };
 }

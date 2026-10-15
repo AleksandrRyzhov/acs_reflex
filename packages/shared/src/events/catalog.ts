@@ -36,6 +36,7 @@ export const EVENT_GROUPS = {
   reports: 'Отчёты',
   workTime: 'Рабочее время',
   system: 'Система',
+  notifications: 'Рассылки',
 } as const;
 
 export type EventGroup = keyof typeof EVENT_GROUPS;
@@ -740,6 +741,84 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Время сервера подтверждено: {serverTime}',
   },
+  // --- Рассылки ---
+  // Шаг 159: {changes} — UI_MESSAGES.notifications.botSavedSummary: включён ли бот,
+  // сменён ли токен, задан ли прокси. Без значений: ни токена, ни адреса прокси.
+  'telegram.botSaved': {
+    group: 'notifications',
+    title: 'Изменение настроек Telegram-бота',
+    requiredPermission: 'notifications.view',
+    template: 'Сохранены настройки Telegram-бота: {changes}',
+  },
+  // Шаг 160: получатели рассылок. {name} — имя получателя в системе; {chat} —
+  // UI_MESSAGES.notifications.telegramChatLabel: имя из Telegram и @username.
+  // `linked` и `lost` — действия из Telegram, без оператора (actor: null).
+  'notificationRecipient.created': {
+    group: 'notifications',
+    title: 'Добавление получателя рассылок',
+    requiredPermission: 'notifications.view',
+    template: 'Добавлен получатель рассылок «{name}»',
+  },
+  'notificationRecipient.updated': {
+    group: 'notifications',
+    title: 'Изменение получателя рассылок',
+    requiredPermission: 'notifications.view',
+    template: 'Изменён получатель рассылок «{name}»',
+  },
+  'notificationRecipient.deleted': {
+    group: 'notifications',
+    title: 'Удаление получателя рассылок',
+    requiredPermission: 'notifications.view',
+    template: 'Удалён получатель рассылок «{name}»',
+  },
+  'notificationRecipient.linkIssued': {
+    group: 'notifications',
+    title: 'Новая ссылка подключения Telegram',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: выдана новая ссылка подключения Telegram',
+  },
+  // Перевыпуск ссылки у получателя с чатом: прежний чат отвязан.
+  'notificationRecipient.unlinked': {
+    group: 'notifications',
+    title: 'Отвязка чата Telegram',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: чат Telegram отвязан, выдана новая ссылка подключения',
+  },
+  'notificationRecipient.linked': {
+    group: 'notifications',
+    title: 'Запрос подключения из Telegram',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: чат Telegram {chat} ждёт подтверждения',
+  },
+  'notificationRecipient.confirmed': {
+    group: 'notifications',
+    title: 'Подтверждение получателя рассылок',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: подключение чата Telegram {chat} подтверждено',
+  },
+  'notificationRecipient.rejected': {
+    group: 'notifications',
+    title: 'Отклонение получателя рассылок',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: подключение чата Telegram {chat} отклонено',
+  },
+  // {reason} — UI_MESSAGES.notifications.recipientLostReasons.
+  'notificationRecipient.lost': {
+    group: 'notifications',
+    title: 'Получатель рассылок отключился',
+    requiredPermission: 'notifications.view',
+    severity: 'warning',
+    template: 'Получатель «{name}» больше не получает рассылку: {reason}',
+  },
+  // Смена токена на другого бота (ADR-0032, «Последствия»): одной записью, число — в affectedCount.
+  'notificationRecipient.botReplaced': {
+    group: 'notifications',
+    title: 'Получатели отвязаны после смены бота',
+    requiredPermission: 'notifications.view',
+    severity: 'warning',
+    template: 'Подключён другой Telegram-бот — получатели отвязаны от чатов: {count}',
+  },
+
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID
   // не удаётся догнать (лимит 500 или запись уже вычищена) — не через

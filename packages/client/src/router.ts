@@ -11,6 +11,7 @@ import { indexRoute } from './routes/index';
 import { journalRoute } from './routes/journal';
 import { journalFilterRoute } from './routes/journalFilter';
 import { loginRoute } from './routes/login';
+import { notificationsRoute } from './routes/notifications';
 import { personaNewRoute, personaRoute } from './routes/persona';
 import { personasRoute } from './routes/personas';
 import { personasBulkRoute } from './routes/personasBulk';
@@ -65,6 +66,7 @@ const routeTree = rootRoute.addChildren([
   workTimeRoute,
   workScheduleNewRoute,
   workScheduleEditRoute,
+  notificationsRoute,
   systemRoute,
 ]);
 
