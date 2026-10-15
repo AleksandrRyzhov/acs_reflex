@@ -158,6 +158,11 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'notificationRule.updated': 'none',
   'notificationRule.deleted': 'none',
   'notificationRule.toggled': 'none',
+  'reportDelivery.created': 'none',
+  'reportDelivery.updated': 'none',
+  'reportDelivery.deleted': 'none',
+  'reportDelivery.toggled': 'none',
+  'reportDelivery.runRequested': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

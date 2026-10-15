@@ -39,6 +39,8 @@ export type DeliveryErrorCode =
   | 'duplicate'
   /** Доступ на двери «по датчику» не получил итога за 10 минут — не отправлен (шаг 164). */
   | 'noDoorOutcome'
+  /** Отчёт по расписанию отложен: часы сервера не подтверждены (шаг 166). */
+  | 'clockUntrusted'
   | (string & {});
 
 export interface DeliveryRecord {

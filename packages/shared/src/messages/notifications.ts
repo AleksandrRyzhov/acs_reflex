@@ -154,6 +154,22 @@ export const NOTIFICATION_MESSAGES = {
     line: (rule: string): string => `Пример сообщения правила «${rule}»`,
     source: (rule: string): string => `Тест правила «${rule}»`,
   },
+  /**
+   * Отчёты по расписанию (шаг 166): подпись-сводка к документу — заголовок,
+   * подзаголовок отчёта, показатели и первые строки первого раздела.
+   */
+  reportSummary: {
+    icon: '📊',
+    noData: 'Нет данных',
+    /** Показатель отчёта: «Не пришли: 3». */
+    kpi: (label: string, value: string): string => `${label}: ${value}`,
+    row: (text: string): string => `• ${text}`,
+    more: (count: number): string => `и ещё ${count}`,
+    /** Строка подзаголовка отчёта «на сейчас», построенного позже планового момента. */
+    late: (hhmm: string): string => `Сформирован с опозданием в ${hhmm}`,
+    /** Подпись источника в журнале отправки. */
+    source: (name: string): string => `Рассылка «${name}»`,
+  },
   /** Группы триггеров в редакторе правила — по порядку на экране. */
   triggerGroups: [
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
@@ -170,6 +186,7 @@ export const NOTIFICATION_MESSAGES = {
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
   preview: Record<string, string>;
   ruleTest: Record<string, (value: string) => string>;
+  reportSummary: Record<string, string | ((...args: never[]) => string)>;
   triggerGroups: readonly { title: string; triggers: readonly NotificationTrigger[] }[];
 };
 

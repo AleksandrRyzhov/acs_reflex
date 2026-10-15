@@ -305,8 +305,7 @@ export function toRecipientItem(recipient: NotificationRecipientWithUser): Notif
     userId: recipient.user?.id ?? null,
     userName: recipient.user?.displayName ?? null,
     ruleCount: recipient._count.notificationRules,
-    // Рассылки отчётов — шаг 166.
-    deliveryCount: 0,
+    deliveryCount: recipient._count.reportDeliveries,
     createdAt: recipient.createdAt.toISOString(),
     updatedAt: recipient.updatedAt.toISOString(),
   };

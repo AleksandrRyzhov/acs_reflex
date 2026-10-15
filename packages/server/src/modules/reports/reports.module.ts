@@ -75,6 +75,14 @@ import { ReportsService } from './reports.service';
     { provide: REPORT_ROW_LIMIT, useValue: REPORT_SCREEN_ROW_LIMIT },
     { provide: REPORT_PDF_ROW_LIMIT, useValue: REPORT_PDF_MAX_ROWS },
   ],
-  exports: [REPORT_SIGNER],
+  // Рассылка отчётов по расписанию (шаг 166): отчёт, документ, наборы, пояс и часы отчётов.
+  exports: [
+    REPORT_SIGNER,
+    ReportsService,
+    ReportDocumentsService,
+    ReportPresetsRepository,
+    REPORT_TIME_ZONE,
+    REPORT_CLOCK,
+  ],
 })
 export class ReportsModule {}

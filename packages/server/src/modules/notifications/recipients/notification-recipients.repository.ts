@@ -5,13 +5,13 @@ import type { PrismaLike } from '../../../database/transaction.types';
 /** Получатель с оператором и числом правил — для `NotificationRecipientItem`. */
 export type NotificationRecipientWithUser = NotificationRecipient & {
   user: { id: string; displayName: string } | null;
-  _count: { notificationRules: number };
+  _count: { notificationRules: number; reportDeliveries: number };
 };
 
 const WITH_USER = {
   user: { select: { id: true, displayName: true } },
-  // Правила событий с получателем (шаг 163); рассылки отчётов — шаг 166.
-  _count: { select: { notificationRules: true } },
+  // Правила событий (шаг 163) и рассылки отчётов (шаг 166) с получателем.
+  _count: { select: { notificationRules: true, reportDeliveries: true } },
 } as const;
 
 /** Колонки чата Telegram, которые очищаются вместе с `chat_id`. */

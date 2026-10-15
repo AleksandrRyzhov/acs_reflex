@@ -51,7 +51,7 @@ export const RETRY_AGE_LIMIT_MS: Record<NotificationPriority, number> = {
 const PRIORITY_RANK: Record<NotificationPriority, number> = { alarm: 0, normal: 1, bulk: 2 };
 
 /** Кому было сообщение — для записи журнала: имя и канал. */
-type RecipientNote = Pick<ActiveRecipient, 'id' | 'name' | 'channel'>;
+export type RecipientNote = Pick<ActiveRecipient, 'id' | 'name' | 'channel'>;
 
 interface Entry {
   message: OutgoingNotification;
@@ -146,10 +146,16 @@ export class NotificationOutbox implements OnModuleDestroy {
   /**
    * Запись в журнал отправки о сообщении, которое не ставится в очередь
    * (шаг 164): «дубль» другого правила того же получателя, проход без итога
-   * датчика. Счётчики канала не трогает — это не отказ доставки.
+   * датчика; отчёт по расписанию отложен или не сформировался (шаг 166 —
+   * `failed` с кодом ошибки отчёта). Счётчики канала не трогает — это не отказ доставки.
    */
-  note(message: OutgoingNotification, recipient: RecipientNote, code: DeliveryErrorCode): void {
-    this.record(message, recipient, 'dropped', code, { count: false });
+  note(
+    message: OutgoingNotification,
+    recipient: RecipientNote,
+    code: DeliveryErrorCode,
+    outcome: 'dropped' | 'failed' = 'dropped',
+  ): void {
+    this.record(message, recipient, outcome, code, { count: false });
   }
 
   /** Журнал отправки: последние 500, новые сверху. */

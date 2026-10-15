@@ -1357,6 +1357,9 @@ model ReportPreset {
   territories ReportPresetTerritory[]
   devices     ReportPresetDevice[]
 
+  /// Рассылки этого отчёта по расписанию (шаг 166): удаляются вместе с набором.
+  deliveries ReportDelivery[]
+
   @@unique([ownerUserId, name])
   @@map("report_presets")
 }
@@ -1593,6 +1596,8 @@ model NotificationRecipient {
 
   /// Правила событий с этим получателем (шаг 163): строка уходит каскадом.
   notificationRules NotificationRuleRecipient[]
+  /// Рассылки отчётов с этим получателем (шаг 166): строка уходит каскадом.
+  reportDeliveries  ReportDeliveryRecipient[]
 
   @@map("notification_recipients")
 }
@@ -1699,4 +1704,62 @@ model NotificationRuleRecipient {
   @@id([ruleId, recipientId])
   @@index([recipientId])
   @@map("notification_rule_recipients")
+}
+
+/// Отчёт по расписанию (шаг 166, ADR-0032, п. 5): сохранённый отчёт + частота и время → PDF-документ и
+/// сводка получателям. Владелец — владелец набора: отчёт строится с его текущими правами.
+/// CHECK частоты, дня месяца, минуты, формата и итога — в migration.sql руками.
+model ReportDelivery {
+  id      String  @id @default(uuid()) @db.Uuid
+  name    String  @unique
+  enabled Boolean @default(true)
+
+  /// Cascade: удалили сохранённый отчёт — удалилась и рассылка.
+  presetId String       @map("preset_id") @db.Uuid
+  preset   ReportPreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+
+  /// `daily` (по дням недели) / `monthly` (день месяца 1..28).
+  frequency  String
+  /// Минута местных суток запуска, 0..1439.
+  timeMinute Int    @map("time_minute") @db.SmallInt
+  /// Только у `monthly`.
+  dayOfMonth Int?   @map("day_of_month") @db.SmallInt
+  /// `pdf` / `summary` / `both`.
+  format     String
+
+  /// Последний плановый запуск (не «Отправить сейчас»): плановый момент, итог `ok`/`failed`/`skipped`, код ошибки.
+  lastRunAt     DateTime? @map("last_run_at")
+  lastRunStatus String?   @map("last_run_status")
+  lastErrorCode String?   @map("last_error_code")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  weekdays   ReportDeliveryWeekday[]
+  recipients ReportDeliveryRecipient[]
+
+  @@index([presetId])
+  @@map("report_deliveries")
+}
+
+/// Дни недели ежедневной рассылки: 1 — понедельник … 7 — воскресенье.
+model ReportDeliveryWeekday {
+  deliveryId String         @map("delivery_id") @db.Uuid
+  delivery   ReportDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  weekday    Int            @db.SmallInt
+
+  @@id([deliveryId, weekday])
+  @@map("report_delivery_weekdays")
+}
+
+/// Получатели рассылки — любого канала и статуса (неактивный просто не получит).
+model ReportDeliveryRecipient {
+  deliveryId  String                @map("delivery_id") @db.Uuid
+  delivery    ReportDelivery        @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  recipientId String                @map("recipient_id") @db.Uuid
+  recipient   NotificationRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@id([deliveryId, recipientId])
+  @@index([recipientId])
+  @@map("report_delivery_recipients")
 }

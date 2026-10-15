@@ -22,7 +22,7 @@
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
-| Рассылки | `telegram_bot` (1 строка), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163) | notifications |
+| Рассылки | `telegram_bot` (1 строка), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166) | notifications |
 
 ## Связи
 
@@ -65,6 +65,9 @@ erDiagram
   notification_rules }o--o| schedules : "active_schedule_id, Restrict"
   notification_rules ||--o{ notification_rule_recipients : "Cascade"
   notification_recipients ||--o{ notification_rule_recipients : "Cascade"
+  report_presets ||--o{ report_deliveries : "Cascade"
+  report_deliveries ||--o{ report_delivery_recipients : "Cascade"
+  notification_recipients ||--o{ report_delivery_recipients : "Cascade"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -103,6 +106,7 @@ erDiagram
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 | Получатель Telegram: код подключения есть ровно в `pendingLink`, чата нет ровно в `unlinked`/`pendingLink`; один чат — один получатель | CHECK `notification_recipients_telegram_*`; unique `chat_id`, `link_code_hash`, `name` |
 | Правило рассылки: триггер — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (новый триггер — новая миграция); `offline_minutes 1..1440`; имя уникально и не пустое; расписание правила не удаляется | CHECK `notification_rule_triggers_trigger`, `notification_rules_offline_minutes`, `_name_not_blank`; unique `name`; FK `active_schedule_id` `Restrict` (→ `schedule.inUseByRules`) |
+| Рассылка отчёта: `frequency` — `daily`/`monthly`, день месяца ровно у `monthly` и `1..28`; `time_minute 0..1439`; `format` — `pdf`/`summary`/`both`; итог `ok`/`failed`/`skipped` вместе с `last_run_at`; день недели `1..7`; имя уникально и не пустое. «У ежедневной ≥ 1 дня» — Zod (между таблицами CHECK не пишется) | CHECK `report_deliveries_frequency`, `_day_of_month`, `_time_minute`, `_format`, `_last_run`, `_name_not_blank`, `report_delivery_weekdays_weekday`; unique `name`; FK `preset_id` `Cascade` |
 
 ## Ключевые сущности
 
@@ -155,6 +159,16 @@ erDiagram
   `_departments` (всегда с вложенными), `_personas` (мягко удалённый остаётся), `_devices`, `_territories` (скрытая
   остаётся), `_recipients` (удаление получателя убирает его из правил). `PUT` заменяет связи целиком.
 - Почтовые колонки `email_mode`, `email_digest_minutes` — шаг 170.
+
+**`report_deliveries`** — отчёт по расписанию (шаг 166, ADR-0032, п. 5): `name` (unique), `enabled`, `preset_id` →
+`report_presets` (`Cascade`: удалили сохранённый отчёт — удалилась и рассылка; владелец рассылки — владелец набора),
+`frequency`, `time_minute smallint`, `day_of_month smallint?`, `format`, `last_run_at?`, `last_run_status?`,
+`last_error_code?`.
+- `last_run_*` — итог последнего **планового** запуска одним `UPDATE` без `updated_at` (это отметка, не журнал; «Отправить
+  сейчас» её не трогает). `updated_at` — момент, с которого действует расписание: плановый момент до него не выполняется.
+- Связи с PK пары, `Cascade`: `report_delivery_weekdays(delivery_id, weekday)` (1 — понедельник … 7 — воскресенье),
+  `report_delivery_recipients(delivery_id, recipient_id)` (удаление получателя убирает его из рассылок).
+- PDF не хранится: каждый запуск — новый документ в `report_documents` с `source = schedule`.
 
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 

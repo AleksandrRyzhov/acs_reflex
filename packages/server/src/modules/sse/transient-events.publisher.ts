@@ -25,7 +25,9 @@ export type TransientSignal =
    * Ключ — устройство: экран фотоконтроля перечитывает окно одного устройства,
    * а проход и его кадр (они приходят порознь, ADR-0017) схлопываются в окне.
    */
-  | { readonly type: 'photoControl.passage'; readonly deviceId: string };
+  | { readonly type: 'photoControl.passage'; readonly deviceId: string }
+  /** Плановый запуск отчёта записал итог (шаг 166): список рассылок перечитывается целиком. */
+  | { readonly type: 'reportDelivery.ran' };
 
 // Компиляция падает, если в TransientSignal попадёт нетранзитный тип.
 type AssertTransient<T extends TransientEventType> = T;

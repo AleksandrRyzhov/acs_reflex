@@ -36,6 +36,17 @@ export interface ExportRequestContext extends AuditRequestContext {
   readonly trustedOrigin: string | null;
 }
 
+/**
+ * Выгрузка по расписанию (шаг 166): «сейчас» отчёта — плановый момент, а не
+ * момент сборки; `generatedAt` — когда документ на самом деле собран (в PDF и
+ * `report_documents`); строки подзаголовка — пометка «сформирован с опозданием».
+ */
+export interface ExportOptions {
+  readonly now?: Date;
+  readonly generatedAt?: Date;
+  readonly extraSubtitle?: readonly string[];
+}
+
 export interface ExportedDocument {
   readonly bytes: Uint8Array;
   /** Номер без дефисов. */
@@ -74,15 +85,22 @@ export class ReportDocumentsService {
     actor: User,
     context: ExportRequestContext,
     source: ReportDocumentSource = 'manual',
+    options: ExportOptions = {},
   ): Promise<ExportedDocument> {
-    return this.reports.document(type, query, async (result) => {
-      try {
-        return await this.register(result, actor, context, source);
-      } catch (error) {
-        if (!isUniqueViolation(error) || violatedConstraint(error) !== NUMBER_CONSTRAINT) throw error;
-        return this.register(result, actor, context, source);
-      }
-    });
+    return this.reports.document(
+      type,
+      query,
+      async (built) => {
+        const result = adjustResult(built, options);
+        try {
+          return await this.register(result, actor, context, source);
+        } catch (error) {
+          if (!isUniqueViolation(error) || violatedConstraint(error) !== NUMBER_CONSTRAINT) throw error;
+          return this.register(result, actor, context, source);
+        }
+      },
+      options.now,
+    );
   }
 
   /** `GET /verify/:number` — номер уже разобран (`parseDocumentNumber`). */
@@ -179,6 +197,19 @@ export class ReportDocumentsService {
       publicKey: this.signer.publicKey,
     };
   }
+}
+
+/** Момент сборки и строки в конец подзаголовка — до сборки PDF, чтобы они попали в документ. */
+export function adjustResult(
+  result: ReportResult,
+  options: Pick<ExportOptions, 'generatedAt' | 'extraSubtitle'>,
+): ReportResult {
+  const extra = options.extraSubtitle ?? [];
+  return {
+    ...result,
+    subtitle: extra.length > 0 ? [...result.subtitle, ...extra] : result.subtitle,
+    generatedAt: options.generatedAt ? options.generatedAt.toISOString() : result.generatedAt,
+  };
 }
 
 function sha256Hex(bytes: Uint8Array): string {

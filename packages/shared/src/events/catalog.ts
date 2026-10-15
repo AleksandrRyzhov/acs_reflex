@@ -843,6 +843,47 @@ export const EVENT_CATALOG = {
     requiredPermission: 'notifications.view',
     template: 'Правило рассылки «{name}» {state}',
   },
+  // Шаг 166: отчёты по расписанию. {state} — UI_MESSAGES.notifications.ruleEnabledState.
+  'reportDelivery.created': {
+    group: 'notifications',
+    title: 'Добавление рассылки отчёта',
+    requiredPermission: 'notifications.view',
+    template: 'Добавлена рассылка отчёта «{name}»',
+  },
+  'reportDelivery.updated': {
+    group: 'notifications',
+    title: 'Изменение рассылки отчёта',
+    requiredPermission: 'notifications.view',
+    template: 'Изменена рассылка отчёта «{name}»',
+  },
+  'reportDelivery.deleted': {
+    group: 'notifications',
+    title: 'Удаление рассылки отчёта',
+    requiredPermission: 'notifications.view',
+    template: 'Удалена рассылка отчёта «{name}»',
+  },
+  'reportDelivery.toggled': {
+    group: 'notifications',
+    title: 'Включение и выключение рассылки отчёта',
+    requiredPermission: 'notifications.view',
+    template: 'Рассылка отчёта «{name}» {state}',
+  },
+  // «Отправить сейчас»: запуск вне расписания. Сам документ — отдельной записью report.exported владельца.
+  'reportDelivery.runRequested': {
+    group: 'notifications',
+    title: 'Отправка отчёта вне расписания',
+    requiredPermission: 'notifications.view',
+    template: 'Рассылка отчёта «{name}» запущена вручную',
+  },
+  // Транзитный сигнал (шаг 166): плановый запуск записал итог в last_run_* без строки журнала —
+  // открытый список рассылок перечитывает «Прошлая» и «Следующая». Один ключ на все рассылки.
+  'reportDelivery.ran': {
+    group: 'notifications',
+    title: 'Рассылка отчёта выполнена',
+    requiredPermission: 'notifications.view',
+    template: 'Рассылка отчёта выполнена',
+    transient: true,
+  },
 
   // Служебный сигнал reconnect (шаг 40): SseController отправляет его
   // адресно одному переподключившемуся соединению, когда Last-Event-ID

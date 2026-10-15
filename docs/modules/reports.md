@@ -204,6 +204,12 @@ query, тело пустое). `POST`, а не `GET`: каждая выгруз�
    название, период, номер — без списков сотрудников). Совпадение номера (P2002 по `report_documents_pkey`) — один
    повтор с новым номером и заново собранным PDF (номер стоит в QR и подвале), вокруг всей транзакции.
 
+Рассылка по расписанию (шаг 166, [notifications](notifications.md#отчёты-по-расписанию)) зовёт `export` с
+`source = 'schedule'`, автором-владельцем набора, `trustedOrigin: null` и `ExportOptions`: `now` — «сейчас» отчёта
+(плановый момент), `generatedAt` — настоящее время сборки, `extraSubtitle` — пометка «сформирован с опозданием».
+Для этого модуль экспортирует `ReportsService`, `ReportDocumentsService`, `ReportPresetsRepository`,
+`REPORT_TIME_ZONE` и `REPORT_CLOCK`.
+
 Ответ: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="report-XXXX-XXXX-XXXX.pdf";
 filename*=UTF-8''<«Проходы за период 01.10.2026-13.10.2026.pdf»>`, `X-Document-Number: XXXX-XXXX-XXXX`,
 `Cache-Control: no-store`.

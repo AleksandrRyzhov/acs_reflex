@@ -303,6 +303,8 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DEVICE_ADDRESS_POLICY,
     DeviceSecretKeyCheckService,
     DeviceClocks,
+    // Отчёты по расписанию (шаг 166): не запускаются, пока часам сервера нет доверия.
+    ClockTrust,
     DeviceDiagnosticsService,
     // Фотоконтроль: состояние связи в заголовке окна устройства.
     DeviceConnections,

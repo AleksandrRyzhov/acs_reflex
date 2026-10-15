@@ -280,6 +280,24 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Недостаточно прав для события «{title}» — правило с ним может изменить только оператор с этим правом',
   },
+  // --- Рассылки: отчёты по расписанию (шаг 166) ---
+  'reportDelivery.notFound': {
+    status: ErrorStatus.notFound,
+    template: 'Рассылка отчёта не найдена',
+  },
+  'reportDelivery.nameTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Рассылка «{name}» уже есть',
+  },
+  // Коды итога запуска (`report_deliveries.last_error_code`): их не бросает API, их показывает список рассылок.
+  'reportDelivery.missed': {
+    status: ErrorStatus.conflict,
+    template: 'Пропущено: в плановое время сервер был выключен, а позже 3 часов отчёт не отправляется',
+  },
+  'reportDelivery.ownerNoAccess': {
+    status: ErrorStatus.forbidden,
+    template: 'Не отправлено: у владельца сохранённого отчёта больше нет права на этот отчёт или его учётная запись отключена',
+  },
   'device.credentialsKeyMismatch': {
     status: ErrorStatus.serviceUnavailable,
     template: 'Пароль устройства «{name}» зашифрован другим ключом сервера — введите пароль устройства заново',

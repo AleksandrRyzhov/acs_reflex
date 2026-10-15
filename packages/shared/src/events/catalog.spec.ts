@@ -112,6 +112,7 @@ describe('транзитные события', () => {
         'journal.doorAlarm',
         'journal.passageDecided',
         'photoControl.passage',
+        'reportDelivery.ran',
         'sse.heartbeat',
         'sse.resyncRequired',
       ]),

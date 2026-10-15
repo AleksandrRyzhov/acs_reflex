@@ -9,6 +9,14 @@ import { DevicesModule } from '../devices/devices.module';
 import { PersonasModule } from '../personas/personas.module';
 import { TerritoriesModule } from '../territories/territories.module';
 import { PermissionsModule } from '../permissions/permissions.module';
+import { ReportsModule } from '../reports/reports.module';
+import { ReportDeliveriesController } from './deliveries/report-deliveries.controller';
+import { ReportDeliveriesRepository } from './deliveries/report-deliveries.repository';
+import { ReportDeliveriesService } from './deliveries/report-deliveries.service';
+import {
+  REPORT_DELIVERY_SCHEDULER_ENABLED,
+  ReportDeliveryScheduler,
+} from './deliveries/report-delivery-scheduler';
 import { NotificationLogController } from './delivery/notification-log.controller';
 import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
 import { NotificationRecipientDirectory } from './delivery/notification-recipient-directory';
@@ -45,6 +53,8 @@ import { TelegramTransport } from './telegram/telegram-transport';
 // шаг 162 — очередь доставки NotificationOutbox и транспорт Telegram (регистрируется сам).
 // Шаг 163 — правила событий (справочник); шаг 164 — маршрутизатор NotificationRouter: строки терминала
 // (journal.committed) и итоги датчика (passage.decided) → сообщения по правилам. Время сообщений — пояс сервера.
+// Шаг 166 — отчёты по расписанию: ReportDeliveryScheduler (в тестах выключен: REPORT_DELIVERY_SCHEDULER_ENABLED)
+// строит отчёт и документ через ReportsModule и шлёт через ту же очередь; часы — ClockTrust устройств.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -60,12 +70,15 @@ import { TelegramTransport } from './telegram/telegram-transport';
     PersonasModule,
     TerritoriesModule,
     DepartmentsModule,
+    // Отчёты по расписанию: отчёт, документ PDF, сохранённые наборы.
+    ReportsModule,
   ],
   controllers: [
     TelegramBotController,
     NotificationRecipientsController,
     NotificationRulesController,
     NotificationLogController,
+    ReportDeliveriesController,
   ],
   providers: [
     TelegramBotRepository,
@@ -98,6 +111,14 @@ import { TelegramTransport } from './telegram/telegram-transport';
       inject: [AppConfigService],
     },
     { provide: TELEGRAM_POLL_DELAYS, useValue: DEFAULT_TELEGRAM_POLL_DELAYS },
+    ReportDeliveriesRepository,
+    ReportDeliveriesService,
+    ReportDeliveryScheduler,
+    {
+      provide: REPORT_DELIVERY_SCHEDULER_ENABLED,
+      useFactory: (config: AppConfigService) => !config.isTest,
+      inject: [AppConfigService],
+    },
   ],
   exports: [TelegramBotService, TelegramBotState, NotificationOutbox],
 })
