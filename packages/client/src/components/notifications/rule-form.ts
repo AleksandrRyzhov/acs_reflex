@@ -12,6 +12,7 @@ import {
   type SaveNotificationRuleInput,
 } from '@reflex/shared';
 import { zodFormValidator } from '../../lib/forms';
+import type { RuleTemplate } from './rule-templates';
 
 /** Вид событий в редакторе — группа каталога «Люди» / «Безопасность» / «Система» (номер группы). */
 export type TriggerKind = '0' | '1' | '2';
@@ -50,13 +51,17 @@ export interface RuleFormValues {
   recipientIds: string[];
 }
 
-export function initialRuleValues(rule: NotificationRuleItem | null): RuleFormValues {
+/**
+ * Начальные значения: правило — его данные; шаблон (шаг 168) — название и
+ * события из него, остальное как у нового.
+ */
+export function initialRuleValues(rule: NotificationRuleItem | null, template: RuleTemplate | null = null): RuleFormValues {
   if (!rule) {
     return {
-      name: '',
+      name: template ? UI_MESSAGES.notifications.rules.templates[template.key] : '',
       enabled: true,
-      kind: '0',
-      triggers: [],
+      kind: template ? kindOf(template.triggers) : '0',
+      triggers: template ? [...template.triggers] : [],
       personaIds: [],
       departmentIds: [],
       deviceIds: [],

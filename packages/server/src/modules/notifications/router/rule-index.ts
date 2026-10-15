@@ -24,6 +24,8 @@ export interface IndexedRule {
   readonly id: string;
   readonly name: string;
   readonly attachPhoto: boolean;
+  /** Порог «не на связи», минуты (шаг 168). */
+  readonly offlineMinutes: number;
   readonly triggers: ReadonlySet<NotificationTrigger>;
   readonly personaIds: ReadonlySet<string> | null;
   /** Подразделения правила вместе со всеми вложенными. */
@@ -39,6 +41,11 @@ export interface IndexedDevice {
   readonly name: string;
   /** Фиксация по датчику (ADR-0024): с этого момента доступ ждёт итога; `null` — по предъявлению. */
   readonly doorSensorSince: Date | null;
+  /** «Не на связи» (шаг 168): о выключенном оператором и не настроенном — не сообщать. */
+  readonly enabled: boolean;
+  readonly configured: boolean;
+  /** Зоны двери: внутренняя и внешняя (`null` — снаружи); фильтр зон правила «не на связи». */
+  readonly territoryIds: readonly number[];
 }
 
 /** Снимок индекса: правила по триггеру (по имени) и устройства. */
@@ -135,6 +142,7 @@ export class RuleIndex implements OnModuleDestroy {
         id: row.id,
         name: row.name,
         attachPhoto: row.attachPhoto,
+        offlineMinutes: row.offlineMinutes,
         triggers: new Set(row.triggers.map((link) => link.trigger as NotificationTrigger)),
         personaIds: setOrNull(row.personas.map((link) => link.personaId)),
         departmentIds: setOrNull(subtree),
@@ -155,6 +163,9 @@ export class RuleIndex implements OnModuleDestroy {
           {
             name: device.name,
             doorSensorSince: device.passageConfirmation === 'doorSensor' ? device.passageConfirmationSince : null,
+            enabled: device.enabled,
+            configured: device.configured,
+            territoryIds: [device.territoryId, device.outerTerritoryId].filter((id): id is number => id !== null),
           },
         ]),
       ),

@@ -28,6 +28,14 @@ export interface NotificationRouterSettings {
   readonly burstThreshold: number;
   readonly burstWindowMs: number;
   readonly burstMaxLines: number;
+  /** Шаг 168: столько после старта сервера «не на связи» не сообщается — все подключаются заново. */
+  readonly startupQuietMs: number;
+  /** Проблемы сервера проверяются раз в это время. */
+  readonly healthIntervalMs: number;
+  /** Проблема, вернувшаяся раньше этого после устранения, — без сообщения. */
+  readonly healthRepeatQuietMs: number;
+  /** Эвакуационный список не построился за это время — уходит текст с числом людей. */
+  readonly evacuationTimeoutMs: number;
 }
 
 export const DEFAULT_NOTIFICATION_ROUTER_SETTINGS: NotificationRouterSettings = {
@@ -44,4 +52,8 @@ export const DEFAULT_NOTIFICATION_ROUTER_SETTINGS: NotificationRouterSettings = 
   burstThreshold: 5,
   burstWindowMs: 60_000,
   burstMaxLines: 30,
+  startupQuietMs: 2 * 60_000,
+  healthIntervalMs: 60_000,
+  healthRepeatQuietMs: 30 * 60_000,
+  evacuationTimeoutMs: 10_000,
 };

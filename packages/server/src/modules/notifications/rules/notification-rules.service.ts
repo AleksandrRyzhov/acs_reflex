@@ -145,6 +145,7 @@ export class NotificationRulesService {
       deviceName: rule.devices[0]?.name ?? null,
       at: now,
       timeZone: this.timeZone,
+      offlineMinutes: rule.offlineMinutes,
     });
     const content = {
       icon: sample.icon,

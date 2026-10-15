@@ -1,5 +1,6 @@
 import type { NotificationText } from '../notifications/content';
 import type { NotificationTrigger } from '../notifications/triggers';
+import type { HealthProblem } from '../schemas/health';
 import type { PersonaGender } from '../schemas/persona';
 
 /**
@@ -139,14 +140,75 @@ export const NOTIFICATION_MESSAGES = {
       `Получено ${count} ${pluralizeEvents(count)} терминала «${device}» за время без связи (${from}–${to})`,
     offlineIcon: '⏱',
   },
+  /**
+   * Сообщения системных триггеров (шаг 168): «все двери», связь терминала,
+   * блокировка входа, проблемы сервера. Имя оператора — как в его учётной записи.
+   */
+  system: {
+    /** «🔥 Все двери открыты — Петров А. А., 14:05». */
+    doorsIcons: { holdOpen: '🔥', holdClosed: '🔒', normal: '✅' },
+    doors: (command: 'holdOpen' | 'holdClosed' | 'normal', actor: string, hhmm: string): string =>
+      `${{ holdOpen: 'Все двери открыты', holdClosed: 'Все двери заблокированы', normal: 'Двери в обычном режиме' }[command]} — ${actor}, ${hhmm}`,
+    /** «Выполнено на 12 из 13 дверей». */
+    doorsDone: (accepted: number, total: number): string => `Выполнено на ${accepted} из ${total} ${pluralizeDoors(total)}`,
+    /** Строка о людях на объекте при пожаре; `null` — число узнать не удалось. */
+    inside: (count: number | null): string => `На объекте: ${count === null ? 'нет данных.' : `${count} чел.`}`,
+    /** «На объекте: 124 чел. Список не сформирован: …» — причина из каталога ошибок. */
+    evacuationFailed: (inside: string, reason: string): string => `${inside} Список не сформирован: ${reason}`,
+    /** Причина: список не построился за отведённые секунды. */
+    evacuationSlow: (seconds: number): string => `не успел за ${seconds} с`,
+    /** Оператор команды не найден (учётная запись удалена). */
+    unknownActor: 'оператор',
+    offlineIcon: '🔌',
+    onlineIcon: '✅',
+    /** «Терминал «Склад» не на связи 5 мин (с 14:02)». */
+    offline: (device: string, duration: string, since: string): string =>
+      `Терминал «${device}» не на связи ${duration} (с ${since})`,
+    /** «Терминал «Склад» снова на связи (без связи 12 мин)». */
+    online: (device: string, duration: string): string => `Терминал «${device}» снова на связи (без связи ${duration})`,
+    /** «5 мин», «1 ч 12 мин», «3 ч». */
+    duration: (minutes: number): string => {
+      if (minutes < 60) return `${minutes} мин`;
+      const rest = minutes % 60;
+      return rest === 0 ? `${Math.floor(minutes / 60)} ч` : `${Math.floor(minutes / 60)} ч ${rest} мин`;
+    },
+    loginIcon: '🔐',
+    healthIcon: '⚠️',
+    healthResolvedIcon: '✅',
+    /** «Сервер: мало места на диске». */
+    healthProblem: (problem: string): string => `Сервер: ${problem}`,
+    /** «Устранено: мало места на диске». */
+    healthResolved: (problem: string): string => `Устранено: ${problem}`,
+    /** Проблемы сервера в сообщении — по кодам `HEALTH_PROBLEMS`, со строчной буквы. */
+    healthProblems: {
+      'database.unavailable': 'база данных не отвечает',
+      'disk.critical': 'на диске почти не осталось места',
+      'disk.low': 'мало места на диске',
+      'pinKey.mismatch': 'ключ пин-кодов не совпадает с сохранёнными',
+      'deviceKey.mismatch': 'пароли части устройств зашифрованы другим ключом',
+      'photoPreview.unavailable': 'не установлена утилита превью фото',
+      'clock.untrusted': 'время сервера не подтверждено',
+      'clock.suspect': 'часы сервера, похоже, идут неверно',
+      'events.partitionsLow': 'журнал событий не подготовлен на следующий месяц',
+      'license.restricted': 'лицензия недействительна, ограниченный режим',
+      'license.grace': 'оборудование заменено, нужен новый лицензионный ключ',
+      'backup.missing': 'резервных копий нет',
+      'backup.failed': 'резервное копирование не удалось',
+      'backup.stale': 'резервной копии больше двух суток',
+      'telegram.unreachable': 'Telegram недоступен больше 15 минут',
+      'telegram.keyMismatch': 'токен Telegram-бота зашифрован другим ключом',
+    } satisfies Record<HealthProblem, string>,
+  },
   /** Данные примера сообщения: предпросмотр в редакторе правила и «Отправить тест» (шаг 165). */
   preview: {
     fio: 'Иванов Иван Иванович',
     device: 'Главный вход',
     zone: 'Офис',
     innerZone: 'Склад',
-    /** Значок системных триггеров, пока у них нет своего текста (шаг 168). */
-    systemIcon: '🔔',
+    /** Оператор в примере «все двери» (шаг 168). */
+    operator: 'Петров А. А.',
+    /** Пример блокировки входа — тот же текст, что `summary` записи журнала `auth.accountLocked`. */
+    login: 'admin',
   },
   /** `POST /notification-rules/:id/test` (шаг 165): пример сообщения правила с пометкой «Тест». */
   ruleTest: {
@@ -184,6 +246,7 @@ export const NOTIFICATION_MESSAGES = {
   sources: Record<string, string>;
   events: { icons: Partial<Record<NotificationTrigger, string>> } & Record<string, unknown>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
+  system: Record<string, unknown>;
   preview: Record<string, string>;
   ruleTest: Record<string, (value: string) => string>;
   reportSummary: Record<string, string | ((...args: never[]) => string)>;
@@ -214,6 +277,11 @@ function pluralizeEvents(count: number): string {
   if (mod10 === 1 && mod100 !== 11) return 'событие';
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'события';
   return 'событий';
+}
+
+/** «из 1 двери», «из 21 двери», «из 13 дверей». */
+function pluralizeDoors(count: number): string {
+  return count % 10 === 1 && count % 100 !== 11 ? 'двери' : 'дверей';
 }
 
 function pluralizeMessages(count: number): string {

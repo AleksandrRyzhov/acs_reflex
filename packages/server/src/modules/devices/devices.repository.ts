@@ -5,6 +5,7 @@ import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 import { effectiveGrantsSql } from '../access-groups/effective-grants.sql';
 import { CAPABILITIES_READ_VERSION, type DeviceCapabilitiesRow } from './connection/device-capabilities';
+import { connectionGap } from './connection/device-clients';
 import type { EncryptedDeviceSecret } from './credentials/device-secret-cipher';
 
 /** A device as the connection runtime sees it (step 94). */
@@ -110,12 +111,49 @@ export class DevicesRepository {
    * router's index (step 164): a passage at a door-sensor device waits for
    * its outcome (ADR-0024).
    */
-  async findNotificationProfiles(
-    db: PrismaLike,
-  ): Promise<Array<{ id: string; name: string; passageConfirmation: string; passageConfirmationSince: Date | null }>> {
-    return db.device.findMany({
-      select: { id: true, name: true, passageConfirmation: true, passageConfirmationSince: true },
+  async findNotificationProfiles(db: PrismaLike): Promise<
+    Array<{
+      id: string;
+      name: string;
+      passageConfirmation: string;
+      passageConfirmationSince: Date | null;
+      enabled: boolean;
+      /** Address, login and password are set (connectionGap) — «не на связи» is about such a device only (step 168). */
+      configured: boolean;
+      territoryId: number | null;
+      outerTerritoryId: number | null;
+    }>
+  > {
+    const rows = await db.device.findMany({
+      select: {
+        id: true,
+        name: true,
+        passageConfirmation: true,
+        passageConfirmationSince: true,
+        enabled: true,
+        territoryId: true,
+        outerTerritoryId: true,
+        host: true,
+        port: true,
+        scheme: true,
+        login: true,
+        passwordNonce: true,
+        passwordCipher: true,
+        passwordTag: true,
+        passwordKeyId: true,
+        tlsCertificatePem: true,
+      },
     });
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      passageConfirmation: row.passageConfirmation,
+      passageConfirmationSince: row.passageConfirmationSince,
+      enabled: row.enabled,
+      configured: connectionGap(row) === null,
+      territoryId: row.territoryId,
+      outerTerritoryId: row.outerTerritoryId,
+    }));
   }
 
   /**

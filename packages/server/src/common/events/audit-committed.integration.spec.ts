@@ -70,6 +70,11 @@ describe('audit.committed', () => {
     return received.splice(0);
   }
 
+  /** Без ключа строки журнала (шаг 168): сравнивается то, что сказано о сущностях. */
+  function withoutKeys(batches: (readonly AuditCommittedEntry[])[]) {
+    return batches.map((entries) => entries.map(({ eventKey: _eventKey, ...entry }) => entry));
+  }
+
   it('после коммита — одно событие со всеми записями транзакции, по порядку и с идентификаторами', async () => {
     take();
     await withDomainEvents(prisma as never, events, outbox, async (tx) => {
@@ -88,7 +93,7 @@ describe('audit.committed', () => {
       return { result: undefined };
     });
 
-    expect(take()).toEqual([
+    expect(withoutKeys(take())).toEqual([
       [
         { type: 'persona.cardAssigned', personaId: PERSONA_1, accessGroupId: null, deviceId: null, scheduleId: null },
         { type: 'accessGroup.updated', personaId: null, accessGroupId: GROUP_1, deviceId: null, scheduleId: null },
@@ -110,13 +115,13 @@ describe('audit.committed', () => {
       }),
     );
 
-    expect(take()).toEqual([]);
+    expect(withoutKeys(take())).toEqual([]);
   });
 
   it('транзакция без записей аудита события не даёт', async () => {
     take();
     await withDomainEvents(prisma as never, events, outbox, async () => ({ result: undefined }));
-    expect(take()).toEqual([]);
+    expect(withoutKeys(take())).toEqual([]);
   });
 
   it('параллельные транзакции не смешивают записи', async () => {
@@ -190,7 +195,7 @@ describe('audit.committed', () => {
 
     expect(result.affectedCount).toBe(3);
     const batches = take();
-    expect(batches).toEqual([
+    expect(withoutKeys(batches)).toEqual([
       [{ type: 'persona.bulkDeleted', personaId: null, accessGroupId: null, deviceId: null, scheduleId: null }],
     ]);
     expect(syncSignalOf(batches[0]!).all).toBe(true);

@@ -83,6 +83,8 @@ import { ReportsService } from './reports.service';
     ReportPresetsRepository,
     REPORT_TIME_ZONE,
     REPORT_CLOCK,
+    // Число людей на объекте, когда эвакуационный список не построился (шаг 168).
+    PresenceService,
   ],
 })
 export class ReportsModule {}

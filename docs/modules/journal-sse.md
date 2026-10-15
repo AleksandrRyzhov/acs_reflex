@@ -12,15 +12,16 @@
 | Механизм | Хранение | Пишет | Читает |
 |---|---|---|---|
 | **Журнал** `events` | БД, бессрочно, только `INSERT` | `AuditWriter` (аудит), `DeviceEvents` (терминал) | `JournalService`, `PhotoControlService` |
-| **Доменные события** (`DomainEventMap`) | память процесса | `withDomainEvents` после коммита; `DeviceEvents` и `PassageConfirmations` — после своей записи (шаг 164) | подписчики: сброс кэшей прав/сессий, `SyncTrigger`, `NotificationRouter` |
+| **Доменные события** (`DomainEventMap`) | память процесса | `withDomainEvents` после коммита; `DeviceEvents` и `PassageConfirmations` — после своей записи (шаг 164) | подписчики: сброс кэшей прав/сессий, `SyncTrigger`, `NotificationRouter`, `SystemNotifications` |
 | **SSE** | `event_outbox` (минуты) / транзитные — нигде | `AuditWriter` (outbox), `TransientEventsPublisher` | браузер → `invalidateQueries` |
 
 ## audit — `AuditWriter`
 
 - `write(tx, {type, actor, context?, target?, params?, affectedCount?})` — **только** с `TransactionClient`; `context` — IP и User-Agent запроса.
 - Пишет строку `events` (снимки имён, `summary` по шаблону из каталога) и строку `event_outbox`.
-- Собирает `AuditCommittedEntry` (ids затронутых сущностей) в `WeakMap` по `tx` → `withDomainEvents` эмитит
-  `audit.committed`.
+- Собирает `AuditCommittedEntry` (ids затронутых сущностей и, с шага 168, `eventKey: { occurredAt, id }` — ключ самой
+  строки `events`) в `WeakMap` по `tx` → `withDomainEvents` эмитит `audit.committed`. По `eventKey` рассылка читает
+  готовый `summary` (блокировка входа); `SyncTrigger` поле игнорирует.
 - Типы — `EVENT_CATALOG` в `shared/src/events/catalog.ts` (около 74 типов: `requiredPermission`, шаблон, severity,
   `transient`).
 
@@ -41,7 +42,11 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 `journal.committed` (строки терминала, которые `DeviceEvents.commit` только что записал: id, коды, направление, ключ
 кадра — без имён) и `passage.decided` (итоги датчика двери, записанные `PassageConfirmations`). Оба эмитятся **после**
 успешной записи, не внутри транзакции: откат страницы не рождает сообщений. Подписчик обоих — маршрутизатор рассылок
-([notifications](notifications.md#маршрутизатор-событий)). Новое событие добавляется только вместе с подписчиком.
+([notifications](notifications.md#маршрутизатор-событий)). С шага 168 — `doors.allCommanded` (команда «все двери»
+разослана: команда, оператор, сколько дверей приняли и отказали; эмитит `DeviceControlService.doorAll`, кроме «открыть на
+миг») и `device.connectionChanged` (устройство вошло в `online` или вышло из него; эмитит `DeviceConnections` рядом с
+транзитным `device.statusChanged`, только переходы). Подписчик — системные триггеры рассылок
+([notifications](notifications.md#системные-триггеры)). Новое событие добавляется только вместе с подписчиком.
 
 ## events — партиции
 

@@ -71,17 +71,22 @@ import {
   type RuleFormValues,
   type TriggerKind,
 } from './rule-form';
+import type { RuleTemplate } from './rule-templates';
 import { FormSection } from './FormSection';
 import { RecipientsSelect } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.rules;
 const NO_RECIPIENTS: NotificationRuleItem['recipients'] = [];
 
-export type RuleDrawerTarget = { mode: 'create' } | { mode: 'edit'; rule: NotificationRuleItem };
+export type RuleDrawerTarget =
+  | { mode: 'create' }
+  | { mode: 'edit'; rule: NotificationRuleItem }
+  | { mode: 'template'; template: RuleTemplate };
 
 /** Редактор правила рассылки (шаг 165): шторка справа, правило собирается как фраза. */
 export function NotificationRuleDrawer({ target, onClose }: { target: RuleDrawerTarget | null; onClose: () => void }) {
   const rule = target?.mode === 'edit' ? target.rule : null;
+  const template = target?.mode === 'template' ? target.template : null;
   return (
     <Drawer
       opened={target !== null}
@@ -98,19 +103,27 @@ export function NotificationRuleDrawer({ target, onClose }: { target: RuleDrawer
       }
     >
       {/* Монтируется только открытой: форма начинается с данных правила при каждом открытии. */}
-      {target && <RuleForm key={rule?.id ?? 'new'} rule={rule} onDone={onClose} />}
+      {target && <RuleForm key={rule?.id ?? template?.key ?? 'new'} rule={rule} template={template} onDone={onClose} />}
     </Drawer>
   );
 }
 
-function RuleForm({ rule, onDone }: { rule: NotificationRuleItem | null; onDone: () => void }) {
+function RuleForm({
+  rule,
+  template,
+  onDone,
+}: {
+  rule: NotificationRuleItem | null;
+  template: RuleTemplate | null;
+  onDone: () => void;
+}) {
   const queryClient = useQueryClient();
   const permissions = usePermissions();
   const canManage = permissions.has('notifications.manage');
   const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm<RuleFormValues>({
-    initialValues: initialRuleValues(rule),
+    initialValues: initialRuleValues(rule, template),
     validate: validateRuleForm,
   });
   const { values } = form;
@@ -422,6 +435,7 @@ function RulePreview({ rule, values }: { rule: NotificationRuleItem | null; valu
     deviceName: names.devices[0] ?? null,
     at,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(typeof values.offlineMinutes === 'number' && { offlineMinutes: values.offlineMinutes }),
   });
   return (
     <Stack gap={6}>

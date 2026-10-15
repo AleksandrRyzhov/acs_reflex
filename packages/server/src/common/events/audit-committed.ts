@@ -13,6 +13,11 @@ export interface AuditCommittedEntry {
   readonly accessGroupId: string | null;
   readonly deviceId: string | null;
   readonly scheduleId: string | null;
+  /**
+   * The journal row itself (step 168): the notification router reads its
+   * ready `summary` by this key — one query per batch. SyncTrigger ignores it.
+   */
+  readonly eventKey: { readonly occurredAt: Date; readonly id: bigint };
 }
 
 /**

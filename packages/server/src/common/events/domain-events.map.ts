@@ -58,6 +58,24 @@ export interface DomainEventMap {
   'journal.committed': { deviceId: string; rows: readonly CommittedTerminalRow[] };
   /** Door-sensor outcomes PassageConfirmations has just committed. Subscriber: NotificationRouter. */
   'passage.decided': { outcomes: readonly DecidedPassage[] };
+  /**
+   * «Все двери» (step 168): the command has been sent to every door — each
+   * accepted one is journaled as `device.doorControlled` on its own. Emitted
+   * by DeviceControlService.doorAll. Subscriber: SystemNotifications.
+   */
+  'doors.allCommanded': {
+    command: 'holdOpen' | 'holdClosed' | 'normal';
+    actorUserId: string;
+    accepted: number;
+    failed: number;
+    at: Date;
+  };
+  /**
+   * A device came online or left it (step 168) — transitions only, not every
+   * liveness check. Emitted by DeviceConnections next to the transient
+   * `device.statusChanged`. Subscriber: SystemNotifications.
+   */
+  'device.connectionChanged': { deviceId: string; online: boolean; at: Date };
 }
 
 export type DomainEventName = keyof DomainEventMap;

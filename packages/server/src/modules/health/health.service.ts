@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { dirname } from 'node:path';
 import {
   BACKUP_STALE_HOURS,
@@ -15,6 +15,7 @@ import { DeviceDiagnosticsService } from '../devices/diagnostics/device-diagnost
 import { FREE_DISK_SPACE, type FreeDiskSpace } from '../devices/events/passage-photo-storage';
 import { DeviceClocks } from '../devices/runtime/device-clocks';
 import { LicenseService } from '../license/license.service';
+import { ServerHealthFeed } from '../notifications/router/server-health-feed';
 import { TelegramBotState } from '../notifications/telegram/telegram-bot-state';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
@@ -37,7 +38,7 @@ export const HEALTH_DATABASE_TIMEOUT_MS = 2_000;
  * опрашивают часто, а запись и лишние запросы на Pi дороги.
  */
 @Injectable()
-export class HealthService {
+export class HealthService implements OnModuleInit {
   private readonly logger = new Logger(HealthService.name);
 
   constructor(
@@ -51,7 +52,13 @@ export class HealthService {
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
     private readonly backupStatus: BackupStatusService,
     private readonly telegram: TelegramBotState,
+    private readonly feed: ServerHealthFeed,
   ) {}
+
+  /** Рассылка «проблемы сервера» (шаг 168) берёт тот же расчёт, без HTTP. */
+  onModuleInit(): void {
+    this.feed.provide(async (now) => (await this.check(now)).problems);
+  }
 
   async check(now: Date = new Date()): Promise<HealthResponse> {
     const problems: HealthProblem[] = [];

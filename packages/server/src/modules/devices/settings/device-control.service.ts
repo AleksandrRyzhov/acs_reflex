@@ -91,6 +91,18 @@ export class DeviceControlService {
         }
       }),
     );
+    // Step 168: the rules «все двери» hear of it after every door answered.
+    // A momentary «open» of every door is not an emergency — no message.
+    if (command !== 'open') {
+      const accepted = results.filter((result) => result.error === null).length;
+      this.domainEvents.emit('doors.allCommanded', {
+        command,
+        actorUserId: actor.id,
+        accepted,
+        failed: results.length - accepted,
+        at: new Date(),
+      });
+    }
     return { results: results.sort((a, b) => a.name.localeCompare(b.name, 'ru')) };
   }
 

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Center, Group, Loader, Stack, Switch, Table, Text, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Group, Loader, Menu, Stack, Switch, Table, Text, Tooltip } from '@mantine/core';
 import {
   NOTIFICATION_MESSAGES,
   UI_MESSAGES,
@@ -9,15 +9,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
-import { usePermission } from '../../hooks/usePermission';
+import { usePermission, usePermissions } from '../../hooks/usePermission';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyBlock } from '../common/EmptyBlock';
 import { GatedButton } from '../common/GatedButton';
-import { IconBell } from '../icons';
+import { IconBell, IconChevronDown } from '../icons';
 import { isBotReady } from './bot-readiness';
 import { NotificationRuleDrawer, type RuleDrawerTarget } from './NotificationRuleDrawer';
+import { RULE_TEMPLATES, templatePermissions } from './rule-templates';
 import { useOpenFromSearch } from './use-open-from-search';
 
 const T = UI_MESSAGES.notifications.rules;
@@ -44,16 +45,19 @@ export function RulesTab({ bot }: { bot: TelegramBotView }) {
     },
   });
 
-  const createButton = (
-    <GatedButton permission="notifications.manage" onClick={() => setDrawer({ mode: 'create' })}>
-      {T.create}
-    </GatedButton>
+  const createButtons = (
+    <Group gap="xs" justify="center" wrap="wrap">
+      <TemplateMenu onPick={(template) => setDrawer({ mode: 'template', template })} />
+      <GatedButton permission="notifications.manage" onClick={() => setDrawer({ mode: 'create' })}>
+        {T.create}
+      </GatedButton>
+    </Group>
   );
   const noActiveRecipients = recipients.isSuccess && !recipients.data.some((recipient) => recipient.status === 'active');
 
   return (
     <Stack gap="md">
-      <Group justify="flex-end">{createButton}</Group>
+      <Group justify="flex-end">{createButtons}</Group>
 
       {!isBotReady(bot) ? (
         <Alert color="orange">
@@ -95,7 +99,7 @@ export function RulesTab({ bot }: { bot: TelegramBotView }) {
       )}
 
       {rules.isSuccess && rules.data.length === 0 && (
-        <EmptyBlock icon={<IconBell size={22} />} title={T.empty} description={T.emptyHint} action={createButton} />
+        <EmptyBlock icon={<IconBell size={22} />} title={T.empty} description={T.emptyHint} action={createButtons} />
       )}
 
       {rules.isSuccess && rules.data.length > 0 && (
@@ -244,5 +248,41 @@ function RuleRow({ rule, onEdit, onDelete }: RuleRowProps) {
         </Group>
       </Table.Td>
     </Table.Tr>
+  );
+}
+
+/**
+ * «Из шаблона» (шаг 168): шторка правила с названием и событиями, получателей
+ * оператор выбирает сам. Шаблон с событием, на которое у оператора нет права, —
+ * неактивен: такое правило он не сохранит (ADR-0032, п. 4).
+ */
+function TemplateMenu({ onPick }: { onPick: (template: (typeof RULE_TEMPLATES)[number]) => void }) {
+  const permissions = usePermissions();
+  if (!permissions.has('notifications.manage')) {
+    return (
+      <GatedButton permission="notifications.manage" variant="default" rightSection={<IconChevronDown size={16} />}>
+        {T.fromTemplate}
+      </GatedButton>
+    );
+  }
+  return (
+    <Menu withinPortal position="bottom-end">
+      <Menu.Target>
+        <Button variant="default" rightSection={<IconChevronDown size={16} />}>
+          {T.fromTemplate}
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {RULE_TEMPLATES.map((template) => (
+          <Menu.Item
+            key={template.key}
+            disabled={!templatePermissions(template).every((permission) => permissions.has(permission))}
+            onClick={() => onPick(template)}
+          >
+            {T.templates[template.key]}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
   );
 }

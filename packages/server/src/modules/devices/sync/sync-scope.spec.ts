@@ -4,7 +4,7 @@ import type { AuditCommittedEntry } from '../../../common/events/audit-committed
 import { isEmptySignal, syncSignalOf } from './sync-scope';
 
 function entry(type: JournalEventType, ids: Partial<Omit<AuditCommittedEntry, 'type'>> = {}): AuditCommittedEntry {
-  return { type, personaId: null, accessGroupId: null, deviceId: null, scheduleId: null, ...ids };
+  return { type, personaId: null, accessGroupId: null, deviceId: null, scheduleId: null, eventKey: { occurredAt: new Date(0), id: 0n }, ...ids };
 }
 
 describe('область сигнала audit.committed', () => {

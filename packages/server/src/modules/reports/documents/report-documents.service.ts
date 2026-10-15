@@ -45,6 +45,8 @@ export interface ExportOptions {
   readonly now?: Date;
   readonly generatedAt?: Date;
   readonly extraSubtitle?: readonly string[];
+  /** Мимо лимитера отчётов: эвакуационный список при пожаре (шаг 168). */
+  readonly bypassLimiter?: boolean;
 }
 
 export interface ExportedDocument {
@@ -100,6 +102,7 @@ export class ReportDocumentsService {
         }
       },
       options.now,
+      { bypassLimiter: options.bypassLimiter },
     );
   }
 

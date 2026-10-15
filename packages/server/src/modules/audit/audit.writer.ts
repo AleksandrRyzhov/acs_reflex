@@ -162,6 +162,7 @@ export class AuditWriter {
       accessGroupId: target?.accessGroup?.id ?? null,
       deviceId: target?.device?.id ?? null,
       scheduleId: target?.schedule?.id ?? null,
+      eventKey: { occurredAt: event.occurredAt, id: event.id },
     });
   }
 }

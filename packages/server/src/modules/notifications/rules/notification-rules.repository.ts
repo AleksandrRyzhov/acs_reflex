@@ -74,6 +74,7 @@ export class NotificationRulesRepository {
         id: true,
         name: true,
         attachPhoto: true,
+        offlineMinutes: true,
         triggers: { select: { trigger: true } },
         departments: { select: { departmentId: true } },
         personas: { select: { personaId: true } },

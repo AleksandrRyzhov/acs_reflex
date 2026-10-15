@@ -25,12 +25,15 @@ import { NotificationRecipientsController } from './recipients/notification-reci
 import { NotificationRecipientsRepository } from './recipients/notification-recipients.repository';
 import { NotificationRecipientsService } from './recipients/notification-recipients.service';
 import { NotificationRouter } from './router/notification-router';
+import { AuditSummariesRepository } from './router/audit-summaries.repository';
 import { RuleIndex } from './router/rule-index';
 import {
   DEFAULT_NOTIFICATION_ROUTER_SETTINGS,
   NOTIFICATION_ROUTER_SETTINGS,
   NOTIFICATION_TIME_ZONE,
 } from './router/router-settings';
+import { ServerHealthFeed } from './router/server-health-feed';
+import { SystemNotifications } from './router/system-notifications';
 import { NotificationRulesController } from './rules/notification-rules.controller';
 import { NotificationRulesRepository } from './rules/notification-rules.repository';
 import { NotificationRulesService } from './rules/notification-rules.service';
@@ -53,6 +56,8 @@ import { TelegramTransport } from './telegram/telegram-transport';
 // шаг 162 — очередь доставки NotificationOutbox и транспорт Telegram (регистрируется сам).
 // Шаг 163 — правила событий (справочник); шаг 164 — маршрутизатор NotificationRouter: строки терминала
 // (journal.committed) и итоги датчика (passage.decided) → сообщения по правилам. Время сообщений — пояс сервера.
+// Шаг 168 — системные триггеры SystemNotifications: «все двери», связь терминалов, блокировка входа,
+// проблемы сервера (HealthService регистрируется в ServerHealthFeed — health зависит от рассылок, не наоборот).
 // Шаг 166 — отчёты по расписанию: ReportDeliveryScheduler (в тестах выключен: REPORT_DELIVERY_SCHEDULER_ENABLED)
 // строит отчёт и документ через ReportsModule и шлёт через ту же очередь; часы — ClockTrust устройств.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
@@ -97,6 +102,9 @@ import { TelegramTransport } from './telegram/telegram-transport';
     TelegramTransport,
     RuleIndex,
     NotificationRouter,
+    AuditSummariesRepository,
+    ServerHealthFeed,
+    SystemNotifications,
     { provide: NOTIFICATION_ROUTER_SETTINGS, useValue: DEFAULT_NOTIFICATION_ROUTER_SETTINGS },
     { provide: NOTIFICATION_TIME_ZONE, useFactory: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
     {
@@ -120,6 +128,6 @@ import { TelegramTransport } from './telegram/telegram-transport';
       inject: [AppConfigService],
     },
   ],
-  exports: [TelegramBotService, TelegramBotState, NotificationOutbox],
+  exports: [TelegramBotService, TelegramBotState, NotificationOutbox, ServerHealthFeed],
 })
 export class NotificationsModule {}

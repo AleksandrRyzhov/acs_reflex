@@ -74,6 +74,8 @@ type Entry = {
   suspectSince: number | null;
   counts: DeviceRecordCounts | null;
   countsChanged: boolean;
+  /** What `device.connectionChanged` last said (step 168); `null` — nothing since start. */
+  announcedOnline: boolean | null;
 };
 
 /**
@@ -708,6 +710,7 @@ export class DeviceConnections {
         suspectSince: null,
         counts: null,
         countsChanged: false,
+        announcedOnline: null,
       };
       this.entries.set(deviceId, entry);
     }
@@ -721,6 +724,14 @@ export class DeviceConnections {
     if (state !== 'online') entry.suspectSince = null;
     entry.state = state;
     entry.error = error;
+    // Step 168: online or not — the notification rules «не на связи». An
+    // attempt in progress says nothing; the first verdict since start is told
+    // as well, so a terminal dead at boot is reported too.
+    const online = state === 'online';
+    if (state !== 'connecting' && entry.announcedOnline !== online) {
+      entry.announcedOnline = online;
+      this.domainEvents.emit('device.connectionChanged', { deviceId: entry.deviceId, online, at: new Date(now) });
+    }
     if (!changed) return;
     // Transitions only (plan, «Логи»): a device offline for a day writes one line, not 1440.
     this.logger.log(`Device ${entry.deviceId} ${state}${error ? ` (${error.code})` : ''}`);

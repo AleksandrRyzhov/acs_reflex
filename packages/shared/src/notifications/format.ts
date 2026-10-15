@@ -1,5 +1,7 @@
 import { describeAccessEvent } from '../events/access-catalog';
+import { formatEventSummary } from '../events/catalog';
 import { NOTIFICATION_MESSAGES } from '../messages/notifications';
+import type { HealthProblem } from '../schemas/health';
 import type { PersonaGender } from '../schemas/persona';
 import { zonedParts } from '../time/zoned';
 import type { NotificationText } from './content';
@@ -115,27 +117,121 @@ const PREVIEW_CODES: Record<TerminalNotificationTrigger, readonly [major: number
   deviceTamper: [0x1, 0x404],
 };
 
+const S = NOTIFICATION_MESSAGES.system;
+
+/** Команда «все двери», о которой сообщает правило `emergency` (шаг 168); «открыть на миг» — не авария. */
+export type DoorsNotificationCommand = 'holdOpen' | 'holdClosed' | 'normal';
+
+/**
+ * «🔥 Все двери открыты — Петров А. А., 14:05» + «Выполнено на 12 из 13 дверей»
+ * (шаг 168). `extraLines` — строка о людях на объекте при пожаре.
+ */
+export function doorsNotificationText(data: {
+  readonly command: DoorsNotificationCommand;
+  readonly actorName: string;
+  readonly accepted: number;
+  readonly total: number;
+  readonly at: Date;
+  readonly timeZone: string;
+  readonly extraLines?: readonly string[];
+}): NotificationTextWithIcon {
+  return {
+    icon: S.doorsIcons[data.command],
+    title: S.doors(data.command, data.actorName, notificationHhmm(data.at, data.timeZone)),
+    lines: [S.doorsDone(data.accepted, data.total), ...(data.extraLines ?? [])],
+  };
+}
+
+/** «🔌 Терминал «Склад» не на связи 5 мин (с 14:02)» — минуты целые, с момента потери связи. */
+export function deviceOfflineText(data: {
+  readonly deviceName: string;
+  readonly since: Date;
+  readonly now: Date;
+  readonly timeZone: string;
+}): NotificationTextWithIcon {
+  const minutes = Math.max(1, Math.floor((data.now.getTime() - data.since.getTime()) / 60_000));
+  return {
+    icon: S.offlineIcon,
+    title: S.offline(data.deviceName, S.duration(minutes), notificationHhmm(data.since, data.timeZone)),
+    lines: [],
+  };
+}
+
+/** «✅ Терминал «Склад» снова на связи (без связи 12 мин)». */
+export function deviceOnlineText(data: {
+  readonly deviceName: string;
+  readonly since: Date;
+  readonly backAt: Date;
+}): NotificationTextWithIcon {
+  const minutes = Math.max(1, Math.round((data.backAt.getTime() - data.since.getTime()) / 60_000));
+  return { icon: S.onlineIcon, title: S.online(data.deviceName, S.duration(minutes)), lines: [] };
+}
+
+/** «🔐 » + готовый `summary` записи журнала + время (шаг 168). */
+export function loginNotificationText(data: {
+  readonly summary: string;
+  readonly at: Date;
+  readonly timeZone: string;
+}): NotificationTextWithIcon {
+  return { icon: S.loginIcon, title: data.summary, lines: [notificationTime(data.at, data.timeZone)] };
+}
+
+/** «⚠️ Сервер: мало места на диске» / «✅ Устранено: мало места на диске». */
+export function healthNotificationText(problem: HealthProblem, resolved: boolean): NotificationTextWithIcon {
+  const text = S.healthProblems[problem];
+  return resolved
+    ? { icon: S.healthResolvedIcon, title: S.healthResolved(text), lines: [] }
+    : { icon: S.healthIcon, title: S.healthProblem(text), lines: [] };
+}
+
 export interface NotificationPreviewOptions {
   /** Дверь примера — первая выбранная в правиле; `null` — «Главный вход». */
   readonly deviceName: string | null;
   readonly at: Date;
   readonly timeZone: string;
+  /** Порог «не на связи» правила; не задан — 5 минут. */
+  readonly offlineMinutes?: number;
 }
 
 /**
  * Пример сообщения правила (шаг 165): предпросмотр в редакторе и «Отправить
  * тест». Тот же текст, что у настоящего события, на данных примера — «Иванов
- * Иван Иванович», «Главный вход». У системных триггеров (шаг 168) своего
- * текста пока нет — название и описание из каталога.
+ * Иван Иванович», «Главный вход»; у системных триггеров (шаг 168) — пожар,
+ * «не на связи» с порогом правила, блокировка входа, мало места на диске.
  */
 export function formatNotificationPreview(
   trigger: NotificationTrigger,
   options: NotificationPreviewOptions,
 ): NotificationTextWithIcon {
   const sample = NOTIFICATION_MESSAGES.preview;
-  if (!isTerminalNotificationTrigger(trigger)) {
-    const { title, description } = NOTIFICATION_MESSAGES.triggers[trigger];
-    return { icon: sample.systemIcon, title, lines: [description] };
+  switch (trigger) {
+    case 'emergency':
+      return doorsNotificationText({
+        command: 'holdOpen',
+        actorName: sample.operator,
+        accepted: 12,
+        total: 13,
+        at: options.at,
+        timeZone: options.timeZone,
+        extraLines: [S.inside(124)],
+      });
+    case 'deviceOffline': {
+      const minutes = options.offlineMinutes ?? 5;
+      return deviceOfflineText({
+        deviceName: options.deviceName ?? sample.device,
+        since: new Date(options.at.getTime() - minutes * 60_000),
+        now: options.at,
+        timeZone: options.timeZone,
+      });
+    }
+    case 'loginFailures':
+      return loginNotificationText({
+        summary: formatEventSummary('auth.accountLocked', { login: sample.login }),
+        at: options.at,
+        timeZone: options.timeZone,
+      });
+    case 'serverHealth':
+      return healthNotificationText('disk.low', false);
   }
   const [major, minor] = PREVIEW_CODES[trigger];
   const movement =

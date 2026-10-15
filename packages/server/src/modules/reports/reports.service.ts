@@ -106,18 +106,21 @@ export class ReportsService {
     query: ReportQueryDto,
     render: (result: ReportResult) => Promise<T>,
     now: Date = this.clock(),
+    { bypassLimiter = false }: { readonly bypassLimiter?: boolean } = {},
   ): Promise<T> {
     const period = this.period(type, query, now);
-    return this.limited(async () => {
+    const work = async () => {
       const result = await this.build(type, query, period, now, this.pdfRowLimit);
       if (result.truncated) throw new AppException('reports.tooLarge', { maxRows: this.pdfRowLimit });
       return render(result);
-    });
+    };
+    // Эвакуационный список при пожаре (шаг 168) не ждёт табеля в очереди: запрос лёгкий.
+    return this.limited(work, bypassLimiter);
   }
 
-  private async limited<T>(work: () => Promise<T>): Promise<T> {
+  private async limited<T>(work: () => Promise<T>, bypassLimiter = false): Promise<T> {
     try {
-      return await this.limiter.run(work);
+      return await (bypassLimiter ? work() : this.limiter.run(work));
     } catch (error) {
       if (isQueryCanceled(error)) throw new AppException('reports.timeout', undefined, { cause: error });
       throw error;

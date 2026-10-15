@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth } from '@reflex/shared';
 import type { BackupStatusReading } from '../system/backup-status.service';
+import { ServerHealthFeed } from '../notifications/router/server-health-feed';
 import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, HealthService } from './health.service';
 
 /**
@@ -68,6 +69,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     },
     { read: async () => stubs.backup } as never,
     { keyMismatch: stubs.telegram.keyMismatch, unreachable: () => stubs.telegram.unreachable } as never,
+    new ServerHealthFeed(),
   );
   return { service, asked };
 }
