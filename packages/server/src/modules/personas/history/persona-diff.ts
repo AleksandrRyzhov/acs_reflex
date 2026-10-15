@@ -1,4 +1,10 @@
-import { PERSONA_HISTORY_FIELDS, type PersonaFieldChange, type PersonaHistoryField } from '@reflex/shared';
+import {
+  PERSONA_HISTORY_FIELDS,
+  UI_MESSAGES,
+  type PersonaFieldChange,
+  type PersonaGender,
+  type PersonaHistoryField,
+} from '@reflex/shared';
 import type { PersonaLabels } from './persona-labels';
 import type { PersonaState } from './persona-state';
 
@@ -11,6 +17,7 @@ const FIELD_SOURCES = {
   lastName: { key: 'lastName' },
   firstName: { key: 'firstName' },
   middleName: { key: 'middleName' },
+  gender: { key: 'gender', label: (_labels, value) => UI_MESSAGES.personaForm.genders[value as PersonaGender] },
   personnelNumber: { key: 'personnelNumber' },
   department: { key: 'departmentId', label: (labels, id) => labels.department(id) },
   position: { key: 'positionId', label: (labels, id) => labels.position(id) },

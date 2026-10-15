@@ -754,6 +754,10 @@ model Persona {
   /// сортировки и проверки однофамильцев. Пишет только репозиторий.
   searchName String @map("search_name")
 
+  /// Пол: `male` / `female` (CHECK), обязателен, по умолчанию `male` — по нему
+  /// согласуются тексты рассылок: «пришёл» / «пришла» (шаг 164; ФИО не склоняется).
+  gender String @default("male")
+
   /// Табельный номер. Уникален среди НЕудалённых (частичный индекс в миграции):
   /// номер уволенного можно выдать новому сотруднику.
   personnelNumber String? @map("personnel_number")
@@ -1019,6 +1023,9 @@ model PersonaChange {
   firstNameAfter        String? @map("first_name_after")
   middleNameBefore      String? @map("middle_name_before")
   middleNameAfter       String? @map("middle_name_after")
+  /// Пол — подписью на момент изменения («Мужской»), как и прочие значения истории.
+  genderBefore          String? @map("gender_before")
+  genderAfter           String? @map("gender_after")
   personnelNumberBefore String? @map("personnel_number_before")
   personnelNumberAfter  String? @map("personnel_number_after")
 

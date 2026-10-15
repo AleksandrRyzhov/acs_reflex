@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Device } from '../../../../generated/prisma/client';
+import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { DeviceSemaphores } from '../runtime/semaphore';
@@ -67,6 +68,7 @@ export class PassageConfirmations {
     private readonly repository: PassageOutcomesRepository,
     private readonly semaphores: DeviceSemaphores,
     private readonly transientEvents: TransientEventsPublisher,
+    private readonly domainEvents: DomainEventsService,
     @Inject(PASSAGE_CONFIRMATION_SETTINGS) private readonly settings: PassageConfirmationSettings,
   ) {}
 
@@ -124,6 +126,15 @@ export class PassageConfirmations {
       await db(() => this.repository.insert(this.prisma, device.id, outcomes));
       // After the commit: shown access rows get their outcome without rereading the feed's pages.
       this.transientEvents.publish({ type: 'journal.passageDecided' });
+      // Step 164: a passage at a door-sensor device is notified only once it is «confirmed».
+      this.domainEvents.emit('passage.decided', {
+        outcomes: outcomes.map(({ passage, door }) => ({
+          deviceId: device.id,
+          occurredAt: passage.occurredAt,
+          serialNo: passage.serialNo,
+          outcome: door === null ? 'abandoned' : 'confirmed',
+        })),
+      });
     }
 
     // The next run starts at the earliest passage still waiting; none waits — at the last row read.

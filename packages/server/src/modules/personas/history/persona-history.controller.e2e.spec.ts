@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { ErrorResponse, PersonaDetail, PersonaHistoryPage } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { expectRejects } from '../../../testing/expect-rejects';
 
 describe('PersonaHistoryController (e2e)', () => {
   let e2e: E2eApp;
@@ -149,6 +150,8 @@ describe('PersonaHistoryController (e2e)', () => {
       expect(entries[0]!.changes).toEqual([
         { field: 'lastName', before: null, after: 'Начальнов' },
         { field: 'firstName', before: null, after: 'Пётр' },
+        // Пол обязателен, по умолчанию мужской (шаг 164) — есть у каждого с создания.
+        { field: 'gender', before: null, after: 'Мужской' },
         { field: 'department', before: null, after: 'Завод / Цех 1' },
         { field: 'accessGroup', before: null, after: 'Общая' },
       ]);
@@ -183,6 +186,26 @@ describe('PersonaHistoryController (e2e)', () => {
         { field: 'email', before: null, after: 'kontaktov@mail.ru' },
         { field: 'telegram', before: null, after: 'kontaktov' },
       ]);
+    });
+
+    it('пол: не передан — мужской; сохраняется и попадает в историю подписью', async () => {
+      const id = await create({ lastName: 'Полова' });
+      expect((await admin.get<PersonaDetail>(`/personas/${id}`)).body.gender).toBe('male');
+
+      const res = await admin.put<PersonaDetail>(`/personas/${id}`, payload({ lastName: 'Полова', gender: 'female' }));
+      expect(res.status).toBe(200);
+      expect(res.body.gender).toBe('female');
+
+      const entries = await history(id);
+      expect(entries[1]!.changes).toEqual([{ field: 'gender', before: 'Мужской', after: 'Женский' }]);
+    });
+
+    it('пол — только мужской или женский', async () => {
+      const id = await create({ lastName: 'Непонятнов' });
+      const res = await admin.put<ErrorResponse>(`/personas/${id}`, payload({ lastName: 'Непонятнов', gender: 'other' }));
+      expect(res.status).toBe(400);
+      expect(res.body.fieldErrors?.gender).toBeDefined();
+      await expectRejects(() => e2e.prisma.persona.update({ where: { id }, data: { gender: 'other' } }));
     });
 
     it('сохранение без изменений не пишет ни события, ни истории', async () => {

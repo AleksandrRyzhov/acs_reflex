@@ -50,6 +50,9 @@ export const RETRY_AGE_LIMIT_MS: Record<NotificationPriority, number> = {
 
 const PRIORITY_RANK: Record<NotificationPriority, number> = { alarm: 0, normal: 1, bulk: 2 };
 
+/** Кому было сообщение — для записи журнала: имя и канал. */
+type RecipientNote = Pick<ActiveRecipient, 'id' | 'name' | 'channel'>;
+
 interface Entry {
   message: OutgoingNotification;
   /** Порядок постановки внутри приоритета. */
@@ -138,6 +141,15 @@ export class NotificationOutbox implements OnModuleDestroy {
     this.push(queue, { message, seq: ++this.seq, notBefore: 0, failures: 0 });
     this.trimOverflow(queue);
     this.startDrain(queue);
+  }
+
+  /**
+   * Запись в журнал отправки о сообщении, которое не ставится в очередь
+   * (шаг 164): «дубль» другого правила того же получателя, проход без итога
+   * датчика. Счётчики канала не трогает — это не отказ доставки.
+   */
+  note(message: OutgoingNotification, recipient: RecipientNote, code: DeliveryErrorCode): void {
+    this.record(message, recipient, 'dropped', code, { count: false });
   }
 
   /** Журнал отправки: последние 500, новые сверху. */
@@ -479,12 +491,13 @@ export class NotificationOutbox implements OnModuleDestroy {
 
   private record(
     message: OutgoingNotification,
-    recipient: ActiveRecipient | null,
+    recipient: RecipientNote | null,
     outcome: DeliveryOutcome,
     errorCode: DeliveryErrorCode | null,
+    options: { count: boolean } = { count: true },
   ): void {
     const channel = recipient?.channel ?? (message.telegramChat ? 'telegram' : null);
-    if (channel && outcome !== 'retrying') {
+    if (channel && outcome !== 'retrying' && options.count) {
       const state = this.channel(channel);
       if (outcome === 'sent') state.sent += 1;
       else if (outcome === 'failed') state.failed += 1;

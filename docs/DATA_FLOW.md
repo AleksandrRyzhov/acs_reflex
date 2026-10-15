@@ -90,6 +90,9 @@ sequenceDiagram
   participant L as DeviceLane
   participant DB as Postgres
   participant PC as PassageConfirmations
+  participant NR as NotificationRouter
+  participant OB as NotificationOutbox
+  participant TG as Telegram
   participant UI as Браузер
 
   TERM-->>ST: subscribeEvent (multipart, heartbeat 10 с): событие = только СИГНАЛ
@@ -103,6 +106,10 @@ sequenceDiagram
   EV->>PC: режим doorSensor → сопоставить проход с «дверь открыта»
   PC->>DB: INSERT passage_outcomes (confirmed / abandoned)
   EV-->>UI: transient SSE journal.appended / photoControl.passage / journal.doorAlarm
+  EV-->>NR: после коммита: journal.committed (записанные строки)
+  PC-->>NR: после записи: passage.decided (итоги датчика)
+  NR->>OB: раз в 500 мс: строка → триггеры → правила → сообщения
+  OB->>TG: sendMessage / sendPhoto (очередь, темп, повторы)
 ```
 
 - Поток только будит приём. Строки пишет **один** писатель — выборка по курсору
@@ -116,6 +123,11 @@ sequenceDiagram
   истории нет, догон после офлайна берёт текущее. Смена размещения записанные строки не меняет.
 - Транзитные SSE-кадры (`device.*`, `journal.*`, `photoControl.passage`) в БД не пишутся, троттлинг в памяти
   ([ADR-0013](adr/0013-transient-sse.md)).
+- **→ уведомления** (шаг 164, [ADR-0032](adr/0032-telegram-notifications.md), п. 6): после коммита страницы `DeviceEvents`
+  эмитит доменное `journal.committed`, после записи итогов `PassageConfirmations` — `passage.decided`. Маршрутизатор
+  рассылок (`NotificationRouter`) раз в 500 мс превращает строки в сообщения по правилам; журнал `events` он **не
+  читает** (ни опроса, ни индексов). Доступ на двери «по датчику» ждёт итога в памяти (до 10 мин). Событие,
+  пришедшее, пока сервер лежал, не уведомляет. Подробно — [notifications](modules/notifications.md#маршрутизатор-событий).
 
 ### Проход → кто где
 

@@ -13,6 +13,7 @@ const base: PersonaState = {
   lastName: 'Иванов',
   firstName: 'Иван',
   middleName: 'Иванович',
+  gender: 'male',
   personnelNumber: 'T-1',
   departmentId: 'd1',
   positionId: 'p1',
@@ -64,6 +65,7 @@ describe('diffPersona', () => {
     expect(changes.map((change) => change.field)).toEqual([
       'lastName',
       'firstName',
+      'gender',
       'personnelNumber',
       'department',
       'position',
@@ -79,6 +81,12 @@ describe('diffPersona', () => {
     const sameLabel: PersonaLabels = { ...labels, department: () => 'Завод / Склад' };
     expect(diffPersona(base, { ...base, departmentId: 'd2' }, sameLabel)).toEqual([
       { field: 'department', before: 'Завод / Склад', after: 'Завод / Склад' },
+    ]);
+  });
+
+  it('пол — подписью из словаря: «Мужской» → «Женский»', () => {
+    expect(diffPersona(base, { ...base, gender: 'female' }, labels)).toEqual([
+      { field: 'gender', before: 'Мужской', after: 'Женский' },
     ]);
   });
 

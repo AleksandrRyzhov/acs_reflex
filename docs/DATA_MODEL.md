@@ -87,6 +87,7 @@ erDiagram
 | Одна строка зоны в группе → у пары «группа, дверь» одно расписание (ADR-0026) | PK `access_group_zones (access_group_id, territory_id)` |
 | Выбранная дверь — только у существующей строки группы | составной FK `access_group_zone_doors → access_group_zones` (на `@@id`) |
 | Пин не попадает в историю | CHECK `persona_changes_pin_without_value` |
+| Пол сотрудника — `male` или `female`, обязателен (по умолчанию `male`; шаг 164 — тексты рассылок «пришёл» / «пришла») | CHECK `personas_gender`, `NOT NULL DEFAULT 'male'` |
 | Строка `events` — либо аудит, либо событие терминала | CHECK `events_kind` (`type` задан ⇔ аудит) |
 | Направление в `events` — только у строк терминала, откуда ≠ куда | CHECK `events_movement` |
 | Номер шаблона не освобождается, пока на него ссылается применённый человек | FK `device_personas → device_templates` (`NoAction`) |

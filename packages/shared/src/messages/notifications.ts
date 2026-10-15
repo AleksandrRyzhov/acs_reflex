@@ -1,5 +1,6 @@
 import type { NotificationText } from '../notifications/content';
 import type { NotificationTrigger } from '../notifications/triggers';
+import type { PersonaGender } from '../schemas/persona';
 
 /**
  * Тексты рассылок (этап 5, ADR-0032, ADR-0034) — их видит человек в чате или в
@@ -95,6 +96,49 @@ export const NOTIFICATION_MESSAGES = {
       description: 'Сообщение о проблемах сервера: место на диске, часы, лицензия, связь с Telegram',
     },
   },
+  /**
+   * Сообщения правил о событиях терминала (шаг 164). ФИО — в именительном
+   * падеже, глагол — по полу сотрудника. Номера карты нет никогда (ADR-0032, п. 4).
+   */
+  events: {
+    icons: {
+      arrival: '🟢',
+      departure: '⚪',
+      passage: '🔹',
+      denied: '⛔',
+      unknownPerson: '❓',
+      doorAlarm: '🚨',
+      deviceTamper: '🛠',
+    },
+    arrival: (fio: string, gender: PersonaGender): string => `${fio} ${gender === 'female' ? 'пришла' : 'пришёл'}`,
+    departure: (fio: string, gender: PersonaGender): string => `${fio} ${gender === 'female' ? 'ушла' : 'ушёл'}`,
+    passage: (fio: string, gender: PersonaGender): string => `${fio} ${gender === 'female' ? 'прошла' : 'прошёл'}`,
+    denied: (fio: string): string => `${fio}: отказ в доступе`,
+    /** Отказ человеку не из системы: карта, лицо — или имя, под которым он записан в самом терминале. */
+    unknownCard: 'Неизвестная карта',
+    unknownFace: 'Неизвестное лицо',
+    unknownNamed: (name: string): string => `${name} — нет в системе`,
+    /** «Главный вход · Снаружи → Офис»; без направления — только дверь. */
+    place: (device: string, movement: string | null): string => (movement === null ? device : `${device} · ${movement}`),
+    movement: (from: string | null, to: string | null): string => `${from ?? OUTSIDE} → ${to ?? OUTSIDE}`,
+    /** «08:57, 13 октября». */
+    time: (hhmm: string, day: number, month: number): string => `${hhmm}, ${day} ${MONTHS_GENITIVE[month - 1]}`,
+    /** Строка сводки всплеска: «14:02 Иванов И. И. → Офис», «14:02 ⛔ Иванов И. И. · Склад». */
+    burstLine: (hhmm: string, icon: string | null, subject: string, where: string): string =>
+      `${hhmm} ${icon === null ? '' : `${icon} `}${subject} ${where}`,
+    /** «→ Офис» — куда прошёл; без направления — «· дверь». */
+    burstTo: (to: string | null): string => `→ ${to ?? OUTSIDE}`,
+    burstAt: (device: string): string => `· ${device}`,
+    /** Заголовок сводки всплеска: «Проходы 14:02–14:03 (23):». */
+    burstTitle: (passagesOnly: boolean, from: string, to: string, count: number): string =>
+      `${passagesOnly ? 'Проходы' : 'События'} ${from}–${to} (${count}):`,
+    burstBullet: (line: string): string => `• ${line}`,
+    burstMore: (count: number): string => `и ещё ${count}`,
+    /** Старые события после офлайна терминала — одной сводкой. */
+    offline: (count: number, device: string, from: string, to: string): string =>
+      `Получено ${count} ${pluralizeEvents(count)} терминала «${device}» за время без связи (${from}–${to})`,
+    offlineIcon: '⏱',
+  },
   /** Группы триггеров в редакторе правила — по порядку на экране. */
   triggerGroups: [
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
@@ -107,9 +151,36 @@ export const NOTIFICATION_MESSAGES = {
   skipped: (count: number) => NotificationText;
   late: string;
   sources: Record<string, string>;
+  events: { icons: Partial<Record<NotificationTrigger, string>> } & Record<string, unknown>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
   triggerGroups: readonly { title: string; triggers: readonly NotificationTrigger[] }[];
 };
+
+/** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
+const OUTSIDE = 'Снаружи';
+
+const MONTHS_GENITIVE = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+] as const;
+
+function pluralizeEvents(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'событие';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'события';
+  return 'событий';
+}
 
 function pluralizeMessages(count: number): string {
   const mod10 = count % 10;

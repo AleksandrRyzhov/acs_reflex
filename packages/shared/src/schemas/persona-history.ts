@@ -6,6 +6,7 @@ export const PERSONA_HISTORY_FIELDS = [
   'lastName',
   'firstName',
   'middleName',
+  'gender',
   'personnelNumber',
   'department',
   'position',

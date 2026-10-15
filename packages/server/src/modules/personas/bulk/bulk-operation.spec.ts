@@ -10,6 +10,7 @@ const state: PersonaState = {
   lastName: 'Иванов',
   firstName: 'Иван',
   middleName: null,
+  gender: 'male',
   personnelNumber: null,
   departmentId: 'dep-before',
   positionId: 'pos-before',

@@ -11,6 +11,7 @@ export const CONTRACT_VERSION = '1' as const;
 export * from './departments/tree';
 export * from './errors';
 export * from './schedules/intervals';
+export * from './schedules/inside';
 export * from './events/catalog';
 export * from './events/access-catalog';
 export * from './events/severity';

@@ -14,6 +14,36 @@
  */
 import type { AuditCommittedEntry } from './audit-committed';
 
+/**
+ * A terminal row as DeviceEvents has just committed it into `events` (step
+ * 164): what the notification rules look at — no names, ids only.
+ */
+export interface CommittedTerminalRow {
+  readonly occurredAt: Date;
+  readonly serialNo: bigint;
+  readonly major: number;
+  readonly minor: number;
+  readonly personaId: string | null;
+  /** The person's department at the time of the passage (ADR-0015, п. 8). */
+  readonly departmentId: string | null;
+  readonly fromTerritoryId: number | null;
+  readonly toTerritoryId: number | null;
+  readonly cardNo: string | null;
+  /** The name the terminal gave someone we do not know. */
+  readonly deviceUserName: string | null;
+  readonly receivedAt: Date;
+  /** Where the photo of the row is looked for (`passagePhotoKeyOfRow`, PassagePhotoStorage). */
+  readonly photoKey: { readonly deviceId: string; readonly serialNo: bigint; readonly deviceTime: Date };
+}
+
+/** A door-sensor outcome PassageConfirmations has just committed (ADR-0024); the key is the access row's. */
+export interface DecidedPassage {
+  readonly deviceId: string;
+  readonly occurredAt: Date;
+  readonly serialNo: bigint;
+  readonly outcome: 'confirmed' | 'abandoned';
+}
+
 export interface DomainEventMap {
   'user.permissionsChanged': { userId: string };
   'user.deactivated': { userId: string; sessionTokenHashes: readonly string[] };
@@ -24,6 +54,10 @@ export interface DomainEventMap {
    * Subscriber: the device sync trigger (SyncTrigger).
    */
   'audit.committed': { entries: readonly AuditCommittedEntry[] };
+  /** Terminal rows DeviceEvents has just committed (step 164). Subscriber: NotificationRouter. */
+  'journal.committed': { deviceId: string; rows: readonly CommittedTerminalRow[] };
+  /** Door-sensor outcomes PassageConfirmations has just committed. Subscriber: NotificationRouter. */
+  'passage.decided': { outcomes: readonly DecidedPassage[] };
 }
 
 export type DomainEventName = keyof DomainEventMap;

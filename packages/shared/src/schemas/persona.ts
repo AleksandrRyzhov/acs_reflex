@@ -77,6 +77,13 @@ const optionalValidityDate = z
   .transform((value) => value || null);
 
 /**
+ * Пол сотрудника (шаг 164) — обязателен, по умолчанию `male` (решение заказчика):
+ * по нему согласуются тексты рассылок — «пришёл» / «пришла». ФИО не склоняется.
+ */
+export const PERSONA_GENDERS = ['male', 'female'] as const;
+export type PersonaGender = (typeof PERSONA_GENDERS)[number];
+
+/**
  * Создание и изменение сотрудника — одна схема на оба случая: `PUT` — полная
  * замена, как в справочниках (см. saveAccessGroupSchema, saveScheduleSchema).
  */
@@ -85,6 +92,8 @@ export const savePersonaSchema = z
     lastName: namePart('Укажите фамилию'),
     firstName: namePart('Укажите имя'),
     middleName: optionalNamePart,
+    /** Не передан — `male`, как и в БД. */
+    gender: z.enum(PERSONA_GENDERS).default('male'),
     personnelNumber: optionalText(32),
     departmentId: entityIdSchema,
     accessGroupId: entityIdSchema,
@@ -117,6 +126,7 @@ export interface PersonaDetail {
   firstName: string;
   middleName: string | null;
   fio: string;
+  gender: PersonaGender;
   personnelNumber: string | null;
   /** Номер сотрудника в терминале (employeeNo, шаг 91) — только для чтения, выдаётся сервером. */
   terminalNo: number;

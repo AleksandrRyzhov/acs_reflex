@@ -23,6 +23,7 @@ describe('personas.terminal_no', () => {
     base = {
       firstName: 'Иван',
       middleName: null,
+      gender: 'male',
       personnelNumber: null,
       departmentId: department.id,
       accessGroupId: accessGroup.id,

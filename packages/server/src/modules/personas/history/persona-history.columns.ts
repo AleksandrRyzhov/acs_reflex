@@ -12,6 +12,7 @@ export const HISTORY_COLUMNS = {
   lastName: ['lastNameBefore', 'lastNameAfter'],
   firstName: ['firstNameBefore', 'firstNameAfter'],
   middleName: ['middleNameBefore', 'middleNameAfter'],
+  gender: ['genderBefore', 'genderAfter'],
   personnelNumber: ['personnelNumberBefore', 'personnelNumberAfter'],
   department: ['departmentBefore', 'departmentAfter'],
   position: ['positionBefore', 'positionAfter'],

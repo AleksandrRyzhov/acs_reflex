@@ -62,6 +62,30 @@ export class NotificationRulesRepository {
     await db.notificationRule.update({ where: { id }, data: { enabled } });
   }
 
+  /**
+   * Включённые правила со связями — для индекса маршрутизатора (шаг 164):
+   * только id, без имён области; получатели — с каналом и статусом,
+   * расписание — интервалами.
+   */
+  findEnabledForRouting(db: PrismaLike) {
+    return db.notificationRule.findMany({
+      where: { enabled: true },
+      select: {
+        id: true,
+        name: true,
+        attachPhoto: true,
+        triggers: { select: { trigger: true } },
+        departments: { select: { departmentId: true } },
+        personas: { select: { personaId: true } },
+        devices: { select: { deviceId: true } },
+        territories: { select: { territoryId: true } },
+        recipients: { select: { recipient: { select: { id: true, name: true, channel: true, status: true } } } },
+        activeSchedule: { select: { intervals: { select: { weekday: true, startMinute: true, endMinute: true } } } },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
   /** Связи уходят каскадом. */
   async deleteById(db: PrismaLike, id: string): Promise<void> {
     await db.notificationRule.delete({ where: { id } });

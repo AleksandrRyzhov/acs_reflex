@@ -1,4 +1,4 @@
-import type { SavePersonaDto } from '@reflex/shared';
+import type { PersonaGender, SavePersonaDto } from '@reflex/shared';
 import { personaValidity, type PersonaWithReferences } from '../personas.repository';
 
 /** Поля сотрудника «как в БД»: ссылки — id, даты срока — 'ГГГГ-ММ-ДД'. */
@@ -6,6 +6,7 @@ export interface PersonaState {
   lastName: string;
   firstName: string;
   middleName: string | null;
+  gender: PersonaGender;
   personnelNumber: string | null;
   departmentId: string;
   positionId: string | null;
@@ -25,6 +26,7 @@ export function personaState(persona: PersonaWithReferences): PersonaState {
     lastName: persona.lastName,
     firstName: persona.firstName,
     middleName: persona.middleName,
+    gender: persona.gender as PersonaGender,
     personnelNumber: persona.personnelNumber,
     departmentId: persona.departmentId,
     positionId: persona.positionId,
@@ -44,6 +46,7 @@ export function stateFromDto(dto: SavePersonaDto): PersonaState {
     lastName: dto.lastName,
     firstName: dto.firstName,
     middleName: dto.middleName,
+    gender: dto.gender,
     personnelNumber: dto.personnelNumber,
     departmentId: dto.departmentId,
     positionId: dto.positionId,

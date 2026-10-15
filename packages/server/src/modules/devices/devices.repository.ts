@@ -106,6 +106,19 @@ export class DevicesRepository {
   }
 
   /**
+   * Every device's name and passage confirmation mode — the notification
+   * router's index (step 164): a passage at a door-sensor device waits for
+   * its outcome (ADR-0024).
+   */
+  async findNotificationProfiles(
+    db: PrismaLike,
+  ): Promise<Array<{ id: string; name: string; passageConfirmation: string; passageConfirmationSince: Date | null }>> {
+    return db.device.findMany({
+      select: { id: true, name: true, passageConfirmation: true, passageConfirmationSince: true },
+    });
+  }
+
+  /**
    * `id` — given by a copy: its password is encrypted with the id as AAD
    * before the row exists. `passagePhotos` — a copy takes the source's.
    */

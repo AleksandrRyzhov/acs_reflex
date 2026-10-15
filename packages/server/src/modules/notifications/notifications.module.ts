@@ -4,6 +4,10 @@ import { AppConfigService } from '../../config/app-config.service';
 import { DatabaseModule } from '../../database/database.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
+import { DepartmentsModule } from '../departments/departments.module';
+import { DevicesModule } from '../devices/devices.module';
+import { PersonasModule } from '../personas/personas.module';
+import { TerritoriesModule } from '../territories/territories.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { NotificationLogController } from './delivery/notification-log.controller';
 import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
@@ -12,6 +16,13 @@ import { OUTBOX_CLOCK, systemOutboxClock } from './delivery/outbox-clock';
 import { NotificationRecipientsController } from './recipients/notification-recipients.controller';
 import { NotificationRecipientsRepository } from './recipients/notification-recipients.repository';
 import { NotificationRecipientsService } from './recipients/notification-recipients.service';
+import { NotificationRouter } from './router/notification-router';
+import { RuleIndex } from './router/rule-index';
+import {
+  DEFAULT_NOTIFICATION_ROUTER_SETTINGS,
+  NOTIFICATION_ROUTER_SETTINGS,
+  NOTIFICATION_TIME_ZONE,
+} from './router/router-settings';
 import { NotificationRulesController } from './rules/notification-rules.controller';
 import { NotificationRulesRepository } from './rules/notification-rules.repository';
 import { NotificationRulesService } from './rules/notification-rules.service';
@@ -32,13 +43,24 @@ import { TelegramTransport } from './telegram/telegram-transport';
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
 // шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
 // шаг 162 — очередь доставки NotificationOutbox и транспорт Telegram (регистрируется сам).
-// Шаг 163 — правила событий (справочник; срабатывание — шаг 164).
+// Шаг 163 — правила событий (справочник); шаг 164 — маршрутизатор NotificationRouter: строки терминала
+// (journal.committed) и итоги датчика (passage.decided) → сообщения по правилам. Время сообщений — пояс сервера.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
 // провайдер, чтобы тесты подставили фейк.
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
+  imports: [
+    DatabaseModule,
+    AuthModule,
+    PermissionsModule,
+    AuditModule,
+    // Маршрутизатор: кадры проходов и устройства, ФИО, зоны, поддеревья подразделений.
+    DevicesModule,
+    PersonasModule,
+    TerritoriesModule,
+    DepartmentsModule,
+  ],
   controllers: [
     TelegramBotController,
     NotificationRecipientsController,
@@ -60,6 +82,10 @@ import { TelegramTransport } from './telegram/telegram-transport';
     { provide: OUTBOX_CLOCK, useValue: systemOutboxClock },
     NotificationOutbox,
     TelegramTransport,
+    RuleIndex,
+    NotificationRouter,
+    { provide: NOTIFICATION_ROUTER_SETTINGS, useValue: DEFAULT_NOTIFICATION_ROUTER_SETTINGS },
+    { provide: NOTIFICATION_TIME_ZONE, useFactory: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
     {
       provide: TELEGRAM_SECRET_CIPHER,
       useFactory: (config: AppConfigService) => new MasterKeyCipher(config.pinMasterKey, 'telegram'),

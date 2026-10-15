@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { describeAccessEvent, eventMovement, formatErrorMessage, isDoorAlarm, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import type { CommittedTerminalRow } from '../../../common/events/domain-events.map';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
@@ -38,6 +39,7 @@ import { PassageConfirmations } from '../passages/passage-confirmations';
 import { ContiguousWindow } from './contiguous-window';
 import { DeviceEventsRepository, type CursorPosition, type TerminalEventRow } from './device-events.repository';
 import { normalizeAcsEvent, type AcsEventContext, type NormalizedAcsEvent } from './normalize-acs-event';
+import { passagePhotoKeyOfRow } from './passage-photo-storage';
 
 /** DI token of the ingestion's intervals and limits (plan, «Эксплуатация»: constants with DI tokens). */
 export const DEVICE_EVENT_SETTINGS = Symbol('DEVICE_EVENT_SETTINGS');
@@ -648,17 +650,25 @@ export class DeviceEvents {
             target: { device },
             params: { name: device.name, from: gap.from.toString(), to: gap.to.toString() },
           };
+    let committed: readonly TerminalEventRow[] = [];
     await this.db(() =>
       this.transaction(audit, async (tx) => {
         const rows = await this.toRows(tx, device, stored);
         await this.repository.insertEvents(tx, rows);
         const next = { lastSerialNo: cursor, ...(lastEventAt && { lastEventAt }) };
         if (!(await this.repository.moveCursor(tx, device.id, position, next))) throw new CursorMovedError();
+        committed = rows;
       }),
     );
     position.lastSerialNo = cursor;
     position.lastEventAt = lastEventAt;
     this.noteStorageAlarms(device, entry, events);
+    // Step 164: the notification rules see what was committed — after the
+    // commit, so a rolled-back page sends nothing. A page read twice gives
+    // the same rows again: the router drops repeats.
+    if (committed.length > 0) {
+      this.domainEvents.emit('journal.committed', { deviceId: device.id, rows: committed.map(toCommittedRow) });
+    }
     // After the commit, and only for stored rows (step 103, ADR-0013): the
     // journal's live tail rereads; noise and moves of the cursor alone say
     // nothing new to it. Throttled to one frame a second for all devices.
@@ -844,6 +854,26 @@ export function fetchable(device: RuntimeDevice): boolean {
   return (
     device.adoptionState === 'adopted' && device.enabled && connectionGap(device) === null && device.authFailedAt === null
   );
+}
+
+/** `toRows` gives dates as `Date` and absent values as `null`; the Prisma input type is wider. */
+function toCommittedRow(row: TerminalEventRow): CommittedTerminalRow {
+  const occurredAt = new Date(row.occurredAt!);
+  const deviceReportedAt = row.deviceReportedAt ? new Date(row.deviceReportedAt) : null;
+  return {
+    occurredAt,
+    serialNo: row.serialNo,
+    major: row.major,
+    minor: row.minor,
+    personaId: row.personaId ?? null,
+    departmentId: row.departmentId ?? null,
+    fromTerritoryId: row.fromTerritoryId,
+    toTerritoryId: row.toTerritoryId,
+    cardNo: row.cardNo ?? null,
+    deviceUserName: row.deviceUserName ?? null,
+    receivedAt: row.receivedAt,
+    photoKey: passagePhotoKeyOfRow({ deviceId: row.deviceId, serialNo: row.serialNo, occurredAt, deviceReportedAt }),
+  };
 }
 
 function terminalNoOf(employeeNo: string | null): number | null {

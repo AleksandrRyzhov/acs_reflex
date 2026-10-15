@@ -35,6 +35,10 @@ export type DeliveryErrorCode =
   | 'expired'
   | 'recipientGone'
   | 'shutdown'
+  /** Событие совпало с несколькими правилами одного получателя: ушло одно сообщение (шаг 164). */
+  | 'duplicate'
+  /** Доступ на двери «по датчику» не получил итога за 10 минут — не отправлен (шаг 164). */
+  | 'noDoorOutcome'
   | (string & {});
 
 export interface DeliveryRecord {

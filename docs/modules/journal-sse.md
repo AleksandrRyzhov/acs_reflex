@@ -12,7 +12,7 @@
 | Механизм | Хранение | Пишет | Читает |
 |---|---|---|---|
 | **Журнал** `events` | БД, бессрочно, только `INSERT` | `AuditWriter` (аудит), `DeviceEvents` (терминал) | `JournalService`, `PhotoControlService` |
-| **Доменные события** (`DomainEventMap`) | память процесса | только `withDomainEvents` после коммита | подписчики: сброс кэшей прав/сессий, `SyncTrigger` |
+| **Доменные события** (`DomainEventMap`) | память процесса | `withDomainEvents` после коммита; `DeviceEvents` и `PassageConfirmations` — после своей записи (шаг 164) | подписчики: сброс кэшей прав/сессий, `SyncTrigger`, `NotificationRouter` |
 | **SSE** | `event_outbox` (минуты) / транзитные — нигде | `AuditWriter` (outbox), `TransientEventsPublisher` | браузер → `invalidateQueries` |
 
 ## audit — `AuditWriter`
@@ -37,8 +37,11 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 коммита». Транзакция с `audit.write` без неё — ошибка ревью. Транзакции без аудита (подготовка раунда синхронизации)
 открывают `$transaction` напрямую.
 
-`DomainEventMap`: `user.permissionsChanged`, `user.deactivated`, `user.deleted`, `audit.committed`. Новое
-событие добавляется только вместе с подписчиком.
+`DomainEventMap`: `user.permissionsChanged`, `user.deactivated`, `user.deleted`, `audit.committed`; с шага 164 —
+`journal.committed` (строки терминала, которые `DeviceEvents.commit` только что записал: id, коды, направление, ключ
+кадра — без имён) и `passage.decided` (итоги датчика двери, записанные `PassageConfirmations`). Оба эмитятся **после**
+успешной записи, не внутри транзакции: откат страницы не рождает сообщений. Подписчик обоих — маршрутизатор рассылок
+([notifications](notifications.md#маршрутизатор-событий)). Новое событие добавляется только вместе с подписчиком.
 
 ## events — партиции
 

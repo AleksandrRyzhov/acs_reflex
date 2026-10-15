@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PhotoMimeType } from '@reflex/shared';
+import type { PersonaGender, PhotoMimeType } from '@reflex/shared';
 import { Prisma, type Persona, type PersonaPhoto, type PersonaPhotoDiscard } from '../../../generated/prisma/client';
 import { fromDbDate, toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
@@ -71,6 +71,7 @@ export interface CreatePersonaInput {
   lastName: string;
   firstName: string;
   middleName: string | null;
+  gender: PersonaGender;
   personnelNumber: string | null;
   departmentId: string;
   accessGroupId: string;
@@ -145,6 +146,7 @@ export interface BulkPersonaUpdate {
  * `existsIncludingDeleted` (история удалённого, шаг 71),
  * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91),
  * `findNamesByIdsIncludingDeleted` (ФИО в журнале проходов, шаг 103),
+ * `findNotificationNamesIncludingDeleted` (ФИО и пол в рассылке, шаг 164),
  * `findTerminalNosByIdsIncludingDeleted` (стирание с терминала, шаг 108) и методы корзины
  * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
  * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
@@ -253,6 +255,28 @@ export class PersonasRepository {
       rows.map((row) => [
         row.id,
         { lastName: row.lastName, firstName: row.firstName, middleName: row.middleName, deleted: row.deletedAt !== null },
+      ]),
+    );
+  }
+
+  /**
+   * ФИО и пол для сообщений рассылки (шаг 164) — одним запросом на пакет
+   * событий. Удалённые включены: проход удалённого, ещё не стёртого с
+   * терминала, — его проход.
+   */
+  async findNotificationNamesIncludingDeleted(
+    db: PrismaLike,
+    ids: readonly string[],
+  ): Promise<Map<string, { lastName: string; firstName: string; middleName: string | null; gender: PersonaGender }>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.persona.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, lastName: true, firstName: true, middleName: true, gender: true },
+    });
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        { lastName: row.lastName, firstName: row.firstName, middleName: row.middleName, gender: row.gender as PersonaGender },
       ]),
     );
   }
@@ -462,6 +486,7 @@ export class PersonasRepository {
         lastName: data.lastName,
         firstName: data.firstName,
         middleName: data.middleName,
+        gender: data.gender,
         searchName,
         personnelNumber: data.personnelNumber,
         departmentId: data.departmentId,
@@ -490,6 +515,7 @@ export class PersonasRepository {
         lastName: data.lastName,
         firstName: data.firstName,
         middleName: data.middleName,
+        gender: data.gender,
         searchName,
         personnelNumber: data.personnelNumber,
         departmentId: data.departmentId,

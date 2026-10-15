@@ -19,12 +19,14 @@ import {
 import { useForm } from '@mantine/form';
 import { useHotkeys } from '@mantine/hooks';
 import {
+  PERSONA_GENDERS,
   UI_MESSAGES,
   VALIDITY_MAX_DATE,
   VALIDITY_MIN_DATE,
   departmentPathNames,
   savePersonaSchema,
   type PersonaDetail,
+  type PersonaGender,
   type PersonaReference,
   type SavePersonaDto,
 } from '@reflex/shared';
@@ -53,6 +55,8 @@ import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
 const T = UI_MESSAGES.personaForm;
+
+const genderOptions = PERSONA_GENDERS.map((value) => ({ value, label: T.genders[value] }));
 
 export interface PersonaDetailsFormProps {
   /** Отсутствует — создание (пустые поля), задано — профиль существующего (данные из GET /personas/:id). */
@@ -114,6 +118,7 @@ function toFormValues(
       lastName: persona.lastName,
       firstName: persona.firstName,
       middleName: persona.middleName,
+      gender: persona.gender,
       personnelNumber: persona.personnelNumber,
       departmentId: persona.department.id,
       accessGroupId: persona.accessGroup.id,
@@ -136,6 +141,7 @@ function toFormValues(
     lastName: '',
     firstName: '',
     middleName: null,
+    gender: 'male',
     personnelNumber: null,
     departmentId: initialDepartmentId ?? '',
     accessGroupId: onlyGroup?.id ?? '',
@@ -296,6 +302,16 @@ function PersonaForm({ persona, initialDepartmentId, reference }: PersonaFormPro
               />
               <TextInput label={T.firstName} withAsterisk readOnly={readOnly} {...form.getInputProps('firstName')} />
               <TextInput label={T.middleName} {...nullableText('middleName')} />
+              <Select
+                label={T.gender}
+                withAsterisk
+                allowDeselect={false}
+                readOnly={readOnly}
+                data={genderOptions}
+                value={form.values.gender}
+                onChange={(value) => form.setFieldValue('gender', (value as PersonaGender | null) ?? 'male')}
+                error={form.errors.gender}
+              />
               <TextInput label={T.personnelNumber} {...nullableText('personnelNumber')} />
             </SimpleGrid>
           </FormSection>

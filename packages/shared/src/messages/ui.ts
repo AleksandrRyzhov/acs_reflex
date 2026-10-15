@@ -16,7 +16,7 @@
 import type { FilterMode, PhotoFilterStatus } from '../personas/filter';
 import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../schemas/persona-bulk';
 import type { PersonaHistoryField } from '../schemas/persona-history';
-import type { PersonaColumnId, PersonaSearchField } from '../schemas/persona';
+import type { PersonaColumnId, PersonaGender, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
 import type { ValidityStatus } from '../personas/validity';
 import type { ReportPeriodKind } from '../reports/params';
@@ -1853,6 +1853,9 @@ export const UI_MESSAGES = {
     lastName: 'Фамилия',
     firstName: 'Имя',
     middleName: 'Отчество',
+    gender: 'Пол',
+    /** Пол сотрудника (шаг 164): по нему согласуются тексты рассылок — «пришёл» / «пришла». */
+    genders: { male: 'Мужской', female: 'Женский' } satisfies Record<PersonaGender, string>,
     personnelNumber: 'Табельный номер',
     department: 'Подразделение',
     departmentPlaceholder: 'Выберите подразделение',
@@ -2071,6 +2074,7 @@ export const UI_MESSAGES = {
       lastName: 'Фамилия',
       firstName: 'Имя',
       middleName: 'Отчество',
+      gender: 'Пол',
       personnelNumber: 'Табельный номер',
       department: 'Подразделение',
       position: 'Должность',
