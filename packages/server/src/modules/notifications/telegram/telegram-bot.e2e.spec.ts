@@ -55,6 +55,7 @@ describe('Telegram-бот: настройки (e2e)', () => {
       status: 'off',
       lastErrorCode: null,
       lastOkAt: null,
+      delivery: { sent: 0, failed: 0, dropped: 0, queued: 0 },
     });
     expect((await viewer.put('/telegram/bot', { enabled: false })).status).toBe(403);
     expect((await viewer.post('/telegram/bot/check')).status).toBe(403);

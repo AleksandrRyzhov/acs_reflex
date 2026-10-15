@@ -1,5 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { TELEGRAM_MESSAGES, UI_MESSAGES } from '@reflex/shared';
+import { Inject, Injectable } from '@nestjs/common';
+import { NOTIFICATION_MESSAGES, UI_MESSAGES, type NotificationText } from '@reflex/shared';
 import type { NotificationRecipient } from '../../../../generated/prisma/client';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -7,10 +7,10 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
-import { TelegramApiError } from '../telegram/telegram-api-error';
-import type { TelegramClient } from '../telegram/telegram-client';
+import { NotificationOutbox, type DirectTelegramChat } from '../delivery/notification-outbox';
 import type { TelegramChat, TelegramChatMemberUpdated, TelegramMessage, TelegramUpdate } from '../telegram/telegram-types';
 import { NotificationRecipientsRepository } from './notification-recipients.repository';
+import { botReply } from './bot-reply';
 import { hashTelegramLinkCode } from './telegram-link-code';
 
 /** Ответов на неверный код и справку — не больше 5 на чат в час (шаг 160, п. 4). */
@@ -26,7 +26,7 @@ const COMMAND_PATTERN = /^\/([a-z]+)(?:@([A-Za-z0-9_]+))?(?:\s+(\S+))?\s*$/;
 const CONNECTED_STATUSES = ['pendingConfirm', 'active'] as const;
 
 /** Что бот должен ответить в чат после обработки — уже после коммита. */
-type Reply = { chatId: bigint; text: string } | null;
+type Reply = { chatId: bigint; text: NotificationText } | null;
 
 /**
  * Обновления бота (шаг 160, ADR-0032 п. 3, 8): подключение чата по коду,
@@ -39,7 +39,6 @@ type Reply = { chatId: bigint; text: string } | null;
  */
 @Injectable()
 export class TelegramUpdatesHandler {
-  private readonly logger = new Logger(TelegramUpdatesHandler.name);
   /** Счётчик ответов по чатам — в памяти, на SD не пишется. */
   private readonly replies = new Map<string, number[]>();
 
@@ -49,14 +48,29 @@ export class TelegramUpdatesHandler {
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
+    private readonly delivery: NotificationOutbox,
   ) {}
 
   /** Одно обновление; `botUsername` — чтобы отличить `/start@наш_бот` от команды другому боту в группе. */
-  async handle(client: TelegramClient, botUsername: string | null, update: TelegramUpdate): Promise<void> {
+  async handle(botUsername: string | null, update: TelegramUpdate): Promise<void> {
     let reply: Reply = null;
     if (update.message) reply = await this.handleMessage(update.message, botUsername);
     else if (update.my_chat_member) await this.handleMembership(update.my_chat_member);
-    if (reply) await this.send(client, reply);
+    // Ответ — через очередь доставки (шаг 162, п. 6): темп чата и повторы — её.
+    if (reply && update.message) {
+      this.delivery.enqueue(botReply(await this.chatFor(update.message, reply.chatId), reply.text));
+    }
+  }
+
+  /**
+   * Чат для журнала отправки: имя получателя, если чат уже подключён, иначе — как
+   * его видит Telegram. Id чата в журнал не идёт (API его не отдаёт, шаг 160).
+   */
+  private async chatFor(message: TelegramMessage, chatId: bigint): Promise<DirectTelegramChat> {
+    const recipient = await this.repository.findByChatId(this.prisma, chatId);
+    if (recipient) return { chatId, name: recipient.name, recipientId: recipient.id };
+    const chat = describeChat(message);
+    return { chatId, name: chat.title ?? (chat.username ? `@${chat.username}` : ''), recipientId: null };
   }
 
   private async handleMessage(message: TelegramMessage, botUsername: string | null): Promise<Reply> {
@@ -74,9 +88,9 @@ export class TelegramUpdatesHandler {
 
     switch (name) {
       case 'start':
-        return argument ? this.link(message, argument) : this.limited(chatId, TELEGRAM_MESSAGES.help);
+        return argument ? this.link(message, argument) : this.limited(chatId, NOTIFICATION_MESSAGES.bot.help);
       case 'help':
-        return this.limited(chatId, TELEGRAM_MESSAGES.help);
+        return this.limited(chatId, NOTIFICATION_MESSAGES.bot.help);
       case 'stop':
         return this.stop(chatId);
       default:
@@ -96,11 +110,11 @@ export class TelegramUpdatesHandler {
       !recipient.linkCodeExpiresAt ||
       recipient.linkCodeExpiresAt <= now
     ) {
-      return this.limited(chatId, TELEGRAM_MESSAGES.linkInvalid);
+      return this.limited(chatId, NOTIFICATION_MESSAGES.bot.linkInvalid);
     }
     // Чат уже у другого получателя — ничего не меняется (unique chat_id держит и гонку).
     if (await this.repository.findByChatId(this.prisma, chatId)) {
-      return { chatId, text: TELEGRAM_MESSAGES.alreadyLinked };
+      return { chatId, text: NOTIFICATION_MESSAGES.bot.alreadyLinked };
     }
 
     const chat = describeChat(message);
@@ -125,12 +139,12 @@ export class TelegramUpdatesHandler {
         });
         return { result: true };
       });
-      if (!linked) return this.limited(chatId, TELEGRAM_MESSAGES.linkInvalid);
+      if (!linked) return this.limited(chatId, NOTIFICATION_MESSAGES.bot.linkInvalid);
     } catch (error) {
-      if (isUniqueViolation(error)) return { chatId, text: TELEGRAM_MESSAGES.alreadyLinked };
+      if (isUniqueViolation(error)) return { chatId, text: NOTIFICATION_MESSAGES.bot.alreadyLinked };
       throw error;
     }
-    return { chatId, text: TELEGRAM_MESSAGES.linkRequested };
+    return { chatId, text: NOTIFICATION_MESSAGES.bot.linkRequested };
   }
 
   /** `/stop` от активного получателя — `left`, аудит `lost`. */
@@ -138,7 +152,7 @@ export class TelegramUpdatesHandler {
     const recipient = await this.repository.findByChatId(this.prisma, chatId);
     if (!recipient || recipient.status !== 'active') return null;
     const changed = await this.markLost(recipient, ['active'], 'left', 'stopped');
-    return changed ? { chatId, text: TELEGRAM_MESSAGES.stopped } : null;
+    return changed ? { chatId, text: NOTIFICATION_MESSAGES.bot.stopped } : null;
   }
 
   /** `my_chat_member`: пользователь заблокировал бота — `blocked`; бота исключили из группы — `left`. */
@@ -184,7 +198,7 @@ export class TelegramUpdatesHandler {
   }
 
   /** Ответ незнакомому или ошибившемуся чату — не чаще `TELEGRAM_REPLY_LIMIT` в час, дальше молчать. */
-  private limited(chatId: bigint, text: string): Reply {
+  private limited(chatId: bigint, text: NotificationText): Reply {
     const key = chatId.toString();
     const now = Date.now();
     if (this.replies.size > REPLY_LIMITER_PRUNE_SIZE) this.pruneReplies(now);
@@ -204,14 +218,6 @@ export class TelegramUpdatesHandler {
     }
   }
 
-  /** Ответ не доставлен — не повод повторять обработку: клиент уже записал в лог метод и код. */
-  private async send(client: TelegramClient, reply: NonNullable<Reply>): Promise<void> {
-    try {
-      await client.sendMessage(reply.chatId, reply.text);
-    } catch (error) {
-      if (!(error instanceof TelegramApiError)) this.logger.warn(`Telegram reply failed: ${(error as Error).name}`);
-    }
-  }
 }
 
 /**

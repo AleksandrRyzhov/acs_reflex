@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
-  TELEGRAM_MESSAGES,
+  NOTIFICATION_MESSAGES,
+  type DeliveryLogResponse,
+  type NotificationText,
+  type TelegramBotView,
   type ErrorResponse,
   type NotificationRecipientItem,
   type TelegramRecipientLinkResponse,
@@ -9,6 +12,7 @@ import {
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { expectRejects } from '../../../testing/expect-rejects';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../testing/fake-telegram';
+import { renderTelegram } from '../telegram/html';
 import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { TELEGRAM_POLL_DELAYS, TELEGRAM_POLLING_ENABLED, TelegramPoller } from '../telegram/telegram-poller';
 import type { TelegramChat, TelegramUser } from '../telegram/telegram-types';
@@ -26,6 +30,19 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 5_
     if (Date.now() - start > timeoutMs) throw new Error('until: condition not met in time');
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+}
+
+/** Ответ бота, как он уходит в Telegram: жирный заголовок и строки ниже. */
+function reply(text: NotificationText): string {
+  return renderTelegram({
+    icon: '',
+    title: text.title,
+    lines: text.lines ?? [],
+    at: '',
+    late: false,
+    priority: 'normal',
+    trigger: null,
+  }).html;
 }
 
 function privateChat(user: TelegramUser): TelegramChat {
@@ -155,7 +172,7 @@ describe('Получатели Telegram (e2e)', () => {
     const stored = await row(created.id);
     expect(stored.chatId).toBe(BigInt(IVAN.id));
     expect(stored.linkCodeHash).toBeNull();
-    await until(() => repliesTo(IVAN.id).includes(TELEGRAM_MESSAGES.linkRequested));
+    await until(() => repliesTo(IVAN.id).includes(reply(NOTIFICATION_MESSAGES.bot.linkRequested)));
 
     const events = await e2e.prisma.event.findMany({ where: { type: 'notificationRecipient.linked', entityId: created.id } });
     expect(events).toHaveLength(1);
@@ -165,7 +182,7 @@ describe('Получатели Telegram (e2e)', () => {
     // Код одноразовый: повтор того же /start — как неверный код.
     const other: TelegramUser = { id: 5002, is_bot: false, first_name: 'Чужой' };
     say(privateChat(other), `/start ${codeOf(link.url)}`, other);
-    await until(() => repliesTo(other.id).includes(TELEGRAM_MESSAGES.linkInvalid));
+    await until(() => repliesTo(other.id).includes(reply(NOTIFICATION_MESSAGES.bot.linkInvalid)));
     expect((await row(created.id)).chatId).toBe(BigInt(IVAN.id));
   });
 
@@ -177,7 +194,7 @@ describe('Получатели Telegram (e2e)', () => {
     });
     const user: TelegramUser = { id: 5003, is_bot: false, first_name: 'Анна', username: 'anna' };
     say(privateChat(user), `/start ${codeOf(link.url)}`, user);
-    await until(() => repliesTo(user.id).includes(TELEGRAM_MESSAGES.linkInvalid));
+    await until(() => repliesTo(user.id).includes(reply(NOTIFICATION_MESSAGES.bot.linkInvalid)));
     const stored = await row(created.id);
     expect(stored.status).toBe('pendingLink');
     expect(stored.chatId).toBeNull();
@@ -187,7 +204,9 @@ describe('Получатели Telegram (e2e)', () => {
     const user: TelegramUser = { id: 5004, is_bot: false, first_name: 'Подбор' };
     for (let i = 0; i < 6; i++) say(privateChat(user), `/start WRONGCODE${i}`, user);
     await flush();
-    expect(repliesTo(user.id)).toEqual(Array(5).fill(TELEGRAM_MESSAGES.linkInvalid));
+    // Ответы одному чату идут с темпом очереди доставки — раз в 1,1 с (шаг 162).
+    await until(() => repliesTo(user.id).length >= 5, 10_000);
+    expect(repliesTo(user.id)).toEqual(Array(5).fill(reply(NOTIFICATION_MESSAGES.bot.linkInvalid)));
   });
 
   it('подтверждение → active и сообщение в чат; подтвердить active — 409', async () => {
@@ -197,7 +216,8 @@ describe('Получатели Telegram (e2e)', () => {
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.status).toBe('active');
     expect(confirmed.body.confirmedAt).toBeString();
-    expect(repliesTo(user.id)).toContain(TELEGRAM_MESSAGES.confirmed);
+    // Ответ уходит через очередь доставки после коммита (шаг 162).
+    await until(() => repliesTo(user.id).includes(reply(NOTIFICATION_MESSAGES.bot.confirmed)));
 
     const again = await admin.post<ErrorResponse>(`/notification-recipients/${id}/telegram-confirm`);
     expect(again.status).toBe(409);
@@ -212,8 +232,39 @@ describe('Получатели Telegram (e2e)', () => {
     expect(rejected.status).toBe(200);
     expect(rejected.body).toMatchObject({ status: 'unlinked', telegramTitle: null, telegramUsername: null, linkedAt: null });
     expect((await row(id)).chatId).toBeNull();
-    expect(repliesTo(user.id)).toContain(TELEGRAM_MESSAGES.rejected);
+    // Ответ уходит через очередь доставки после коммита (шаг 162).
+    await until(() => repliesTo(user.id).includes(reply(NOTIFICATION_MESSAGES.bot.rejected)));
     expect(await e2e.prisma.event.count({ where: { type: 'notificationRecipient.rejected', entityId: id } })).toBe(1);
+  });
+
+  it('проверка связи — 202, сообщение в чат, запись в журнале отправки', async () => {
+    const user: TelegramUser = { id: 5090, is_bot: false, first_name: 'Дежурный' };
+    const id = await activeRecipient('Дежурный', user);
+    const viewer = await e2e.operator(['notifications.view']);
+    expect((await viewer.post(`/notification-recipients/${id}/test`)).status).toBe(403);
+    expect((await admin.post('/notification-recipients/00000000-0000-4000-8000-000000000000/test')).status).toBe(404);
+    expect((await admin.post(`/notification-recipients/${id}/test`)).status).toBe(202);
+    await until(() => repliesTo(user.id).some((text) => text.includes(NOTIFICATION_MESSAGES.test.title)));
+
+    expect((await (await e2e.operator([])).get('/notifications/log')).status).toBe(403);
+    const log = await viewer.get<DeliveryLogResponse>('/notifications/log');
+    expect(log.status).toBe(200);
+    const test = log.body.records.find((record) => record.source.kind === 'test' && record.recipientId === id);
+    expect(test).toMatchObject({
+      recipientName: 'Дежурный',
+      channel: 'telegram',
+      outcome: 'sent',
+      errorCode: null,
+      title: NOTIFICATION_MESSAGES.test.title,
+    });
+    // Ответ бота «Чат подключён» — тоже через очередь, источник «система».
+    expect(log.body.records.some((record) => record.source.kind === 'system' && record.recipientId === id)).toBe(true);
+    // Ни id чата, ни текста сообщения целиком.
+    expect(JSON.stringify(log.body)).not.toContain(String(user.id));
+    const telegram = log.body.stats.channels.find((channel) => channel.channel === 'telegram')!;
+    expect(telegram.sent).toBeGreaterThan(0);
+    const bot = await viewer.get<TelegramBotView>('/telegram/bot');
+    expect(bot.body.delivery.sent).toBe(telegram.sent);
   });
 
   it('/start@бот в группе → вид group', async () => {
@@ -227,7 +278,7 @@ describe('Получатели Telegram (e2e)', () => {
     expect(item).toMatchObject({ telegramKind: 'group', telegramTitle: 'Охрана объекта', telegramUsername: 'ivpetrov' });
     // Команда другому боту не получила ответа.
     await until(() => repliesTo(group.id).length > 0);
-    expect(repliesTo(group.id)).toEqual([TELEGRAM_MESSAGES.linkRequested]);
+    expect(repliesTo(group.id)).toEqual([reply(NOTIFICATION_MESSAGES.bot.linkRequested)]);
   });
 
   it('чат уже у другого получателя — не перепривязывается', async () => {
@@ -235,7 +286,7 @@ describe('Получатели Telegram (e2e)', () => {
     const first = await activeRecipient('Мария — личный', user);
     const { recipient: second, link } = await createRecipient('Мария — второй');
     say(privateChat(user), `/start ${codeOf(link.url)}`, user);
-    await until(() => repliesTo(user.id).includes(TELEGRAM_MESSAGES.alreadyLinked));
+    await until(() => repliesTo(user.id).includes(reply(NOTIFICATION_MESSAGES.bot.alreadyLinked)));
     expect((await row(second.id)).status).toBe('pendingLink');
     expect((await row(first)).status).toBe('active');
   });
@@ -294,7 +345,7 @@ describe('Получатели Telegram (e2e)', () => {
     const id = await activeRecipient('Сергей', user);
     say(privateChat(user), '/stop', user);
     await until(async () => (await row(id)).status === 'left');
-    await until(() => repliesTo(user.id).includes(TELEGRAM_MESSAGES.stopped));
+    await until(() => repliesTo(user.id).includes(reply(NOTIFICATION_MESSAGES.bot.stopped)));
     expect(await e2e.prisma.event.count({ where: { type: 'notificationRecipient.lost', entityId: id } })).toBe(1);
   });
 

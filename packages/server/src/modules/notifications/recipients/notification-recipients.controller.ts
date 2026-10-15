@@ -75,6 +75,14 @@ export class NotificationRecipientsController {
     return this.recipients.confirmTelegram(id, request.user);
   }
 
+  /** «Проверка связи с СКУД «Рефлекс»» через очередь доставки (шаг 162); итог — в журнале отправки. */
+  @Post(':id/test')
+  @RequirePermissions('notifications.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  sendTest(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<void> {
+    return this.recipients.sendTest(id);
+  }
+
   @Post(':id/telegram-reject')
   @RequirePermissions('notifications.manage')
   @HttpCode(HttpStatus.OK)

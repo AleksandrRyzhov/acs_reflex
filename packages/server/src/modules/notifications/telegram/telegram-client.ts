@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
+import { stripTelegramHtml, type TelegramHtml } from './html';
 import { TelegramApiError, type TelegramErrorKind } from './telegram-api-error';
 import type { TelegramEnvelope, TelegramUpdate, TelegramUser } from './telegram-types';
 
@@ -79,38 +80,41 @@ export class TelegramClient {
     );
   }
 
-  async sendMessage(chatId: bigint, html: string, options: { disablePreview?: boolean } = {}): Promise<void> {
+  /**
+   * Сообщение в чат. Принимает только `TelegramHtml` — подстановки в нём уже
+   * экранированы (шаг 162). `plain` — повтор без разметки, когда Telegram её не
+   * разобрал: теги вырезаются, `parse_mode` не передаётся.
+   */
+  async sendMessage(chatId: bigint, html: TelegramHtml, options: TelegramSendOptions = {}): Promise<void> {
     await this.call(
       'sendMessage',
       {
         chat_id: chatId.toString(),
-        text: html,
-        parse_mode: 'HTML',
+        ...formatted('text', html, options.plain),
         ...(options.disablePreview ? { link_preview_options: { is_disabled: true } } : {}),
       },
       TELEGRAM_REQUEST_TIMEOUT_MS,
     );
   }
 
-  async sendPhoto(chatId: bigint, jpeg: Uint8Array, captionHtml: string): Promise<void> {
+  async sendPhoto(chatId: bigint, jpeg: Uint8Array, caption: TelegramHtml, options: TelegramSendOptions = {}): Promise<void> {
     const form = new FormData();
     form.set('chat_id', chatId.toString());
     form.set('photo', new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }), 'photo.jpg');
-    form.set('caption', captionHtml);
-    form.set('parse_mode', 'HTML');
+    setFormatted(form, 'caption', caption, options.plain);
     await this.call('sendPhoto', form, TELEGRAM_REQUEST_TIMEOUT_MS);
   }
 
   async sendDocument(
     chatId: bigint,
     file: { name: string; bytes: Uint8Array; mime: string },
-    captionHtml: string,
+    caption: TelegramHtml,
+    options: TelegramSendOptions = {},
   ): Promise<void> {
     const form = new FormData();
     form.set('chat_id', chatId.toString());
     form.set('document', new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mime }), file.name);
-    form.set('caption', captionHtml);
-    form.set('parse_mode', 'HTML');
+    setFormatted(form, 'caption', caption, options.plain);
     await this.call('sendDocument', form, TELEGRAM_REQUEST_TIMEOUT_MS);
   }
 
@@ -167,6 +171,20 @@ export class TelegramClient {
     this.settings.onOutcome?.({ ok: false, error });
     return error;
   }
+}
+
+export interface TelegramSendOptions {
+  disablePreview?: boolean;
+  /** Без разметки: теги вырезаны, `parse_mode` не передаётся. */
+  plain?: boolean;
+}
+
+function formatted(field: string, html: TelegramHtml, plain: boolean | undefined): Record<string, string> {
+  return plain ? { [field]: stripTelegramHtml(html) } : { [field]: html.html, parse_mode: 'HTML' };
+}
+
+function setFormatted(form: FormData, field: string, html: TelegramHtml, plain: boolean | undefined): void {
+  for (const [name, value] of Object.entries(formatted(field, html, plain))) form.set(name, value);
 }
 
 function parseEnvelope<T>(text: string): TelegramEnvelope<T> | null {

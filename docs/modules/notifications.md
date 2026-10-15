@@ -10,7 +10,8 @@
 
 Что уже есть: настройки бота, клиент Bot API, состояние бота и проблемы health (шаг 159); получатели и опрос бота
 (шаг 160); экран «Рассылки» — вкладки «Получатели» и «Бот», окно подключения с QR-кодом (шаг 161,
-[client.md](client.md#раздел-рассылки-шаг-161)). Очередь доставки — 162, правила — 163–164.
+[client.md](client.md#раздел-рассылки-шаг-161)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
+Правила — 163–164.
 
 ## Структура
 
@@ -26,16 +27,28 @@ notifications/
     telegram-bot.service.ts    настройки, проверка getMe, clientFor(row) для следующих шагов
     telegram-bot.controller.ts /api/telegram/bot
     telegram-poller.ts         TelegramPoller — long polling getUpdates, пока бот включён
+    html.ts                    TelegramHtml, tgHtml, renderTelegram — безопасный HTML Telegram
+    telegram-transport.ts      TelegramTransport — транспорт очереди: темп, деление, ответы → классы ошибок
+  delivery/
+    notification-outbox.ts     NotificationOutbox — одна очередь в памяти для всех каналов
+    delivery-types.ts          OutgoingNotification, NotificationTransport, DeliveryError, RecipientDirectory
+    notification-recipient-directory.ts  кэш получателей для очереди, отметка «получатель потерян»
+    notification-log.controller.ts       /api/notifications/log
+    outbox-clock.ts            OutboxClock — время очереди (тесты — виртуальные часы)
   recipients/
+    bot-reply.ts               ответ бота в чат — сообщение очереди
     notification-recipients.repository.ts  таблица notification_recipients (все каналы)
     notification-recipients.service.ts     общие операции и подключение Telegram
     notification-recipients.controller.ts  /api/notification-recipients
     telegram-updates.handler.ts            TelegramUpdatesHandler — /start, /stop, /help, my_chat_member, миграция чата
     telegram-link-code.ts                  одноразовый код подключения: генерация, SHA-256, ссылка t.me
-shared/src/messages/telegram.ts      TELEGRAM_MESSAGES — тексты бота
+shared/src/messages/notifications.ts NOTIFICATION_MESSAGES — тексты рассылок, общие для каналов
+shared/src/notifications/content.ts  NotificationContent — сообщение без разметки канала
+shared/src/notifications/delivery.ts DeliveryRecord, DeliveryStats — журнал отправки
 shared/src/schemas/notification-recipient.ts  схемы и NotificationRecipientItem
 common/crypto/master-key-cipher.ts   MasterKeyCipher — общий шифр секретов от PIN_MASTER_KEY
 testing/fake-telegram.ts             фейковый Telegram для тестов
+testing/virtual-clock.ts             VirtualClock — виртуальные часы очереди для тестов
 ```
 
 ## Безопасность токена
@@ -59,7 +72,10 @@ testing/fake-telegram.ts             фейковый Telegram для тесто
 ## Клиент Bot API
 
 `new TelegramClient({ token, proxyUrl }, { baseUrl, onOutcome? })`: `getMe`, `getUpdates(offset, timeout, signal)`,
-`sendMessage(chatId: bigint, html, { disablePreview })`, `sendPhoto`, `sendDocument` (файлы — `FormData` с `Blob`).
+`sendMessage(chatId: bigint, html: TelegramHtml, { disablePreview, plain })`, `sendPhoto`, `sendDocument` (файлы —
+`FormData` с `Blob`). Тексты — только `TelegramHtml` (шаг 162): строку с неэкранированным именем передать нельзя.
+`plain` — без разметки: теги вырезаны, `parse_mode` не передаётся. В multipart-форме перевод строки уходит как CRLF
+(стандарт `FormData`) — Telegram понимает оба.
 
 - `POST ${base}/bot${token}/${method}`, JSON; прокси — опция `proxy` у `fetch` Bun. `chat_id` уходит строкой: id чата
   хранится `bigint`, а `JSON.stringify` его не принимает.
@@ -95,8 +111,8 @@ testing/fake-telegram.ts             фейковый Telegram для тесто
 | `PUT /api/telegram/bot` | `notifications.manage` | `saveTelegramBotSchema` | `TelegramBotView` |
 | `POST /api/telegram/bot/check` | `notifications.manage` | — | `TelegramBotView` — `getMe` сейчас |
 
-- `TelegramBotView`: `configured`, `enabled`, `botUsername`, `proxyConfigured`, `status`, `lastErrorCode`, `lastOkAt`.
-  **Ни токена, ни прокси.**
+- `TelegramBotView`: `configured`, `enabled`, `botUsername`, `proxyConfigured`, `status`, `lastErrorCode`, `lastOkAt`,
+  `delivery` — `{ sent, failed, dropped, queued }` канала Telegram с запуска сервера (шаг 162). **Ни токена, ни прокси.**
 - `saveTelegramBotSchema`: `token?` — только если меняется (`^\d{6,12}:[A-Za-z0-9_-]{30,64}$`); `proxyUrl?` — не передан:
   прежний, `null`: убрать, строка: `http://` или `https://` URL (логин и пароль допустимы), иначе `fieldErrors.proxyUrl`;
   `enabled`. Включить без токена — `telegram.tokenRequired` (`fieldErrors.token`).
@@ -187,6 +203,7 @@ stateDiagram-v2
 | `POST /api/notification-recipients/:id/telegram-link` | `notifications.manage` | — | `{ recipient, link }` — новый код; чат (если был) отвязывается |
 | `POST /api/notification-recipients/:id/telegram-confirm` | `notifications.manage` | — | `NotificationRecipientItem` (`pendingConfirm` → `active`) |
 | `POST /api/notification-recipients/:id/telegram-reject` | `notifications.manage` | — | `NotificationRecipientItem` (`pendingConfirm` → `unlinked`) |
+| `POST /api/notification-recipients/:id/test` | `notifications.manage` | — | 202 — «Проверка связи с СКУД «Рефлекс»» через очередь (шаг 162) |
 
 - `NotificationRecipientItem`: `id`, `name`, `channel`, `status`, `telegramKind`, `telegramTitle`, `telegramUsername`,
   `linkedAt`, `confirmedAt`, `codeExpiresAt` (только у `pendingLink`), `userId`, `userName`, `ruleCount`,
@@ -198,8 +215,10 @@ stateDiagram-v2
 - Маршруты Telegram на получателе другого канала — 400 `notificationRecipient.wrongChannel`. Подтвердить и отклонить можно
   только `pendingConfirm`, иначе 409 `notificationRecipient.wrongState` (условие — в самом `UPDATE`: два оператора
   одновременно не подтвердят дважды).
-- После подтверждения и отклонения — сообщение в чат **после коммита**; ошибка отправки операцию не откатывает. Пока
-  напрямую через `TelegramClient` и только при включённом боте; шаг 162 переведёт на очередь.
+- После подтверждения и отклонения — сообщение в чат **после коммита**, через очередь доставки (шаг 162) прямо в чат
+  (после отклонения чат уже не получатель); ошибка отправки операцию не откатывает — она в журнале отправки.
+- Проверка связи: нет получателя — 404; получатель не `active` — 202, а очередь выбросит сообщение с записью
+  «получатель не активен». В ограниченном режиме лицензии закрыта, как остальные `POST` раздела.
 - Аудит (право `notifications.view`, сущность — `entityType = notificationRecipient`): `created`, `updated`, `deleted`,
   `linkIssued` (новая ссылка без чата), `unlinked` (новая ссылка, прежний чат отвязан), `linked` и `lost` (`actor: null` —
   действие из Telegram; в `linked` — имя и @username из Telegram), `confirmed`, `rejected`, `botReplaced`. SSE —
@@ -236,4 +255,88 @@ stateDiagram-v2
 | всё остальное, команды другому боту | молча игнорируется | — |
 
 - Ответы на неверный код и справку — не больше 5 на чат в час (счётчик в памяти, общий для обоих), дальше бот молчит.
-- Тексты бота — `TELEGRAM_MESSAGES` (`shared/src/messages/telegram.ts`). Тексты входящих сообщений не логируются.
+- Тексты бота — `NOTIFICATION_MESSAGES.bot` (`shared/src/messages/notifications.ts`): заголовок и строки ниже, в
+  чате заголовок — жирный. Ответы уходят **через очередь доставки** (шаг 162, `priority: normal`, источник `system`),
+  прямо в чат: у неверного кода и справки получателя нет. Тексты входящих сообщений не логируются.
+
+## Очередь доставки
+
+Шаг 162; ADR-0032, п. 7; ADR-0034, п. 2–3. Все сообщения — Telegram и (с шага 170) письма — идут через **одну**
+очередь в памяти `NotificationOutbox`. Сообщение собирается один раз без разметки канала (`NotificationContent`:
+значок, заголовок, строки, момент, «с опозданием», приоритет, ключ триггера — только простой текст); канал сам
+превращает его в свой вид. Вложения — не в `content`, а в сообщении очереди: кадр — ленивой функцией
+`photo()`, документ — байтами.
+
+```ts
+outbox.enqueue({ recipientId, content, photo?, document?, source: { kind, id?, label }, createdAt });
+// ответ бота — прямо в чат, без получателя:
+outbox.enqueue({ telegramChat: { chatId, name, recipientId }, content, source, createdAt });
+```
+
+- **Очередь на получателя** (ответы бота — на чат), внутри — `alarm` → `normal` → `bulk`, затем по порядку
+  постановки. Голова выбирается заново перед каждой отправкой: тревога, пришедшая во время паузы, уходит первой. В
+  полёте — не больше одного сообщения на получателя и `maxInFlight` транспорта всего.
+- **Получатель читается в момент отправки**: `NotificationRecipientDirectory` держит в памяти всю таблицу (одним
+  запросом) и сбрасывает кэш по `audit.committed` с типами `notificationRecipient.*`. Не `active` (или удалён) —
+  сообщение выбрасывается с записью `recipientInactive`; канал без транспорта (почта до шага 170) —
+  `channelNotConfigured`. Справочник не ответил (нет БД) — сообщение ждёт с отсрочкой, как при `temporary`.
+- **Темп**: интервал `pacing(recipient).spacingMs` от начала прошлой отправки получателю; пустая очередь хранит его
+  (и паузу) ещё минуту, поэтому темп держится и между «пачками».
+
+| Класс `DeliveryError.kind` | Действие очереди | Запись |
+|---|---|---|
+| `rateLimited(retryAfterMs)` | пауза этого получателя, потом то же сообщение | `retrying` |
+| `temporary` | повтор через 2, 4, 8 … 60 с; если следующая попытка уже за пределом (`alarm` — 30 мин, `normal` — 10 мин, `bulk` — 2 ч от `createdAt`) — выбросить | `retrying`, затем `failed` `expired` |
+| `recipientGone(status)` | получатель → `blocked`/`left` (из `active`), транзакция + аудит `notificationRecipient.lost` (`actor: null`); очередь получателя очищается | `failed` с кодом канала, остальные — `dropped` `recipientGone` |
+| `recipientMoved(chatId)` | адрес уже обновлён транспортом: кэш сбрасывается (у ответа бота — новый чат в сообщении), повтор сразу | `retrying` |
+| `channelDown` | пауза **всего канала** на 60 с, остальные каналы работают | `retrying` |
+| `rejected` | выбросить | `failed` с кодом |
+
+- **Переполнение**: у получателя больше 200 ждущих — выбрасываются самые старые `normal`/`bulk` (запись `overflow`),
+  в конец — одно «Пропущено N сообщений из-за перегрузки» (N растёт, сообщение у получателя одно). Тревоги не
+  выбрасываются. Всего больше 5000 ждущих — новые `bulk` не принимаются (`overloaded`).
+- **Журнал отправки** — кольцо из 500 записей в памяти: время, получатель (id, имя, канал), источник, итог
+  (`sent` / `retrying` / `dropped` / `failed`), код ошибки, `content.title` (80 символов). Ни текста сообщения
+  целиком, ни id чата. Счётчики по каналам (`sent`, `failed`, `dropped`, `queued`) — с запуска сервера.
+- **Остановка** (`onModuleDestroy`): всё, кроме тревог, выбрасывается (`shutdown`); тревоги досылаются не дольше
+  5 с; в лог — только числа («N dropped, M alarms undelivered»). Новые сообщения после начала остановки — `shutdown`.
+- **Что теряется при перезапуске**: всё неотправленное и журнал отправки — они только в памяти (ADR-0032,
+  «Последствия»). На SD на сообщение ничего не пишется; в БД — только смена статуса получателя и миграция чата.
+- **Время** — `OutboxClock { now(); sleep(ms, signal) }` (DI-токен `OUTBOX_CLOCK`); тесты — `VirtualClock`.
+- В тестах очередь работает (без сообщений она ничего не делает): ответы бота в e2e идут через неё, с настоящим темпом.
+
+### Транспорт Telegram
+
+`TelegramTransport` регистрируется в очереди сам (`onModuleInit`). Клиент — сохранённого и **включённого** бота
+(`activeClient`), кэшируется до сохранения настроек; бот выключен, не настроен или под чужим ключом — `rejected`
+`channelOff`.
+
+- **HTML**: `tgHtml` — шаблонная функция, экранирует каждую подстановку (`&`, `<`, `>`, `"`), вложенный `TelegramHtml`
+  вставляется как есть. `TelegramHtml` — класс с `#private`-полем: TypeScript сравнивает такие типы по имени, и
+  строка вместо него — ошибка компиляции. `renderTelegram(content)` — значок и **жирный** заголовок первой строкой,
+  строки ниже, «⏱ с опозданием» при `late`.
+- **Что отправляется**: `photo()` вернул байты — `sendPhoto` с подписью; `document` — `sendDocument`; иначе
+  `sendMessage` (без превью ссылок). Кадр не загрузился (ошибка или `null`) — текст. Подпись длиннее 1024 — с
+  вложением только первая строка, остальное следом текстом. Текст длиннее 4096 — несколько сообщений по границам
+  строк (строка длиннее предела режется, но не внутри тега и не внутри `&…;`), между частями — темп чата. Часть
+  уже ушла, а следующая не удалась — повтор отправит сообщение целиком заново.
+- **Темп**: личный чат — 1,1 с, группа — 3,1 с; `maxInFlight` 4; не больше 25 вызовов в любую секунду (общий
+  счётчик транспорта, у Telegram — 30).
+
+| Ответ Telegram | Класс |
+|---|---|
+| 429 | `rateLimited(retry_after)` |
+| сеть, таймаут, 5xx | `temporary` |
+| 403; 400 `chat not found` | `recipientGone`: личный чат — `blocked`, группа — `left` |
+| 400 с `migrate_to_chat_id` | новый `chat_id` в БД (без аудита: чат тот же) + `recipientMoved`; новый id уже занят — `rejected` |
+| 400 «can't parse entities» | один повтор без разметки (теги вырезаны) и предупреждение в лог без текста — это ошибка кода |
+| 401 | `channelDown` (клиент пересоздаётся) |
+| прочие | `rejected` с кодом |
+
+### API
+
+| Метод и путь | Право | Ответ |
+|---|---|---|
+| `GET /api/notifications/log` | `notifications.view` | `DeliveryLogResponse`: `{ records: DeliveryRecord[]; stats: DeliveryStats }` — последние 500, новые сверху; статистика по каналам `telegram`, `email` |
+
+Чтение открыто и в ограниченном режиме лицензии; рассылка в нём работает (ADR-0032, п. 9).

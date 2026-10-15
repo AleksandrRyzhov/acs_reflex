@@ -68,4 +68,13 @@ export interface TelegramBotView {
   lastErrorCode: TelegramBotErrorCode | null;
   /** Последний удачный вызов Bot API с запуска сервера, ISO. */
   lastOkAt: string | null;
+  /** Доставка в Telegram с запуска сервера (шаг 162): отправлено, ошибок, выброшено, в очереди. */
+  delivery: TelegramDeliveryCounters;
+}
+
+export interface TelegramDeliveryCounters {
+  sent: number;
+  failed: number;
+  dropped: number;
+  queued: number;
 }

@@ -106,7 +106,7 @@ flowchart LR
 | `devices` | Всё о терминалах: связь, приём событий, синхронизация, настройки, дверь | [devices](modules/devices.md) |
 | `photo-control` | Экран охраны: последний проход и фото из базы | [photo-control](modules/photo-control.md) |
 | `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства, Telegram-бот; `down` — 503 | [devices](modules/devices.md#health) |
-| `notifications` | Рассылки (этап 5, [ADR-0032](adr/0032-telegram-notifications.md)): Telegram-бот — настройки, клиент Bot API, состояние; получатели (общая таблица каналов) и опрос бота (long polling) | [notifications](modules/notifications.md) |
+| `notifications` | Рассылки (этап 5, [ADR-0032](adr/0032-telegram-notifications.md)): Telegram-бот — настройки, клиент Bot API, состояние; получатели (общая таблица каналов) и опрос бота (long polling); одна очередь доставки в памяти для всех каналов, транспорт Telegram, журнал отправки | [notifications](modules/notifications.md) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера; поток мониторинга `GET /api/system/metrics/stream` ([ADR-0028](adr/0028-system-metrics-stream.md)) | [client](modules/client.md) |
 
 Клиент — [modules/client.md](modules/client.md), shared — [modules/shared.md](modules/shared.md).

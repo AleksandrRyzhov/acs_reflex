@@ -1,9 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
-  TELEGRAM_MESSAGES,
+  NOTIFICATION_MESSAGES,
   UI_MESSAGES,
+  type NotificationText,
   type CreateTelegramRecipientDto,
   type NotificationChannel,
   type NotificationRecipientItem,
@@ -20,12 +21,13 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter } from '../../audit/audit.writer';
-import { TelegramApiError } from '../telegram/telegram-api-error';
+import { NotificationOutbox } from '../delivery/notification-outbox';
 import { TelegramBotService } from '../telegram/telegram-bot.service';
 import {
   NotificationRecipientsRepository,
   type NotificationRecipientWithUser,
 } from './notification-recipients.repository';
+import { botReply } from './bot-reply';
 import {
   generateTelegramLinkCode,
   hashTelegramLinkCode,
@@ -41,8 +43,6 @@ import {
  */
 @Injectable()
 export class NotificationRecipientsService {
-  private readonly logger = new Logger(NotificationRecipientsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly repository: NotificationRecipientsRepository,
@@ -50,6 +50,7 @@ export class NotificationRecipientsService {
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
+    private readonly delivery: NotificationOutbox,
   ) {}
 
   async list(): Promise<NotificationRecipientItem[]> {
@@ -156,7 +157,7 @@ export class NotificationRecipientsService {
       type: 'notificationRecipient.confirmed',
       actor,
     });
-    await this.reply(existing.chatId, TELEGRAM_MESSAGES.confirmed);
+    this.reply(existing, NOTIFICATION_MESSAGES.bot.confirmed);
     return this.item(id);
   }
 
@@ -168,7 +169,7 @@ export class NotificationRecipientsService {
       actor,
     });
     // Чат уже забыт в БД — ответ уходит по id, прочитанному до отклонения.
-    await this.reply(existing.chatId, TELEGRAM_MESSAGES.rejected);
+    this.reply(existing, NOTIFICATION_MESSAGES.bot.rejected);
     return this.item(id);
   }
 
@@ -198,19 +199,39 @@ export class NotificationRecipientsService {
   }
 
   /**
-   * Сообщение в чат после коммита: ошибка отправки не откатывает операцию.
-   * Шаг 162 переведёт отправку на очередь доставки.
+   * `POST /notification-recipients/:id/test` (шаг 162): «Проверка связи» через
+   * очередь. Получатель не активен — очередь выбросит сообщение с записью в
+   * журнале отправки.
    */
-  private async reply(chatId: bigint | null, text: string): Promise<void> {
-    if (chatId === null) return;
-    const client = await this.bot.activeClient();
-    if (!client) return;
-    try {
-      await client.sendMessage(chatId, text);
-    } catch (error) {
-      // Клиент уже записал в лог метод, вид и код; текст сообщения не логируется.
-      if (!(error instanceof TelegramApiError)) this.logger.warn(`Telegram reply failed: ${(error as Error).name}`);
-    }
+  async sendTest(id: string): Promise<void> {
+    const recipient = await this.find(id);
+    const now = new Date();
+    this.delivery.enqueue({
+      recipientId: recipient.id,
+      content: {
+        icon: '🔔',
+        title: NOTIFICATION_MESSAGES.test.title,
+        lines: [],
+        at: now.toISOString(),
+        late: false,
+        priority: 'normal',
+        trigger: null,
+      },
+      source: { kind: 'test', label: NOTIFICATION_MESSAGES.sources.test },
+      createdAt: now,
+    });
+  }
+
+  /**
+   * Сообщение в чат после коммита — через очередь доставки (шаг 162), прямо в
+   * чат: после отклонения чат уже не получатель. Ошибка отправки операцию не
+   * откатывает — она в журнале отправки.
+   */
+  private reply(recipient: NotificationRecipient, text: NotificationText): void {
+    if (recipient.chatId === null) return;
+    this.delivery.enqueue(
+      botReply({ chatId: recipient.chatId, name: recipient.name, recipientId: recipient.id }, text),
+    );
   }
 
   private async item(id: string): Promise<NotificationRecipientItem> {

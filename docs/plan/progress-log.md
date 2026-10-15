@@ -488,3 +488,47 @@
   и окна с QR — светлая и тёмная тема, 1440 и 390 px; «No console errors or failed API calls.» `bun run ui:check` в этом
   контейнере не запускается (Playwright ищет `chromium_headless_shell-1208`, установлен 1194) — разовый скрипт брал
   `executablePath: '/opt/pw-browsers/chromium'`. Живой Telegram не проверялся — шаг 172.
+- [x] 162. Очередь доставки и транспорт Telegram. Shared: `notifications/content.ts` (`NotificationContent`,
+  `NotificationText`, приоритеты), `notifications/delivery.ts` (`DeliveryRecord`, `DeliveryStats`, `DeliveryLogResponse`,
+  каналы `telegram`/`email`), `TELEGRAM_MESSAGES` → `NOTIFICATION_MESSAGES` (`messages/notifications.ts`), у
+  `TelegramBotView` — `delivery { sent, failed, dropped, queued }`. Сервер: `telegram/html.ts` (`TelegramHtml`, `tgHtml`,
+  `renderTelegram`), `delivery/` — `NotificationOutbox`, `NotificationRecipientDirectory`, `OutboxClock`, контроллер
+  `GET /notifications/log`; `telegram/telegram-transport.ts`; `POST /notification-recipients/:id/test` (202). Ответы
+  на подтверждение и отклонение и ответы опроса на команды — через очередь (`normal`, источник `system`);
+  `TelegramUpdatesHandler.handle` больше не принимает клиента. Подробно — [notifications.md, «Очередь
+  доставки»](../modules/notifications.md#очередь-доставки).
+  **Решения по ходу:**
+  - Ответ бота адресуется **чату**, а не получателю (`OutgoingNotification.telegramChat`): у неверного кода и справки
+    получателя нет, после отклонения чат уже не получатель, а очередь выбрасывает сообщения не-`active`. Очередь такого
+    сообщения — по чату, вид чата — по знаку id (у групп Telegram id отрицательные). Цена — хвост в PROGRESS.
+  - Тексты бота в словаре — `{ title, lines? }`: в чате заголовок теперь **жирный** (`renderTelegram`), справка —
+    заголовок и две строки (без пустой строки между абзацами); слова прежние. Ответы — без значка (`icon: ''`).
+  - `TelegramHtml` — класс с `#private`-полем, а не `string & brand`: так вложенный фрагмент отличим и в рантайме
+    (`instanceof`), а строка вместо него — ошибка компиляции. `TelegramClient.send*` принимают только его; `plain` —
+    повтор без разметки.
+  - Кэш справочника — вся таблица получателей одним запросом (а не только активные): у «получатель не активен» в
+    журнале есть имя. Сброс — по `audit.committed` `notificationRecipient.*` и после `markGone`; миграция чата в
+    транспорте сбрасывает его через `recipientMoved`.
+  - Справочник не ответил (нет БД) — сообщение не выбрасывается, а ждёт с отсрочкой `temporary`.
+  - `temporary` выбрасывает сообщение, если **следующая** попытка была бы уже за пределом возраста (иначе обычное
+    уходило на 602-й секунде при пределе 600); последняя попытка обычного — на 542-й с.
+  - Пустая очередь получателя не удаляется сразу: в ней темп и пауза (без этого 5 ответов одному чату уходили
+    без интервала — их ставят по одному). Отжившие (минута без отправок) убираются, когда очередей больше 1000.
+  - Бот выключен, не настроен или под чужим ключом — `rejected` `channelOff` (запись `failed`), а не пауза канала:
+    иначе сообщения копились бы до переполнения.
+  - Перегрузка: «Пропущено N сообщений» — одно на получателя, при новых выброшенных N растёт и сообщение уходит в конец;
+    тревоги не выбрасываются. Склонение «сообщение/сообщения/сообщений» — в словаре.
+  - Между частями длинного текста — темп чата (`clock.sleep`); подпись длиннее 1024 — с вложением первая строка.
+  - Значок проверки связи — 🔔. Проверка связи закрыта в ограниченном режиме лицензии, как остальные `POST` раздела
+    (`@AllowInRestrictedMode` не ставится): это действие администратора, а не рассылка.
+  - Очередь в тестах работает (ответы бота в e2e идут через неё): e2e получателей ждут ответы `until`, а не сразу после
+    `POST`; «шестой неверный код» ждёт пять ответов до 10 с (темп 1,1 с).
+  - В multipart-форме (`sendPhoto`, `sendDocument`) перевод строки в подписи уходит как CRLF — стандарт `FormData`,
+    Telegram понимает оба.
+  **Проверено:** `html.spec.ts` (3), `notification-outbox.spec.ts` (12, виртуальные часы `testing/virtual-clock.ts`;
+  «recipientGone» — с реальной БД и `NotificationRecipientDirectory`), `telegram-transport.spec.ts` (8, фейковый
+  Telegram; «migrate_to_chat_id» — через очередь и реальную БД), в e2e получателей — «проверка связи — 202, сообщение в
+  чат, запись в журнале отправки» (права 403 у `test` и `log`, 404, `TelegramBotView.delivery`). Модуль — 3 прогона
+  подряд зелёные. `bun run test:unit`: 2400 из 2401 — упал только «GATE: Prisma на Bun + PostgreSQL 18» (в облачном
+  окружении PostgreSQL 16, как на шагах 159–161); `test:load` — 16 из 16. `typecheck`, проверка кириллицы — чисто.
+  Живой Telegram не проверялся — шаг 172.

@@ -142,7 +142,7 @@ export class TelegramPoller implements OnModuleInit, OnModuleDestroy {
         if (signal.aborted) return;
         this.offset.value = update.update_id + 1;
         try {
-          await this.handler.handle(client, botUsername, update);
+          await this.handler.handle(botUsername, update);
         } catch (error) {
           // Без текста ошибки: в ней могут быть данные запроса (имена, коды).
           this.logger.error(`Telegram update ${update.update_id} failed: ${(error as Error).name}`);

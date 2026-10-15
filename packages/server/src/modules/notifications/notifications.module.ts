@@ -5,6 +5,10 @@ import { DatabaseModule } from '../../database/database.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { PermissionsModule } from '../permissions/permissions.module';
+import { NotificationLogController } from './delivery/notification-log.controller';
+import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
+import { NotificationRecipientDirectory } from './delivery/notification-recipient-directory';
+import { OUTBOX_CLOCK, systemOutboxClock } from './delivery/outbox-clock';
 import { NotificationRecipientsController } from './recipients/notification-recipients.controller';
 import { NotificationRecipientsRepository } from './recipients/notification-recipients.repository';
 import { NotificationRecipientsService } from './recipients/notification-recipients.service';
@@ -20,15 +24,18 @@ import {
   TELEGRAM_POLLING_ENABLED,
   TelegramPoller,
 } from './telegram/telegram-poller';
+import { TelegramTransport } from './telegram/telegram-transport';
 
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
-// шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED).
+// шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
+// шаг 162 — очередь доставки NotificationOutbox и транспорт Telegram (регистрируется сам).
+// Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
 // провайдер, чтобы тесты подставили фейк.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule],
-  controllers: [TelegramBotController, NotificationRecipientsController],
+  controllers: [TelegramBotController, NotificationRecipientsController, NotificationLogController],
   providers: [
     TelegramBotRepository,
     NotificationRecipientsRepository,
@@ -37,6 +44,11 @@ import {
     TelegramPoller,
     TelegramBotState,
     TelegramBotService,
+    NotificationRecipientDirectory,
+    { provide: RECIPIENT_DIRECTORY, useExisting: NotificationRecipientDirectory },
+    { provide: OUTBOX_CLOCK, useValue: systemOutboxClock },
+    NotificationOutbox,
+    TelegramTransport,
     {
       provide: TELEGRAM_SECRET_CIPHER,
       useFactory: (config: AppConfigService) => new MasterKeyCipher(config.pinMasterKey, 'telegram'),
@@ -50,6 +62,6 @@ import {
     },
     { provide: TELEGRAM_POLL_DELAYS, useValue: DEFAULT_TELEGRAM_POLL_DELAYS },
   ],
-  exports: [TelegramBotService, TelegramBotState],
+  exports: [TelegramBotService, TelegramBotState, NotificationOutbox],
 })
 export class NotificationsModule {}

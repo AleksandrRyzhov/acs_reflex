@@ -13,6 +13,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { NotificationOutbox } from '../delivery/notification-outbox';
 import { NotificationRecipientsRepository } from '../recipients/notification-recipients.repository';
 import { TelegramApiError } from './telegram-api-error';
 import { TelegramBotRepository, storedSecret } from './telegram-bot.repository';
@@ -47,6 +48,7 @@ export class TelegramBotService implements OnModuleInit {
     @Inject(TELEGRAM_SECRET_CIPHER) private readonly cipher: MasterKeyCipher,
     @Inject(TELEGRAM_API_BASE) private readonly apiBase: string,
     private readonly recipients: NotificationRecipientsRepository,
+    private readonly delivery: NotificationOutbox,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -66,6 +68,7 @@ export class TelegramBotService implements OnModuleInit {
       status: this.state.status(),
       lastErrorCode: calls.lastErrorCode,
       lastOkAt: calls.lastOkAt?.toISOString() ?? null,
+      delivery: this.deliveryCounters(),
     };
   }
 
@@ -181,6 +184,17 @@ export class TelegramBotService implements OnModuleInit {
       { token: this.cipher.decrypt(BOT_AAD, token), proxyUrl: proxy ? this.cipher.decrypt(BOT_AAD, proxy) : null },
       { baseUrl: this.apiBase, onOutcome: (outcome) => this.state.record(outcome) },
     );
+  }
+
+  /** Доставка в Telegram с запуска сервера (шаг 162). */
+  private deliveryCounters(): TelegramBotView['delivery'] {
+    const telegram = this.delivery.stats().channels.find((channel) => channel.channel === 'telegram');
+    return {
+      sent: telegram?.sent ?? 0,
+      failed: telegram?.failed ?? 0,
+      dropped: telegram?.dropped ?? 0,
+      queued: telegram?.queued ?? 0,
+    };
   }
 
   private async verifyToken(token: string, proxyUrl: string | null): Promise<TelegramBotIdentity> {

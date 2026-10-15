@@ -1,0 +1,524 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import {
+  DELIVERY_CHANNELS,
+  NOTIFICATION_MESSAGES,
+  type DeliveryChannel,
+  type DeliveryErrorCode,
+  type DeliveryOutcome,
+  type DeliveryRecord,
+  type DeliveryStats,
+  type NotificationPriority,
+} from '@reflex/shared';
+import {
+  DeliveryError,
+  RECIPIENT_DIRECTORY,
+  type ActiveRecipient,
+  type NotificationTransport,
+  type OutgoingNotification,
+  type RecipientDirectory,
+} from './delivery-types';
+import { OUTBOX_CLOCK, type OutboxClock } from './outbox-clock';
+
+export * from './delivery-types';
+
+/** Ждущих сообщений у одного получателя, дальше старые `normal`/`bulk` выбрасываются. */
+export const RECIPIENT_QUEUE_LIMIT = 200;
+/** Ждущих всего, дальше новые `bulk` не принимаются. */
+export const OUTBOX_TOTAL_LIMIT = 5000;
+/** Записей в журнале отправки. */
+export const DELIVERY_HISTORY_SIZE = 500;
+/** Длина заголовка в журнале. */
+export const DELIVERY_TITLE_LENGTH = 80;
+/** Отсрочки повтора `temporary`: 2, 4, 8 … 60 с. */
+export const TEMPORARY_RETRY_FIRST_MS = 2_000;
+export const TEMPORARY_RETRY_MAX_MS = 60_000;
+/** Пауза канала после `channelDown`. */
+export const CHANNEL_DOWN_PAUSE_MS = 60_000;
+/** Сколько на остановке досылаются тревоги. */
+export const SHUTDOWN_GRACE_MS = 5_000;
+
+/** Сколько очередей (и пустых) держать, прежде чем убрать отжившие; пустая отжила через минуту. */
+const IDLE_QUEUES_PRUNE_SIZE = 1000;
+const IDLE_QUEUE_TTL_MS = 60_000;
+
+/** Предел повторов `temporary` по возрасту сообщения (от `createdAt`). */
+export const RETRY_AGE_LIMIT_MS: Record<NotificationPriority, number> = {
+  alarm: 30 * 60_000,
+  normal: 10 * 60_000,
+  bulk: 2 * 60 * 60_000,
+};
+
+const PRIORITY_RANK: Record<NotificationPriority, number> = { alarm: 0, normal: 1, bulk: 2 };
+
+interface Entry {
+  message: OutgoingNotification;
+  /** Порядок постановки внутри приоритета. */
+  seq: number;
+  /** Раньше этого момента не отправлять (отсрочка `temporary`). */
+  notBefore: number;
+  /** Сколько раз уже был `temporary`. */
+  failures: number;
+  /** «Пропущено N сообщений»: N — у единственного такого сообщения получателя. */
+  skipped?: number;
+}
+
+interface RecipientQueue {
+  readonly key: string;
+  readonly items: Entry[];
+  /** Пауза получателя (`rateLimited`). */
+  pausedUntil: number;
+  /** Начало последней отправки — для темпа `spacingMs`. */
+  lastSentAt: number;
+  /** Канал получателя, когда он уже прочитан — для счётчика «в очереди» по каналам. */
+  channel: DeliveryChannel | null;
+  /** Последний прочитанный получатель — имя для записей журнала без чтения (перегрузка, остановка). */
+  known: ActiveRecipient | null;
+  /** Идёт ли цикл отправки этого получателя: в полёте — не больше одного сообщения. */
+  draining: Promise<void> | null;
+}
+
+interface ChannelState {
+  inFlight: number;
+  pausedUntil: number;
+  readonly waiters: (() => void)[];
+  sent: number;
+  failed: number;
+  dropped: number;
+}
+
+/** Кому отправлять; `drop` — выбросить с записью; `unavailable` — справочник не ответил (нет БД), подождать. */
+type Resolution =
+  | { recipient: ActiveRecipient }
+  | { drop: DeliveryErrorCode; recipient: ActiveRecipient | null }
+  | { unavailable: true };
+
+/**
+ * Одна очередь доставки в памяти для всех каналов (шаг 162; ADR-0032 п. 7,
+ * ADR-0034 п. 3). Очередь — на получателя, внутри — по приоритету, затем по
+ * порядку постановки; в полёте — не больше одного сообщения на получателя и
+ * `maxInFlight` транспорта всего. Получатель читается в момент отправки.
+ *
+ * Ничего не пишет в БД на сообщение (кроме смены статуса получателя через
+ * справочник); журнал отправки — кольцо в памяти. При перезапуске неотправленное
+ * теряется (ADR-0032, «Последствия»); на остановке до 5 с досылаются тревоги.
+ * Тексты сообщений не логируются — в них ФИО.
+ */
+@Injectable()
+export class NotificationOutbox implements OnModuleDestroy {
+  private readonly logger = new Logger(NotificationOutbox.name);
+  private readonly queues = new Map<string, RecipientQueue>();
+  private readonly transports = new Map<DeliveryChannel, NotificationTransport>();
+  private readonly channels = new Map<DeliveryChannel, ChannelState>();
+  /** Новые записи — в конце; `history()` отдаёт новые сверху. */
+  private readonly records: DeliveryRecord[] = [];
+  private seq = 0;
+  private waiting = 0;
+  private stopping = false;
+  private readonly abort = new AbortController();
+
+  constructor(
+    @Inject(RECIPIENT_DIRECTORY) private readonly directory: RecipientDirectory,
+    @Inject(OUTBOX_CLOCK) private readonly clock: OutboxClock,
+  ) {}
+
+  registerTransport(transport: NotificationTransport): void {
+    this.transports.set(transport.channel, transport);
+  }
+
+  enqueue(message: OutgoingNotification): void {
+    if (this.stopping) {
+      this.record(message, null, 'dropped', 'shutdown');
+      return;
+    }
+    if (message.content.priority === 'bulk' && this.waiting >= OUTBOX_TOTAL_LIMIT) {
+      this.record(message, null, 'dropped', 'overloaded');
+      return;
+    }
+    const queue = this.queueFor(message);
+    this.push(queue, { message, seq: ++this.seq, notBefore: 0, failures: 0 });
+    this.trimOverflow(queue);
+    this.startDrain(queue);
+  }
+
+  /** Журнал отправки: последние 500, новые сверху. */
+  history(): readonly DeliveryRecord[] {
+    return [...this.records].reverse();
+  }
+
+  stats(): DeliveryStats {
+    const queued = new Map<DeliveryChannel, number>();
+    for (const queue of this.queues.values()) {
+      if (queue.channel) queued.set(queue.channel, (queued.get(queue.channel) ?? 0) + queue.items.length);
+    }
+    return {
+      queued: this.waiting,
+      channels: DELIVERY_CHANNELS.map((channel) => {
+        const state = this.channels.get(channel);
+        return {
+          channel,
+          sent: state?.sent ?? 0,
+          failed: state?.failed ?? 0,
+          dropped: state?.dropped ?? 0,
+          queued: queued.get(channel) ?? 0,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Остановка: всё, кроме тревог, выбрасывается; тревоги досылаются не дольше
+   * `SHUTDOWN_GRACE_MS`, остальное теряется — в лог только числа.
+   */
+  async onModuleDestroy(): Promise<void> {
+    if (this.stopping) return;
+    this.stopping = true;
+    let dropped = 0;
+    for (const queue of this.queues.values()) {
+      for (const entry of [...queue.items]) {
+        if (entry.message.content.priority === 'alarm') continue;
+        this.remove(queue, entry);
+        this.record(entry.message, queue.known, 'dropped', 'shutdown');
+        dropped += 1;
+      }
+    }
+    const drains = [...this.queues.values()].flatMap((queue) => (queue.draining ? [queue.draining] : []));
+    const graceOver = new AbortController();
+    await Promise.race([
+      Promise.all(drains).then(() => graceOver.abort()),
+      this.clock.sleep(SHUTDOWN_GRACE_MS, graceOver.signal),
+    ]);
+    graceOver.abort();
+    this.abort.abort();
+    for (const channel of this.channels.values()) for (const wake of channel.waiters.splice(0)) wake();
+    if (dropped > 0 || this.waiting > 0) {
+      this.logger.warn(`Notification outbox stopped: ${dropped} dropped, ${this.waiting} alarms undelivered`);
+    }
+  }
+
+  private queueFor(message: OutgoingNotification): RecipientQueue {
+    if (this.queues.size > IDLE_QUEUES_PRUNE_SIZE) this.pruneIdleQueues();
+    const key = message.telegramChat ? `telegram:${message.telegramChat.chatId}` : `recipient:${message.recipientId}`;
+    let queue = this.queues.get(key);
+    if (!queue) {
+      queue = {
+        key,
+        items: [],
+        pausedUntil: 0,
+        lastSentAt: Number.NEGATIVE_INFINITY,
+        channel: message.telegramChat ? 'telegram' : null,
+        known: null,
+        draining: null,
+      };
+      this.queues.set(key, queue);
+    }
+    return queue;
+  }
+
+  /**
+   * Пустая очередь хранит темп и паузу получателя — поэтому не удаляется сразу
+   * после отправки. Отжившие (темп и пауза в прошлом) убираются, когда их много.
+   */
+  private pruneIdleQueues(): void {
+    const now = this.clock.now();
+    for (const [key, queue] of this.queues) {
+      if (
+        queue.items.length === 0 &&
+        !queue.draining &&
+        queue.pausedUntil <= now &&
+        queue.lastSentAt + IDLE_QUEUE_TTL_MS <= now
+      ) {
+        this.queues.delete(key);
+      }
+    }
+  }
+
+  private push(queue: RecipientQueue, entry: Entry): void {
+    queue.items.push(entry);
+    this.waiting += 1;
+  }
+
+  private remove(queue: RecipientQueue, entry: Entry): boolean {
+    const index = queue.items.indexOf(entry);
+    if (index < 0) return false;
+    queue.items.splice(index, 1);
+    this.waiting -= 1;
+    return true;
+  }
+
+  /**
+   * Больше `RECIPIENT_QUEUE_LIMIT` ждущих — выбрасываются самые старые
+   * `normal`/`bulk`, в конец — одно «Пропущено N сообщений из-за перегрузки»
+   * (у получателя оно одно: N растёт).
+   */
+  private trimOverflow(queue: RecipientQueue): void {
+    if (queue.items.length <= RECIPIENT_QUEUE_LIMIT) return;
+    let notice = queue.items.find((entry) => entry.skipped !== undefined);
+    let dropped = 0;
+    while (queue.items.length > RECIPIENT_QUEUE_LIMIT - (notice ? 0 : 1)) {
+      const oldest = queue.items
+        .filter((entry) => entry.skipped === undefined && entry.message.content.priority !== 'alarm')
+        .reduce<Entry | null>((first, entry) => (first === null || entry.seq < first.seq ? entry : first), null);
+      if (!oldest) break;
+      this.remove(queue, oldest);
+      this.record(oldest.message, queue.known, 'dropped', 'overflow');
+      dropped += 1;
+    }
+    if (dropped === 0) return;
+    const count = (notice?.skipped ?? 0) + dropped;
+    if (notice) this.remove(queue, notice);
+    notice = { message: skippedNotice(queue, count, this.clock.now()), seq: ++this.seq, notBefore: 0, failures: 0, skipped: count };
+    this.push(queue, notice);
+  }
+
+  private startDrain(queue: RecipientQueue): void {
+    if (queue.draining) return;
+    queue.draining = this.drain(queue).finally(() => {
+      queue.draining = null;
+      // Пока цикл заканчивался, могло прийти новое сообщение.
+      if (queue.items.length > 0 && !this.abort.signal.aborted) this.startDrain(queue);
+    });
+  }
+
+  /** Следующее сообщение получателя: по приоритету, затем по порядку постановки. */
+  private head(queue: RecipientQueue): Entry | null {
+    let best: Entry | null = null;
+    for (const entry of queue.items) {
+      if (
+        best === null ||
+        PRIORITY_RANK[entry.message.content.priority] < PRIORITY_RANK[best.message.content.priority] ||
+        (entry.message.content.priority === best.message.content.priority && entry.seq < best.seq)
+      ) {
+        best = entry;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Цикл отправки одного получателя. Каждый шаг заново выбирает голову очереди:
+   * тревога, пришедшая во время паузы, уйдёт первой.
+   */
+  private async drain(queue: RecipientQueue): Promise<void> {
+    while (!this.abort.signal.aborted) {
+      const entry = this.head(queue);
+      if (!entry) return;
+      const readyAt = Math.max(entry.notBefore, queue.pausedUntil);
+      if (readyAt > this.clock.now()) {
+        await this.clock.sleep(readyAt - this.clock.now(), this.abort.signal);
+        continue;
+      }
+
+      const resolution = await this.resolve(entry.message);
+      // Пока читался получатель, могла прийти тревога или сообщение — выброшено перегрузкой.
+      if (this.head(queue) !== entry) continue;
+      if ('unavailable' in resolution) {
+        this.postpone(queue, entry, null, null);
+        continue;
+      }
+      if (resolution.recipient) queue.known = resolution.recipient;
+      if ('drop' in resolution) {
+        this.remove(queue, entry);
+        this.record(entry.message, resolution.recipient, 'dropped', resolution.drop);
+        continue;
+      }
+      const recipient = resolution.recipient;
+      queue.channel = recipient.channel;
+      const transport = this.transports.get(recipient.channel);
+      if (!transport) {
+        this.remove(queue, entry);
+        this.record(entry.message, recipient, 'dropped', 'channelNotConfigured');
+        continue;
+      }
+
+      const channel = this.channel(recipient.channel);
+      const waitUntil = Math.max(channel.pausedUntil, queue.lastSentAt + transport.pacing(recipient).spacingMs);
+      if (waitUntil > this.clock.now()) {
+        await this.clock.sleep(waitUntil - this.clock.now(), this.abort.signal);
+        continue;
+      }
+      if (channel.inFlight >= transport.maxInFlight) {
+        await new Promise<void>((resolve) => channel.waiters.push(resolve));
+        continue;
+      }
+
+      this.remove(queue, entry);
+      channel.inFlight += 1;
+      queue.lastSentAt = this.clock.now();
+      try {
+        await transport.send(recipient, entry.message);
+        this.record(entry.message, recipient, 'sent', null);
+      } catch (error) {
+        await this.failed(queue, entry, recipient, channel, error);
+      } finally {
+        channel.inFlight -= 1;
+        channel.waiters.shift()?.();
+      }
+    }
+  }
+
+  private async resolve(message: OutgoingNotification): Promise<Resolution> {
+    if (message.telegramChat) {
+      const chat = message.telegramChat;
+      return {
+        recipient: {
+          id: null,
+          name: chat.name,
+          channel: 'telegram',
+          telegramChatId: chat.chatId,
+          // Id групп в Telegram отрицательные, личных чатов — положительные.
+          telegramKind: chat.chatId < 0n ? 'group' : 'private',
+        },
+      };
+    }
+    let snapshot;
+    try {
+      snapshot = await this.directory.find(message.recipientId);
+    } catch (error) {
+      // БД недоступна — как временная ошибка канала: сообщение подождёт.
+      this.logger.warn(`Notification recipient lookup failed: ${(error as Error).name}`);
+      return { unavailable: true };
+    }
+    if (!snapshot || snapshot.status !== 'active') return { drop: 'recipientInactive', recipient: snapshot };
+    return { recipient: snapshot };
+  }
+
+  private async failed(
+    queue: RecipientQueue,
+    entry: Entry,
+    recipient: ActiveRecipient,
+    channel: ChannelState,
+    error: unknown,
+  ): Promise<void> {
+    const failure =
+      error instanceof DeliveryError ? error : DeliveryError.temporary((error as Error)?.name ?? 'unknown');
+    if (!(error instanceof DeliveryError)) this.logger.warn(`Notification transport failed: ${failure.code}`);
+    const now = this.clock.now();
+
+    switch (failure.kind) {
+      case 'rateLimited':
+        queue.pausedUntil = now + (failure.retryAfterMs ?? TEMPORARY_RETRY_FIRST_MS);
+        this.retry(queue, entry, recipient, failure.code);
+        return;
+      case 'temporary':
+        this.postpone(queue, entry, recipient, failure.code);
+        return;
+      case 'recipientGone':
+        this.record(entry.message, recipient, 'failed', failure.code);
+        for (const rest of queue.items.splice(0)) {
+          this.waiting -= 1;
+          this.record(rest.message, recipient, 'dropped', 'recipientGone');
+        }
+        if (recipient.id !== null) await this.markGone({ ...recipient, id: recipient.id }, failure.goneStatus ?? 'blocked');
+        return;
+      case 'recipientMoved':
+        if (entry.message.telegramChat && failure.movedToChatId !== undefined) {
+          entry.message = {
+            ...entry.message,
+            telegramChat: { ...entry.message.telegramChat, chatId: failure.movedToChatId },
+          };
+        } else if (recipient.id !== null) {
+          this.directory.forget(recipient.id);
+        }
+        // Темп — к новому чату: прежний id больше не существует.
+        queue.lastSentAt = Number.NEGATIVE_INFINITY;
+        this.retry(queue, entry, recipient, failure.code);
+        return;
+      case 'channelDown':
+        channel.pausedUntil = now + CHANNEL_DOWN_PAUSE_MS;
+        this.retry(queue, entry, recipient, failure.code);
+        return;
+      case 'rejected':
+        this.record(entry.message, recipient, 'failed', failure.code);
+        return;
+    }
+  }
+
+  /**
+   * Повтор с отсрочкой 2, 4, 8 … 60 с; сообщение, которое к следующей попытке
+   * будет старше предела своего приоритета (от `createdAt`), — выбрасывается. Сообщение уже вынуто из очереди
+   * (`temporary`) или ещё в ней (справочник не ответил).
+   */
+  private postpone(queue: RecipientQueue, entry: Entry, recipient: ActiveRecipient | null, code: string | null): void {
+    const now = this.clock.now();
+    const inQueue = queue.items.includes(entry);
+    const delay = Math.min(TEMPORARY_RETRY_MAX_MS, TEMPORARY_RETRY_FIRST_MS * 2 ** entry.failures);
+    // Следующая попытка была бы уже за пределом — выбросить сейчас, а не через минуту.
+    if (now + delay - entry.message.createdAt.getTime() > RETRY_AGE_LIMIT_MS[entry.message.content.priority]) {
+      if (inQueue) this.remove(queue, entry);
+      this.record(entry.message, recipient ?? queue.known, 'failed', 'expired');
+      return;
+    }
+    entry.failures += 1;
+    entry.notBefore = now + delay;
+    if (inQueue) return;
+    if (recipient && code) this.retry(queue, entry, recipient, code);
+    else this.push(queue, entry);
+  }
+
+  private retry(queue: RecipientQueue, entry: Entry, recipient: ActiveRecipient, code: string): void {
+    this.push(queue, entry);
+    this.record(entry.message, recipient, 'retrying', code);
+  }
+
+  private async markGone(recipient: ActiveRecipient & { id: string }, status: 'blocked' | 'left'): Promise<void> {
+    try {
+      await this.directory.markGone(recipient, status);
+    } catch (error) {
+      this.logger.error(`Notification recipient status not saved: ${(error as Error).name}`);
+    }
+  }
+
+  private channel(channel: DeliveryChannel): ChannelState {
+    let state = this.channels.get(channel);
+    if (!state) {
+      state = { inFlight: 0, pausedUntil: 0, waiters: [], sent: 0, failed: 0, dropped: 0 };
+      this.channels.set(channel, state);
+    }
+    return state;
+  }
+
+  private record(
+    message: OutgoingNotification,
+    recipient: ActiveRecipient | null,
+    outcome: DeliveryOutcome,
+    errorCode: DeliveryErrorCode | null,
+  ): void {
+    const channel = recipient?.channel ?? (message.telegramChat ? 'telegram' : null);
+    if (channel && outcome !== 'retrying') {
+      const state = this.channel(channel);
+      if (outcome === 'sent') state.sent += 1;
+      else if (outcome === 'failed') state.failed += 1;
+      else state.dropped += 1;
+    }
+    this.records.push({
+      at: new Date(this.clock.now()).toISOString(),
+      recipientId: recipient?.id ?? message.recipientId ?? message.telegramChat?.recipientId ?? null,
+      recipientName: recipient?.name ?? message.telegramChat?.name ?? '',
+      channel,
+      source: { kind: message.source.kind, id: message.source.id ?? null, label: message.source.label },
+      outcome,
+      errorCode,
+      title: message.content.title.slice(0, DELIVERY_TITLE_LENGTH),
+    });
+    if (this.records.length > DELIVERY_HISTORY_SIZE) this.records.splice(0, this.records.length - DELIVERY_HISTORY_SIZE);
+  }
+}
+
+/** «Пропущено N сообщений из-за перегрузки» — адресовано тому же получателю, что и очередь. */
+function skippedNotice(queue: RecipientQueue, count: number, now: number): OutgoingNotification {
+  const text = NOTIFICATION_MESSAGES.skipped(count);
+  const content = {
+    icon: '⚠️',
+    title: text.title,
+    lines: text.lines ?? [],
+    at: new Date(now).toISOString(),
+    late: false,
+    priority: 'normal' as const,
+    trigger: null,
+  };
+  const source = { kind: 'system' as const, label: NOTIFICATION_MESSAGES.sources.system };
+  const head = queue.items[0]!.message;
+  return head.telegramChat
+    ? { telegramChat: head.telegramChat, content, source, createdAt: new Date(now) }
+    : { recipientId: head.recipientId, content, source, createdAt: new Date(now) };
+}

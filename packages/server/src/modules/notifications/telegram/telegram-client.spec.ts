@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { Logger } from '@nestjs/common';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../testing/fake-telegram';
+import { tgHtml } from './html';
 import { TelegramApiError } from './telegram-api-error';
 import { TelegramClient, type TelegramCallOutcome } from './telegram-client';
 
@@ -71,7 +72,7 @@ describe('TelegramClient', () => {
 
   it('429 с retry_after', async () => {
     fake.failNext({ code: 429, retryAfter: 2 });
-    const error = await caught(() => client().sendMessage(42n, 'текст'));
+    const error = await caught(() => client().sendMessage(42n, tgHtml`текст`));
     expect(error.kind).toBe('api');
     expect(error.code).toBe(429);
     expect(error.retryAfterSeconds).toBe(2);
@@ -79,7 +80,7 @@ describe('TelegramClient', () => {
 
   it('migrate_to_chat_id — новый id чата в ошибке', async () => {
     fake.failNext({ code: 400, migrateToChatId: -1001234567890 });
-    const error = await caught(() => client().sendMessage(-42n, 'текст'));
+    const error = await caught(() => client().sendMessage(-42n, tgHtml`текст`));
     expect(error.migrateToChatId).toBe(-1001234567890n);
   });
 
@@ -92,9 +93,9 @@ describe('TelegramClient', () => {
 
   it('отправка: текст, фото и документ доходят до Telegram', async () => {
     fake.sent.length = 0;
-    await client().sendMessage(42n, '<b>Иванов</b> пришёл', { disablePreview: true });
-    await client().sendPhoto(42n, new Uint8Array([0xff, 0xd8, 0xff]), 'кадр');
-    await client().sendDocument(42n, { name: 'report.pdf', bytes: new Uint8Array([1, 2, 3, 4]), mime: 'application/pdf' }, 'отчёт');
+    await client().sendMessage(42n, tgHtml`<b>${'Иванов'}</b> пришёл`, { disablePreview: true });
+    await client().sendPhoto(42n, new Uint8Array([0xff, 0xd8, 0xff]), tgHtml`кадр`);
+    await client().sendDocument(42n, { name: 'report.pdf', bytes: new Uint8Array([1, 2, 3, 4]), mime: 'application/pdf' }, tgHtml`отчёт`);
     expect(fake.sent.map(({ method, chatId, text, parseMode, file }) => ({ method, chatId, text, parseMode, file }))).toEqual([
       { method: 'sendMessage', chatId: '42', text: '<b>Иванов</b> пришёл', parseMode: 'HTML', file: null },
       { method: 'sendPhoto', chatId: '42', text: 'кадр', parseMode: 'HTML', file: { name: 'photo.jpg', mime: 'image/jpeg', size: 3 } },
@@ -111,9 +112,9 @@ describe('TelegramClient', () => {
     const refused = await caught(() => client(TOKEN, deadBase).getMe());
     expect(refused.kind).toBe('network');
     fake.failNext('drop');
-    const dropped = await caught(() => client().sendMessage(42n, 'Секретов пришёл'));
+    const dropped = await caught(() => client().sendMessage(42n, tgHtml`Секретов пришёл`));
     fake.failNext({ code: 403 });
-    const blocked = await caught(() => client().sendMessage(42n, 'Секретов пришёл'));
+    const blocked = await caught(() => client().sendMessage(42n, tgHtml`Секретов пришёл`));
     const rejected = await caught(() => client(fakeBotToken(700100202, 'e')).getMe());
 
     const secret = TOKEN.split(':')[1]!;
