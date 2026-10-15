@@ -7,7 +7,7 @@ import {
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
 import { usePermission } from '../../hooks/usePermission';
 import { notify } from '../../lib/notify';
@@ -18,6 +18,7 @@ import { GatedButton } from '../common/GatedButton';
 import { IconBell } from '../icons';
 import { isBotReady } from './bot-readiness';
 import { NotificationRuleDrawer, type RuleDrawerTarget } from './NotificationRuleDrawer';
+import { useOpenFromSearch } from './use-open-from-search';
 
 const T = UI_MESSAGES.notifications.rules;
 
@@ -29,6 +30,10 @@ export function RulesTab({ bot }: { bot: TelegramBotView }) {
 
   const [drawer, setDrawer] = useState<RuleDrawerTarget | null>(null);
   const [deleting, setDeleting] = useState<NotificationRuleItem | null>(null);
+  useOpenFromSearch(
+    rules.data,
+    useCallback((rule: NotificationRuleItem) => setDrawer({ mode: 'edit', rule }), []),
+  );
 
   const remove = useMutation({
     mutationFn: (id: string) => notificationsApi.removeRule(id),

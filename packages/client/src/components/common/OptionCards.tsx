@@ -2,7 +2,11 @@ import { Checkbox, Group, Radio, SimpleGrid, Stack, Text, Tooltip } from '@manti
 import type { ReactNode } from 'react';
 
 export interface OptionCardsProps<V extends string> {
-  label: string;
+  /** Без подписи — когда над выбором уже стоит заголовок раздела; тогда `aria-label`. */
+  label?: string;
+  ariaLabel?: string;
+  /** Колонок от ширины `sm`; по умолчанию — все варианты в ряд. */
+  cols?: number;
   value: V;
   options: readonly V[];
   title: (option: V) => string;
@@ -11,10 +15,19 @@ export interface OptionCardsProps<V extends string> {
 }
 
 /** Выбор из нескольких вариантов, у каждого — название и описание (`rx-option-card`). */
-export function OptionCards<V extends string>({ label, value, options, title, description, onChange }: OptionCardsProps<V>) {
+export function OptionCards<V extends string>({
+  label,
+  ariaLabel,
+  cols,
+  value,
+  options,
+  title,
+  description,
+  onChange,
+}: OptionCardsProps<V>) {
   return (
-    <Radio.Group label={label} value={value} onChange={(next) => onChange(next as V)}>
-      <SimpleGrid cols={{ base: 1, sm: options.length }} spacing="sm" mt={6}>
+    <Radio.Group label={label} aria-label={ariaLabel} value={value} onChange={(next) => onChange(next as V)}>
+      <SimpleGrid cols={{ base: 1, sm: cols ?? options.length }} spacing="sm" mt={label ? 6 : 0}>
         {options.map((option) => (
           <Radio.Card key={option} value={option} className="rx-option-card">
             <Group wrap="nowrap" align="flex-start" gap="sm">

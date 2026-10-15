@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { notificationsApi } from '../api/notifications';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { DeliveriesTab } from '../components/notifications/DeliveriesTab';
+import { DeliveryLogTab } from '../components/notifications/DeliveryLogTab';
 import { RecipientsTab } from '../components/notifications/RecipientsTab';
 import { RulesTab } from '../components/notifications/RulesTab';
 import { BotLoadError, TelegramBotTab } from '../components/notifications/TelegramBotTab';
@@ -14,8 +16,8 @@ import { queryKeys } from '../lib/query-keys';
 import type { NotificationTab } from '../routes/notifications';
 
 /**
- * Раздел «Рассылки» (шаги 161, 165): правила, получатели и Telegram-бот. Вкладки
- * «Отчёты по расписанию» и «Журнал отправки» добавит шаг 167.
+ * Раздел «Рассылки» (шаги 161, 165, 167): правила, отчёты по расписанию, получатели,
+ * журнал отправки и Telegram-бот.
  */
 function NotificationsPage() {
   const { tab } = useSearch({ from: '/notifications' });
@@ -48,14 +50,23 @@ function NotificationsPage() {
         >
           <Tabs.List mb="lg">
             <Tabs.Tab value="rules">{UI_MESSAGES.notifications.tabRules}</Tabs.Tab>
+            <Tabs.Tab value="deliveries">{UI_MESSAGES.notifications.tabDeliveries}</Tabs.Tab>
             <Tabs.Tab value="recipients">{UI_MESSAGES.notifications.tabRecipients}</Tabs.Tab>
+            <Tabs.Tab value="log">{UI_MESSAGES.notifications.tabLog}</Tabs.Tab>
             <Tabs.Tab value="bot">{UI_MESSAGES.notifications.tabBot}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="rules">
             <RulesTab bot={bot.data} />
           </Tabs.Panel>
+          <Tabs.Panel value="deliveries">
+            <DeliveriesTab />
+          </Tabs.Panel>
           <Tabs.Panel value="recipients">
             <RecipientsTab bot={bot.data} />
+          </Tabs.Panel>
+          {/* keepMounted={false}: опрос журнала раз в 5 с идёт, только пока вкладка открыта. */}
+          <Tabs.Panel value="log">
+            <DeliveryLogTab />
           </Tabs.Panel>
           <Tabs.Panel value="bot">
             <TelegramBotTab bot={bot.data} />

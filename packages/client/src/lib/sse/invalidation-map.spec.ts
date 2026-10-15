@@ -49,6 +49,26 @@ describe('раздел «Рассылки» (шаг 161)', () => {
   });
 });
 
+describe('отчёты по расписанию (шаг 167)', () => {
+  test('изменения рассылки и плановый запуск перечитывают список рассылок', () => {
+    for (const type of [
+      'reportDelivery.created',
+      'reportDelivery.updated',
+      'reportDelivery.deleted',
+      'reportDelivery.toggled',
+      'reportDelivery.runRequested',
+      'reportDelivery.ran',
+    ] as const) {
+      expect(invalidationKeysFor(type)).toContainEqual(queryKeys.notifications.deliveries);
+    }
+    expect(TRANSIENT_INVALIDATION_KEYS).toContainEqual(queryKeys.notifications.deliveries);
+  });
+
+  test('удаление сохранённого отчёта перечитывает рассылки — его рассылки удалены вместе с ним', () => {
+    expect(invalidationKeysFor('reportPreset.deleted')).toContainEqual(queryKeys.notifications.deliveries);
+  });
+});
+
 describe('ключи по данным кадра', () => {
   test('проход фотоконтроля будит только окно своего устройства', () => {
     expect(invalidationNeedsData('photoControl.passage')).toBe(true);

@@ -192,6 +192,9 @@ export const queryKeys = {
     recipients: ['notifications', 'recipients'] as const,
     // Правила событий (шаг 163); экран — шаг 165.
     rules: ['notifications', 'rules'] as const,
+    // Отчёты по расписанию и журнал отправки (шаг 167). Журнал — опросом раз в 5 с, без SSE.
+    deliveries: ['notifications', 'deliveries'] as const,
+    log: ['notifications', 'log'] as const,
   },
   photoControl: {
     all: ['photoControl'] as const,

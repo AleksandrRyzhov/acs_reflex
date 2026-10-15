@@ -119,6 +119,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'notificationRule.updated': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
   'notificationRule.deleted': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
   'notificationRule.toggled': [queryKeys.notifications.rules],
+  // Шаг 167: отчёты по расписанию; у получателей — счётчик «в рассылках». ran — транзитный: плановый
+  // запуск записал итог («Прошлая», «Следующая»).
+  'reportDelivery.created': [queryKeys.notifications.deliveries, queryKeys.notifications.recipients],
+  'reportDelivery.updated': [queryKeys.notifications.deliveries, queryKeys.notifications.recipients],
+  'reportDelivery.deleted': [queryKeys.notifications.deliveries, queryKeys.notifications.recipients],
+  'reportDelivery.toggled': [queryKeys.notifications.deliveries],
+  'reportDelivery.runRequested': [queryKeys.notifications.deliveries],
+  'reportDelivery.ran': [queryKeys.notifications.deliveries],
 
   'persona.created': [queryKeys.personas.all],
   'persona.updated': [queryKeys.personas.all, queryKeys.workScheduleAssignments.all],
@@ -138,9 +146,14 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'persona.photoDiscarded': [queryKeys.personas.all, queryKeys.personas.photoRejections],
 
   // «Мои отчёты» (шаг 147): список в каталоге и набор открытого отчёта.
+  // Имя набора видно в рассылках отчётов; удалённый набор удаляет свои рассылки (шаг 167).
   'reportPreset.created': [queryKeys.reportPresets.all],
-  'reportPreset.updated': [queryKeys.reportPresets.all],
-  'reportPreset.deleted': [queryKeys.reportPresets.all],
+  'reportPreset.updated': [queryKeys.reportPresets.all, queryKeys.notifications.deliveries],
+  'reportPreset.deleted': [
+    queryKeys.reportPresets.all,
+    queryKeys.notifications.deliveries,
+    queryKeys.notifications.recipients,
+  ],
 
   // Графики работы (шаг 148): список и карточка справочника.
   'workSchedule.created': [queryKeys.workSchedules.all],

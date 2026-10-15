@@ -2257,6 +2257,171 @@ export const UI_MESSAGES = {
     tabRules: 'Правила',
     tabRecipients: 'Получатели',
     tabBot: 'Бот',
+    tabDeliveries: 'Отчёты по расписанию',
+    tabLog: 'Журнал отправки',
+    /** Вкладка «Отчёты по расписанию» и шторка рассылки (шаг 167). */
+    deliveries: {
+      create: 'Новая рассылка',
+      columnName: 'Название',
+      columnReport: 'Отчёт',
+      columnWhen: 'Когда',
+      columnWho: 'Кому',
+      columnNext: 'Следующая',
+      columnLast: 'Прошлая',
+      columnEnabled: 'Включено',
+      runNow: 'Отправить сейчас',
+      runQueued: 'Отчёт формируется и будет отправлен — итог появится в журнале отправки',
+      runNeedsSave: 'Сначала сохраните изменения',
+      edit: 'Изменить',
+      delete: 'Удалить',
+      enabledLabel: (name: string) => `Рассылка «${name}» включена`,
+      empty: 'Отчётов по расписанию пока нет',
+      emptyHint:
+        'Например: «Каждое утро в 9:30 — кто не пришёл» директору или «1-го числа — табель за прошлый месяц» бухгалтерии',
+      lastOk: 'отправлено',
+      lastFailed: 'ошибка',
+      lastSkipped: 'пропущено: сервер был выключен',
+      lastNever: 'ещё не было',
+      nextOff: 'выключена',
+      ownerHint: (name: string) => `Отчёт строится с правами владельца: ${name}`,
+      created: 'Рассылка создана',
+      updated: 'Рассылка сохранена',
+      deleted: 'Рассылка удалена',
+      toggled: (enabled: boolean) => (enabled ? 'Рассылка включена' : 'Рассылка выключена'),
+      confirmDeleteTitle: 'Удалить рассылку?',
+      confirmDeleteMessage: (name: string) => `Рассылка «${name}» будет удалена — отчёт по ней перестанет приходить.`,
+      /** Шторка рассылки. */
+      drawerNew: 'Новая рассылка',
+      drawerSubtitle: 'Какой отчёт, когда и кому присылать',
+      sectionName: 'Название',
+      namePlaceholder: 'Например, «Не пришли — директору»',
+      sectionReport: 'Отчёт',
+      preset: 'Сохранённый отчёт',
+      presetPlaceholder: 'Выберите отчёт',
+      presetRequired: 'Выберите отчёт',
+      presetHint: 'Отчёт строится с вашими правами на момент отправки',
+      noPresets: 'Сохранённых отчётов пока нет.',
+      noPresetsLink: 'Сохраните отчёт на экране «Отчёты»',
+      foreignOwner: (name: string) =>
+        `Владелец рассылки — ${name}: отчёт строится с правами владельца. Чтобы изменить рассылку, выберите свой ` +
+        'сохранённый отчёт — рассылка перейдёт к вам и будет строиться с вашими правами.',
+      sectionWhen: 'Когда',
+      frequency: 'Частота',
+      frequencyDaily: 'По дням недели',
+      frequencyMonthly: 'Раз в месяц',
+      weekdays: 'Дни недели',
+      weekdaysWorking: 'Будни',
+      weekdaysAll: 'Каждый день',
+      weekdaysRequired: 'Выберите хотя бы один день недели',
+      dayOfMonth: 'День месяца',
+      dayOfMonthHint: '29–31 бывают не в каждом месяце',
+      time: 'Время',
+      timeHint: 'По часам сервера',
+      sectionFormat: 'Что прислать',
+      formats: {
+        both: {
+          title: 'PDF и сводка (рекомендуется)',
+          description: 'Документ с номером и QR-кодом, в подписи — главные цифры',
+        },
+        pdf: { title: 'Только PDF', description: 'Документ с номером и QR-кодом, без сводки' },
+        summary: {
+          title: 'Только сводка в тексте',
+          description: 'Главные цифры и первые строки отчёта сообщением, без документа',
+        },
+      },
+      sectionRecipients: 'Кому',
+      recipients: 'Получатели',
+      recipientsPlaceholder: 'Выберите получателей',
+      /**
+       * Когда уходит рассылка: «по будням в 09:30», «каждый день в 09:30»,
+       * «пн, ср, пт в 09:30», «1-го числа в 08:00».
+       */
+      deliveryWhen: (p: {
+        frequency: 'daily' | 'monthly';
+        weekdays: readonly number[];
+        dayOfMonth: number | null;
+        time: string;
+      }): string => {
+        if (p.frequency === 'monthly') return `${p.dayOfMonth ?? '?'}-го числа в ${p.time}`;
+        const days = [...p.weekdays].sort((a, b) => a - b).join(',');
+        if (days === '') return '—';
+        if (days === '1,2,3,4,5,6,7') return `каждый день в ${p.time}`;
+        if (days === '1,2,3,4,5') return `по будням в ${p.time}`;
+        if (days === '6,7') return `по выходным в ${p.time}`;
+        const short = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+        return `${[...p.weekdays].sort((a, b) => a - b).map((day) => short[day - 1]).join(', ')} в ${p.time}`;
+      },
+      /**
+       * Момент запуска относительно «сейчас» (местное время браузера):
+       * «сегодня в 09:30», «завтра в 09:30», «вчера в 09:30», «пт, 24 октября в 09:30».
+       */
+      nextRunLabel: (at: Date, now: Date = new Date()): string => {
+        const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+        const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+        const days = Math.round((dayStart(at) - dayStart(now)) / 86_400_000);
+        if (days === 0) return `сегодня в ${time}`;
+        if (days === 1) return `завтра в ${time}`;
+        if (days === -1) return `вчера в ${time}`;
+        const date = at.toLocaleDateString('ru-RU', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'long',
+          ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+        });
+        return `${date} в ${time}`;
+      },
+    },
+    /** Вкладка «Журнал отправки» (шаг 167). */
+    log: {
+      statSent: 'Отправлено',
+      statQueued: 'В очереди',
+      statFailed: 'Ошибок',
+      statDropped: 'Выброшено',
+      statsHint: 'Счётчики — с запуска сервера. Журнал хранится в памяти: после перезапуска сервера начинается заново',
+      onlyErrors: 'Только ошибки',
+      search: 'Поиск по получателю',
+      columnTime: 'Время',
+      columnRecipient: 'Получатель',
+      columnSource: 'Источник',
+      columnWhat: 'Что',
+      columnOutcome: 'Итог',
+      columnReason: 'Причина',
+      /** Источник «правило» — в записи только имя правила. */
+      ruleSource: (name: string) => `Правило «${name}»`,
+      outcomes: {
+        sent: 'отправлено',
+        retrying: 'повтор',
+        dropped: 'не отправлено',
+        failed: 'ошибка',
+      },
+      empty: 'Журнал пуст',
+      emptyHint: 'Здесь появится каждое сообщение, которое сервер отправил или не смог отправить',
+      notFound: 'Ничего не найдено',
+      /** Причины очереди и канала по коду записи (`DeliveryErrorCode`); код из `ERROR_CATALOG` — его шаблоном. */
+      reasons: {
+        recipientInactive: 'получатель не подключён',
+        channelNotConfigured: 'канал не настроен',
+        channelOff: 'бот выключен или не настроен',
+        channelDown: 'токен бота отозван',
+        overflow: 'перегрузка — сообщение пропущено',
+        overloaded: 'очередь переполнена — сообщение пропущено',
+        expired: 'не удалось доставить вовремя',
+        recipientGone: 'получатель отключился — сообщение пропущено',
+        shutdown: 'сервер остановлен',
+        duplicate: 'уже отправлено по другому правилу',
+        noDoorOutcome: 'проход по датчику не подтвердился',
+        clockUntrusted: 'отложено: часы сервера не подтверждены',
+        noChat: 'чат не подключён',
+        network: 'нет связи с Telegram',
+        timeout: 'Telegram не ответил вовремя',
+        '400': 'Telegram отклонил сообщение',
+        '401': 'токен бота отозван',
+        '403': 'бот заблокирован',
+        '429': 'слишком частые сообщения — повтор позже',
+      } as Record<string, string>,
+      /** Код без своего текста: ответ Telegram 5xx — «сбой Telegram», прочее — «ошибка N». */
+      unknownReason: (code: string) => (/^5\d\d$/.test(code) ? `сбой на стороне Telegram (${code})` : `ошибка ${code}`),
+    },
     /** Вкладка «Правила» и редактор правила (шаг 165). */
     rules: {
       create: 'Новое правило',
@@ -2446,6 +2611,8 @@ export const UI_MESSAGES = {
       reject: 'Отклонить',
       edit: 'Изменить',
       newLink: 'Новая ссылка',
+      sendTest: 'Отправить проверочное сообщение',
+      testQueued: 'Отправлено в очередь — проверьте журнал отправки',
       delete: 'Удалить',
       confirmed: 'Получатель подключён',
       rejected: 'Подключение отклонено',

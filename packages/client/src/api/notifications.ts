@@ -1,16 +1,19 @@
 import type {
   CreateTelegramRecipientDto,
+  DeliveryLogResponse,
   NotificationRecipientItem,
   NotificationRuleItem,
+  ReportDeliveryItem,
   SaveNotificationRuleDto,
   SaveNotificationRecipientDto,
+  SaveReportDeliveryInput,
   SaveTelegramBotDto,
   TelegramBotView,
   TelegramRecipientLinkResponse,
 } from '@reflex/shared';
 import { api } from './client';
 
-/** Раздел «Рассылки» (шаги 159–161, 165): бот Telegram, получатели, правила. */
+/** Раздел «Рассылки» (шаги 159–161, 165, 167): бот Telegram, получатели, правила, отчёты по расписанию, журнал. */
 export const notificationsApi = {
   bot: () => api.get<TelegramBotView>('/telegram/bot'),
   saveBot: (dto: SaveTelegramBotDto) => api.put<TelegramBotView>('/telegram/bot', dto),
@@ -28,6 +31,7 @@ export const notificationsApi = {
     api.post<NotificationRecipientItem>(`/notification-recipients/${id}/telegram-confirm`),
   rejectTelegram: (id: string) =>
     api.post<NotificationRecipientItem>(`/notification-recipients/${id}/telegram-reject`),
+  testRecipient: (id: string) => api.post<void>(`/notification-recipients/${id}/test`),
 
   rules: () => api.get<NotificationRuleItem[]>('/notification-rules'),
   createRule: (dto: SaveNotificationRuleDto) => api.post<NotificationRuleItem>('/notification-rules', dto),
@@ -36,4 +40,15 @@ export const notificationsApi = {
     api.put<NotificationRuleItem>(`/notification-rules/${id}/enabled`, { enabled }),
   removeRule: (id: string) => api.delete<void>(`/notification-rules/${id}`),
   testRule: (id: string) => api.post<void>(`/notification-rules/${id}/test`),
+
+  deliveries: () => api.get<ReportDeliveryItem[]>('/report-deliveries'),
+  createDelivery: (dto: SaveReportDeliveryInput) => api.post<ReportDeliveryItem>('/report-deliveries', dto),
+  updateDelivery: (id: string, dto: SaveReportDeliveryInput) =>
+    api.put<ReportDeliveryItem>(`/report-deliveries/${id}`, dto),
+  setDeliveryEnabled: (id: string, enabled: boolean) =>
+    api.put<ReportDeliveryItem>(`/report-deliveries/${id}/enabled`, { enabled }),
+  runDelivery: (id: string) => api.post<void>(`/report-deliveries/${id}/run`),
+  removeDelivery: (id: string) => api.delete<void>(`/report-deliveries/${id}`),
+
+  log: () => api.get<DeliveryLogResponse>('/notifications/log'),
 };

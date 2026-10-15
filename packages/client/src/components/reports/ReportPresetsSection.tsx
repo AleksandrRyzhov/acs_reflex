@@ -1,7 +1,6 @@
 import { ActionIcon, Box, Card, Group, Menu, SimpleGrid, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import {
   REPORT_CATALOG,
-  REPORT_MESSAGES,
   UI_MESSAGES,
   type ReportPreset,
 } from '@reflex/shared';
@@ -10,12 +9,12 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { reportPresetsApi } from '../../api/reports';
 import { usePermissions } from '../../hooks/usePermission';
-import { formatDateOnly } from '../../lib/format';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { IconDots, IconPencil, IconReport, IconTrash } from '../icons';
 import { PresetNameModal } from './PresetNameModal';
+import { presetSummary } from './preset-summary';
 import { searchFromPreset } from './report-search';
 
 const T = UI_MESSAGES.reports.presets;
@@ -145,23 +144,6 @@ function PresetRow({ preset, onRename, onDelete }: PresetRowProps) {
       </Group>
     </Card>
   );
-}
-
-/** «Проходы за период · Вчера · Склад, Охрана + 2»; у отчёта без периода — без него. */
-function presetSummary(preset: ReportPreset): string {
-  const hasPeriod = (REPORT_CATALOG[preset.reportType].fields as readonly string[]).includes('period');
-  const period =
-    preset.period === 'custom' && preset.from && preset.to
-      ? T.periodRange(formatDateOnly(preset.from), formatDateOnly(preset.to))
-      : UI_MESSAGES.reports.periods[preset.period];
-  const names = [...preset.departments, ...preset.personas, ...preset.territories, ...preset.devices].map(
-    (item) => item.name,
-  );
-  return [
-    REPORT_MESSAGES.types[preset.reportType].title,
-    ...(hasPeriod ? [period] : []),
-    names.length > 0 ? T.scopeSummary(names) : T.scopeAll,
-  ].join(' · ');
 }
 
 /** Переименование — тот же `PUT` с прежними параметрами. */

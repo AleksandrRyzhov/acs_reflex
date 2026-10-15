@@ -145,6 +145,11 @@ interface RecipientRowProps {
 function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }: RecipientRowProps) {
   const canManage = usePermission('notifications.manage');
   const decide = useDecision();
+  // Проверка связи (шаг 162): сообщение ставится в очередь, итог — в журнале отправки.
+  const sendTest = useMutation({
+    mutationFn: () => notificationsApi.testRecipient(recipient.id),
+    onSuccess: () => notify.success(T.testQueued),
+  });
   const pending = recipient.status === 'pendingConfirm';
   const empty = UI_MESSAGES.common.emptyValue;
 
@@ -221,6 +226,9 @@ function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }:
               </Menu.Item>
               <Menu.Item disabled={!canManage || !botReady} onClick={onNewLink}>
                 {T.newLink}
+              </Menu.Item>
+              <Menu.Item disabled={!canManage || sendTest.isPending} onClick={() => sendTest.mutate()}>
+                {T.sendTest}
               </Menu.Item>
               <Menu.Item disabled={!canManage} color="red" onClick={onDelete}>
                 {T.delete}

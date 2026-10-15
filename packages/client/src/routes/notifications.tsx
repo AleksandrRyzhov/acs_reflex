@@ -3,15 +3,16 @@ import { z } from 'zod';
 import { rootRoute } from './root';
 
 /**
- * Вкладки раздела «Рассылки» (шаги 161, 165). «Отчёты по расписанию» и «Журнал
- * отправки» появятся в шаге 167. Вкладка не задана — выбирает экран: бот не
- * настроен → «Бот», иначе «Правила».
+ * Вкладки раздела «Рассылки» (шаги 161, 165, 167). Вкладка не задана —
+ * выбирает экран: бот не настроен → «Бот», иначе «Правила».
  */
-export const NOTIFICATION_TABS = ['rules', 'recipients', 'bot'] as const;
+export const NOTIFICATION_TABS = ['rules', 'deliveries', 'recipients', 'log', 'bot'] as const;
 export type NotificationTab = (typeof NOTIFICATION_TABS)[number];
 
 const notificationsSearchSchema = z.object({
   tab: z.enum(NOTIFICATION_TABS).optional().catch(undefined),
+  // Ссылка из журнала отправки (шаг 167): открыть шторку правила или рассылки с этим id.
+  open: z.string().optional().catch(undefined),
 });
 
 export type NotificationsSearch = z.infer<typeof notificationsSearchSchema>;

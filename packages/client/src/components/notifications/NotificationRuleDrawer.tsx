@@ -1,11 +1,9 @@
 import {
   Alert,
-  Badge,
   Button,
   Drawer,
   Fieldset,
   Group,
-  MultiSelect,
   NumberInput,
   Paper,
   Radio,
@@ -15,7 +13,6 @@ import {
   Switch,
   Text,
   TextInput,
-  ThemeIcon,
   Tooltip,
 } from '@mantine/core';
 import { useForm, type UseFormReturnType } from '@mantine/form';
@@ -29,12 +26,11 @@ import {
   PERMISSION_CATALOG,
   saveNotificationRuleSchema,
   UI_MESSAGES,
-  type NotificationRecipientItem,
   type NotificationRuleItem,
   type NotificationTrigger,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
 import { schedulesApi } from '../../api/schedules';
@@ -75,8 +71,11 @@ import {
   type RuleFormValues,
   type TriggerKind,
 } from './rule-form';
+import { FormSection } from './FormSection';
+import { RecipientsSelect } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.rules;
+const NO_RECIPIENTS: NotificationRuleItem['recipients'] = [];
 
 export type RuleDrawerTarget = { mode: 'create' } | { mode: 'edit'; rule: NotificationRuleItem };
 
@@ -273,7 +272,14 @@ function RuleForm({ rule, onDone }: { rule: NotificationRuleItem | null; onDone:
           )}
 
           <FormSection icon={<IconSend size={16} />} title={T.sectionRecipients}>
-            <RecipientsField rule={rule} form={form} />
+            <RecipientsSelect
+              label={T.recipients}
+              placeholder={T.recipientsPlaceholder}
+              own={rule?.recipients ?? NO_RECIPIENTS}
+              value={values.recipientIds}
+              onChange={(ids) => form.setFieldValue('recipientIds', ids)}
+              error={form.errors.recipientIds}
+            />
           </FormSection>
 
           <FormSection icon={<IconTelegram size={16} />} title={T.sectionPreview}>
@@ -363,56 +369,6 @@ function WhenFields({ rule, form }: { rule: NotificationRuleItem | null; form: R
   );
 }
 
-const RECIPIENT_STATUS_COLOR: Record<NotificationRecipientItem['status'], string> = {
-  active: 'green',
-  pendingConfirm: 'orange',
-  pendingLink: 'blue',
-  unlinked: 'gray',
-  blocked: 'red',
-  left: 'red',
-};
-
-/** Получатели с бейджем статуса в опции; группа — подсказка, что сообщения увидят все. */
-function RecipientsField({ rule, form }: { rule: NotificationRuleItem | null; form: RuleFormApi }) {
-  const recipients = useQuery({ queryKey: queryKeys.notifications.recipients, queryFn: notificationsApi.recipients });
-  const byId = useMemo(() => {
-    const map = new Map<string, { name: string; status: NotificationRecipientItem['status']; group: boolean }>();
-    for (const recipient of rule?.recipients ?? []) {
-      map.set(recipient.id, { name: recipient.name, status: recipient.status, group: false });
-    }
-    for (const recipient of recipients.data ?? []) {
-      map.set(recipient.id, { name: recipient.name, status: recipient.status, group: recipient.telegramKind === 'group' });
-    }
-    return map;
-  }, [recipients.data, rule]);
-  const hasGroup = form.values.recipientIds.some((id) => byId.get(id)?.group);
-
-  return (
-    <MultiSelect
-      aria-label={T.recipients}
-      placeholder={form.values.recipientIds.length ? undefined : T.recipientsPlaceholder}
-      data={[...byId.entries()].map(([value, recipient]) => ({ value, label: recipient.name }))}
-      searchable
-      description={hasGroup ? T.groupHint : undefined}
-      inputWrapperOrder={['label', 'input', 'description', 'error']}
-      renderOption={({ option }) => {
-        const recipient = byId.get(option.value);
-        return (
-          <Group gap="xs" justify="space-between" wrap="nowrap" w="100%">
-            <Text size="sm">{option.label}</Text>
-            {recipient && (
-              <Badge size="sm" color={RECIPIENT_STATUS_COLOR[recipient.status]} miw="max-content">
-                {T.recipientStatus(recipient.status)}
-              </Badge>
-            )}
-          </Group>
-        );
-      }}
-      {...form.getInputProps('recipientIds')}
-    />
-  );
-}
-
 /** Имена выбранного: из справочников, а чего в них нет (нет права, скрыто) — из самого правила. */
 function useScopeNames(rule: NotificationRuleItem | null, values: RuleFormValues) {
   const devices = useDeviceOptions();
@@ -486,19 +442,3 @@ function RulePreview({ rule, values }: { rule: NotificationRuleItem | null; valu
   );
 }
 
-/** Раздел формы: иконка и заголовок, поля под ними (как в форме сотрудника). */
-function FormSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <Stack gap="sm" className="rx-form-section">
-      <Group gap={8} wrap="nowrap">
-        <ThemeIcon variant="light" color="brand" size={26} radius="md">
-          {icon}
-        </ThemeIcon>
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-      </Group>
-      {children}
-    </Stack>
-  );
-}
