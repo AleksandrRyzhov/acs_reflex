@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  formatNotificationPreview,
   NOTIFICATION_MESSAGES,
   NOTIFICATION_TRIGGER_KEYS,
   NOTIFICATION_TRIGGERS,
@@ -21,6 +22,8 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
 import { PermissionsService } from '../../permissions/permissions.service';
+import { NotificationOutbox } from '../delivery/notification-outbox';
+import { NOTIFICATION_TIME_ZONE } from '../router/router-settings';
 import { NotificationRulesRepository, type NotificationRuleRow } from './notification-rules.repository';
 
 /**
@@ -39,6 +42,8 @@ export class NotificationRulesService {
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
+    private readonly delivery: NotificationOutbox,
+    @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
   ) {}
 
   async list(): Promise<NotificationRuleItem[]> {
@@ -122,6 +127,43 @@ export class NotificationRulesService {
       await this.repository.deleteById(tx, id);
       return { result: undefined };
     });
+  }
+
+  /**
+   * `POST /notification-rules/:id/test` (шаг 165): пример сообщения первого
+   * триггера правила — всем его получателям, с пометкой «Тест». Данные примера
+   * вымышленные («Иванов Иван Иванович», первая дверь правила или «Главный
+   * вход»), поэтому права на триггеры не нужны. Неактивного получателя очередь
+   * выбросит с записью в журнале отправки.
+   */
+  async sendTest(id: string): Promise<void> {
+    const rule = toNotificationRuleItem(await this.find(id));
+    const trigger = rule.triggers[0];
+    if (trigger === undefined) return;
+    const now = new Date();
+    const sample = formatNotificationPreview(trigger, {
+      deviceName: rule.devices[0]?.name ?? null,
+      at: now,
+      timeZone: this.timeZone,
+    });
+    const content = {
+      icon: sample.icon,
+      title: NOTIFICATION_MESSAGES.ruleTest.title(sample.title),
+      lines: [...sample.lines, NOTIFICATION_MESSAGES.ruleTest.line(rule.name)],
+      at: now.toISOString(),
+      late: false,
+      // Тест не обгоняет настоящие тревоги в очереди получателя.
+      priority: 'normal' as const,
+      trigger,
+    };
+    for (const recipient of rule.recipients) {
+      this.delivery.enqueue({
+        recipientId: recipient.id,
+        content,
+        source: { kind: 'test', id: rule.id, label: NOTIFICATION_MESSAGES.ruleTest.source(rule.name) },
+        createdAt: now,
+      });
+    }
   }
 
   /**

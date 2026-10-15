@@ -139,6 +139,21 @@ export const NOTIFICATION_MESSAGES = {
       `Получено ${count} ${pluralizeEvents(count)} терминала «${device}» за время без связи (${from}–${to})`,
     offlineIcon: '⏱',
   },
+  /** Данные примера сообщения: предпросмотр в редакторе правила и «Отправить тест» (шаг 165). */
+  preview: {
+    fio: 'Иванов Иван Иванович',
+    device: 'Главный вход',
+    zone: 'Офис',
+    innerZone: 'Склад',
+    /** Значок системных триггеров, пока у них нет своего текста (шаг 168). */
+    systemIcon: '🔔',
+  },
+  /** `POST /notification-rules/:id/test` (шаг 165): пример сообщения правила с пометкой «Тест». */
+  ruleTest: {
+    title: (title: string): string => `Тест · ${title}`,
+    line: (rule: string): string => `Пример сообщения правила «${rule}»`,
+    source: (rule: string): string => `Тест правила «${rule}»`,
+  },
   /** Группы триггеров в редакторе правила — по порядку на экране. */
   triggerGroups: [
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
@@ -153,6 +168,8 @@ export const NOTIFICATION_MESSAGES = {
   sources: Record<string, string>;
   events: { icons: Partial<Record<NotificationTrigger, string>> } & Record<string, unknown>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
+  preview: Record<string, string>;
+  ruleTest: Record<string, (value: string) => string>;
   triggerGroups: readonly { title: string; triggers: readonly NotificationTrigger[] }[];
 };
 

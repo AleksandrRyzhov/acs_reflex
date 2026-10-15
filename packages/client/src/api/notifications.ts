@@ -1,6 +1,8 @@
 import type {
   CreateTelegramRecipientDto,
   NotificationRecipientItem,
+  NotificationRuleItem,
+  SaveNotificationRuleDto,
   SaveNotificationRecipientDto,
   SaveTelegramBotDto,
   TelegramBotView,
@@ -8,7 +10,7 @@ import type {
 } from '@reflex/shared';
 import { api } from './client';
 
-/** Раздел «Рассылки» (шаги 159–161): бот Telegram и получатели. */
+/** Раздел «Рассылки» (шаги 159–161, 165): бот Telegram, получатели, правила. */
 export const notificationsApi = {
   bot: () => api.get<TelegramBotView>('/telegram/bot'),
   saveBot: (dto: SaveTelegramBotDto) => api.put<TelegramBotView>('/telegram/bot', dto),
@@ -26,4 +28,12 @@ export const notificationsApi = {
     api.post<NotificationRecipientItem>(`/notification-recipients/${id}/telegram-confirm`),
   rejectTelegram: (id: string) =>
     api.post<NotificationRecipientItem>(`/notification-recipients/${id}/telegram-reject`),
+
+  rules: () => api.get<NotificationRuleItem[]>('/notification-rules'),
+  createRule: (dto: SaveNotificationRuleDto) => api.post<NotificationRuleItem>('/notification-rules', dto),
+  updateRule: (id: string, dto: SaveNotificationRuleDto) => api.put<NotificationRuleItem>(`/notification-rules/${id}`, dto),
+  setRuleEnabled: (id: string, enabled: boolean) =>
+    api.put<NotificationRuleItem>(`/notification-rules/${id}/enabled`, { enabled }),
+  removeRule: (id: string) => api.delete<void>(`/notification-rules/${id}`),
+  testRule: (id: string) => api.post<void>(`/notification-rules/${id}/test`),
 };

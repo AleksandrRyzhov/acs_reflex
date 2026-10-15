@@ -2254,8 +2254,129 @@ export const UI_MESSAGES = {
   notifications: {
     title: 'Рассылки',
     subtitle: 'Сообщения о событиях системы в Telegram',
+    tabRules: 'Правила',
     tabRecipients: 'Получатели',
     tabBot: 'Бот',
+    /** Вкладка «Правила» и редактор правила (шаг 165). */
+    rules: {
+      create: 'Новое правило',
+      columnName: 'Название',
+      columnWhat: 'Что',
+      columnWho: 'Кому',
+      columnWhen: 'Когда',
+      columnEnabled: 'Включено',
+      always: 'всегда',
+      more: (count: number) => `+${count}`,
+      edit: 'Изменить',
+      delete: 'Удалить',
+      enabledLabel: (name: string) => `Правило «${name}» включено`,
+      empty: 'Правил пока нет',
+      emptyHint:
+        'Правило решает, о чём и кому сообщать. Например: «Сообщать директору, когда приходят руководители», ' +
+        '«Тревоги дверей — в группу охраны»',
+      botNotReady: 'Бот не настроен или выключен — сообщения по правилам не уйдут.',
+      botNotReadyLink: 'Настроить бота',
+      noActiveRecipients: 'Нет ни одного подключённого получателя — сообщения по правилам некому отправить.',
+      noActiveRecipientsLink: 'К получателям',
+      /** Статус получателя в подсказке у серого имени. */
+      recipientStatus: (status: string): string =>
+        ((
+          {
+            unlinked: 'не подключён',
+            pendingLink: 'ждёт входа по ссылке',
+            pendingConfirm: 'ждёт подтверждения',
+            active: 'активен',
+            blocked: 'заблокировал бота',
+            left: 'рассылка остановлена',
+          } as Record<string, string>
+        )[status] ?? status),
+      created: 'Правило создано',
+      updated: 'Правило сохранено',
+      deleted: 'Правило удалено',
+      toggled: (enabled: boolean) => (enabled ? 'Правило включено' : 'Правило выключено'),
+      confirmDeleteTitle: 'Удалить правило?',
+      confirmDeleteMessage: (name: string) => `Правило «${name}» будет удалено — сообщения по нему перестанут приходить.`,
+      /** Шторка редактора. */
+      drawerNew: 'Новое правило',
+      drawerSubtitle: 'Что случилось, о ком и где, когда и кому сообщить',
+      sectionName: 'Название',
+      namePlaceholder: 'Например, «Приходы руководителей»',
+      sectionWhat: 'Что случилось',
+      kind: 'Вид событий',
+      triggers: 'События',
+      needPermission: (permission: string) => `Нужно право «${permission}»`,
+      incompatible: 'Не сочетается с выбранными: у этого события другие фильтры',
+      personFiltersReset: 'Фильтры сотрудников сброшены',
+      sectionScope: 'О ком и где',
+      personas: 'Сотрудники',
+      departments: 'Подразделения',
+      departmentsHint: 'Включая вложенные',
+      devices: 'Двери',
+      territories: 'Зоны',
+      territoriesHint: 'Откуда или куда прошёл',
+      anyPlaceholder: 'Любые',
+      sectionWhen: 'Когда',
+      whenAlways: 'Всегда',
+      whenSchedule: 'Только по расписанию',
+      schedule: 'Расписание',
+      scheduleHint: 'Например, ночью и в выходные — расписание из справочника «Расписания»',
+      schedulePlaceholder: 'Выберите расписание',
+      scheduleRequired: 'Выберите расписание',
+      sectionOffline: 'Терминал не на связи',
+      offlineMinutes: 'Сообщать, если нет связи дольше, мин',
+      sectionPhoto: 'Кадр с камеры',
+      attachPhoto: 'Прикладывать кадр прохода',
+      photoWarning: 'Кадр уйдёт на серверы Telegram и будет храниться там. Включайте, только если это допустимо на объекте.',
+      sectionRecipients: 'Кому',
+      recipients: 'Получатели',
+      recipientsPlaceholder: 'Выберите получателей',
+      groupHint: 'Сообщения в группу увидят все участники группы',
+      sectionPreview: 'Как будет выглядеть',
+      previewFor: (trigger: string) => `Пример для события «${trigger}»`,
+      previewEmpty: 'Выберите событие — здесь появится пример сообщения',
+      sendTest: 'Отправить тест',
+      testSent: 'Тестовое сообщение поставлено в очередь всем получателям правила',
+      testNeedsSave: 'Сначала сохраните изменения',
+      /**
+       * Итог раздела «О ком и где» фразой: «Все сотрудники подразделения «Склад»
+       * на любых дверях». Пустой фильтр — «любые». ФИО — в именительном падеже.
+       */
+      scopeSummary: (p: {
+        withPeople: boolean;
+        personas: readonly string[];
+        departments: readonly string[];
+        devices: readonly string[];
+        territories: readonly string[];
+      }): string => {
+        const list = (names: readonly string[], quote: boolean) => {
+          const shown = names.slice(0, 3).map((name) => (quote ? `«${name}»` : name));
+          return names.length > 3 ? `${shown.join(', ')} и ещё ${names.length - 3}` : shown.join(', ');
+        };
+        const where = [
+          p.devices.length === 0
+            ? 'на любых дверях'
+            : `${p.devices.length === 1 ? 'на двери' : 'на дверях'} ${list(p.devices, true)}`,
+          p.territories.length === 0
+            ? null
+            : `${p.territories.length === 1 ? 'в зоне' : 'в зонах'} ${list(p.territories, true)} (откуда или куда)`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        if (!p.withPeople) return where.charAt(0).toUpperCase() + where.slice(1);
+        // Оба фильтра сразу — пересечение: сотрудник из списка и из подразделения.
+        const departments =
+          p.departments.length === 0
+            ? null
+            : `${p.departments.length === 1 ? 'подразделения' : 'подразделений'} ${list(p.departments, true)}`;
+        const people =
+          p.personas.length > 0
+            ? `${p.personas.length === 1 ? 'Сотрудник' : 'Сотрудники'} ${list(p.personas, false)}${
+                departments ? ` из ${departments}` : ''
+              }`
+            : `Все сотрудники${departments ? ` ${departments}` : ''}`;
+        return `${people} ${where}`;
+      },
+    },
     /** Вкладка «Бот». */
     bot: {
       cardTitle: 'Telegram-бот',

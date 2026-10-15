@@ -10,9 +10,10 @@
 
 Что уже есть: настройки бота, клиент Bot API, состояние бота и проблемы health (шаг 159); получатели и опрос бота
 (шаг 160); экран «Рассылки» — вкладки «Получатели» и «Бот», окно подключения с QR-кодом (шаг 161,
-[client.md](client.md#раздел-рассылки-шаг-161)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
+[client.md](client.md#раздел-рассылки-шаги-161-165)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
 Справочник правил событий и каталог триггеров (шаг 163); маршрутизатор — срабатывание правил по событиям терминала
-(шаг 164).
+(шаг 164); вкладка «Правила», редактор правила с предпросмотром и «Отправить тест» (шаг 165,
+[client.md](client.md#раздел-рассылки-шаги-161-165)).
 
 ## Структура
 
@@ -57,6 +58,7 @@ notifications/
 shared/src/messages/notifications.ts NOTIFICATION_MESSAGES — тексты рассылок, общие для каналов
 shared/src/notifications/content.ts  NotificationContent — сообщение без разметки канала
 shared/src/notifications/delivery.ts DeliveryRecord, DeliveryStats — журнал отправки
+shared/src/notifications/format.ts   terminalNotificationText, formatNotificationPreview — текст сообщения, общий для сервера и редактора
 shared/src/notifications/triggers.ts NOTIFICATION_TRIGGERS — закрытый каталог триггеров правил
 shared/src/schemas/notification-rule.ts  saveNotificationRuleSchema, NotificationRuleItem
 shared/src/schemas/notification-recipient.ts  схемы и NotificationRecipientItem
@@ -298,7 +300,15 @@ stateDiagram-v2
 | `PUT /api/notification-rules/:id` | `notifications.manage` | `saveNotificationRuleSchema` | `NotificationRuleItem` — связи заменяются целиком в транзакции |
 | `PUT /api/notification-rules/:id/enabled` | `notifications.manage` | `{ enabled }` | `NotificationRuleItem` |
 | `DELETE /api/notification-rules/:id` | `notifications.manage` | — | 204 |
+| `POST /api/notification-rules/:id/test` | `notifications.manage` | — | 202 — пример сообщения всем получателям правила (шаг 165) |
 
+- **«Отправить тест»** (шаг 165): пример сообщения **первого** триггера правила — `formatNotificationPreview` (тот же
+  текст, что у настоящего события, на данных примера: «Иванов Иван Иванович», первая дверь правила или «Главный
+  вход», время — сейчас) с пометкой: заголовок «Тест · …», последняя строка «Пример сообщения правила «…»». Ставится
+  в очередь доставки каждому получателю правила (`priority: normal`, источник `test` с id и именем правила);
+  неактивного получателя очередь выбросит с записью `recipientInactive`. Права на триггеры не нужны (данные
+  вымышленные), правило не меняется, журнал не пишется. Нет правила — 404. У системных триггеров (шаг 168) своего
+  текста пока нет — пример из названия и описания каталога со значком 🔔.
 - `NotificationRuleItem`: `id`, `name`, `enabled`, `triggers` (по порядку каталога), `personas` (`{ id, name, deleted }`),
   `departments`, `devices` (`{ id, name }`), `territories` (`{ id, name, hidden }`), `activeSchedule` (`{ id, name }` или
   `null`), `attachPhoto`, `offlineMinutes`, `recipients` (`{ id, name, channel, status }`), `createdAt`, `updatedAt`.
@@ -377,7 +387,9 @@ stateDiagram-v2
 
 ### Сообщение
 
-`formatNotification` — `NotificationContent` без разметки; тексты и значки — `NOTIFICATION_MESSAGES.events`. Время —
+`formatNotification` — `NotificationContent` без разметки; тексты и значки — `NOTIFICATION_MESSAGES.events`. Сам текст
+(значок, заголовок, строки) собирает `terminalNotificationText` из `shared/src/notifications/format.ts` — ею же
+предпросмотр редактора правила и «Отправить тест» (шаг 165): сообщение и пример не разойдутся. Время —
 в поясе сервера (`NOTIFICATION_TIME_ZONE`). Глагол — по полю сотрудника «Пол» (`personas.gender`): ФИО не склоняется,
 а «пришёл/пришла» согласуется.
 

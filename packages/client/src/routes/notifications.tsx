@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { rootRoute } from './root';
 
 /**
- * Вкладки раздела «Рассылки» (шаг 161). «Правила», «Отчёты по расписанию» и
- * «Журнал отправки» появятся в шагах 165 и 167 — пока только эти две. Вкладка
- * не задана — выбирает экран: бот не настроен → «Бот», иначе «Получатели».
+ * Вкладки раздела «Рассылки» (шаги 161, 165). «Отчёты по расписанию» и «Журнал
+ * отправки» появятся в шаге 167. Вкладка не задана — выбирает экран: бот не
+ * настроен → «Бот», иначе «Правила».
  */
-export const NOTIFICATION_TABS = ['recipients', 'bot'] as const;
+export const NOTIFICATION_TABS = ['rules', 'recipients', 'bot'] as const;
 export type NotificationTab = (typeof NOTIFICATION_TABS)[number];
 
 const notificationsSearchSchema = z.object({

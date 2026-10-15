@@ -32,6 +32,7 @@ export * from './time/zoned';
 export * from './messages/notifications';
 export * from './notifications/content';
 export * from './notifications/delivery';
+export * from './notifications/format';
 export * from './notifications/triggers';
 export * from './permissions/catalog';
 export * from './personas/name';

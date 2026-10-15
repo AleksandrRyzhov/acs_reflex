@@ -19,7 +19,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `lib/forms.ts` | `zodFormValidator`, `applyServerFieldErrors` для `@mantine/form` |
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
 | `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport`, `useNow` (текущее время с тиком — обратный отсчёт) |
-| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения), `QrCode` (QR-код SVG-путём из матрицы `qrcode-generator` 2.0.4, ADR-0030; белая подложка `rx-qr` в любой теме) |
+| `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения; `OptionCheckCards` — множественный выбор теми же карточками, неактивная — с причиной в подсказке, шаг 165), `QrCode` (QR-код SVG-путём из матрицы `qrcode-generator` 2.0.4, ADR-0030; белая подложка `rx-qr` в любой теме) |
 | `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
 | `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`, шаг 146), `LatestPassagesCard`, `QuickActions` |
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
@@ -56,7 +56,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/work-time/schedules/new`, `/work-time/schedules/$scheduleId` | Редактор графика с предпросмотром на два месяца; без `workTime.manage` — только чтение | `workTime.view` |
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
-| `/notifications?tab=recipients\|bot` | Рассылки: получатели Telegram и бот (см. ниже); вкладки «Правила», «Отчёты по расписанию», «Журнал отправки» — шаги 165, 167 | `notifications.view` |
+| `/notifications?tab=rules\|recipients\|bot` | Рассылки: правила, получатели Telegram и бот (см. ниже); вкладки «Отчёты по расписанию», «Журнал отправки» — шаг 167 | `notifications.view` |
 | `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием | `system.view` |
 
 ## Правила
@@ -77,10 +77,41 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
 
-## Раздел «Рассылки» (шаг 161)
+## Раздел «Рассылки» (шаги 161, 165)
 
 `pages/notifications.tsx`, компоненты — `components/notifications/`. Вкладка — в URL (`?tab=`); без неё при открытии
-выбирается «Бот», если токен не задан, иначе «Получатели» (решается один раз — сохранение токена не перебрасывает).
+выбирается «Бот», если токен не задан, иначе «Правила» (решается один раз — сохранение токена не перебрасывает).
+
+- **Правила** (`RulesTab`, шаг 165): «Новое правило» (`GatedButton` `notifications.manage`); таблица — название
+  (выключенное — серым), «Что» (чипы триггеров, до 3 + «+N» с подсказкой), «Кому» (до 2 имён + «+N»; неактивный
+  получатель — серым, статус в подсказке), «Когда» («всегда» / имя расписания), «Включено» — `Switch` в строке:
+  `PUT …/enabled` **не оптимистично** (переключатель неактивен, пока идёт запрос, состояние — из перечитанного списка;
+  отказ `triggerForbidden` — общая нотификация), действия «Изменить» / «Удалить» (`ConfirmModal`). Без
+  `notifications.manage` «Изменить» открывает шторку для просмотра: поля неактивны (`Fieldset disabled`). Пусто —
+  `EmptyBlock` с примерами. Над таблицей — оранжевый `Alert`: бот не готов (`isBotReady`) — ссылка на «Бот»; иначе нет
+  ни одного `active` получателя — ссылка на «Получатели».
+- **Редактор** (`NotificationRuleDrawer` + `rule-form.ts`): `Drawer` справа `lg`, монтируется только открытым;
+  разделы `rx-form-section`, футер `rx-drawer-footer` (на узком экране «Отправить тест» уходит строкой выше). Разделы:
+  название; «Что случилось» — `SegmentedControl` вида (= группа `NOTIFICATION_MESSAGES.triggerGroups`) + карточки
+  `OptionCheckCards`; карточка без права — неактивна с подсказкой «Нужно право «…»», с другой областью, чем у выбранных
+  (в «Безопасности» и «Системе» области смешаны), — «Не сочетается с выбранными». Смена вида снимает события
+  прежнего вида и, если новый вид не о сотрудниках, фильтры сотрудников и подразделений (нотификация «Фильтры
+  сотрудников сброшены»). «О ком и где» — пикеры шага 144 по области выбранных событий (`person` — все четыре,
+  `place` — двери и зоны), под ними итог фразой `scopeSummary`. «Когда» — «Всегда» / «Только по расписанию» +
+  `Select` расписаний (`schedules.view`; без права — только расписание самого правила). «Терминал не на связи» —
+  порог минут, только с `deviceOffline`. «Кадр с камеры» — только если у всех событий есть кадр; включение — оранжевое
+  предупреждение. «Кому» — `MultiSelect` с бейджем статуса в опции, у группы — подсказка. «Как будет выглядеть» —
+  пузырь `rx-telegram-bubble`: `formatNotificationPreview` из shared (тот же текст, что у сервера), первая выбранная
+  дверь или «Главный вход», время открытия шторки в поясе браузера.
+- Форма держит значения шире тела запроса: скрытые фильтры не стираются, а не уходят (`toRuleDto` отбрасывает то, что
+  не относится к области событий, кадр без права на кадр, расписание при «Всегда»). Проверка — `saveNotificationRuleSchema`
+  + «по расписанию» без расписания. Ошибки полей сервера — на поля; прочие (`notificationRule.triggerForbidden`) —
+  красный `Alert` в шторке.
+- **«Отправить тест»** (`subtle`, слева в футере) — только у сохранённого правила и без несохранённых правок
+  (подсказка «Сначала сохраните изменения»): `POST /notification-rules/:id/test`, нотификация «поставлено в очередь».
+  Сохранение закрывает шторку.
+- Ключ `queryKeys.notifications.rules`; SSE `notificationRule.*`, `schedule.updated`, `notificationRecipient.updated/deleted`
+  → он (шаг 163).
 
 - **Бот** (`TelegramBotTab`): статус бейджем (`ok` — зелёный «на связи · @бот», `error` — красный с причиной словами
   `UI_MESSAGES.notifications.bot.errorReason`, `keyMismatch` — оранжевый, `off` — серый); токен и адрес прокси с

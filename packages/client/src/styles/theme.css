@@ -1501,3 +1501,41 @@ table.rx-table.rx-report-sticky-first {
 .rx-row-attention > td:first-child {
   box-shadow: inset 3px 0 0 var(--mantine-color-orange-filled);
 }
+
+/* ── Рассылки: редактор правила (шаг 165) ──────────────────────────────── */
+
+/* Карточка варианта, которую нельзя выбрать (нет права, не сочетается): на месте, приглушена. */
+.rx-option-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+
+  &:hover {
+    border-color: var(--rx-border);
+  }
+}
+
+/* Кнопки формы в шторке: прилипают к низу, края — до краёв шторки (отступ тела — md). */
+.rx-drawer-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 24px calc(-1 * var(--mantine-spacing-md)) calc(-1 * var(--mantine-spacing-md));
+  padding: 12px var(--mantine-spacing-md);
+  background: color-mix(in srgb, var(--rx-surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--rx-border);
+}
+
+/*
+ * Предпросмотр сообщения «пузырём» мессенджера: входящее сообщение бота —
+ * скругление со срезанным нижним левым углом, фон чуть темнее поверхности.
+ */
+.rx-telegram-bubble {
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--rx-surface-muted);
+  border: 1px solid var(--rx-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

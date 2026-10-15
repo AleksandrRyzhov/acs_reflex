@@ -59,6 +59,14 @@ export class NotificationRulesController {
     return this.rules.setEnabled(id, dto.enabled, request.user);
   }
 
+  /** Пример сообщения правила всем его получателям — через очередь доставки (шаг 165). */
+  @Post(':id/test')
+  @RequirePermissions('notifications.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  sendTest(@Param('id', new ZodValidationPipe(entityIdSchema)) id: string): Promise<void> {
+    return this.rules.sendTest(id);
+  }
+
   @Delete(':id')
   @RequirePermissions('notifications.manage')
   @HttpCode(HttpStatus.NO_CONTENT)

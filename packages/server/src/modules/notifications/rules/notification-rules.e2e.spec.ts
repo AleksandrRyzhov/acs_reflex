@@ -1,6 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { ErrorResponse, NotificationRecipientItem, NotificationRuleItem } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../testing/fake-telegram';
+import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
+
+const TOKEN = fakeBotToken(800500600, 'r');
+
+async function until(condition: () => boolean, timeoutMs: number): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeoutMs) throw new Error('until: condition not met in time');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
 
 /**
  * Правила событий — `/notification-rules` (шаг 163, ADR-0032, п. 4–5).
@@ -9,6 +21,7 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-
  */
 describe('Правила рассылки — /notification-rules (e2e)', () => {
   let e2e: E2eApp;
+  let telegram: FakeTelegram;
   let admin: E2eClient;
   let departmentId: string;
   let personaId: string;
@@ -18,7 +31,12 @@ describe('Правила рассылки — /notification-rules (e2e)', () => 
   let guardId: string;
 
   beforeAll(async () => {
-    e2e = await createE2eApp('notification-rules');
+    // Фейковый Telegram — для «Отправить тест» (шаг 165).
+    telegram = await startFakeTelegram();
+    telegram.registerBot(TOKEN, { username: 'reflex_rules_bot' });
+    e2e = await createE2eApp('notification-rules', {
+      override: (builder) => builder.overrideProvider(TELEGRAM_API_BASE).useValue(telegram.baseUrl),
+    });
     admin = e2e.superadmin();
 
     departmentId = (await e2e.prisma.department.create({ data: { name: 'Склад', parentId: null, depth: 0 } })).id;
@@ -43,6 +61,7 @@ describe('Правила рассылки — /notification-rules (e2e)', () => 
 
   afterAll(async () => {
     await e2e?.close();
+    await telegram?.stop();
   });
 
   async function recipient(name: string): Promise<string> {
@@ -263,5 +282,50 @@ describe('Правила рассылки — /notification-rules (e2e)', () => 
       ['notificationRule.deleted', 'Удалено правило рассылки «Аудит правила 2»'],
     ]);
     expect(events.every((event) => event.actorUserId !== null)).toBe(true);
+  });
+
+  it('тест правила — сообщения ушли в фейковый Telegram, у каждого — пометка', async () => {
+    expect((await admin.put('/telegram/bot', { token: TOKEN, enabled: true })).status).toBe(200);
+    const chats = [9101, 9102];
+    const recipients = await Promise.all(
+      chats.map(async (chatId, index) =>
+        (
+          await e2e.prisma.notificationRecipient.create({
+            data: {
+              name: `Тест ${index + 1}`,
+              channel: 'telegram',
+              status: 'active',
+              telegramKind: 'private',
+              chatId: BigInt(chatId),
+            },
+          })
+        ).id,
+      ),
+    );
+    const created = await create(admin, {
+      name: 'Приходы на склад',
+      triggers: ['arrival', 'passage'],
+      deviceIds: [deviceId],
+      recipientIds: recipients,
+    });
+    expect(created.status).toBe(201);
+
+    const viewer = await e2e.operator(['notifications.view']);
+    expect((await viewer.post(`/notification-rules/${created.body.id}/test`)).status).toBe(403);
+    expect((await admin.post('/notification-rules/00000000-0000-4000-8000-000000000999/test')).status).toBe(404);
+
+    expect((await admin.post(`/notification-rules/${created.body.id}/test`)).status).toBe(202);
+    const toChats = () => telegram.sent.filter((sent) => chats.map(String).includes(sent.chatId));
+    await until(() => toChats().length === chats.length, 5_000);
+
+    for (const message of toChats()) {
+      // Пример первого триггера правила на его первой двери — с пометкой «Тест» и именем правила.
+      expect(message.text).toContain('🟢 <b>Тест · Иванов Иван Иванович пришёл</b>');
+      expect(message.text).toContain('Главный вход · Снаружи → Офис');
+      expect(message.text).toContain('Пример сообщения правила «Приходы на склад»');
+    }
+    // Тест не меняет правило и не пишет в журнал.
+    const events = await e2e.prisma.event.count({ where: { entityType: 'notificationRule', entityId: created.body.id } });
+    expect(events).toBe(1);
   });
 });
