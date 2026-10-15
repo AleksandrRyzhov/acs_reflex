@@ -28,6 +28,18 @@ describe('SSE_INVALIDATION_MAP', () => {
   });
 });
 
+describe('раздел «Рассылки» (шаг 161)', () => {
+  test('чат прислал код — список получателей перечитывается, окно подключения видит «ждёт подтверждения»', () => {
+    expect(invalidationKeysFor('notificationRecipient.linked')).toContainEqual(queryKeys.notifications.recipients);
+  });
+
+  test('смена бота — перечитываются и бот, и получатели', () => {
+    const keys = invalidationKeysFor('telegram.botSaved');
+    expect(keys).toContainEqual(queryKeys.notifications.bot);
+    expect(keys).toContainEqual(queryKeys.notifications.recipients);
+  });
+});
+
 describe('ключи по данным кадра', () => {
   test('проход фотоконтроля будит только окно своего устройства', () => {
     expect(invalidationNeedsData('photoControl.passage')).toBe(true);

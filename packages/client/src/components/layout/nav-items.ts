@@ -9,6 +9,7 @@ import {
   IconHistory,
   IconMapPin,
   IconRemote,
+  IconSend,
   IconSettings,
   IconShieldCheck,
   IconSitemap,
@@ -68,6 +69,8 @@ export const NAV_SECTIONS: NavSection[] = [
     // Оборудование, учётные записи и сам сервер — настройка, а не ежедневная работа.
     title: UI_MESSAGES.nav.administration,
     items: [
+      // Шаг 161: бот и получатели; правила и отчёты по расписанию — в шагах 165 и 167.
+      { to: '/notifications', label: UI_MESSAGES.nav.notifications, permission: 'notifications.view', icon: IconSend },
       { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId },
       { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view', icon: IconUserCircle },
       { to: '/system', label: UI_MESSAGES.nav.system, permission: 'system.view', icon: IconSettings },
