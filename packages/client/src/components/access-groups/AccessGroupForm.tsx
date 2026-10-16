@@ -25,7 +25,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { accessGroupsApi } from '../../api/access-groups';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { usePermission } from '../../hooks/usePermission';
@@ -132,7 +132,7 @@ export function AccessGroupForm({ group, reference, onSuccess }: AccessGroupForm
   );
 
   return (
-    <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput label={T.name} data-autofocus {...form.getInputProps('name')} />
         <Textarea label={T.description} autosize minRows={2} {...form.getInputProps('description')} />

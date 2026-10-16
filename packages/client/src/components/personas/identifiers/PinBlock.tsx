@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { z } from 'zod';
 import { personasApi } from '../../../api/personas';
-import { applyServerFieldErrors, zodFormValidator } from '../../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../../lib/forms';
 import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
@@ -127,7 +127,7 @@ function PinForm({ personaId, onDone }: { personaId: string; onDone: () => void 
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => save.mutate(values.pin))}>
+    <form onSubmit={form.onSubmit((values) => save.mutate(values.pin), revealFormErrors)}>
       <Stack gap="md">
         <PasswordInput label={T.pin} data-autofocus {...PIN_INPUT_PROPS} {...form.getInputProps('pin')} />
         <PasswordInput label={T.pinConfirm} {...PIN_INPUT_PROPS} {...form.getInputProps('pinConfirm')} />

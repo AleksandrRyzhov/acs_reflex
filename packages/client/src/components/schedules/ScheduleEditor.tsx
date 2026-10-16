@@ -30,6 +30,7 @@ import {
   type ScheduleFormValues,
   type Weekday,
 } from './form-state';
+import { revealFormErrors } from '../../lib/forms';
 
 export interface ScheduleEditorProps {
   /** Отсутствует — создание нового расписания, задано — изменение существующего. */
@@ -165,7 +166,7 @@ export function ScheduleEditor({ schedule, readOnly }: ScheduleEditorProps) {
   }
 
   return (
-    <form onSubmit={form.onSubmit(handleSubmit)}>
+    <form onSubmit={form.onSubmit(handleSubmit, revealFormErrors)}>
       <Stack gap="md">
         <Group grow align="flex-start">
           <TextInput

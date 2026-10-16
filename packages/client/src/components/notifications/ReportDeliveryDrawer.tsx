@@ -36,7 +36,7 @@ import { notificationsApi } from '../../api/notifications';
 import { reportPresetsApi } from '../../api/reports';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { usePermission } from '../../hooks/usePermission';
-import { applyServerFieldErrors } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
@@ -132,7 +132,7 @@ function DeliveryForm({ delivery, onDone }: { delivery: ReportDeliveryItem | nul
       onSubmit={form.onSubmit((formValues) => {
         setServerError(null);
         save.mutate(toDeliveryDto(formValues));
-      })}
+      }, revealFormErrors)}
     >
       <Fieldset variant="unstyled" disabled={!canManage}>
         <Stack gap="lg">

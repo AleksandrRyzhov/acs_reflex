@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { ApiError } from '../api/client';
-import { applyServerFieldErrors, zodFormValidator } from './forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from './forms';
 
 describe('zodFormValidator', () => {
   const schema = z.object({
@@ -44,5 +44,11 @@ describe('applyServerFieldErrors', () => {
     expect(applyServerFieldErrors(target, error)).toBe(false);
     expect(applyServerFieldErrors(target, new Error('network'))).toBe(false);
     expect(target.calls).toEqual([]);
+  });
+});
+
+describe('revealFormErrors', () => {
+  test('без страницы (сервер, тесты) — ничего не делает и не падает', () => {
+    revealFormErrors({ name: 'name-required' }, {});
   });
 });

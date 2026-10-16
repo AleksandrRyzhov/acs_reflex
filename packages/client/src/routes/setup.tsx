@@ -14,6 +14,7 @@ import { ACTIVATION_STATUS_KEY } from '../hooks/useActivationStatus';
 import { notify } from '../lib/notify';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { rootRoute } from './root';
+import { revealFormErrors } from '../lib/forms';
 
 /**
  * Первоначальная настройка устройства, активированного на производстве.
@@ -59,7 +60,7 @@ function SetupPage() {
 
   return (
     <AuthLayout title={UI_MESSAGES.setup.title} subtitle={UI_MESSAGES.setup.subtitle} width={480}>
-      <form onSubmit={form.onSubmit((values) => setup.mutate(values))}>
+      <form onSubmit={form.onSubmit((values) => setup.mutate(values), revealFormErrors)}>
         <Stack gap="md">
           <Alert color="brand">
             {UI_MESSAGES.common.superadminNotice}

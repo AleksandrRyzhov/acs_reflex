@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
 import { useNow } from '../../hooks/useNow';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { IconCheck, IconMail } from '../icons';
@@ -215,7 +215,7 @@ function ChangeEmailStep({
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => change.mutate(values.email.trim()))}>
+    <form onSubmit={form.onSubmit((values) => change.mutate(values.email.trim()), revealFormErrors)}>
       <Stack gap="md">
         <TextInput
           label={T.newEmail}

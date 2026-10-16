@@ -6,7 +6,7 @@ import {
   type NotificationTrigger,
 } from '@reflex/shared';
 import { NotificationOutbox, type MailDigestRow, type OutgoingNotification } from '../delivery/notification-outbox';
-import { formatEventTime, hhmm } from '../router/format-notification';
+import { formatEventTime, formatRangeTime, hhmm, hhmmss } from '../router/format-notification';
 import type { IndexedRecipient, IndexedRule } from '../router/rule-index';
 import {
   NOTIFICATION_ROUTER_SETTINGS,
@@ -164,7 +164,7 @@ export class MailDigest implements OnModuleInit, OnModuleDestroy {
 
   private row(item: MailDigestItem, bucket: Bucket, photo: boolean): MailDigestRow {
     return {
-      time: this.sameDay(bucket) ? hhmm(item.at, this.timeZone) : formatEventTime(item.at, this.timeZone),
+      time: this.sameDay(bucket) ? hhmmss(item.at, this.timeZone) : formatEventTime(item.at, this.timeZone),
       icon: item.icon,
       event: item.event,
       door: item.door,
@@ -202,7 +202,7 @@ export class MailDigest implements OnModuleInit, OnModuleDestroy {
   private range(bucket: Bucket): { from: string; to: string } {
     const from = new Date(bucket.fromAt);
     const to = new Date(bucket.toAt);
-    const format = this.sameDay(bucket) ? hhmm : formatEventTime;
+    const format = this.sameDay(bucket) ? hhmm : formatRangeTime;
     return { from: format(from, this.timeZone), to: format(to, this.timeZone) };
   }
 

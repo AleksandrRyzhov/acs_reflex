@@ -12,7 +12,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { devicesApi } from '../../api/devices';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -166,7 +166,7 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
   return (
     <>
       <Modal opened onClose={onClose} size="lg" title={selectedName ? T.placementTitleOf(selectedName) : T.placementTitle}>
-        <form onSubmit={form.onSubmit((submitted) => void submit(submitted))}>
+        <form onSubmit={form.onSubmit((submitted) => void submit(submitted), revealFormErrors)}>
           <Stack gap="md">
             {doors !== undefined && (
               <Select

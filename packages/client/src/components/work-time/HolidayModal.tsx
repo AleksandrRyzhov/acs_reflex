@@ -4,7 +4,7 @@ import { useForm } from '@mantine/form';
 import { HOLIDAY_KINDS, saveHolidaySchema, UI_MESSAGES, type HolidayItem, type HolidayKind, type SaveHolidayDto } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { holidaysApi } from '../../api/work-time';
-import { applyServerFieldErrors } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { OptionCards } from '../common/OptionCards';
@@ -90,7 +90,7 @@ function HolidayForm({ target, onClose, onDelete }: { target: HolidayModalTarget
   }
 
   return (
-    <form onSubmit={form.onSubmit(handleSubmit)}>
+    <form onSubmit={form.onSubmit(handleSubmit, revealFormErrors)}>
       <Stack gap="md">
         <DateInput
           label={T.holidayDate}

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import { USERS_KEY, usersApi } from '../../api/users';
 import { notify } from '../../lib/notify';
+import { revealFormErrors } from '../../lib/forms';
 
 interface ChangePasswordValues {
   password: string;
@@ -74,7 +75,7 @@ export function ChangePasswordModal({ userId, opened, onClose }: ChangePasswordM
       }}
       title={UI_MESSAGES.users.changePasswordTitle}
     >
-      <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+      <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
         <Stack gap="md">
           <PasswordInput
             label={UI_MESSAGES.common.password}

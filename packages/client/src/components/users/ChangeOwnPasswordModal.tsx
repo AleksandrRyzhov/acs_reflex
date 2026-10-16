@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client';
 import { usersApi } from '../../api/users';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
+import { revealFormErrors } from '../../lib/forms';
 
 interface ChangeOwnPasswordValues {
   currentPassword: string;
@@ -77,7 +78,7 @@ export function ChangeOwnPasswordModal({ opened, onClose }: ChangeOwnPasswordMod
 
   return (
     <Modal opened={opened} onClose={close} title={UI_MESSAGES.users.changeOwnPasswordTitle}>
-      <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+      <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
         <Stack gap="md">
           <PasswordInput
             label={UI_MESSAGES.users.currentPassword}

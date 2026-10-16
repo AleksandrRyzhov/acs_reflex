@@ -8,7 +8,7 @@ import {
 } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi } from '../../api/notifications';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { useOperatorOptions } from './useOperatorOptions';
@@ -52,7 +52,7 @@ function RecipientEditForm({ recipient, onDone }: { recipient: NotificationRecip
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => save.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => save.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput label={T.linkModal.name} data-autofocus withAsterisk {...form.getInputProps('name')} />
         {operators && (

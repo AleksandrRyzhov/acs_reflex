@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'bun:test';
 import type { CommittedTerminalRow } from '../../../common/events/domain-events.map';
 import { renderTelegram } from '../telegram/html';
-import { formatBurstLine, formatNotification, type NotificationEvent, type TerminalTrigger } from './format-notification';
+import {
+  formatBurstLine,
+  formatEventTime,
+  formatNotification,
+  formatRangeTime,
+  hhmm,
+  hhmmss,
+  type NotificationEvent,
+  type TerminalTrigger,
+} from './format-notification';
 
 const TZ = 'Europe/Moscow';
-// 08:57 13 октября по Москве.
+// 08:57:10 13 октября по Москве: время события — с секундами.
 const AT = new Date('2026-10-13T05:57:10Z');
 const NOW = new Date(AT.getTime() + 5_000);
 const OPTIONS = { now: NOW, timeZone: TZ, lateAfterMs: 2 * 60_000 };
@@ -43,7 +52,7 @@ describe('formatNotification', () => {
     expect(content).toEqual({
       icon: '🟢',
       title: 'Иванов Иван Иванович пришёл',
-      lines: ['Главный вход · Снаружи → Офис', '08:57, 13 октября'],
+      lines: ['Главный вход · Снаружи → Офис', '08:57:10, 13 октября'],
       at: AT.toISOString(),
       late: false,
       priority: 'normal',
@@ -66,7 +75,7 @@ describe('formatNotification', () => {
     const content = formatNotification(event('passage', row(0x5, 0x4b)), OPTIONS);
     expect(content.icon).toBe('🔹');
     expect(content.title).toBe('Иванов Иван Иванович прошёл');
-    expect(content.lines).toEqual(['Главный вход', '08:57, 13 октября']);
+    expect(content.lines).toEqual(['Главный вход', '08:57:10, 13 октября']);
     expect(formatNotification(event('passage', row(0x5, 0x4b), { persona: maria }), OPTIONS).title).toBe('Петрова Мария прошла');
   });
 
@@ -74,7 +83,7 @@ describe('formatNotification', () => {
     const content = formatNotification(event('denied', row(0x5, 0x07)), OPTIONS);
     expect(content.icon).toBe('⛔');
     expect(content.title).toBe('Иванов Иван Иванович: отказ в доступе');
-    expect(content.lines).toEqual(['Главный вход', 'Отказ: вне расписания', '08:57, 13 октября']);
+    expect(content.lines).toEqual(['Главный вход', 'Отказ: вне расписания', '08:57:10, 13 октября']);
     expect(content.priority).toBe('normal');
   });
 
@@ -95,7 +104,7 @@ describe('formatNotification', () => {
   it('тревога двери и вскрытие терминала — название из каталога, тревога', () => {
     const door = formatNotification(event('doorAlarm', row(0x5, 0x1b, { personaId: null }), { persona: null }), OPTIONS);
     expect(door.icon).toBe('🚨');
-    expect(door.lines).toEqual(['Главный вход', '08:57, 13 октября']);
+    expect(door.lines).toEqual(['Главный вход', '08:57:10, 13 октября']);
     expect(door.priority).toBe('alarm');
     const tamper = formatNotification(event('deviceTamper', row(0x1, 0x404, { personaId: null }), { persona: null }), OPTIONS);
     expect(tamper.icon).toBe('🛠');
@@ -133,7 +142,16 @@ describe('formatNotification', () => {
 
 describe('formatBurstLine', () => {
   it('проход — время, короткое ФИО и куда; отказ — значок и дверь', () => {
-    expect(formatBurstLine(event('arrival', inward, { toName: 'Офис' }), TZ)).toBe('08:57 Иванов И. И. → Офис');
-    expect(formatBurstLine(event('denied', row(0x5, 0x06)), TZ)).toBe('08:57 ⛔ Иванов И. И. · Главный вход');
+    expect(formatBurstLine(event('arrival', inward, { toName: 'Офис' }), TZ)).toBe('08:57:10 Иванов И. И. → Офис');
+    expect(formatBurstLine(event('denied', row(0x5, 0x06)), TZ)).toBe('08:57:10 ⛔ Иванов И. И. · Главный вход');
+  });
+});
+
+describe('время сообщения', () => {
+  it('момент события — с секундами, граница сводки — без', () => {
+    expect(formatEventTime(AT, TZ)).toBe('08:57:10, 13 октября');
+    expect(hhmmss(AT, TZ)).toBe('08:57:10');
+    expect(formatRangeTime(AT, TZ)).toBe('08:57, 13 октября');
+    expect(hhmm(AT, TZ)).toBe('08:57');
   });
 });

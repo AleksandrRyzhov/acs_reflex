@@ -18,6 +18,7 @@ import { ApiError } from '../../api/client';
 import { USERS_KEY, usersApi } from '../../api/users';
 import { notify } from '../../lib/notify';
 import { usePermissions } from '../../hooks/usePermission';
+import { revealFormErrors } from '../../lib/forms';
 
 const PERMISSION_TITLES: Record<Permission, string> = Object.fromEntries(
   Object.entries(PERMISSION_CATALOG).map(([key, value]) => [key, value.title]),
@@ -115,7 +116,7 @@ export function UserForm({ user, onSuccess }: UserFormProps) {
   return (
     <form
       onSubmit={form.onSubmit((values) =>
-        submit.mutate(permissionsLocked ? { ...values, permissions: [...ALL_PERMISSIONS] } : values),
+        submit.mutate(permissionsLocked ? { ...values, permissions: [...ALL_PERMISSIONS] } : values), revealFormErrors,
       )}
     >
       <Stack gap="md">

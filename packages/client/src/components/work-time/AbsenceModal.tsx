@@ -18,7 +18,7 @@ import { type ReactNode, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { personasApi } from '../../api/personas';
 import { absencesApi } from '../../api/work-time';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { formatDateOnly } from '../../lib/format';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
@@ -157,7 +157,7 @@ function AbsenceForm({
       onSubmit={form.onSubmit((values) => {
         setOverlap(null);
         save.mutate(saveAbsenceSchema.parse(values));
-      })}
+      }, revealFormErrors)}
     >
       <Stack gap="md">
         {fixedPersona ? (

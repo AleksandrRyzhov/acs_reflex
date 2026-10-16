@@ -6,6 +6,7 @@ import { authApi } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import { csrfStorage } from '../../api/csrf';
 import { CURRENT_USER_KEY } from '../../hooks/useCurrentUser';
+import { revealFormErrors } from '../../lib/forms';
 
 export interface LoginFormProps {
   onSuccess?: () => void;
@@ -56,7 +57,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => login.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => login.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput
           label={UI_MESSAGES.common.login}

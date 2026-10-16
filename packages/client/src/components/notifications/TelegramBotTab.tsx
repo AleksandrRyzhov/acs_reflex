@@ -4,7 +4,7 @@ import { UI_MESSAGES, saveTelegramBotSchema, type SaveTelegramBotDto, type Teleg
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi } from '../../api/notifications';
 import { usePermission } from '../../hooks/usePermission';
-import { applyServerFieldErrors } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { formatDateTime } from '../../lib/format';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
@@ -100,7 +100,7 @@ export function TelegramBotTab({ bot }: { bot: TelegramBotView }) {
   return (
     <Stack gap="lg" maw={720}>
       <SectionCard title={T.cardTitle} icon={<IconTelegram size={16} />} aside={<TelegramBotStatusBadge bot={bot} />}>
-        <form onSubmit={form.onSubmit((values) => save.mutate(toDto(values, bot)))}>
+        <form onSubmit={form.onSubmit((values) => save.mutate(toDto(values, bot)), revealFormErrors)}>
           <Stack gap="md">
             {bot.lastOkAt && (
               <Text size="sm" c="dimmed">

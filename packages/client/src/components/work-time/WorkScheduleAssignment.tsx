@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { workScheduleAssignmentsApi, workSchedulesApi, type AssignmentOwner } from '../../api/work-time';
 import { usePermission } from '../../hooks/usePermission';
 import { formatDateOnly } from '../../lib/format';
-import { applyServerFieldErrors } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -242,7 +242,7 @@ function ChangeForm({
   const preview = changePreview(owner, data, form.values, options);
 
   return (
-    <form onSubmit={form.onSubmit(handleSubmit)}>
+    <form onSubmit={form.onSubmit(handleSubmit, revealFormErrors)}>
       <Stack gap="md">
         {schedules.isSuccess && schedules.data.length === 0 && (
           <Alert color="orange" variant="light">

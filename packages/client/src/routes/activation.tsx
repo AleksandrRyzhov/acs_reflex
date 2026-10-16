@@ -21,6 +21,7 @@ import { AuthLayout } from '../components/layout/AuthLayout';
 import { HardwareCodeCard } from '../components/license/HardwareCodeCard';
 import { LicenseReplaceForm } from '../components/license/LicenseReplaceForm';
 import { rootRoute } from './root';
+import { revealFormErrors } from '../lib/forms';
 
 /**
  * Экран без действующей лицензии: активация (лицензии нет) или замена
@@ -86,7 +87,7 @@ function ActivationForm() {
     <AuthLayout title={UI_MESSAGES.activation.title} subtitle={UI_MESSAGES.activation.subtitle} width={600}>
       {hwid && <HardwareCodeCard code={hwid.display} step={UI_MESSAGES.activation.stepOne} />}
 
-      <form onSubmit={form.onSubmit((values) => activate.mutate(values))}>
+      <form onSubmit={form.onSubmit((values) => activate.mutate(values), revealFormErrors)}>
         <Stack gap="md">
           <Group gap="xs" mb={-4}>
             <Badge size="sm" variant="filled">

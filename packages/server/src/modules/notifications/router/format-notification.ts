@@ -2,6 +2,7 @@ import {
   describeAccessEvent,
   NOTIFICATION_MESSAGES,
   notificationHhmm,
+  notificationHhmmss,
   notificationTime,
   personaFullName,
   personaShortName,
@@ -98,9 +99,15 @@ export function formatBurstLine(event: NotificationEvent, timeZone: string): str
   const passageLike = trigger === 'arrival' || trigger === 'departure' || trigger === 'passage';
   const moved = row.fromTerritoryId !== null || row.toTerritoryId !== null;
   const where = passageLike && moved ? M.burstTo(event.toName) : M.burstAt(event.deviceName);
-  return M.burstLine(hhmm(row.occurredAt, timeZone), passageLike ? null : M.icons[trigger], subject, where);
+  return M.burstLine(hhmmss(row.occurredAt, timeZone), passageLike ? null : M.icons[trigger], subject, where);
 }
 
-/** «08:57, 13 октября» и «08:57» — в часовом поясе сервера. */
+/** В часовом поясе сервера: момент события — «08:57:23, 13 октября» и «08:57:23»; граница сводки — «08:57». */
 export const formatEventTime = notificationTime;
 export const hhmm = notificationHhmm;
+export const hhmmss = notificationHhmmss;
+
+/** Граница сводки через сутки — «08:57, 13 октября»: секунды в диапазоне — шум. */
+export function formatRangeTime(instant: Date, timeZone: string): string {
+  return notificationTime(instant, timeZone, 'minutes');
+}

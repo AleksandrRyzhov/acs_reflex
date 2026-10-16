@@ -94,16 +94,32 @@ export function unknownPersonTitle(deviceUserName: string | null, byCard: boolea
   return byCard ? M.unknownCard : M.unknownFace;
 }
 
-/** «08:57, 13 октября» — в заданном часовом поясе. */
-export function notificationTime(instant: Date, timeZone: string): string {
+/**
+ * Момент события — «08:57:23, 13 октября» — в заданном часовом поясе. С секундами:
+ * по ним событие находят в журнале и отличают два прохода одной минуты.
+ * `minutes` — для границ сводки («с 08:02, 13 октября по 12:31, 14 октября»):
+ * там секунды — шум.
+ */
+export function notificationTime(instant: Date, timeZone: string, precision: 'seconds' | 'minutes' = 'seconds'): string {
   const parts = zonedParts(instant, timeZone);
-  return M.time(notificationHhmm(instant, timeZone), parts.day, parts.month);
+  const clock = precision === 'seconds' ? notificationHhmmss(instant, timeZone) : notificationHhmm(instant, timeZone);
+  return M.time(clock, parts.day, parts.month);
 }
 
-/** «08:57». */
+/** «08:57» — границы сводок и примерные моменты («не на связи с 14:02»). */
 export function notificationHhmm(instant: Date, timeZone: string): string {
   const parts = zonedParts(instant, timeZone);
-  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
+  return `${pad2(parts.hour)}:${pad2(parts.minute)}`;
+}
+
+/** «08:57:23» — момент события в строке сводки и всплеска. */
+export function notificationHhmmss(instant: Date, timeZone: string): string {
+  const parts = zonedParts(instant, timeZone);
+  return `${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
 }
 
 /** Коды событий примера: проход, отказ, чужая карта, взлом двери, вскрытие терминала. */
@@ -137,7 +153,7 @@ export function doorsNotificationText(data: {
 }): NotificationTextWithIcon {
   return {
     icon: S.doorsIcons[data.command],
-    title: S.doors(data.command, data.actorName, notificationHhmm(data.at, data.timeZone)),
+    title: S.doors(data.command, data.actorName, notificationHhmmss(data.at, data.timeZone)),
     lines: [S.doorsDone(data.accepted, data.total), ...(data.extraLines ?? [])],
   };
 }

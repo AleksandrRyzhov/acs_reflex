@@ -63,6 +63,12 @@ create(@Body(new ZodValidationPipe(createPositionSchema)) dto: CreatePositionDto
 
 Ошибки автоматически попадают в `fieldErrors` с точечными путями (`cards.1.number`), клиент подсвечивает конкретные поля.
 
+**Форма на клиенте — всегда `form.onSubmit(handleSubmit, revealFormErrors)`** (`client/src/lib/forms.ts`). Без второго
+аргумента длинная форма (шторка, карточка) на «Сохранить» молча подсвечивает поле за краем экрана — кнопка выглядит
+заглушкой. `revealFormErrors` прокручивает к первому полю с `aria-invalid` и ставит в него курсор, а если поля на
+экране нет — показывает текст ошибки уведомлением. Ошибки сервера (`applyServerFieldErrors`) раскрываются так же.
+Своё поле не на `Input` Mantine (группа карточек) при ошибке ставит `aria-invalid` само — образец `OptionCheckCards`.
+
 ## Запросы с клиента
 
 Только через TanStack Query, никаких `useEffect` + `fetch`:

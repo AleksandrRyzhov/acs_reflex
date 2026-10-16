@@ -19,7 +19,7 @@ import { BurstFolder, summarizeBurst } from './burst-folder';
 import { classifyTerminalEvent, isPassageCode } from './classify-terminal-event';
 import {
   formatBurstLine,
-  formatEventTime,
+  formatRangeTime,
   formatNotification,
   hhmm,
   type NotificationEvent,
@@ -460,7 +460,7 @@ function ruleSource(rule: IndexedRule): OutgoingNotification['source'] {
 /** «Получено 140 событий терминала «Склад» за время без связи (08:02–12:31)». */
 function staleSummary(bucket: StaleBucket, timeZone: string): NotificationContent {
   const sameDay = zonedDateString(bucket.from, timeZone) === zonedDateString(bucket.to, timeZone);
-  const format = (at: Date) => (sameDay ? hhmm(at, timeZone) : formatEventTime(at, timeZone));
+  const format = (at: Date) => (sameDay ? hhmm(at, timeZone) : formatRangeTime(at, timeZone));
   return {
     icon: NOTIFICATION_MESSAGES.events.offlineIcon,
     title: NOTIFICATION_MESSAGES.events.offline(bucket.count, bucket.deviceName, format(bucket.from), format(bucket.to)),

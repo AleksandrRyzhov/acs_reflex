@@ -26,7 +26,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
 import { usePermission } from '../../hooks/usePermission';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { formatDateTime } from '../../lib/format';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
@@ -203,7 +203,7 @@ export function MailSettingsTab({ mail }: { mail: MailSettingsView }) {
   return (
     <Stack gap="lg" maw={720}>
       <SectionCard title={T.cardTitle} icon={<IconMail size={16} />} aside={<MailStatusBadge mail={mail} />}>
-        <form onSubmit={form.onSubmit((formValues) => save.mutate(toDto(formValues)))}>
+        <form onSubmit={form.onSubmit((formValues) => save.mutate(toDto(formValues)), revealFormErrors)}>
           <Stack gap="md">
             {mail.status === 'error' && (
               <Text size="sm" c="red">
@@ -421,7 +421,7 @@ function TestMailForm({ defaultTo, onDone }: { defaultTo: string; onDone: () => 
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => send.mutate(values.to))}>
+    <form onSubmit={form.onSubmit((values) => send.mutate(values.to), revealFormErrors)}>
       <Stack gap="md">
         <TextInput
           label={T.testTo}

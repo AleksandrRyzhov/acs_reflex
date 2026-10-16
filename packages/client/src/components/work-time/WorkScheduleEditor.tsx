@@ -39,6 +39,7 @@ import {
   type WorkScheduleFormValues,
 } from './schedule-form';
 import { SchedulePreview } from './SchedulePreview';
+import { revealFormErrors } from '../../lib/forms';
 
 const T = UI_MESSAGES.workTime;
 
@@ -163,7 +164,7 @@ export function WorkScheduleEditor({ schedule, readOnly }: WorkScheduleEditorPro
 
   return (
     <>
-      <form onSubmit={form.onSubmit(handleSubmit)}>
+      <form onSubmit={form.onSubmit(handleSubmit, revealFormErrors)}>
         <Grid gap="md" align="flex-start">
           <Grid.Col span={{ base: 12, lg: 7 }}>
             <Card padding="md">

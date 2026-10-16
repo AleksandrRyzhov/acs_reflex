@@ -3,7 +3,7 @@ import { useForm } from '@mantine/form';
 import { UI_MESSAGES, directoryNameSchema, type ReportPreset } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -56,7 +56,7 @@ function PresetNameForm({ hint, initialName, save, successMessage, onSaved, onCl
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => mutation.mutate(values.name.trim()))}>
+    <form onSubmit={form.onSubmit((values) => mutation.mutate(values.name.trim()), revealFormErrors)}>
       <Stack gap="md">
         {hint && (
           <Text size="sm" c="dimmed">

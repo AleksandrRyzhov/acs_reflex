@@ -8,7 +8,7 @@ import {
 } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { departmentsApi } from '../../api/departments';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -45,7 +45,7 @@ export function DepartmentForm({ department, parentId = null, onSuccess }: Depar
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput
           label={UI_MESSAGES.departments.name}

@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import type { ZodType } from 'zod';
 import { usePermission } from '../../../hooks/usePermission';
-import { applyServerFieldErrors, zodFormValidator } from '../../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../../lib/forms';
 import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
@@ -134,7 +134,7 @@ export function AssignableList({ title, icon, items, limit, schema, texts, assig
         </Text>
       ) : (
         // Без права изменения — только чтение: поле неактивно, кнопка с подсказкой (GatedButton).
-        <form onSubmit={form.onSubmit((values) => assignMutation.mutate(values))}>
+        <form onSubmit={form.onSubmit((values) => assignMutation.mutate(values), revealFormErrors)}>
           <Group align="flex-start" wrap="nowrap" gap="xs">
             <TextInput
               placeholder={texts.placeholder}

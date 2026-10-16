@@ -14,7 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
 import { useNow } from '../../hooks/useNow';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { OptionCards } from '../common/OptionCards';
@@ -147,7 +147,7 @@ function CreateStep({
       onSubmit={form.onSubmit((values) =>
         values.channel === 'email'
           ? createEmail.mutate(values)
-          : createTelegram.mutate({ name: values.name, kind: values.kind, userId: values.userId }),
+          : createTelegram.mutate({ name: values.name, kind: values.kind, userId: values.userId }), revealFormErrors,
       )}
     >
       <Stack gap="md">

@@ -3,7 +3,7 @@ import { useForm } from '@mantine/form';
 import { UI_MESSAGES, saveTerritorySchema, type SaveTerritoryDto, type TerritoryItem } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { territoriesApi } from '../../api/territories';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -42,7 +42,7 @@ export function TerritoryForm({ territory, onSuccess }: TerritoryFormProps) {
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput label={T.name} placeholder={T.namePlaceholder} data-autofocus {...form.getInputProps('name')} />
         <Textarea

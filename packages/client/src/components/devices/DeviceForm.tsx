@@ -14,7 +14,7 @@ import {
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { devicesApi } from '../../api/devices';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { OptionCards } from '../common/OptionCards';
@@ -245,7 +245,7 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
 
   if (!isEdit) {
     return (
-      <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted))}>
+      <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted), revealFormErrors)}>
         <Stack gap="md">
           <TextInput label={T.name} data-autofocus {...form.getInputProps('name')} />
           {connection}
@@ -260,7 +260,7 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
   }
 
   return (
-    <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted))}>
+    <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted), revealFormErrors)}>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl" verticalSpacing="lg">
         <Stack gap="lg">
           <FormSection icon={<IconNote size={15} />} title={T.settingsMainSection}>

@@ -188,7 +188,7 @@ export class MailSettingsService implements OnModuleInit, OnModuleDestroy {
 
     const T = NOTIFICATION_MESSAGES.mailTest;
     const sentAt = T.sentAt(
-      new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short', timeZone: this.timeZone }).format(new Date()),
+      new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'medium', timeZone: this.timeZone }).format(new Date()),
     );
     try {
       await sender.send({

@@ -89,7 +89,14 @@ export function OptionCheckCards<V extends string>({
   error,
 }: OptionCheckCardsProps<V>) {
   return (
-    <Checkbox.Group label={label} value={[...value]} onChange={(next) => onChange(next as V[])} error={error}>
+    <Checkbox.Group
+      label={label}
+      value={[...value]}
+      onChange={(next) => onChange(next as V[])}
+      error={error}
+      // Карточки — не поле ввода: без пометки `revealFormErrors` не нашёл бы ошибку группы.
+      aria-invalid={error ? true : undefined}
+    >
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt={label ? 6 : 0} mb={error ? 6 : 0}>
         {options.map((option) => {
           const reason = disabledReason?.(option) ?? null;

@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { devicesApi } from '../../api/devices';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
@@ -120,7 +120,7 @@ function NetworkChangeForm({ device, onStarted }: { device: DeviceItem; onStarte
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <Stack gap={4}>
           <Text size="sm" fw={500}>

@@ -40,7 +40,7 @@ import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
 import { schedulesApi } from '../../api/schedules';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
-import { applyServerFieldErrors } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
@@ -195,7 +195,7 @@ function RuleForm({
       onSubmit={form.onSubmit((formValues) => {
         setServerError(null);
         save.mutate(toRuleDto(formValues));
-      })}
+      }, revealFormErrors)}
     >
       <Fieldset variant="unstyled" disabled={!canManage}>
         <Stack gap="lg">

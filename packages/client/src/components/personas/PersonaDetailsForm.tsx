@@ -50,7 +50,7 @@ import {
   IconUser,
 } from '../icons';
 import { isConfirmableError, useConfirmation } from '../../lib/confirmable';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -222,7 +222,7 @@ function PersonaForm({ persona, initialDepartmentId, reference }: PersonaFormPro
   const dirty = form.isDirty();
   const blocking = dirty && !submit.isPending;
 
-  const save = form.onSubmit((values) => submit.mutate(values));
+  const save = form.onSubmit((values) => submit.mutate(values), revealFormErrors);
 
   // Ctrl+S / ⌘S — сохранить, не дотягиваясь до кнопки; работает и из поля ввода
   // (пустой список игнорируемых тегов). Без правок или без права — ничего не делает.

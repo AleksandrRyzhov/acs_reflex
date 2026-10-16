@@ -131,6 +131,9 @@ function withLink(message: string, link: EntityLink, notificationId: string): Re
 }
 
 function toMessage(error: unknown): string {
+  // Готовый текст для пользователя — ошибка проверки формы (`revealFormErrors`).
+  if (typeof error === 'string') return error;
+
   if (error instanceof ApiError) {
     return error.response.message;
   }

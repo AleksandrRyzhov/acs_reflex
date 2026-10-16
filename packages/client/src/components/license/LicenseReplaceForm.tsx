@@ -6,6 +6,7 @@ import { ApiError, api } from '../../api/client';
 import { useActivationStatus } from '../../hooks/useActivationStatus';
 import { notify } from '../../lib/notify';
 import { HardwareCodeCard } from './HardwareCodeCard';
+import { revealFormErrors } from '../../lib/forms';
 
 export interface LicenseReplaceFormProps {
   onSuccess?: () => void;
@@ -58,7 +59,7 @@ export function LicenseReplaceForm({ onSuccess }: LicenseReplaceFormProps) {
   return (
     <Stack gap="md">
       {hwid && <HardwareCodeCard code={hwid.display} />}
-      <form onSubmit={form.onSubmit((values) => replace.mutate(values))}>
+      <form onSubmit={form.onSubmit((values) => replace.mutate(values), revealFormErrors)}>
         <Stack gap="md">
           <Text size="sm" c="dimmed">
             {UI_MESSAGES.license.replaceHint}

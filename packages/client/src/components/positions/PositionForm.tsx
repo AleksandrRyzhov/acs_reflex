@@ -3,7 +3,7 @@ import { useForm } from '@mantine/form';
 import { UI_MESSAGES, savePositionSchema, type PositionItem, type SavePositionDto } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { positionsApi } from '../../api/positions';
-import { applyServerFieldErrors, zodFormValidator } from '../../lib/forms';
+import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 
@@ -38,7 +38,7 @@ export function PositionForm({ position, onSuccess }: PositionFormProps) {
   });
 
   return (
-    <form onSubmit={form.onSubmit((values) => submit.mutate(values))}>
+    <form onSubmit={form.onSubmit((values) => submit.mutate(values), revealFormErrors)}>
       <Stack gap="md">
         <TextInput
           label={UI_MESSAGES.positions.name}
