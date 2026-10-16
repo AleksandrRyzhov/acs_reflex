@@ -16,6 +16,8 @@ export interface ActiveRecipient {
   readonly channel: DeliveryChannel;
   readonly telegramChatId: bigint | null;
   readonly telegramKind: TelegramChatKind | null;
+  /** Почта (шаг 170): адрес получателя. */
+  readonly email: string | null;
 }
 
 /** Получатель из кэша — с любым статусом: «не активен» тоже попадает в журнал отправки с именем. */
@@ -36,20 +38,72 @@ export interface DirectTelegramChat {
   readonly recipientId: string | null;
 }
 
+/**
+ * Письмо с кодом подтверждения адреса (шаг 170): получатель ещё в
+ * `pendingCode`, поэтому письмо адресуется напрямую, в обход «только активным».
+ */
+export interface DirectEmail {
+  readonly address: string;
+  readonly name: string;
+  readonly recipientId: string;
+}
+
+/** Строка письма-сводки (шаг 170): время, событие, дверь, направление — уже текстом. */
+export interface MailDigestRow {
+  readonly time: string;
+  readonly icon: string;
+  readonly event: string;
+  readonly door: string | null;
+  readonly direction: string | null;
+  /** У события есть кадр в журнале (в сводку он не вкладывается). */
+  readonly photo: boolean;
+}
+
+/**
+ * Вид письма, которого нет в `NotificationContent` (шаг 170): письмо с кодом и
+ * сводка. Такие сообщения уходят только почтой.
+ */
+export type MailLayout =
+  | { readonly kind: 'code'; readonly code: string }
+  | {
+      readonly kind: 'digest';
+      readonly ruleName: string;
+      /** Всего событий в сводке; строк — не больше 200, остальное — «и ещё N». */
+      readonly count: number;
+      readonly from: string;
+      readonly to: string;
+      readonly rows: readonly MailDigestRow[];
+    };
+
+/** Документ-вложение; у отчёта (шаг 166) — номер для проверки подлинности (ADR-0030). */
+export interface OutgoingDocument {
+  readonly name: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+  /** Номер документа с дефисами и адрес проверки (как у QR); `url: null` — адреса нет. */
+  readonly verification?: { readonly number: string; readonly url: string | null };
+}
+
 interface OutgoingNotificationBase {
   readonly content: NotificationContent;
   /** Ленивая загрузка кадра: `null` — кадра нет, уходит текст. */
   readonly photo?: () => Promise<Uint8Array | null>;
-  readonly document?: { readonly name: string; readonly mime: string; readonly bytes: Uint8Array };
+  readonly document?: OutgoingDocument;
+  /** Письмо особого вида (шаг 170); Telegram его не получает. */
+  readonly mail?: MailLayout;
   readonly source: { readonly kind: DeliverySourceKind; readonly id?: string; readonly label: string };
   readonly createdAt: Date;
 }
 
-/** Сообщение очереди: получателю из таблицы или (ответ бота) прямо в чат Telegram. */
+/**
+ * Сообщение очереди: получателю из таблицы, (ответ бота) прямо в чат Telegram
+ * или (письмо с кодом) прямо на адрес почты.
+ */
 export type OutgoingNotification = OutgoingNotificationBase &
   (
-    | { readonly recipientId: string; readonly telegramChat?: undefined }
-    | { readonly recipientId?: undefined; readonly telegramChat: DirectTelegramChat }
+    | { readonly recipientId: string; readonly telegramChat?: undefined; readonly directEmail?: undefined }
+    | { readonly recipientId?: undefined; readonly telegramChat: DirectTelegramChat; readonly directEmail?: undefined }
+    | { readonly recipientId?: undefined; readonly telegramChat?: undefined; readonly directEmail: DirectEmail }
   );
 
 export interface NotificationTransport {

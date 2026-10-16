@@ -45,8 +45,8 @@ class SteppingClock implements OutboxClock {
   }
 }
 
-const PRIVATE: ActiveRecipient = { id: 'r1', name: 'Иванов', channel: 'telegram', telegramChatId: 5001n, telegramKind: 'private' };
-const GROUP: ActiveRecipient = { id: 'r2', name: 'Охрана', channel: 'telegram', telegramChatId: -5002n, telegramKind: 'group' };
+const PRIVATE: ActiveRecipient = { id: 'r1', name: 'Иванов', channel: 'telegram', telegramChatId: 5001n, telegramKind: 'private', email: null };
+const GROUP: ActiveRecipient = { id: 'r2', name: 'Охрана', channel: 'telegram', telegramChatId: -5002n, telegramKind: 'group', email: null };
 
 function content(overrides: Partial<NotificationContent> = {}): NotificationContent {
   return {

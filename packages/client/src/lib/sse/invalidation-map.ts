@@ -117,6 +117,9 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'notificationRecipient.rejected': [queryKeys.notifications.recipients],
   'notificationRecipient.lost': [queryKeys.notifications.recipients],
   'notificationRecipient.botReplaced': [queryKeys.notifications.recipients],
+  // Шаг 170: получатель-адрес почты.
+  'notificationRecipient.codeSent': [queryKeys.notifications.recipients],
+  'notificationRecipient.emailChanged': [queryKeys.notifications.recipients],
   // Шаг 163: правила событий; у получателей — счётчик «в правилах».
   'notificationRule.created': [queryKeys.notifications.rules, queryKeys.notifications.recipients],
   'notificationRule.updated': [queryKeys.notifications.rules, queryKeys.notifications.recipients],

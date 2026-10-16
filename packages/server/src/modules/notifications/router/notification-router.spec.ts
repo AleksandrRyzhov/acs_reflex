@@ -21,6 +21,7 @@ class CollectingOutbox {
   readonly sent: OutgoingNotification[] = [];
   readonly notes: { message: OutgoingNotification; recipientId: string | null; code: DeliveryErrorCode }[] = [];
   registerTransport(): void {}
+  onStopping(): void {}
   enqueue(message: OutgoingNotification): void {
     this.sent.push(message);
   }

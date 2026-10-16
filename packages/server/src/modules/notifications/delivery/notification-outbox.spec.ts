@@ -66,6 +66,7 @@ class FakeDirectory implements RecipientDirectory {
       status: options.status ?? 'active',
       telegramChatId: 1000n + BigInt(this.recipients.size),
       telegramKind: 'private',
+      email: null,
     });
     return id;
   }

@@ -150,6 +150,102 @@ export class NotificationRecipientsRepository {
     return count === 1;
   }
 
+  /** Получатель-почта с этим адресом, регистр не важен (шаг 170). */
+  findByEmail(db: PrismaLike, email: string): Promise<NotificationRecipient | null> {
+    return db.notificationRecipient.findFirst({
+      where: { channel: 'email', email: { equals: email, mode: 'insensitive' } },
+    });
+  }
+
+  /** Новый получатель-адрес: сразу `pendingCode` с хэшем кода из письма. Id — от сервиса: от него хэш. */
+  createEmail(
+    db: PrismaLike,
+    data: { id: string; name: string; email: string; userId: string | null; codeHash: string; expiresAt: Date },
+  ): Promise<NotificationRecipient> {
+    return db.notificationRecipient.create({
+      data: {
+        id: data.id,
+        name: data.name,
+        channel: 'email',
+        status: 'pendingCode',
+        userId: data.userId,
+        email: data.email,
+        emailCodeHash: data.codeHash,
+        emailCodeExpiresAt: data.expiresAt,
+      },
+    });
+  }
+
+  /**
+   * Новый код (прежний недействителен): из `pendingCode` или `blocked`
+   * (адрес мог временно не приниматься); попытки — заново. `false` — статус другой.
+   */
+  async issueEmailCode(db: PrismaLike, id: string, code: { codeHash: string; expiresAt: Date }): Promise<boolean> {
+    const { count } = await db.notificationRecipient.updateMany({
+      where: { id, channel: 'email', status: { in: ['pendingCode', 'blocked'] } },
+      data: {
+        status: 'pendingCode',
+        emailCodeHash: code.codeHash,
+        emailCodeExpiresAt: code.expiresAt,
+        emailCodeAttempts: 0,
+        confirmedAt: null,
+        confirmedByUserId: null,
+      },
+    });
+    return count === 1;
+  }
+
+  /** Новый адрес: снова `pendingCode` с новым кодом, прежнее подтверждение снимается. */
+  changeEmail(
+    db: PrismaLike,
+    id: string,
+    data: { email: string; codeHash: string; expiresAt: Date },
+  ): Promise<NotificationRecipient> {
+    return db.notificationRecipient.update({
+      where: { id },
+      data: {
+        email: data.email,
+        status: 'pendingCode',
+        emailCodeHash: data.codeHash,
+        emailCodeExpiresAt: data.expiresAt,
+        emailCodeAttempts: 0,
+        confirmedAt: null,
+        confirmedByUserId: null,
+      },
+    });
+  }
+
+  /**
+   * Неверный код: попытка +1 — только у того же кода и пока попытки есть.
+   * Возвращает число попыток после записи; `null` — код уже другой или
+   * получатель не ждёт кода.
+   */
+  async registerEmailCodeFailure(db: PrismaLike, id: string, codeHash: string, maxAttempts: number): Promise<number | null> {
+    const { count } = await db.notificationRecipient.updateMany({
+      where: { id, status: 'pendingCode', emailCodeHash: codeHash, emailCodeAttempts: { lt: maxAttempts } },
+      data: { emailCodeAttempts: { increment: 1 } },
+    });
+    if (count !== 1) return null;
+    const row = await db.notificationRecipient.findUnique({ where: { id }, select: { emailCodeAttempts: true } });
+    return row?.emailCodeAttempts ?? null;
+  }
+
+  /** Верный код: `pendingCode` → `active`, код стирается. Условие на хэш — в `where`: код одноразовый. */
+  async confirmEmail(db: PrismaLike, id: string, codeHash: string, confirmedByUserId: string, at: Date): Promise<boolean> {
+    const { count } = await db.notificationRecipient.updateMany({
+      where: { id, status: 'pendingCode', emailCodeHash: codeHash },
+      data: {
+        status: 'active',
+        emailCodeHash: null,
+        emailCodeExpiresAt: null,
+        emailCodeAttempts: 0,
+        confirmedAt: at,
+        confirmedByUserId,
+      },
+    });
+    return count === 1;
+  }
+
   /** Группа стала супергруппой: у неё новый id. */
   async migrateChat(db: PrismaLike, fromChatId: bigint, toChatId: bigint): Promise<number> {
     const { count } = await db.notificationRecipient.updateMany({

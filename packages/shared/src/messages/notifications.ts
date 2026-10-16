@@ -243,6 +243,43 @@ export const NOTIFICATION_MESSAGES = {
     body: 'Это проверочное письмо: СКУД «Рефлекс» умеет отправлять почту через этот сервер. Отвечать на него не нужно.',
     sentAt: (time: string): string => `Отправлено: ${time}`,
   },
+  /** Письма (шаг 170, ADR-0034): подвал, письмо с кодом, сводка, отчёт. */
+  mail: {
+    footer: 'Автоматическое письмо СКУД «Рефлекс». Изменить рассылку может администратор системы.',
+    /** Кадр приложен к письму; в простом тексте — отсылка к вложению. */
+    photo: 'Кадр с камеры терминала',
+    photoAttached: 'Кадр с камеры терминала — во вложении.',
+    /** Письмо с кодом подтверждения адреса: системное, в обход «только активным». */
+    code: {
+      /** Заголовок — в журнале отправки; сам код туда не попадает. */
+      title: 'Код подтверждения адреса',
+      /** «123 456»: так код легче прочитать вслух. */
+      format: (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`,
+      subject: (code: string): string => `Код подтверждения: ${code}`,
+      intro: 'Администратор СКУД «Рефлекс» добавил этот адрес для рассылок. Назовите код администратору.',
+      expires: (minutes: number): string => `Код действует ${minutes} минут.`,
+      ignore: 'Если вы не ждали письма — просто удалите его.',
+    },
+    /** Сводка событий правила по почте: одно письмо раз в 5 / 15 / 60 минут. */
+    digest: {
+      /** «Рефлекс: 23 события, 14:00–14:05» — тема и заголовок письма. */
+      subject: (count: number, from: string, to: string): string =>
+        `Рефлекс: ${count} ${pluralizeEvents(count)}, ${from}–${to}`,
+      rule: (name: string): string => `Правило «${name}»`,
+      columns: { time: 'Время', event: 'Событие', door: 'Дверь', direction: 'Направление' },
+      /** Кадры в сводку не вкладываются — только отметка. */
+      photo: 'есть кадр в журнале',
+      more: (count: number): string => `и ещё ${count}`,
+    },
+    /** Отчёт по расписанию: PDF вложением, номер документа в теле. */
+    report: {
+      /** «Отчёт «Не пришли сегодня» — 13.10.2026». */
+      subject: (title: string, date: string): string => `Отчёт «${title}» — ${date}`,
+      attached: (fileName: string): string => `Документ во вложении: ${fileName}`,
+      verify: (number: string): string => `Проверить подлинность: ${number}`,
+      verifyAt: (url: string): string => `Адрес проверки: ${url}`,
+    },
+  },
   triggerGroups: [
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
     { title: 'Безопасность', triggers: ['unknownPerson', 'doorAlarm', 'deviceTamper', 'emergency'] },
@@ -261,6 +298,7 @@ export const NOTIFICATION_MESSAGES = {
   ruleTest: Record<string, (value: string) => string>;
   reportSummary: Record<string, string | ((...args: never[]) => string)>;
   mailTest: { subject: string; title: string; body: string; sentAt: (time: string) => string };
+  mail: Record<string, unknown>;
   triggerGroups: readonly { title: string; triggers: readonly NotificationTrigger[] }[];
 };
 

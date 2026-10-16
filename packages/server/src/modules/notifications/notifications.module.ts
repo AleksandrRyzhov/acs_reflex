@@ -54,6 +54,8 @@ import { MailSettingsController } from './mail/mail-settings.controller';
 import { MailSettingsRepository } from './mail/mail-settings.repository';
 import { MAIL_SECRET_CIPHER, MailSettingsService } from './mail/mail-settings.service';
 import { MailState } from './mail/mail-state';
+import { MailDigest } from './mail/mail-digest';
+import { MailTransport } from './mail/mail-transport';
 
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
 // шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
@@ -65,7 +67,8 @@ import { MailState } from './mail/mail-state';
 // Шаг 166 — отчёты по расписанию: ReportDeliveryScheduler (в тестах выключен: REPORT_DELIVERY_SCHEDULER_ENABLED)
 // строит отчёт и документ через ReportsModule и шлёт через ту же очередь; часы — ClockTrust устройств.
 // Шаг 169 — почта: настройки SMTP, отправитель MailSender (nodemailer), состояние MailState (health);
-// письма получателям — шаг 170.
+// шаг 170 — получатели-адреса с кодом из письма, транспорт MailTransport (регистрируется в очереди сам),
+// сводки MailDigest (по настройке правила; таймер — как у маршрутизатора).
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -129,6 +132,8 @@ import { MailState } from './mail/mail-state';
     MailSettingsRepository,
     MailState,
     MailSettingsService,
+    MailTransport,
+    MailDigest,
     {
       provide: MAIL_SECRET_CIPHER,
       useFactory: (config: AppConfigService) => new MasterKeyCipher(config.pinMasterKey, 'mail'),

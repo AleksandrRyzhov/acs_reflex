@@ -9,6 +9,7 @@ const RECIPIENT_STATUS_COLOR: Record<NotificationRecipientItem['status'], string
   active: 'green',
   pendingConfirm: 'orange',
   pendingLink: 'blue',
+  pendingCode: 'blue',
   unlinked: 'gray',
   blocked: 'red',
   left: 'red',

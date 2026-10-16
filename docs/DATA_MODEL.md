@@ -105,7 +105,8 @@ erDiagram
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 | Получатель Telegram: код подключения есть ровно в `pendingLink`, чата нет ровно в `unlinked`/`pendingLink`; один чат — один получатель | CHECK `notification_recipients_telegram_*`; unique `chat_id`, `link_code_hash`, `name` |
-| Правило рассылки: триггер — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (новый триггер — новая миграция); `offline_minutes 1..1440`; имя уникально и не пустое; расписание правила не удаляется | CHECK `notification_rule_triggers_trigger`, `notification_rules_offline_minutes`, `_name_not_blank`; unique `name`; FK `active_schedule_id` `Restrict` (→ `schedule.inUseByRules`) |
+| Получатель-почта (шаг 170): адрес задан, колонок Telegram нет, статусы `pendingCode`/`active`/`blocked`; хэш кода есть ровно в `pendingCode` и только со сроком; попыток `0..5`; у Telegram нет адреса; один адрес — один получатель, регистр не важен | CHECK `notification_recipients_email_channel`, `_email_code`, `_email_code_expires`, `_email_code_hex`, `_email_code_attempts`, `_telegram_no_email`; частичный unique `notification_recipients_email_key` `lower(email) WHERE channel = 'email'` |
+| Правило рассылки: триггер — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (новый триггер — новая миграция); `offline_minutes 1..1440`; почта — `email_mode` `immediate`/`digest`, сводка раз в `5`/`15`/`60` мин; имя уникально и не пустое; расписание правила не удаляется | CHECK `notification_rule_triggers_trigger`, `notification_rules_offline_minutes`, `_email_mode`, `_email_digest_minutes`, `_name_not_blank`; unique `name`; FK `active_schedule_id` `Restrict` (→ `schedule.inUseByRules`) |
 | Рассылка отчёта: `frequency` — `daily`/`monthly`, день месяца ровно у `monthly` и `1..28`; `time_minute 0..1439`; `format` — `pdf`/`summary`/`both`; итог `ok`/`failed`/`skipped` вместе с `last_run_at`; день недели `1..7`; имя уникально и не пустое. «У ежедневной ≥ 1 дня» — Zod (между таблицами CHECK не пишется) | CHECK `report_deliveries_frequency`, `_day_of_month`, `_time_minute`, `_format`, `_last_run`, `_name_not_blank`, `report_delivery_weekdays_weekday`; unique `name`; FK `preset_id` `Cascade` |
 
 ## Ключевые сущности
@@ -152,11 +153,13 @@ erDiagram
 - `security = 'none'` только для адреса в частной сети — правило сервиса (адрес может быть именем узла), не CHECK.
 
 **`notification_recipients`** — получатель рассылок (этап 5, шаг 160, [ADR-0034](adr/0034-email-notifications.md), п. 1).
-- Одна таблица на все каналы: `channel` (`telegram`; шаг 170 добавит `email`), `status` (`unlinked`, `pendingLink`,
-  `pendingConfirm`, `active`, `blocked`, `left`), колонки каждого канала необязательные — «какое поле у какого канала»
-  держит CHECK (только в миграции).
+- Одна таблица на все каналы: `channel` (`telegram`, `email`), `status` (`unlinked`, `pendingLink`,
+  `pendingConfirm`, `pendingCode`, `active`, `blocked`, `left`), колонки каждого канала необязательные — «какое поле у
+  какого канала» держит CHECK (только в миграции).
 - Telegram: `telegram_kind` (`private`/`group`), `chat_id bigint` (unique), имя и @username из Telegram, `linked_at`;
   одноразовый код — только SHA-256 hex в `link_code_hash` (unique) со сроком `link_code_expires_at`.
+- Почта (шаг 170): `email` (частичный unique `lower(email)`), код из письма — только SHA-256 hex от `id:код` в
+  `email_code_hash` со сроком `email_code_expires_at` (30 мин), `email_code_attempts smallint` (неверных вводов, до 5).
 - `user_id` → `users` (`SetNull`) — получатель отмечен как оператор, права это не меняет; `confirmed_by_user_id` — кто
   подтвердил (`SetNull`).
 
@@ -166,7 +169,8 @@ erDiagram
 - Связи — отдельными таблицами с PK пары, все `Cascade` с обеих сторон: `notification_rule_triggers(rule_id, trigger)`,
   `_departments` (всегда с вложенными), `_personas` (мягко удалённый остаётся), `_devices`, `_territories` (скрытая
   остаётся), `_recipients` (удаление получателя убирает его из правил). `PUT` заменяет связи целиком.
-- Почтовые колонки `email_mode`, `email_digest_minutes` — шаг 170.
+- Почта (шаг 170, ADR-0034 п. 7): `email_mode` (`immediate` — письмо на событие, `digest` — сводкой; по умолчанию
+  `digest`, у правил с тревогами миграция поставила `immediate`), `email_digest_minutes smallint` (5 / 15 / 60).
 
 **`report_deliveries`** — отчёт по расписанию (шаг 166, ADR-0032, п. 5): `name` (unique), `enabled`, `preset_id` →
 `report_presets` (`Cascade`: удалили сохранённый отчёт — удалилась и рассылка; владелец рассылки — владелец набора),

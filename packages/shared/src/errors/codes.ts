@@ -311,6 +311,26 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Получатель «{name}» не ждёт подтверждения подключения',
   },
+  // --- Рассылки: получатель-адрес почты (шаг 170, ADR-0034 п. 5) ---
+  // Поле — в fieldErrors.email; {name}, {recipientId} — получатель, у которого этот адрес.
+  'notificationRecipient.emailTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Адрес {email} уже получает рассылку — получатель «{name}»',
+  },
+  // Поле — в fieldErrors.code.
+  'notificationRecipient.codeInvalid': {
+    status: ErrorStatus.badRequest,
+    template: 'Неверный код, осталось попыток: {left}',
+  },
+  // Попытки кончились или срок вышел. Поле — в fieldErrors.code.
+  'notificationRecipient.codeExpired': {
+    status: ErrorStatus.badRequest,
+    template: 'Код больше не действует — отправьте новый код',
+  },
+  'notificationRecipient.codeTooOften': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Код отправляли недавно — новый можно отправить через {minutes} мин',
+  },
   // --- Рассылки: правила событий (шаг 163) ---
   'notificationRule.notFound': {
     status: ErrorStatus.notFound,

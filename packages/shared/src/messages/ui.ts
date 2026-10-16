@@ -2415,6 +2415,11 @@ export const UI_MESSAGES = {
         noDoorOutcome: 'проход по датчику не подтвердился',
         clockUntrusted: 'отложено: часы сервера не подтверждены',
         noChat: 'чат не подключён',
+        // Почта (шаг 170).
+        mailOff: 'почта выключена или не настроена',
+        noAddress: 'адрес почты не задан',
+        auth: 'почтовый сервер не принял логин или пароль',
+        certificate: 'сертификат почтового сервера не принят',
         network: 'нет связи с Telegram',
         timeout: 'Telegram не ответил вовремя',
         '400': 'Telegram отклонил сообщение',
@@ -2462,6 +2467,7 @@ export const UI_MESSAGES = {
             unlinked: 'не подключён',
             pendingLink: 'ждёт входа по ссылке',
             pendingConfirm: 'ждёт подтверждения',
+            pendingCode: 'ждёт кода из письма',
             active: 'активен',
             blocked: 'заблокировал бота',
             left: 'рассылка остановлена',
@@ -2615,6 +2621,7 @@ export const UI_MESSAGES = {
       statusPendingLink: (seconds: number) =>
         seconds > 0 ? `ждёт входа по ссылке · ещё ${Math.ceil(seconds / 60)} мин` : 'ссылка устарела',
       statusPendingConfirm: 'ждёт подтверждения',
+      statusPendingCode: 'ждёт кода из письма',
       statusActive: 'активен',
       statusBlocked: 'заблокировал бота',
       statusLeft: 'бот исключён из группы',
@@ -2711,6 +2718,13 @@ export const UI_MESSAGES = {
       blocked: 'пользователь заблокировал бота',
       left: 'бота исключили из группы',
       stopped: 'в чате отправлена команда /stop',
+      /** Почта (шаг 170): сервер ответил «такого адреса нет» (550/551/553). */
+      emailGone: 'почтовый сервер ответил, что такого адреса нет',
+    },
+    /** {chat} аудита `notificationRecipient.confirmed`: чат Telegram или адрес почты (шаг 170). */
+    confirmedTarget: {
+      telegram: (chat: string): string => `чата Telegram ${chat}`,
+      email: (email: string): string => `адреса ${email}`,
     },
   },
 } as const;

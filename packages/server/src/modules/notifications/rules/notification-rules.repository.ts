@@ -75,6 +75,8 @@ export class NotificationRulesRepository {
         name: true,
         attachPhoto: true,
         offlineMinutes: true,
+        emailMode: true,
+        emailDigestMinutes: true,
         triggers: { select: { trigger: true } },
         departments: { select: { departmentId: true } },
         personas: { select: { personaId: true } },
@@ -123,5 +125,7 @@ function columns(dto: SaveNotificationRuleDto) {
     activeScheduleId: dto.activeScheduleId,
     attachPhoto: dto.attachPhoto,
     offlineMinutes: dto.offlineMinutes,
+    emailMode: dto.emailMode,
+    emailDigestMinutes: dto.emailDigestMinutes,
   };
 }

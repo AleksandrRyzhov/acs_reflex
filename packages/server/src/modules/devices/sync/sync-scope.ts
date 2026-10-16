@@ -150,6 +150,8 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'notificationRecipient.updated': 'none',
   'notificationRecipient.deleted': 'none',
   'notificationRecipient.linkIssued': 'none',
+  'notificationRecipient.codeSent': 'none',
+  'notificationRecipient.emailChanged': 'none',
   'notificationRecipient.unlinked': 'none',
   'notificationRecipient.linked': 'none',
   'notificationRecipient.confirmed': 'none',

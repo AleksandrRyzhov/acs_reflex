@@ -15,6 +15,35 @@ export const NOTIFICATION_RULE_MAX_IDS = 100;
 export const NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES = 5;
 export const NOTIFICATION_RULE_MAX_OFFLINE_MINUTES = 1440;
 
+/**
+ * Как часто писать на почту (шаг 170, ADR-0034 п. 7): `immediate` — письмо на
+ * каждое событие, `digest` — сводкой раз в 5 / 15 / 60 минут. Telegram это не касается.
+ */
+export const NOTIFICATION_EMAIL_MODES = ['immediate', 'digest'] as const;
+export type NotificationEmailMode = (typeof NOTIFICATION_EMAIL_MODES)[number];
+export const NOTIFICATION_EMAIL_DIGEST_MINUTES = [5, 15, 60] as const;
+export type NotificationEmailDigestMinutes = (typeof NOTIFICATION_EMAIL_DIGEST_MINUTES)[number];
+export const NOTIFICATION_RULE_DEFAULT_DIGEST_MINUTES: NotificationEmailDigestMinutes = 5;
+
+/** Тревоги: по умолчанию — письмо сразу. */
+const ALARM_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTrigger>([
+  'doorAlarm',
+  'deviceTamper',
+  'unknownPerson',
+  'emergency',
+]);
+
+/**
+ * Уходят письмом сразу при любой настройке правила (подпись в форме это
+ * говорит): пожар, с этапа 6 — вызов домофона.
+ */
+export const EMAIL_ALWAYS_IMMEDIATE_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTrigger>(['emergency']);
+
+/** Режим почты по умолчанию в форме: сразу, если все события — тревоги; иначе сводкой. */
+export function defaultNotificationEmailMode(triggers: readonly NotificationTrigger[]): NotificationEmailMode {
+  return triggers.length > 0 && triggers.every((trigger) => ALARM_TRIGGERS.has(trigger)) ? 'immediate' : 'digest';
+}
+
 /** Список правила: повторы схлопываются — пара «правило — сущность» в таблице одна. */
 function idList<T extends string | number>(item: z.ZodType<T>) {
   return z
@@ -60,6 +89,14 @@ export const saveNotificationRuleSchema = z
       .min(1, 'Не меньше 1')
       .max(NOTIFICATION_RULE_MAX_OFFLINE_MINUTES, `Не больше ${NOTIFICATION_RULE_MAX_OFFLINE_MINUTES}`)
       .default(NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES),
+    /** Не передан — по триггерам (`defaultNotificationEmailMode`). */
+    emailMode: z.enum(NOTIFICATION_EMAIL_MODES, 'Выберите: сразу или сводкой').optional(),
+    emailDigestMinutes: z
+      .union(
+        NOTIFICATION_EMAIL_DIGEST_MINUTES.map((minutes) => z.literal(minutes)),
+        'Сводка — раз в 5, 15 или 60 минут',
+      )
+      .default(NOTIFICATION_RULE_DEFAULT_DIGEST_MINUTES),
     recipientIds: z
       .array(entityIdSchema)
       .min(1, 'Выберите хотя бы одного получателя')
@@ -106,6 +143,7 @@ export const saveNotificationRuleSchema = z
   // Порог «не на связи» имеет смысл только у deviceOffline — иначе сбрасывается без ошибки.
   .transform((dto) => ({
     ...dto,
+    emailMode: dto.emailMode ?? defaultNotificationEmailMode(dto.triggers),
     offlineMinutes: dto.triggers.includes('deviceOffline')
       ? dto.offlineMinutes
       : NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES,
@@ -134,6 +172,8 @@ export interface NotificationRuleItem {
   activeSchedule: { id: string; name: string } | null;
   attachPhoto: boolean;
   offlineMinutes: number;
+  emailMode: NotificationEmailMode;
+  emailDigestMinutes: NotificationEmailDigestMinutes;
   recipients: Array<{ id: string; name: string; channel: NotificationChannel; status: NotificationRecipientStatus }>;
   createdAt: string;
   updatedAt: string;

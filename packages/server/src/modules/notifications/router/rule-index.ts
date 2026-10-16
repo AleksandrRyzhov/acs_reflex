@@ -3,6 +3,7 @@ import {
   NOTIFICATION_TRIGGER_KEYS,
   type DeliveryChannel,
   type IntervalLike,
+  type NotificationEmailMode,
   type NotificationTrigger,
 } from '@reflex/shared';
 import { DomainEventsService, type Unsubscribe } from '../../../common/events/domain-events.service';
@@ -26,6 +27,9 @@ export interface IndexedRule {
   readonly attachPhoto: boolean;
   /** Порог «не на связи», минуты (шаг 168). */
   readonly offlineMinutes: number;
+  /** Почта (шаг 170): письмо на каждое событие или сводкой раз в `emailDigestMinutes`. */
+  readonly emailMode: NotificationEmailMode;
+  readonly emailDigestMinutes: number;
   readonly triggers: ReadonlySet<NotificationTrigger>;
   readonly personaIds: ReadonlySet<string> | null;
   /** Подразделения правила вместе со всеми вложенными. */
@@ -143,6 +147,8 @@ export class RuleIndex implements OnModuleDestroy {
         name: row.name,
         attachPhoto: row.attachPhoto,
         offlineMinutes: row.offlineMinutes,
+        emailMode: row.emailMode as NotificationEmailMode,
+        emailDigestMinutes: row.emailDigestMinutes,
         triggers: new Set(row.triggers.map((link) => link.trigger as NotificationTrigger)),
         personaIds: setOrNull(row.personas.map((link) => link.personaId)),
         departmentIds: setOrNull(subtree),

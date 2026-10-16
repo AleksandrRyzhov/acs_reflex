@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import {
   AppException,
   dueRun,
+  formatDocumentNumber,
   formatTimeOfDay,
   NOTIFICATION_MESSAGES,
   presetToReportQuery,
@@ -304,6 +305,11 @@ export class ReportDeliveryScheduler implements OnModuleInit, OnModuleDestroy {
         name: REPORT_MESSAGES.pdf.fileName(result.title, result.period),
         mime: 'application/pdf',
         bytes: exported.bytes,
+        // Письмо (шаг 170): «Проверить подлинность: …» — номер и адрес, как у QR.
+        verification: {
+          number: formatDocumentNumber(exported.number),
+          url: this.documents.verificationUrl(exported.number),
+        },
       };
     }
 

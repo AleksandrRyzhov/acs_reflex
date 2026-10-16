@@ -1,12 +1,18 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Req } from '@nestjs/common';
 import {
+  changeRecipientEmailSchema,
+  createEmailRecipientSchema,
   createTelegramRecipientSchema,
   entityIdSchema,
   saveNotificationRecipientSchema,
+  verifyRecipientEmailSchema,
+  type ChangeRecipientEmailDto,
+  type CreateEmailRecipientDto,
   type CreateTelegramRecipientDto,
   type NotificationRecipientItem,
   type SaveNotificationRecipientDto,
   type TelegramRecipientLinkResponse,
+  type VerifyRecipientEmailDto,
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
@@ -14,6 +20,7 @@ import { RequirePermissions } from '../../permissions/require-permissions.decora
 import { NotificationRecipientsService } from './notification-recipients.service';
 
 // Общие маршруты — для любого канала; создание и подключение — свои у канала (почта — шаг 170).
+// Почта: адрес подтверждается кодом из письма; в ответах адрес виден, код и хэш — никогда.
 // Изменения закрыты в ограниченном режиме лицензии (ADR-0032, п. 9): @AllowInRestrictedMode не ставится.
 @Controller('notification-recipients')
 export class NotificationRecipientsController {
@@ -32,6 +39,49 @@ export class NotificationRecipientsController {
     @Req() request: AuthenticatedRequest,
   ): Promise<TelegramRecipientLinkResponse> {
     return this.recipients.createTelegram(dto, request.user);
+  }
+
+  /** Адрес почты: `pendingCode`, письмо с кодом уже в очереди. */
+  @Post('email')
+  @RequirePermissions('notifications.manage')
+  createEmail(
+    @Body(new ZodValidationPipe(createEmailRecipientSchema)) dto: CreateEmailRecipientDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<NotificationRecipientItem> {
+    return this.recipients.createEmail(dto, request.user);
+  }
+
+  /** Новый код на адрес; прежний недействителен. */
+  @Post(':id/email-code')
+  @RequirePermissions('notifications.manage')
+  @HttpCode(HttpStatus.ACCEPTED)
+  issueEmailCode(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.recipients.issueEmailCode(id, request.user);
+  }
+
+  @Post(':id/email-verify')
+  @RequirePermissions('notifications.manage')
+  @HttpCode(HttpStatus.OK)
+  verifyEmail(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(verifyRecipientEmailSchema)) dto: VerifyRecipientEmailDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<NotificationRecipientItem> {
+    return this.recipients.verifyEmail(id, dto.code, request.user);
+  }
+
+  /** Смена адреса — снова `pendingCode` и письмо с кодом. */
+  @Put(':id/email')
+  @RequirePermissions('notifications.manage')
+  changeEmail(
+    @Param('id', new ZodValidationPipe(entityIdSchema)) id: string,
+    @Body(new ZodValidationPipe(changeRecipientEmailSchema)) dto: ChangeRecipientEmailDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<NotificationRecipientItem> {
+    return this.recipients.changeEmail(id, dto, request.user);
   }
 
   @Put(':id')

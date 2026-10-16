@@ -274,6 +274,8 @@ function RecipientStatusBadge({ recipient, now }: { recipient: NotificationRecip
     }
     case 'pendingConfirm':
       return badge('orange', T.statusPendingConfirm);
+    case 'pendingCode':
+      return badge('blue', T.statusPendingCode);
     case 'active':
       return (
         <Badge color="green" variant="dot" miw="max-content">

@@ -62,7 +62,7 @@ export class NotificationRecipientDirectory implements RecipientDirectory, OnMod
         target: { notificationRecipient: { id: recipient.id, name: recipient.name } },
         params: {
           name: recipient.name,
-          reason: UI_MESSAGES.notifications.recipientLostReasons[status === 'blocked' ? 'blocked' : 'left'],
+          reason: lostReason(recipient.channel, status),
         },
       });
       return { result: undefined };
@@ -84,6 +84,7 @@ export class NotificationRecipientDirectory implements RecipientDirectory, OnMod
                 status: row.status as NotificationRecipientStatus,
                 telegramChatId: row.chatId,
                 telegramKind: row.telegramKind as TelegramChatKind | null,
+                email: row.email,
               },
             ]),
           ),
@@ -96,4 +97,11 @@ export class NotificationRecipientDirectory implements RecipientDirectory, OnMod
     }
     return this.cache;
   }
+}
+
+/** Причина в журнале: почта — «адреса нет», Telegram — заблокирован или исключён. */
+function lostReason(channel: DeliveryChannel, status: 'blocked' | 'left'): string {
+  const reasons = UI_MESSAGES.notifications.recipientLostReasons;
+  if (channel === 'email') return reasons.emailGone;
+  return status === 'blocked' ? reasons.blocked : reasons.left;
 }

@@ -1605,7 +1605,7 @@ model MailSettings {
 model NotificationRecipient {
   id      String @id @default(uuid()) @db.Uuid
   name    String @unique
-  /// `telegram` (шаг 170 добавит `email`) — CHECK.
+  /// `telegram` / `email` — CHECK.
   channel String
   status  String
 
@@ -1628,6 +1628,14 @@ model NotificationRecipient {
   linkCodeHash      String?   @unique @map("link_code_hash")
   linkCodeExpiresAt DateTime? @map("link_code_expires_at")
   linkedAt          DateTime? @map("linked_at")
+
+  /// Почта (шаг 170, ADR-0034 п. 5): адрес; частичный unique `lower(email)` — в migration.sql.
+  email              String?   @map("email")
+  /// SHA-256 (hex) от `id:код` — код из письма; сам код не хранится. Есть ровно в `pendingCode`.
+  emailCodeHash      String?   @map("email_code_hash")
+  emailCodeExpiresAt DateTime? @map("email_code_expires_at")
+  /// Неверных вводов текущего кода; на пятом код больше не принимается.
+  emailCodeAttempts  Int       @default(0) @map("email_code_attempts") @db.SmallInt
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1655,6 +1663,10 @@ model NotificationRule {
   attachPhoto    Boolean @default(false) @map("attach_photo")
   /// `deviceOffline`: «не на связи дольше N минут», 1..1440.
   offlineMinutes Int     @default(5) @map("offline_minutes") @db.SmallInt
+  /// Почта (шаг 170, ADR-0034 п. 7): `immediate` — письмо на каждое событие, `digest` — сводкой.
+  emailMode          String @default("digest") @map("email_mode")
+  /// Сводка — раз в 5 / 15 / 60 минут с первой записи в ней (CHECK).
+  emailDigestMinutes Int    @default(5) @map("email_digest_minutes") @db.SmallInt
 
   createdByUserId String? @map("created_by_user_id") @db.Uuid
   createdBy       User?   @relation("NotificationRuleCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)

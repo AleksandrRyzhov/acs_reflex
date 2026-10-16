@@ -805,11 +805,25 @@ export const EVENT_CATALOG = {
     requiredPermission: 'notifications.view',
     template: 'Получатель «{name}»: чат Telegram {chat} ждёт подтверждения',
   },
+  // {chat} — UI_MESSAGES.notifications.confirmedTarget: чат Telegram или адрес почты (шаг 170).
   'notificationRecipient.confirmed': {
     group: 'notifications',
     title: 'Подтверждение получателя рассылок',
     requiredPermission: 'notifications.view',
-    template: 'Получатель «{name}»: подключение чата Telegram {chat} подтверждено',
+    template: 'Получатель «{name}»: подключение {chat} подтверждено',
+  },
+  // Шаг 170: получатель-адрес почты. {email} — адрес; кода в записи нет никогда.
+  'notificationRecipient.codeSent': {
+    group: 'notifications',
+    title: 'Код подтверждения почты',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: код подтверждения отправлен на {email}',
+  },
+  'notificationRecipient.emailChanged': {
+    group: 'notifications',
+    title: 'Смена адреса почты получателя',
+    requiredPermission: 'notifications.view',
+    template: 'Получатель «{name}»: адрес почты изменён на {email}, отправлен код подтверждения',
   },
   'notificationRecipient.rejected': {
     group: 'notifications',

@@ -174,6 +174,15 @@ export class ReportDocumentsService {
   }
 
   /**
+   * Адрес проверки документа вне запроса (письмо рассылки, шаг 170): как у QR,
+   * но без Origin — только `PUBLIC_BASE_URL`; нет его — `null`.
+   */
+  verificationUrl(number: string): string | null {
+    const base = this.config.publicBaseUrl;
+    return base ? `${base}/verify/${number}` : null;
+  }
+
+  /**
    * Куда ведёт QR (ADR-0030, п. 6): `PUBLIC_BASE_URL`, иначе проверенный Origin
    * запроса, иначе — просто номер (`reflex:doc:…`), без адреса.
    */

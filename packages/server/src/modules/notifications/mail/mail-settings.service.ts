@@ -49,6 +49,8 @@ export class MailSettingsService implements OnModuleInit, OnModuleDestroy {
   private sender: MailSender | null = null;
   /** Параметры текущего отправителя — пересоздавать ли его и что назвать в ошибке. */
   private senderConfigOf: MailSenderConfig | null = null;
+  /** Писем в час (настройка): общий лимит транспорта почты (шаг 170). */
+  private maxPerHour: number = DEFAULT_MAIL_MAX_PER_HOUR;
   /** Время проверочных писем за последний час — только память: после перезапуска счёт заново. */
   private testSentAt: number[] = [];
 
@@ -211,6 +213,11 @@ export class MailSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.sender;
   }
 
+  /** Лимит писем в час из настроек — для темпа транспорта почты. */
+  messagesPerHour(): number {
+    return this.maxPerHour;
+  }
+
   /**
    * Пароль для проверки входа и что сохранить:
    * - логина нет — вход без пароля, сохранённый пароль удаляется;
@@ -303,6 +310,7 @@ export class MailSettingsService implements OnModuleInit, OnModuleDestroy {
    */
   private apply(row: MailSettings | null, options: { recreate?: boolean } = {}): void {
     this.state.setConfig(this.configState(row));
+    this.maxPerHour = row?.maxPerHour ?? DEFAULT_MAIL_MAX_PER_HOUR;
     const config = row?.enabled && !this.keyMismatch(row) ? this.senderConfig(row) : null;
     if (!options.recreate && config && this.sender && sameConfig(this.senderConfigOf, config)) return;
     this.sender?.close();

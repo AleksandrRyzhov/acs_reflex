@@ -14,6 +14,7 @@ import { PassagePhotoStorage, type PassagePhotoKey } from '../../devices/events/
 import { PersonasRepository } from '../../personas/personas.repository';
 import { TerritoriesRepository } from '../../territories/territories.repository';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
+import { MailDigest } from '../mail/mail-digest';
 import { BurstFolder, summarizeBurst } from './burst-folder';
 import { classifyTerminalEvent, isPassageCode } from './classify-terminal-event';
 import {
@@ -104,6 +105,7 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
     private readonly photos: PassagePhotoStorage,
     private readonly outbox: NotificationOutbox,
     private readonly domainEvents: DomainEventsService,
+    private readonly digest: MailDigest,
     @Inject(NOTIFICATION_ROUTER_SETTINGS) private readonly settings: NotificationRouterSettings,
     @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
   ) {
@@ -354,7 +356,21 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
       this.addStale(rule, recipient, deviceId, event.deviceName, occurredAt, now);
       return;
     }
-    // Всплеск сворачивается только в Telegram: у почты — свои сводки (шаг 170).
+    // У почты — свои сводки (шаг 170): по настройке правила, а не по всплеску.
+    if (recipient.channel === 'email') {
+      const moved = event.row.fromTerritoryId !== null || event.row.toTerritoryId !== null;
+      const photoKey = event.row.photoKey;
+      this.digest.route(message, rule, recipient, {
+        at: occurredAt,
+        icon: message.content.icon,
+        event: message.content.title,
+        door: event.deviceName || null,
+        direction: moved ? NOTIFICATION_MESSAGES.events.movement(event.fromName, event.toName) : null,
+        ...(message.photo ? { photo: async () => (await this.photos.find(photoKey)) !== null } : {}),
+      });
+      return;
+    }
+    // Всплеск сворачивается только в Telegram.
     if (recipient.channel === 'telegram') {
       const key = `${rule.id}:${recipient.id}`;
       const verdict = this.folder.offer(

@@ -26,6 +26,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import { ReportDocumentsService } from '../../reports/documents/report-documents.service';
 import { PresenceService } from '../../reports/presence/presence.service';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
+import { MailDigest } from '../mail/mail-digest';
 import { AuditSummariesRepository } from './audit-summaries.repository';
 import { RuleIndex, type IndexedDevice, type IndexedRecipient, type IndexedRule, type RuleSnapshot } from './rule-index';
 import {
@@ -117,6 +118,7 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
     private readonly presence: PresenceService,
     private readonly audits: AuditSummariesRepository,
     private readonly health: ServerHealthFeed,
+    private readonly digest: MailDigest,
     @Inject(NOTIFICATION_ROUTER_SETTINGS) private readonly settings: NotificationRouterSettings,
     @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
   ) {}
@@ -281,7 +283,7 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
     const text = deviceOnlineText({ deviceName: device?.name ?? '', since: downtime.since, backAt: at });
     const content = toContent(text, at, 'normal', 'deviceOffline');
     for (const { rule, recipient } of downtime.notified.values()) {
-      this.outbox.enqueue({ recipientId: recipient.id, content, source: ruleSource(rule), createdAt: at });
+      this.route({ recipientId: recipient.id, content, source: ruleSource(rule), createdAt: at }, rule, recipient);
     }
   }
 
@@ -318,7 +320,7 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
             continue;
           }
           downtime.notified.set(recipient.id, { rule, recipient });
-          this.outbox.enqueue(message);
+          this.route(message, rule, recipient);
         }
       }
     }
@@ -398,14 +400,23 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
   private send(targets: readonly Target[], content: NotificationContent, document?: OutgoingNotification['document']): void {
     const createdAt = new Date();
     for (const { rule, recipient } of targets) {
-      this.outbox.enqueue({
-        recipientId: recipient.id,
-        content,
-        ...(document ? { document } : {}),
-        source: ruleSource(rule),
-        createdAt,
-      });
+      this.route(
+        { recipientId: recipient.id, content, ...(document ? { document } : {}), source: ruleSource(rule), createdAt },
+        rule,
+        recipient,
+      );
     }
+  }
+
+  /** Почте со сводкой — в сводку (шаг 170; пожар — всегда сразу), остальным — в очередь. */
+  private route(message: OutgoingNotification, rule: IndexedRule, recipient: IndexedRecipient): void {
+    this.digest.route(message, rule, recipient, {
+      at: new Date(message.content.at),
+      icon: message.content.icon,
+      event: message.content.title,
+      door: null,
+      direction: null,
+    });
   }
 }
 

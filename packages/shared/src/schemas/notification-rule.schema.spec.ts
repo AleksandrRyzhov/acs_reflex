@@ -94,4 +94,21 @@ describe('saveNotificationRuleSchema', () => {
     const parsed = saveNotificationRuleSchema.parse(rule());
     expect(parsed).toMatchObject({ enabled: true, attachPhoto: false, activeScheduleId: null, offlineMinutes: 5 });
   });
+
+  it('почта по умолчанию: сразу, если все события — тревоги, иначе сводкой 5 минут', () => {
+    expect(saveNotificationRuleSchema.parse(rule())).toMatchObject({ emailMode: 'digest', emailDigestMinutes: 5 });
+    expect(saveNotificationRuleSchema.parse(rule({ triggers: ['doorAlarm', 'unknownPerson', 'deviceTamper'] }))).toMatchObject({
+      emailMode: 'immediate',
+    });
+    expect(saveNotificationRuleSchema.parse(rule({ triggers: ['emergency'] })).emailMode).toBe('immediate');
+    expect(saveNotificationRuleSchema.parse(rule({ triggers: ['deviceOffline'] })).emailMode).toBe('digest');
+    // Выбор оператора сильнее умолчания.
+    expect(saveNotificationRuleSchema.parse(rule({ triggers: ['doorAlarm'], emailMode: 'digest' })).emailMode).toBe('digest');
+  });
+
+  it('сводка — только раз в 5, 15 или 60 минут', () => {
+    expect(saveNotificationRuleSchema.parse(rule({ emailDigestMinutes: 15 })).emailDigestMinutes).toBe(15);
+    expect(errorPaths(rule({ emailDigestMinutes: 10 as 5 }))).toEqual(['emailDigestMinutes']);
+    expect(errorPaths(rule({ emailMode: 'weekly' as 'digest' }))).toEqual(['emailMode']);
+  });
 });

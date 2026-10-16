@@ -118,6 +118,8 @@ export class NotificationOutbox implements OnModuleDestroy {
   private waiting = 0;
   private stopping = false;
   private readonly abort = new AbortController();
+  /** Вызываются в начале остановки, пока очередь ещё принимает: сводки почты отправляются сразу (шаг 170). */
+  private readonly stopHooks: (() => void)[] = [];
 
   constructor(
     @Inject(RECIPIENT_DIRECTORY) private readonly directory: RecipientDirectory,
@@ -126,6 +128,15 @@ export class NotificationOutbox implements OnModuleDestroy {
 
   registerTransport(transport: NotificationTransport): void {
     this.transports.set(transport.channel, transport);
+  }
+
+  /**
+   * Перед остановкой: `hook` ставит в очередь то, что ждало в памяти (сводки
+   * почты). Чтобы такие сообщения не выбросились, их ставят с приоритетом
+   * `alarm` — они досылаются те же 5 с, что и тревоги.
+   */
+  onStopping(hook: () => void): void {
+    this.stopHooks.push(hook);
   }
 
   enqueue(message: OutgoingNotification): void {
@@ -189,6 +200,13 @@ export class NotificationOutbox implements OnModuleDestroy {
    */
   async onModuleDestroy(): Promise<void> {
     if (this.stopping) return;
+    for (const hook of this.stopHooks.splice(0)) {
+      try {
+        hook();
+      } catch (error) {
+        this.logger.error(`Notification stop hook failed: ${(error as Error)?.name ?? 'unknown'}`);
+      }
+    }
     this.stopping = true;
     let dropped = 0;
     for (const queue of this.queues.values()) {
@@ -215,7 +233,11 @@ export class NotificationOutbox implements OnModuleDestroy {
 
   private queueFor(message: OutgoingNotification): RecipientQueue {
     if (this.queues.size > IDLE_QUEUES_PRUNE_SIZE) this.pruneIdleQueues();
-    const key = message.telegramChat ? `telegram:${message.telegramChat.chatId}` : `recipient:${message.recipientId}`;
+    const key = message.telegramChat
+      ? `telegram:${message.telegramChat.chatId}`
+      : message.directEmail
+        ? `email:${message.directEmail.address.toLowerCase()}`
+        : `recipient:${message.recipientId}`;
     let queue = this.queues.get(key);
     if (!queue) {
       queue = {
@@ -223,7 +245,7 @@ export class NotificationOutbox implements OnModuleDestroy {
         items: [],
         pausedUntil: 0,
         lastSentAt: Number.NEGATIVE_INFINITY,
-        channel: message.telegramChat ? 'telegram' : null,
+        channel: directChannel(message),
         known: null,
         draining: null,
       };
@@ -385,12 +407,26 @@ export class NotificationOutbox implements OnModuleDestroy {
           telegramChatId: chat.chatId,
           // Id групп в Telegram отрицательные, личных чатов — положительные.
           telegramKind: chat.chatId < 0n ? 'group' : 'private',
+          email: null,
+        },
+      };
+    }
+    if (message.directEmail) {
+      const target = message.directEmail;
+      return {
+        recipient: {
+          id: target.recipientId,
+          name: target.name,
+          channel: 'email',
+          telegramChatId: null,
+          telegramKind: null,
+          email: target.address,
         },
       };
     }
     let snapshot;
     try {
-      snapshot = await this.directory.find(message.recipientId);
+      snapshot = await this.directory.find(message.recipientId!);
     } catch (error) {
       // БД недоступна — как временная ошибка канала: сообщение подождёт.
       this.logger.warn(`Notification recipient lookup failed: ${(error as Error).name}`);
@@ -502,7 +538,7 @@ export class NotificationOutbox implements OnModuleDestroy {
     errorCode: DeliveryErrorCode | null,
     options: { count: boolean } = { count: true },
   ): void {
-    const channel = recipient?.channel ?? (message.telegramChat ? 'telegram' : null);
+    const channel = recipient?.channel ?? directChannel(message);
     if (channel && outcome !== 'retrying' && options.count) {
       const state = this.channel(channel);
       if (outcome === 'sent') state.sent += 1;
@@ -511,8 +547,9 @@ export class NotificationOutbox implements OnModuleDestroy {
     }
     this.records.push({
       at: new Date(this.clock.now()).toISOString(),
-      recipientId: recipient?.id ?? message.recipientId ?? message.telegramChat?.recipientId ?? null,
-      recipientName: recipient?.name ?? message.telegramChat?.name ?? '',
+      recipientId:
+        recipient?.id ?? message.recipientId ?? message.telegramChat?.recipientId ?? message.directEmail?.recipientId ?? null,
+      recipientName: recipient?.name ?? message.telegramChat?.name ?? message.directEmail?.name ?? '',
       channel,
       source: { kind: message.source.kind, id: message.source.id ?? null, label: message.source.label },
       outcome,
@@ -537,7 +574,14 @@ function skippedNotice(queue: RecipientQueue, count: number, now: number): Outgo
   };
   const source = { kind: 'system' as const, label: NOTIFICATION_MESSAGES.sources.system };
   const head = queue.items[0]!.message;
-  return head.telegramChat
-    ? { telegramChat: head.telegramChat, content, source, createdAt: new Date(now) }
-    : { recipientId: head.recipientId, content, source, createdAt: new Date(now) };
+  if (head.telegramChat) return { telegramChat: head.telegramChat, content, source, createdAt: new Date(now) };
+  if (head.directEmail) return { directEmail: head.directEmail, content, source, createdAt: new Date(now) };
+  return { recipientId: head.recipientId!, content, source, createdAt: new Date(now) };
+}
+
+/** Канал сообщения, адресованного напрямую (ответ бота, письмо с кодом); получателю из таблицы — `null` до чтения. */
+function directChannel(message: OutgoingNotification): DeliveryChannel | null {
+  if (message.telegramChat) return 'telegram';
+  if (message.directEmail) return 'email';
+  return null;
 }

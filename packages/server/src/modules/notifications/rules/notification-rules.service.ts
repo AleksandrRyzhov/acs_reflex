@@ -9,6 +9,8 @@ import {
   personaFullName,
   UI_MESSAGES,
   type NotificationChannel,
+  type NotificationEmailDigestMinutes,
+  type NotificationEmailMode,
   type NotificationRecipientStatus,
   type NotificationRuleItem,
   type NotificationTrigger,
@@ -254,6 +256,8 @@ export function toNotificationRuleItem(row: NotificationRuleRow): NotificationRu
     activeSchedule: row.activeSchedule ? { id: row.activeSchedule.id, name: row.activeSchedule.name } : null,
     attachPhoto: row.attachPhoto,
     offlineMinutes: row.offlineMinutes,
+    emailMode: row.emailMode as NotificationEmailMode,
+    emailDigestMinutes: row.emailDigestMinutes as NotificationEmailDigestMinutes,
     recipients: byName(
       row.recipients.map(({ recipient }) => ({
         id: recipient.id,
@@ -276,6 +280,8 @@ function sameRule(row: NotificationRuleRow, dto: SaveNotificationRuleDto): boole
     row.activeScheduleId === dto.activeScheduleId &&
     row.attachPhoto === dto.attachPhoto &&
     row.offlineMinutes === dto.offlineMinutes &&
+    row.emailMode === dto.emailMode &&
+    row.emailDigestMinutes === dto.emailDigestMinutes &&
     sorted(row.triggers.map((item) => item.trigger)) === sorted(dto.triggers) &&
     sorted(row.personas.map((item) => item.persona.id)) === sorted(dto.personaIds) &&
     sorted(row.departments.map((item) => item.department.id)) === sorted(dto.departmentIds) &&

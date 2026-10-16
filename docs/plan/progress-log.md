@@ -811,3 +811,49 @@
   `mail.unreachable`, «GET без пароля» — ещё «Проверить» с отказом 535 и снова `ok`). `bun run test`: 2798 + 28
   замеров — зелёный; `bun run typecheck` и проверка кириллицы — чисто. Настоящий ящик не проверялся (шаг 172; как —
   `DEV_GUIDE.md`, «Почта (SMTP)»).
+- **170. Почта: получатели с кодом, письма и сводки** (2026-10-16). Миграция `20261016162152_mail_recipients`:
+  `notification_recipients.email`, `email_code_hash`, `email_code_expires_at`, `email_code_attempts`; CHECK канала
+  (`telegram`, `email`) и статуса (+`pendingCode`), `_email_channel`, `_email_code`, `_email_code_expires`,
+  `_email_code_hex`, `_email_code_attempts`, `_telegram_no_email`; частичный unique `lower(email)`;
+  `notification_rules.email_mode`, `email_digest_minutes` (CHECK) и `UPDATE` → `immediate` у правил с тревогами.
+  Сервер: маршруты `POST /notification-recipients/email`, `/:id/email-code`, `/:id/email-verify`, `PUT /:id/email`;
+  `recipients/email-code.ts` (код, хэш, `EmailCodeThrottle`); `mail/mail-render.ts` (`EmailHtml`, `emailHtml`,
+  `renderEmail`), `mail/mail-transport.ts` (`MailTransport`), `mail/mail-digest.ts` (`MailDigest`). Очередь: у
+  получателя — `email`, сообщение прямо на адрес (`directEmail`), вид письма `mail` (код, сводка), у документа —
+  `verification`, хуки `onStopping`. Общий пакет: схемы получателя-почты, `emailMode`/`emailDigestMinutes` в схеме
+  правила (`defaultNotificationEmailMode`, `EMAIL_ALWAYS_IMMEDIATE_TRIGGERS`), коды `notificationRecipient.emailTaken`,
+  `codeInvalid`, `codeExpired`, `codeTooOften`, аудит `codeSent`, `emailChanged`, тексты `NOTIFICATION_MESSAGES.mail`.
+  Клиент — только чтобы собиралось: бейдж «ждёт кода из письма», ключи SSE новых записей (экран — шаг 171).
+  Подробно — [notifications.md, «Почта: письма и сводки»](../modules/notifications.md#почта-письма-и-сводки).
+  **Решения по ходу:**
+  - Пятая неверная попытка сразу отвечает `codeExpired` (попытки кончились), а не «осталось попыток: 0»; шестая —
+    тоже `codeExpired`, даже с верным кодом.
+  - Лимит новых кодов (раз в минуту, 10 в сутки) считает и создание, и смену адреса. Смена адреса проверяет только
+    суточный лимит — иначе опечатку в адресе нельзя было бы исправить в первую минуту.
+  - Новый код — из `pendingCode` и из `blocked` (адрес мог временно не приниматься); у `active` — 409 `wrongState`.
+    Смена на тот же адрес (регистр не важен) ничего не меняет и письма не шлёт.
+  - Аудит создания — две записи: `created` (как у Telegram) и `codeSent` с адресом. Шаблон `confirmed` стал общим:
+    «подключение {chat} подтверждено», `{chat}` — «чата Telegram «…»» или «адреса …» (`confirmedTarget`).
+  - Код не попадает в журнал отправки: заголовок сообщения — «Код подтверждения адреса», код — только в `mail.code`,
+    тему письма строит `renderEmail`.
+  - Ответ API: `email` виден, добавлен `codeAttemptsLeft`; `codeExpiresAt` — и у `pendingCode`.
+  - Почта не настроена при отправке — запись `rejected` `mailOff` (по образцу `channelOff` Telegram), нет адреса —
+    `noAddress`; подписи в словаре журнала добавлены (`mailOff`, `noAddress`, `auth`, `certificate`).
+  - Лимит в час — ожидание внутри `send` транспорта на часах очереди (`OUTBOX_CLOCK`): письмо держит слот отправки,
+    повторов и записей `retrying` нет. Отправитель берётся заново после ожидания.
+  - Сводка решается в `MailDigest.route` для обоих источников: маршрутизатор (строки терминала) и системные триггеры
+    («не на связи», входы, сервер — тоже в сводку при `digest`; пожар — всегда сразу). Диапазон времени в теме — по
+    всем событиям сводки, не только по 200 строкам; события разных суток — с датами. «Есть кадр в журнале» — файл
+    ищется при отправке сводки (кадр приходит позже строки), на остановке не ищется.
+  - На остановке сводки ставятся в очередь с приоритетом `alarm` через новый хук `NotificationOutbox.onStopping` —
+    до того, как очередь начнёт выбрасывать не-тревоги.
+  - Отчёт: номер документа с дефисами и адрес проверки — `ReportDocumentsService.verificationUrl` (только
+    `PUBLIC_BASE_URL`: у плановой рассылки нет Origin запроса). Тема «Отчёт «…» — ДД.ММ.ГГГГ» — по дате формирования.
+  - Кадр в письме — вложение `frame.jpg` с `cid: frame`; `<img>` — `width="552"` и `max-width:100%`.
+  **Проверено:** `mail-recipients.e2e.spec.ts` — 10 (9 из шага + «почта не настроена — mail.notConfigured; права»);
+  `mail-delivery.e2e.spec.ts` — 11 из шага (фейковые терминал, SMTP и Telegram; сводка — `tick(now)`; лимит в час —
+  отдельное приложение на `VirtualClock`; «проверочное сообщение получателю» — письмом, там же); `mail-render.spec.ts`
+  (6: тема, экранирование, кадр, отчёт, код, сводка); схема правила (+2: почта по умолчанию, 5/15/60).
+  `bun run test:unit` — 2827 из 2827; `test:load` — 27 из 28, упал «приём 100 событий во время табеля» (как на шаге
+  164), `reports.load.spec.ts` отдельно — 11 из 11. `bun run typecheck`, проверка кириллицы — чисто. Миграция:
+  повторный `migrate dev --create-only` — пустая (расхождений нет). Настоящий почтовый ящик не проверялся — шаг 172.

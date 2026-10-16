@@ -13,7 +13,8 @@
 [client.md](client.md#раздел-рассылки-шаги-161-165)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
 Справочник правил событий и каталог триггеров (шаг 163); маршрутизатор — срабатывание правил по событиям терминала
 (шаг 164); вкладка «Правила», редактор правила с предпросмотром и «Отправить тест» (шаг 165,
-[client.md](client.md#раздел-рассылки-шаги-161-165)). Отчёты по расписанию — справочник и планировщик (шаг 166); вкладки «Отчёты по расписанию» и «Журнал отправки», проверка связи с получателем из меню (шаг 167). [Системные триггеры](#системные-триггеры) — «все двери», связь терминалов, блокировка входа, проблемы сервера; шаблоны правил на вкладке «Правила» (шаг 168). [Почта](#почта-настройки-smtp): настройки SMTP, проверка входа, проверочное письмо, фейковый SMTP (шаг 169).
+[client.md](client.md#раздел-рассылки-шаги-161-165)). Отчёты по расписанию — справочник и планировщик (шаг 166); вкладки «Отчёты по расписанию» и «Журнал отправки», проверка связи с получателем из меню (шаг 167). [Системные триггеры](#системные-триггеры) — «все двери», связь терминалов, блокировка входа, проблемы сервера; шаблоны правил на вкладке «Правила» (шаг 168). [Почта](#почта-настройки-smtp): настройки SMTP, проверка входа, проверочное письмо, фейковый SMTP (шаг 169);
+[получатели-адреса с кодом, письма и сводки](#почта-письма-и-сводки) (шаг 170).
 
 ## Структура
 
@@ -37,8 +38,11 @@ notifications/
     mail-state.ts              MailState — состояние почты в памяти: статус, health
     private-host.ts            isPrivateMailHost — разрешена ли почта без шифрования
     mail-settings.repository.ts  строка mail_settings (id = 1)
-    mail-settings.service.ts   настройки, проверка входа, проверочное письмо, activeSender() для шага 170
+    mail-settings.service.ts   настройки, проверка входа, проверочное письмо, activeSender(), messagesPerHour()
     mail-settings.controller.ts  /api/mail/settings
+    mail-render.ts             EmailHtml, emailHtml, renderEmail — сообщение очереди → тема, HTML, текст (шаг 170)
+    mail-transport.ts          MailTransport — транспорт очереди: письмо каждому, темп, лимит в час (шаг 170)
+    mail-digest.ts             MailDigest — сводки по почте по настройке правила (шаг 170)
   delivery/
     notification-outbox.ts     NotificationOutbox — одна очередь в памяти для всех каналов
     delivery-types.ts          OutgoingNotification, NotificationTransport, DeliveryError, RecipientDirectory
@@ -285,13 +289,74 @@ Telegram (`PROBLEM_CHANNEL`).
 - `parseRawMail(raw)` — заголовки, тема (RFC 2047), части `text/plain` и `text/html`, вложения (имя, тип, размер,
   `cid`).
 
+## Почта: письма и сводки
+
+Шаг 170; ADR-0034, п. 2, 6–9. Получатели-адреса — [в «Получателях»](#жизненный-цикл-получателя-почты), транспорт —
+[в «Очереди доставки»](#транспорт-почты).
+
+### Письмо — `renderEmail`
+
+`renderEmail(content, extras) → { subject, html, text }` (`mail/mail-render.ts`):
+
+- **тема**: событие — `${icon} ${title}` («🔹 Сидорова Анна прошла»); сводка — «Рефлекс: 23 события, 14:00–14:05»;
+  отчёт по расписанию (`source.kind = 'delivery'`) — «Отчёт «Не пришли сегодня» — 13.10.2026»; код — «Код
+  подтверждения: 123 456»;
+- **HTML** — таблица до 600 px со встроенными стилями, системные шрифты; в `<head>` — только `@media
+  (prefers-color-scheme: dark)` (классы `rx-*` для клиентов, которые его понимают); без внешних картинок, скриптов,
+  счётчиков и ссылок на сервер объекта. Кадр — `<img src="cid:frame">` с вложением `frame.jpg`; отчёт — PDF
+  вложением (имя — как при скачивании), «Документ во вложении», «Проверить подлинность: XXXX-…» и «Адрес проверки: …»
+  (только при `PUBLIC_BASE_URL`: Origin запроса у плановой рассылки нет). Подвал — «Автоматическое письмо СКУД
+  «Рефлекс». Изменить рассылку может администратор системы»;
+- **text** — то же простым текстом (клиенты без HTML, фильтры спама);
+- `emailHtml` — шаблонная функция по образцу `tgHtml`: экранирует каждую подстановку (`& < > " '`), `EmailHtml`
+  брендирован `#private`-полем. Тексты — `NOTIFICATION_MESSAGES.mail`.
+
+### Сводки по почте — `MailDigest`
+
+- Маршрутизатор (строки терминала) и системные триггеры отдают сообщение получателю-почте в `MailDigest.route`: у
+  правила `email_mode = 'digest'` и триггер не из «всегда сразу» (`EMAIL_ALWAYS_IMMEDIATE_TRIGGERS` — `emergency`, с
+  этапа 6 — вызов домофона) — в сводку; иначе — сразу в очередь, каждое событие отдельным письмом.
+- Сводка копится по паре (правило, получатель) и уходит одним письмом, когда с **первой** записи прошло
+  `email_digest_minutes` (таймер — `tickMs` маршрутизатора; тест зовёт `tick(now)`). Письмо — таблица «время — событие —
+  дверь — направление», до 200 строк и «и ещё N»; кадры не вкладываются, только отметка «есть кадр в журнале» (файл
+  ищется при отправке сводки). Сводка — `normal`, источник — правило.
+- Сводки — в памяти: перезапуск их теряет; при остановке ждущие ставятся в очередь сразу (`alarm`, до 5 с).
+- Сводка «за время без связи» (старше 6 ч) и всплеск Telegram (`BurstFolder`) — свои механизмы маршрутизатора;
+  почту всплеск не касается.
+
 ## Получатели
 
 Общая таблица всех каналов `notification_recipients` (ADR-0034, п. 1): правила (шаг 163) и рассылки отчётов (шаг 166)
 ссылаются на получателя, не зная канала. Колонки канала необязательные, «какое поле у какого канала» держит CHECK
 (`notification_recipients_telegram_*`): у Telegram задан `telegram_kind` (`private`/`group`), код есть ровно в
-`pendingLink`, чата нет ровно в `unlinked` и `pendingLink`. Unique — `name`, `chat_id`, `link_code_hash`. Почта (`email`,
-`pendingCode`) — шаг 170.
+`pendingLink`, чата нет ровно в `unlinked` и `pendingLink`. Unique — `name`, `chat_id`, `link_code_hash`. Почта
+(шаг 170, `notification_recipients_email_*`): адрес задан, колонок Telegram нет, статусы `pendingCode` / `active` /
+`blocked`, хэш кода есть ровно в `pendingCode`; частичный unique `lower(email)` — один адрес у одного получателя.
+
+### Жизненный цикл получателя-почты
+
+```mermaid
+stateDiagram-v2
+  [*] --> pendingCode: создание (письмо с кодом)
+  pendingCode --> active: верный код
+  pendingCode --> pendingCode: новый код / смена адреса
+  active --> pendingCode: смена адреса
+  active --> blocked: 550/551/553 на RCPT TO
+  blocked --> pendingCode: новый код / смена адреса
+```
+
+- Код — 6 цифр (`randomInt`), в БД — `sha256(id + ':' + код)` hex; срок 30 мин; **5 попыток**: неверный — 400
+  `notificationRecipient.codeInvalid` (`fieldErrors.code`, «осталось попыток: N»); пятая неверная, истёкший срок,
+  кончившиеся попытки — 400 `notificationRecipient.codeExpired` («отправьте новый код»). Сравнение — `timingSafeEqual`.
+  Неверная попытка — один `UPDATE … attempts + 1` с условием на тот же хэш, без аудита.
+- Новый код — не чаще раза в минуту и 10 писем в сутки на получателя (счётчик в памяти; создание и смена адреса тоже
+  считаются) — 429 `notificationRecipient.codeTooOften`. Смена адреса проверяет только суточный лимит: исправить опечатку
+  сразу после создания можно.
+- Письмо с кодом — **системное**: `directEmail` в очереди (в обход «только активным»), приоритет `alarm`; тема «Код
+  подтверждения: 123 456», в теле — кто и зачем запросил и код крупно. В журнале отправки — заголовок «Код
+  подтверждения адреса» без кода.
+- Почта выключена или не настроена — 409 `mail.notConfigured`; адрес уже у другого получателя (регистр не важен) —
+  409 `notificationRecipient.emailTaken` (`fieldErrors.email`, `params.recipientId`).
 
 ### Жизненный цикл получателя Telegram
 
@@ -335,10 +400,15 @@ stateDiagram-v2
 | `POST /api/notification-recipients/:id/telegram-link` | `notifications.manage` | — | `{ recipient, link }` — новый код; чат (если был) отвязывается |
 | `POST /api/notification-recipients/:id/telegram-confirm` | `notifications.manage` | — | `NotificationRecipientItem` (`pendingConfirm` → `active`) |
 | `POST /api/notification-recipients/:id/telegram-reject` | `notifications.manage` | — | `NotificationRecipientItem` (`pendingConfirm` → `unlinked`) |
-| `POST /api/notification-recipients/:id/test` | `notifications.manage` | — | 202 — «Проверка связи с СКУД «Рефлекс»» через очередь (шаг 162) |
+| `POST /api/notification-recipients/email` | `notifications.manage` | `{ name, email, userId? }` | 201 `NotificationRecipientItem` (`pendingCode`, письмо с кодом в очереди) |
+| `POST /api/notification-recipients/:id/email-code` | `notifications.manage` | — | 202 — новый код, прежний недействителен (из `pendingCode` и `blocked`) |
+| `POST /api/notification-recipients/:id/email-verify` | `notifications.manage` | `{ code }` (пробелы допустимы) | `NotificationRecipientItem` (`active`) |
+| `PUT /api/notification-recipients/:id/email` | `notifications.manage` | `{ email }` | `NotificationRecipientItem` — новый адрес → `pendingCode` + письмо; тот же адрес — без изменений |
+| `POST /api/notification-recipients/:id/test` | `notifications.manage` | — | 202 — «Проверка связи с СКУД «Рефлекс»» через очередь (шаг 162); почте — письмом |
 
 - `NotificationRecipientItem`: `id`, `name`, `channel`, `status`, `telegramKind`, `telegramTitle`, `telegramUsername`,
-  `linkedAt`, `confirmedAt`, `codeExpiresAt` (только у `pendingLink`), `userId`, `userName`, `ruleCount` (в скольких правилах),
+  `linkedAt`, `confirmedAt`, `codeExpiresAt` (у `pendingLink` — ссылки, у `pendingCode` — кода из письма), `email`
+  (адрес виден — администратору он нужен), `codeAttemptsLeft` (только `pendingCode`), `userId`, `userName`, `ruleCount` (в скольких правилах),
   `deliveryCount` (в скольких рассылках отчётов, шаг 166), `createdAt`, `updatedAt`. **Ни кода, ни хэша, ни `chat_id`.**
 - `userId` — оператор системы, если получатель — он (для удобства, права это не меняет). `PUT` — полная замена: не
   передан — отметка снимается. Нет такого оператора — 400 `notificationRecipient.userNotFound` (`fieldErrors.userId`).
@@ -353,7 +423,9 @@ stateDiagram-v2
   «получатель не активен». В ограниченном режиме лицензии закрыта, как остальные `POST` раздела.
 - Аудит (право `notifications.view`, сущность — `entityType = notificationRecipient`): `created`, `updated`, `deleted`,
   `linkIssued` (новая ссылка без чата), `unlinked` (новая ссылка, прежний чат отвязан), `linked` и `lost` (`actor: null` —
-  действие из Telegram; в `linked` — имя и @username из Telegram), `confirmed`, `rejected`, `botReplaced`. SSE —
+  действие из Telegram; в `linked` — имя и @username из Telegram), `confirmed` (чат или адрес почты), `rejected`,
+  `botReplaced`; почта (шаг 170) — `created` + `codeSent` (с адресом), `codeSent`, `emailChanged`, `confirmed`, `lost`
+  («почтовый сервер ответил, что такого адреса нет»). Кода в записях нет никогда. SSE —
   `notificationRecipient.*`; ключ клиента — шаг 161.
 - Ограниченный режим лицензии: изменения — 403 `license.restricted`; чтение и опрос бота работают.
 - Удаление получателя убирает его из правил (`Cascade`); правило без получателей остаётся.
@@ -396,7 +468,10 @@ stateDiagram-v2
 - у всех триггеров **один** `scope`, иначе `fieldErrors.triggers` (к чему фильтр сотрудников — непонятно);
 - `place` — `personaIds` и `departmentIds` пусты; `none` — пусты все четыре фильтра (ошибка — на своём поле);
 - `attachPhoto` — только если у всех триггеров `photo: true` (`fieldErrors.attachPhoto`);
-- `offlineMinutes` без `deviceOffline` сбрасывается в 5 без ошибки.
+- `offlineMinutes` без `deviceOffline` сбрасывается в 5 без ошибки;
+- `emailMode` (`immediate` / `digest`) не передан — по триггерам: сразу, если все — тревоги (`doorAlarm`,
+  `deviceTamper`, `unknownPerson`, `emergency`), иначе сводкой (`defaultNotificationEmailMode` — им же форма шага 171);
+  `emailDigestMinutes` — 5 / 15 / 60, по умолчанию 5 (шаг 170).
 
 ### Подмножество прав
 
@@ -531,7 +606,7 @@ stateDiagram-v2
 
 ### Всплеск
 
-Только для получателей Telegram (у почты — свои сводки, шаг 170). `BurstFolder` по паре (правило, получатель): больше
+Только для получателей Telegram (у почты — [свои сводки](#сводки-по-почте--maildigest), шаг 170). `BurstFolder` по паре (правило, получатель): больше
 5 сообщений за скользящие 60 с — шестое и дальше копятся, раз в 60 с уходят одним сообщением «Проходы 14:02–14:03 (23):»
 (или «События …», если в сводке не только проходы) + до 30 строк «• 14:02 Иванов И. И. → Офис» (отказ — «• 14:02 ⛔
 Иванов И. И. · Склад») + «и ещё N». Окно с ≤ 5 строк уходит сводкой, и правило возвращается к отправке по одному;
@@ -755,15 +830,18 @@ health раз в 60 с, повтор проблемы без сообщения 
 outbox.enqueue({ recipientId, content, photo?, document?, source: { kind, id?, label }, createdAt });
 // ответ бота — прямо в чат, без получателя:
 outbox.enqueue({ telegramChat: { chatId, name, recipientId }, content, source, createdAt });
+// письмо с кодом — прямо на адрес, получатель ещё pendingCode (шаг 170):
+outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { kind: 'code', code }, source, createdAt });
 ```
+
+`mail` — вид письма, которого нет в `content` (код, сводка); у документа отчёта — `verification` (номер и адрес проверки).
 
 - **Очередь на получателя** (ответы бота — на чат), внутри — `alarm` → `normal` → `bulk`, затем по порядку
   постановки. Голова выбирается заново перед каждой отправкой: тревога, пришедшая во время паузы, уходит первой. В
   полёте — не больше одного сообщения на получателя и `maxInFlight` транспорта всего.
 - **Получатель читается в момент отправки**: `NotificationRecipientDirectory` держит в памяти всю таблицу (одним
   запросом) и сбрасывает кэш по `audit.committed` с типами `notificationRecipient.*`. Не `active` (или удалён) —
-  сообщение выбрасывается с записью `recipientInactive`; канал без транспорта (почта до шага 170) —
-  `channelNotConfigured`. Справочник не ответил (нет БД) — сообщение ждёт с отсрочкой, как при `temporary`.
+  сообщение выбрасывается с записью `recipientInactive`; канал без транспорта — `channelNotConfigured`. Справочник не ответил (нет БД) — сообщение ждёт с отсрочкой, как при `temporary`.
 - **Темп**: интервал `pacing(recipient).spacingMs` от начала прошлой отправки получателю; пустая очередь хранит его
   (и паузу) ещё минуту, поэтому темп держится и между «пачками».
 
@@ -782,7 +860,8 @@ outbox.enqueue({ telegramChat: { chatId, name, recipientId }, content, source, c
 - **Журнал отправки** — кольцо из 500 записей в памяти: время, получатель (id, имя, канал), источник, итог
   (`sent` / `retrying` / `dropped` / `failed`), код ошибки, `content.title` (80 символов). Ни текста сообщения
   целиком, ни id чата. Счётчики по каналам (`sent`, `failed`, `dropped`, `queued`) — с запуска сервера.
-- **Остановка** (`onModuleDestroy`): всё, кроме тревог, выбрасывается (`shutdown`); тревоги досылаются не дольше
+- **Остановка** (`onModuleDestroy`): сначала хуки `onStopping` ставят в очередь то, что ждало в памяти (сводки почты —
+  с приоритетом `alarm`); затем всё, кроме тревог, выбрасывается (`shutdown`); тревоги досылаются не дольше
   5 с; в лог — только числа («N dropped, M alarms undelivered»). Новые сообщения после начала остановки — `shutdown`.
 - **Что теряется при перезапуске**: всё неотправленное и журнал отправки — они только в памяти (ADR-0032,
   «Последствия»). На SD на сообщение ничего не пишется; в БД — только смена статуса получателя и миграция чата.
@@ -816,6 +895,18 @@ outbox.enqueue({ telegramChat: { chatId, name, recipientId }, content, source, c
 | 400 «can't parse entities» | один повтор без разметки (теги вырезаны) и предупреждение в лог без текста — это ошибка кода |
 | 401 | `channelDown` (клиент пересоздаётся) |
 | прочие | `rejected` с кодом |
+
+### Транспорт почты
+
+`MailTransport` (шаг 170; ADR-0034, п. 3, 6, 8) регистрируется в очереди сам. Каждому получателю — своё письмо: один
+адрес в `To` и в конверте, без копий и `BCC`. Отправитель — `MailSettingsService.activeSender()`; почта выключена, не
+настроена или пароль под чужим ключом — `rejected` `mailOff`; нет адреса — `rejected` `noAddress`.
+
+- **Темп**: адрес — не чаще раза в 2 с; `maxInFlight` 2 (пул SMTP); всего — не больше `max_per_hour` настроек за любой
+  час (скользящее окно в памяти): лишнее ждёт свободного места в окне (сообщение держит слот отправки).
+- **Ошибки** — `classifySmtpError` ([таблица](#классы-ошибок--classifysmtperror)): 4xx и сеть — повтор; 535/534/530 —
+  пауза канала (Telegram работает), health `mail.authFailed`; 550/551/553 на `RCPT TO` — получатель `blocked` и
+  `notificationRecipient.lost`; прочие 5xx — `failed`.
 
 ### API
 
