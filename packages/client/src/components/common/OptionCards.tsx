@@ -12,6 +12,8 @@ export interface OptionCardsProps<V extends string> {
   title: (option: V) => string;
   description: (option: V) => string;
   onChange: (option: V) => void;
+  /** Почему вариант нельзя выбрать (канал не настроен); `null` — можно. Неактивная карточка — на месте. */
+  disabledReason?: (option: V) => string | null;
 }
 
 /** Выбор из нескольких вариантов, у каждого — название и описание (`rx-option-card`). */
@@ -24,25 +26,37 @@ export function OptionCards<V extends string>({
   title,
   description,
   onChange,
+  disabledReason,
 }: OptionCardsProps<V>) {
   return (
     <Radio.Group label={label} aria-label={ariaLabel} value={value} onChange={(next) => onChange(next as V)}>
       <SimpleGrid cols={{ base: 1, sm: cols ?? options.length }} spacing="sm" mt={label ? 6 : 0}>
-        {options.map((option) => (
-          <Radio.Card key={option} value={option} className="rx-option-card">
-            <Group wrap="nowrap" align="flex-start" gap="sm">
-              <Radio.Indicator mt={2} />
-              <Stack gap={2}>
-                <Text size="sm" fw={600}>
-                  {title(option)}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {description(option)}
-                </Text>
-              </Stack>
-            </Group>
-          </Radio.Card>
-        ))}
+        {options.map((option) => {
+          const reason = disabledReason?.(option) ?? null;
+          const card = (
+            <Radio.Card value={option} className="rx-option-card" disabled={reason !== null} h="100%">
+              <Group wrap="nowrap" align="flex-start" gap="sm">
+                <Radio.Indicator mt={2} disabled={reason !== null} />
+                <Stack gap={2}>
+                  <Text size="sm" fw={600}>
+                    {title(option)}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {reason ?? description(option)}
+                  </Text>
+                </Stack>
+              </Group>
+            </Radio.Card>
+          );
+          // Подсказка не всплывает над disabled-элементом — обёртка (как у OptionCheckCards).
+          return reason === null ? (
+            <div key={option}>{card}</div>
+          ) : (
+            <Tooltip key={option} label={reason} multiline maw={280}>
+              <div>{card}</div>
+            </Tooltip>
+          );
+        })}
       </SimpleGrid>
     </Radio.Group>
   );

@@ -3,6 +3,7 @@ import {
   NOTIFICATION_MESSAGES,
   UI_MESSAGES,
   type NotificationRuleItem,
+  type MailSettingsView,
   type TelegramBotView,
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,7 +17,7 @@ import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyBlock } from '../common/EmptyBlock';
 import { GatedButton } from '../common/GatedButton';
 import { IconBell, IconChevronDown } from '../icons';
-import { isBotReady } from './bot-readiness';
+import { isBotReady, isMailReady } from './bot-readiness';
 import { NotificationRuleDrawer, type RuleDrawerTarget } from './NotificationRuleDrawer';
 import { RULE_TEMPLATES, templatePermissions } from './rule-templates';
 import { useOpenFromSearch } from './use-open-from-search';
@@ -24,7 +25,7 @@ import { useOpenFromSearch } from './use-open-from-search';
 const T = UI_MESSAGES.notifications.rules;
 
 /** Вкладка «Правила» раздела «Рассылки» (шаг 165): о чём и кому сообщать. */
-export function RulesTab({ bot }: { bot: TelegramBotView }) {
+export function RulesTab({ bot, mail }: { bot: TelegramBotView; mail: MailSettingsView }) {
   const queryClient = useQueryClient();
   const rules = useQuery({ queryKey: queryKeys.notifications.rules, queryFn: notificationsApi.rules });
   const recipients = useQuery({ queryKey: queryKeys.notifications.recipients, queryFn: notificationsApi.recipients });
@@ -59,7 +60,7 @@ export function RulesTab({ bot }: { bot: TelegramBotView }) {
     <Stack gap="md">
       <Group justify="flex-end">{createButtons}</Group>
 
-      {!isBotReady(bot) ? (
+      {!isBotReady(bot) && !isMailReady(mail) ? (
         <Alert color="orange">
           <Group gap="xs" wrap="wrap">
             <Text size="sm">{T.botNotReady}</Text>

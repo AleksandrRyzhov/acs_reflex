@@ -52,7 +52,7 @@ import {
   type DeliveryFormValues,
 } from './delivery-form';
 import { FormSection } from './FormSection';
-import { RecipientsSelect } from './RecipientsSelect';
+import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.deliveries;
 const NO_RECIPIENTS: ReportDeliveryItem['recipients'] = [];
@@ -98,6 +98,9 @@ function DeliveryForm({ delivery, onDone }: { delivery: ReportDeliveryItem | nul
     validate: validateDeliveryForm,
   });
   const { values } = form;
+  const recipients = useRecipientDirectory(delivery?.recipients ?? NO_RECIPIENTS);
+  // Почта получает документ вложением; «только сводка» — без документа (шаг 171).
+  const emailPdf = values.format !== 'summary' && hasEmailRecipient(recipients, values.recipientIds);
 
   const save = useMutation({
     mutationFn: (dto: ReturnType<typeof toDeliveryDto>) => {
@@ -226,6 +229,7 @@ function DeliveryForm({ delivery, onDone }: { delivery: ReportDeliveryItem | nul
               value={values.recipientIds}
               onChange={(ids) => form.setFieldValue('recipientIds', ids)}
               error={form.errors.recipientIds}
+              hint={emailPdf ? T.emailPdfHint : null}
             />
           </FormSection>
         </Stack>

@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { rootRoute } from './root';
 
 /**
- * Вкладки раздела «Рассылки» (шаги 161, 165, 167). Вкладка не задана —
- * выбирает экран: бот не настроен → «Бот», иначе «Правила».
+ * Вкладки раздела «Рассылки» (шаги 161, 165, 167, 171). Вкладка не задана —
+ * выбирает экран: ни бот, ни почта не настроены → «Бот», иначе «Правила».
  */
-export const NOTIFICATION_TABS = ['rules', 'deliveries', 'recipients', 'log', 'bot'] as const;
+export const NOTIFICATION_TABS = ['rules', 'deliveries', 'recipients', 'log', 'bot', 'mail'] as const;
 export type NotificationTab = (typeof NOTIFICATION_TABS)[number];
 
 const notificationsSearchSchema = z.object({

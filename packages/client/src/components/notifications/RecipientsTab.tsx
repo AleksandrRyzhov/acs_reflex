@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, Badge, Button, Center, Group, Loader, Menu, Stack, Table, Text, Tooltip } from '@mantine/core';
-import { UI_MESSAGES, type NotificationRecipientItem, type TelegramBotView } from '@reflex/shared';
+import { UI_MESSAGES, type MailSettingsView, type NotificationRecipientItem, type TelegramBotView } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { notificationsApi } from '../../api/notifications';
@@ -10,22 +10,26 @@ import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { EmptyBlock } from '../common/EmptyBlock';
 import { GatedButton } from '../common/GatedButton';
-import { IconDots, IconSend, IconTelegram } from '../icons';
-import { isBotReady } from './bot-readiness';
+import { IconDots, IconSend } from '../icons';
+import { isBotReady, isMailReady } from './bot-readiness';
+import { ChannelIcon } from './ChannelIcon';
+import { EmailRecipientModal, type EmailRecipientTarget } from './EmailRecipientSteps';
 import { RecipientEditModal } from './RecipientEditModal';
 import { RecipientLinkModal, useDecision, type RecipientLinkTarget } from './RecipientLinkModal';
 
 const T = UI_MESSAGES.notifications.recipients;
 
-/** Вкладка «Получатели» раздела «Рассылки» (шаг 161). */
-export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
+/** Вкладка «Получатели» раздела «Рассылки» (шаги 161, 171): Telegram и почта. */
+export function RecipientsTab({ bot, mail }: { bot: TelegramBotView; mail: MailSettingsView }) {
   const queryClient = useQueryClient();
   const recipients = useQuery({ queryKey: queryKeys.notifications.recipients, queryFn: notificationsApi.recipients });
   const botReady = isBotReady(bot);
+  const mailReady = isMailReady(mail);
   // Отсчёт «ещё N мин» у ждущих ссылки — в минутах, секундная точность таблице не нужна.
   const now = useNow(15_000);
 
   const [linkTarget, setLinkTarget] = useState<RecipientLinkTarget | null>(null);
+  const [emailTarget, setEmailTarget] = useState<EmailRecipientTarget | null>(null);
   const [editing, setEditing] = useState<NotificationRecipientItem | null>(null);
   const [deleting, setDeleting] = useState<NotificationRecipientItem | null>(null);
 
@@ -39,7 +43,7 @@ export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
   });
 
   const addButton = (
-    <AddRecipientButton botReady={botReady} onClick={() => setLinkTarget({ mode: 'create' })} />
+    <AddRecipientButton ready={botReady || mailReady} onClick={() => setLinkTarget({ mode: 'create' })} />
   );
 
   return (
@@ -72,7 +76,7 @@ export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
                 <Table.Th>{T.columnName}</Table.Th>
                 <Table.Th>{T.columnChannel}</Table.Th>
                 <Table.Th>{T.columnKind}</Table.Th>
-                <Table.Th>{T.columnTelegram}</Table.Th>
+                <Table.Th>{T.columnTarget}</Table.Th>
                 <Table.Th>{T.columnStatus}</Table.Th>
                 <Table.Th>{T.columnOperator}</Table.Th>
                 <Table.Th>{T.columnUsage}</Table.Th>
@@ -86,8 +90,11 @@ export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
                   recipient={recipient}
                   now={now}
                   botReady={botReady}
+                  mailReady={mailReady}
                   onEdit={() => setEditing(recipient)}
                   onNewLink={() => setLinkTarget({ mode: 'newLink', recipient })}
+                  onChangeEmail={() => setEmailTarget({ mode: 'changeEmail', recipient })}
+                  onCodeSent={() => setEmailTarget({ mode: 'code', sent: { recipient, sentAt: Date.now() } })}
                   onDelete={() => setDeleting(recipient)}
                 />
               ))}
@@ -96,7 +103,13 @@ export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
         </Table.ScrollContainer>
       )}
 
-      <RecipientLinkModal target={linkTarget} onClose={() => setLinkTarget(null)} />
+      <RecipientLinkModal
+        target={linkTarget}
+        botReady={botReady}
+        mailReady={mailReady}
+        onClose={() => setLinkTarget(null)}
+      />
+      <EmailRecipientModal target={emailTarget} onClose={() => setEmailTarget(null)} />
       <RecipientEditModal recipient={editing} onClose={() => setEditing(null)} />
       <ConfirmModal
         opened={deleting !== null}
@@ -112,12 +125,16 @@ export function RecipientsTab({ bot }: { bot: TelegramBotView }) {
   );
 }
 
-/** «Добавить получателя»: без права — подсказка о праве, без бота — «Сначала подключите бота». */
-function AddRecipientButton({ botReady, onClick }: { botReady: boolean; onClick: () => void }) {
+/**
+ * «Добавить получателя»: без права — подсказка о праве; ни бот, ни почта не
+ * готовы — «Сначала подключите бота или настройте почту». Один неготовый канал
+ * неактивен уже в окне.
+ */
+function AddRecipientButton({ ready, onClick }: { ready: boolean; onClick: () => void }) {
   const canManage = usePermission('notifications.manage');
-  if (canManage && !botReady) {
+  if (canManage && !ready) {
     return (
-      <Tooltip label={T.botRequired}>
+      <Tooltip label={T.channelRequired}>
         <span>
           <Button disabled data-disabled>
             {T.add}
@@ -137,12 +154,27 @@ interface RecipientRowProps {
   recipient: NotificationRecipientItem;
   now: number;
   botReady: boolean;
+  mailReady: boolean;
   onEdit: () => void;
   onNewLink: () => void;
+  onChangeEmail: () => void;
+  /** Новый код отправлен из меню — открыть окно ввода кода. */
+  onCodeSent: () => void;
   onDelete: () => void;
 }
 
-function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }: RecipientRowProps) {
+function RecipientRow({
+  recipient,
+  now,
+  botReady,
+  mailReady,
+  onEdit,
+  onNewLink,
+  onChangeEmail,
+  onCodeSent,
+  onDelete,
+}: RecipientRowProps) {
+  const queryClient = useQueryClient();
   const canManage = usePermission('notifications.manage');
   const decide = useDecision();
   // Проверка связи (шаг 162): сообщение ставится в очередь, итог — в журнале отправки.
@@ -150,6 +182,14 @@ function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }:
     mutationFn: () => notificationsApi.testRecipient(recipient.id),
     onSuccess: () => notify.success(T.testQueued),
   });
+  const sendCode = useMutation({
+    mutationFn: () => notificationsApi.sendEmailCode(recipient.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.recipients });
+      onCodeSent();
+    },
+  });
+  const isEmail = recipient.channel === 'email';
   const pending = recipient.status === 'pendingConfirm';
   const empty = UI_MESSAGES.common.emptyValue;
 
@@ -161,12 +201,7 @@ function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }:
         </Text>
       </Table.Td>
       <Table.Td>
-        {/* Шаг 171 добавит почту — тогда здесь появится вторая иконка. */}
-        <Tooltip label={T.channelTelegram}>
-          <Text component="span" role="img" aria-label={T.channelTelegram} c="dimmed" display="inline-flex">
-            <IconTelegram size={16} />
-          </Text>
-        </Tooltip>
+        <ChannelIcon channel={recipient.channel} />
       </Table.Td>
       <Table.Td>
         {recipient.telegramKind ? (
@@ -176,7 +211,7 @@ function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }:
         )}
       </Table.Td>
       <Table.Td>
-        <TelegramChatCell recipient={recipient} />
+        {isEmail ? <Text size="sm">{recipient.email ?? empty}</Text> : <TelegramChatCell recipient={recipient} />}
       </Table.Td>
       <Table.Td>
         <RecipientStatusBadge recipient={recipient} now={now} />
@@ -224,12 +259,32 @@ function RecipientRow({ recipient, now, botReady, onEdit, onNewLink, onDelete }:
               <Menu.Item disabled={!canManage} onClick={onEdit}>
                 {T.edit}
               </Menu.Item>
-              <Menu.Item disabled={!canManage || !botReady} onClick={onNewLink}>
-                {T.newLink}
-              </Menu.Item>
-              <Menu.Item disabled={!canManage || sendTest.isPending} onClick={() => sendTest.mutate()}>
-                {T.sendTest}
-              </Menu.Item>
+              {isEmail ? (
+                <>
+                  <Menu.Item disabled={!canManage || !mailReady} onClick={onChangeEmail}>
+                    {T.changeEmail}
+                  </Menu.Item>
+                  {/* Код — только пока адрес не подтверждён или сервер ответил «такого адреса нет». */}
+                  <Menu.Item
+                    disabled={!canManage || !mailReady || recipient.status === 'active' || sendCode.isPending}
+                    onClick={() => sendCode.mutate()}
+                  >
+                    {T.sendCode}
+                  </Menu.Item>
+                  <Menu.Item disabled={!canManage || sendTest.isPending} onClick={() => sendTest.mutate()}>
+                    {T.sendTestEmail}
+                  </Menu.Item>
+                </>
+              ) : (
+                <>
+                  <Menu.Item disabled={!canManage || !botReady} onClick={onNewLink}>
+                    {T.newLink}
+                  </Menu.Item>
+                  <Menu.Item disabled={!canManage || sendTest.isPending} onClick={() => sendTest.mutate()}>
+                    {T.sendTest}
+                  </Menu.Item>
+                </>
+              )}
               <Menu.Item disabled={!canManage} color="red" onClick={onDelete}>
                 {T.delete}
               </Menu.Item>
@@ -283,7 +338,7 @@ function RecipientStatusBadge({ recipient, now }: { recipient: NotificationRecip
         </Badge>
       );
     case 'blocked':
-      return badge('red', T.statusBlocked);
+      return badge('red', recipient.channel === 'email' ? T.statusEmailGone : T.statusBlocked);
     case 'left':
       return badge('red', recipient.telegramKind === 'group' ? T.statusLeft : T.statusLeftPrivate);
   }

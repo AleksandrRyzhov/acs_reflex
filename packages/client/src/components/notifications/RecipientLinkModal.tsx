@@ -2,8 +2,10 @@ import { Alert, Button, CopyButton, Group, Loader, Modal, Select, Stack, Text, T
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
+  createEmailRecipientSchema,
   createTelegramRecipientSchema,
   type CreateTelegramRecipientDto,
+  type NotificationChannel,
   type NotificationRecipientItem,
   type TelegramChatKind,
   type TelegramRecipientLinkResponse,
@@ -18,10 +20,12 @@ import { queryKeys } from '../../lib/query-keys';
 import { OptionCards } from '../common/OptionCards';
 import { QrCode } from '../common/QrCode';
 import { IconAlertTriangle, IconCheck } from '../icons';
+import { EmailCodeStep, type SentCode } from './EmailRecipientSteps';
 import { useOperatorOptions } from './useOperatorOptions';
 
 const T = UI_MESSAGES.notifications.linkModal;
 const KINDS = ['private', 'group'] as const satisfies readonly TelegramChatKind[];
+const CHANNELS = ['telegram', 'email'] as const satisfies readonly NotificationChannel[];
 
 /** Что открыто: добавление получателя или новая ссылка существующему. */
 export type RecipientLinkTarget = { mode: 'create' } | { mode: 'newLink'; recipient: NotificationRecipientItem };
@@ -29,29 +33,44 @@ export type RecipientLinkTarget = { mode: 'create' } | { mode: 'newLink'; recipi
 export interface RecipientLinkModalProps {
   target: RecipientLinkTarget | null;
   onClose: () => void;
+  /** Бот готов выдавать ссылки; почта — слать коды (шаг 171). Неготовый канал в окне неактивен. */
+  botReady: boolean;
+  mailReady: boolean;
 }
 
 /**
- * Окно «Добавить получателя» / «Новая ссылка» (шаг 161). Шаг 1 — имя и вид
- * чата (у новой ссылки — только подтверждение); шаг 2 — QR-код и ссылка с
+ * Окно «Добавить получателя» / «Новая ссылка» (шаг 161). Шаг 1 — канал (шаг 171),
+ * имя и вид чата или адрес почты (у новой ссылки — только подтверждение). Почта:
+ * шаг 2 — код из письма (`EmailCodeStep`). Telegram: шаг 2 — QR-код и ссылка с
  * обратным отсчётом. Дальше окно следит за получателем по ключу списка (его
  * обновляет SSE `notificationRecipient.linked`) и само показывает, кто
  * подключился, с кнопками «Подтвердить» / «Отклонить».
  */
-export function RecipientLinkModal({ target, onClose }: RecipientLinkModalProps) {
+export function RecipientLinkModal({ target, onClose, botReady, mailReady }: RecipientLinkModalProps) {
   const [issued, setIssued] = useState<TelegramRecipientLinkResponse | null>(null);
+  const [sent, setSent] = useState<SentCode | null>(null);
 
   const close = () => {
     setIssued(null);
+    setSent(null);
     onClose();
   };
 
   const title =
-    target?.mode === 'newLink' ? T.newLinkTitle(target.recipient.name) : issued ? issued.recipient.name : T.createTitle;
+    target?.mode === 'newLink'
+      ? T.newLinkTitle(target.recipient.name)
+      : issued
+        ? issued.recipient.name
+        : sent
+          ? UI_MESSAGES.notifications.mail.codeTitle(sent.recipient.name)
+          : T.createTitle;
 
   return (
     <Modal opened={target !== null} onClose={close} title={title} size="lg">
-      {target && !issued && target.mode === 'create' && <CreateStep onIssued={setIssued} />}
+      {target && !issued && !sent && target.mode === 'create' && (
+        <CreateStep botReady={botReady} mailReady={mailReady} onIssued={setIssued} onSent={setSent} />
+      )}
+      {sent && <EmailCodeStep sent={sent} onResent={setSent} onClose={close} />}
       {target && !issued && target.mode === 'newLink' && (
         <NewLinkStep recipient={target.recipient} onIssued={setIssued} onCancel={close} />
       )}
@@ -60,40 +79,116 @@ export function RecipientLinkModal({ target, onClose }: RecipientLinkModalProps)
   );
 }
 
-/** Шаг 1 добавления: имя, вид чата, оператор. */
-function CreateStep({ onIssued }: { onIssued: (response: TelegramRecipientLinkResponse) => void }) {
+interface CreateFormValues extends CreateTelegramRecipientDto {
+  channel: NotificationChannel;
+  email: string;
+}
+
+const validateTelegram = zodFormValidator(createTelegramRecipientSchema);
+const validateEmail = zodFormValidator(createEmailRecipientSchema);
+
+/** Шаг 1 добавления: канал, имя, вид чата или адрес почты, оператор. */
+function CreateStep({
+  botReady,
+  mailReady,
+  onIssued,
+  onSent,
+}: {
+  botReady: boolean;
+  mailReady: boolean;
+  onIssued: (response: TelegramRecipientLinkResponse) => void;
+  onSent: (sent: SentCode) => void;
+}) {
   const queryClient = useQueryClient();
   const operators = useOperatorOptions();
 
-  const form = useForm<CreateTelegramRecipientDto>({
-    initialValues: { name: '', kind: 'private', userId: null },
-    validate: zodFormValidator(createTelegramRecipientSchema),
+  const form = useForm<CreateFormValues>({
+    // Бот не готов — сразу почта: другой вариант всё равно неактивен.
+    initialValues: { channel: botReady || !mailReady ? 'telegram' : 'email', name: '', kind: 'private', email: '', userId: null },
+    validate: (values) =>
+      values.channel === 'email'
+        ? validateEmail({ name: values.name, email: values.email, userId: values.userId })
+        : validateTelegram({ name: values.name, kind: values.kind, userId: values.userId }),
   });
+  const isEmail = form.values.channel === 'email';
 
-  const create = useMutation({
+  const onError = (error: Error) => {
+    if (!applyServerFieldErrors(form, error)) notify.error(error);
+  };
+  const created = () => void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.recipients });
+
+  const createTelegram = useMutation({
     mutationFn: (dto: CreateTelegramRecipientDto) => notificationsApi.createTelegramRecipient(dto),
     onSuccess: (response) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.recipients });
+      created();
       onIssued(response);
     },
-    onError: (error) => {
-      if (!applyServerFieldErrors(form, error)) notify.error(error);
-    },
+    onError,
   });
 
+  const createEmail = useMutation({
+    mutationFn: (values: CreateFormValues) =>
+      notificationsApi.createEmailRecipient({ name: values.name, email: values.email.trim(), userId: values.userId }),
+    onSuccess: (recipient) => {
+      created();
+      onSent({ recipient, sentAt: Date.now() });
+    },
+    onError,
+  });
+
+  const channelDisabledReason = (channel: NotificationChannel): string | null => {
+    if (channel === 'telegram' && !botReady) return UI_MESSAGES.notifications.recipients.botRequired;
+    if (channel === 'email' && !mailReady) return UI_MESSAGES.notifications.recipients.mailRequired;
+    return null;
+  };
+
   return (
-    <form onSubmit={form.onSubmit((values) => create.mutate(values))}>
+    <form
+      onSubmit={form.onSubmit((values) =>
+        values.channel === 'email'
+          ? createEmail.mutate(values)
+          : createTelegram.mutate({ name: values.name, kind: values.kind, userId: values.userId }),
+      )}
+    >
       <Stack gap="md">
-        <TextInput label={T.name} placeholder={T.namePlaceholder} data-autofocus withAsterisk {...form.getInputProps('name')} />
         <OptionCards
-          label={T.kind}
-          value={form.values.kind}
-          options={KINDS}
-          title={(kind) => (kind === 'private' ? T.kindPrivateTitle : T.kindGroupTitle)}
-          description={(kind) => (kind === 'private' ? T.kindPrivateDescription : T.kindGroupDescription)}
-          onChange={(kind) => form.setFieldValue('kind', kind)}
+          label={T.channel}
+          value={form.values.channel}
+          options={CHANNELS}
+          title={(channel) => (channel === 'telegram' ? T.channelTelegramTitle : T.channelEmailTitle)}
+          description={(channel) => (channel === 'telegram' ? T.channelTelegramDescription : T.channelEmailDescription)}
+          disabledReason={channelDisabledReason}
+          onChange={(channel) => {
+            form.setFieldValue('channel', channel);
+            form.clearErrors();
+          }}
         />
-        {form.values.kind === 'group' && <GroupWarning />}
+        <TextInput
+          label={T.name}
+          placeholder={isEmail ? UI_MESSAGES.notifications.mail.namePlaceholder : T.namePlaceholder}
+          data-autofocus
+          withAsterisk
+          {...form.getInputProps('name')}
+        />
+        {isEmail ? (
+          <TextInput
+            label={UI_MESSAGES.notifications.mail.email}
+            placeholder={UI_MESSAGES.notifications.mail.emailPlaceholder}
+            type="email"
+            withAsterisk
+            {...form.getInputProps('email')}
+          />
+        ) : (
+          <OptionCards
+            label={T.kind}
+            value={form.values.kind}
+            options={KINDS}
+            title={(kind) => (kind === 'private' ? T.kindPrivateTitle : T.kindGroupTitle)}
+            description={(kind) => (kind === 'private' ? T.kindPrivateDescription : T.kindGroupDescription)}
+            onChange={(kind) => form.setFieldValue('kind', kind)}
+          />
+        )}
+        {!isEmail && form.values.kind === 'group' && <GroupWarning />}
         {operators && (
           <Select
             label={T.user}
@@ -107,8 +202,8 @@ function CreateStep({ onIssued }: { onIssued: (response: TelegramRecipientLinkRe
           />
         )}
         <Group justify="flex-end" mt="xs">
-          <Button type="submit" loading={create.isPending}>
-            {T.createLink}
+          <Button type="submit" loading={createTelegram.isPending || createEmail.isPending}>
+            {isEmail ? UI_MESSAGES.notifications.mail.sendCode : T.createLink}
           </Button>
         </Group>
       </Stack>

@@ -8,6 +8,7 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { DeliveriesTab } from '../components/notifications/DeliveriesTab';
 import { DeliveryLogTab } from '../components/notifications/DeliveryLogTab';
+import { MailSettingsTab } from '../components/notifications/MailSettingsTab';
 import { RecipientsTab } from '../components/notifications/RecipientsTab';
 import { RulesTab } from '../components/notifications/RulesTab';
 import { BotLoadError, TelegramBotTab } from '../components/notifications/TelegramBotTab';
@@ -16,33 +17,43 @@ import { queryKeys } from '../lib/query-keys';
 import type { NotificationTab } from '../routes/notifications';
 
 /**
- * Раздел «Рассылки» (шаги 161, 165, 167): правила, отчёты по расписанию, получатели,
- * журнал отправки и Telegram-бот.
+ * Раздел «Рассылки» (шаги 161, 165, 167, 171): правила, отчёты по расписанию, получатели,
+ * журнал отправки, Telegram-бот и почта.
  */
 function NotificationsPage() {
   const { tab } = useSearch({ from: '/notifications' });
   const navigate = useNavigate({ from: '/notifications' });
   const bot = useQuery({ queryKey: queryKeys.notifications.bot, queryFn: notificationsApi.bot });
+  const mail = useQuery({ queryKey: queryKeys.notifications.mail, queryFn: notificationsApi.mail });
 
-  // Вкладка не выбрана: бот не настроен — сначала «Бот», иначе «Правила». Решается
-  // один раз при открытии: сохранение токена не должно перебрасывать на другую вкладку.
+  // Вкладка не выбрана: ни бот, ни почта не настроены — сначала «Бот», иначе «Правила». Решается
+  // один раз при открытии: сохранение настроек не должно перебрасывать на другую вкладку.
   const [defaultTab, setDefaultTab] = useState<NotificationTab | null>(null);
-  if (defaultTab === null && bot.data) setDefaultTab(bot.data.configured ? 'rules' : 'bot');
+  if (defaultTab === null && bot.data && mail.data) {
+    setDefaultTab(bot.data.configured || mail.data.configured ? 'rules' : 'bot');
+  }
   const active: NotificationTab = tab ?? defaultTab ?? 'rules';
 
   return (
     <Stack gap="lg">
       <PageHeader title={UI_MESSAGES.notifications.title} description={UI_MESSAGES.notifications.subtitle} />
 
-      {bot.isPending && (
+      {(bot.isPending || mail.isPending) && !bot.isError && !mail.isError && (
         <Center py="xl">
           <Loader />
         </Center>
       )}
 
-      {bot.isError && <BotLoadError onRetry={() => void bot.refetch()} />}
+      {(bot.isError || mail.isError) && (
+        <BotLoadError
+          onRetry={() => {
+            if (bot.isError) void bot.refetch();
+            if (mail.isError) void mail.refetch();
+          }}
+        />
+      )}
 
-      {bot.isSuccess && (
+      {bot.isSuccess && mail.isSuccess && (
         <Tabs
           value={active}
           onChange={(value) => void navigate({ search: { tab: value as NotificationTab }, replace: true })}
@@ -54,15 +65,16 @@ function NotificationsPage() {
             <Tabs.Tab value="recipients">{UI_MESSAGES.notifications.tabRecipients}</Tabs.Tab>
             <Tabs.Tab value="log">{UI_MESSAGES.notifications.tabLog}</Tabs.Tab>
             <Tabs.Tab value="bot">{UI_MESSAGES.notifications.tabBot}</Tabs.Tab>
+            <Tabs.Tab value="mail">{UI_MESSAGES.notifications.tabMail}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="rules">
-            <RulesTab bot={bot.data} />
+            <RulesTab bot={bot.data} mail={mail.data} />
           </Tabs.Panel>
           <Tabs.Panel value="deliveries">
             <DeliveriesTab />
           </Tabs.Panel>
           <Tabs.Panel value="recipients">
-            <RecipientsTab bot={bot.data} />
+            <RecipientsTab bot={bot.data} mail={mail.data} />
           </Tabs.Panel>
           {/* keepMounted={false}: опрос журнала раз в 5 с идёт, только пока вкладка открыта. */}
           <Tabs.Panel value="log">
@@ -70,6 +82,9 @@ function NotificationsPage() {
           </Tabs.Panel>
           <Tabs.Panel value="bot">
             <TelegramBotTab bot={bot.data} />
+          </Tabs.Panel>
+          <Tabs.Panel value="mail">
+            <MailSettingsTab mail={mail.data} />
           </Tabs.Panel>
         </Tabs>
       )}

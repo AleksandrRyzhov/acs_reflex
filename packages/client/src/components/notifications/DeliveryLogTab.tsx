@@ -8,6 +8,7 @@ import {
   Group,
   Loader,
   Paper,
+  Select,
   SimpleGrid,
   Stack,
   Switch,
@@ -20,6 +21,7 @@ import {
   ERROR_CATALOG,
   formatErrorMessage,
   UI_MESSAGES,
+  type DeliveryChannel,
   type DeliveryOutcome,
   type DeliveryRecord,
   type DeliveryStats,
@@ -33,6 +35,7 @@ import { formatEventTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
 import { EmptyBlock } from '../common/EmptyBlock';
 import { IconSearch, IconSend } from '../icons';
+import { ChannelIcon } from './ChannelIcon';
 
 const T = UI_MESSAGES.notifications.log;
 
@@ -46,7 +49,9 @@ const OUTCOME_COLOR: Record<DeliveryOutcome, string> = {
   failed: 'red',
 };
 
-/** Вкладка «Журнал отправки» раздела «Рассылки» (шаг 167): последние 500 сообщений. */
+type ChannelFilter = DeliveryChannel | 'all';
+
+/** Вкладка «Журнал отправки» раздела «Рассылки» (шаги 167, 171): последние 500 сообщений, оба канала. */
 export function DeliveryLogTab() {
   const log = useQuery({
     queryKey: queryKeys.notifications.log,
@@ -55,15 +60,17 @@ export function DeliveryLogTab() {
   });
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [search, setSearch] = useState('');
+  const [channel, setChannel] = useState<ChannelFilter>('all');
 
   const records = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase('ru-RU');
     return (log.data?.records ?? []).filter(
       (record) =>
         (!onlyErrors || record.outcome !== 'sent') &&
+        (channel === 'all' || record.channel === channel) &&
         (needle === '' || record.recipientName.toLocaleLowerCase('ru-RU').includes(needle)),
     );
-  }, [log.data, onlyErrors, search]);
+  }, [log.data, onlyErrors, search, channel]);
 
   if (log.isPending) {
     return (
@@ -85,7 +92,7 @@ export function DeliveryLogTab() {
 
   return (
     <Stack gap="md">
-      <StatsCards stats={log.data.stats} />
+      <StatsCards stats={log.data.stats} channel={channel} />
 
       <Card padding="md">
         <Group gap="md" align="center" wrap="wrap">
@@ -96,6 +103,18 @@ export function DeliveryLogTab() {
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
             style={{ flex: 1, minWidth: 200 }}
+          />
+          <Select
+            aria-label={T.channelFilter}
+            value={channel}
+            onChange={(value) => setChannel((value as ChannelFilter | null) ?? 'all')}
+            data={[
+              { value: 'all', label: T.channelAll },
+              { value: 'telegram', label: UI_MESSAGES.notifications.recipients.channelTelegram },
+              { value: 'email', label: UI_MESSAGES.notifications.recipients.channelEmail },
+            ]}
+            allowDeselect={false}
+            w={180}
           />
           <Switch
             label={T.onlyErrors}
@@ -115,6 +134,7 @@ export function DeliveryLogTab() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{T.columnTime}</Table.Th>
+                <Table.Th>{T.columnChannel}</Table.Th>
                 <Table.Th>{T.columnRecipient}</Table.Th>
                 <Table.Th>{T.columnSource}</Table.Th>
                 <Table.Th>{T.columnWhat}</Table.Th>
@@ -134,15 +154,27 @@ export function DeliveryLogTab() {
   );
 }
 
-/** Плашки счётчиков по всем каналам с запуска сервера. */
-function StatsCards({ stats }: { stats: DeliveryStats }) {
-  const sum = (key: 'sent' | 'failed' | 'dropped') => stats.channels.reduce((total, channel) => total + channel[key], 0);
+type StatKey = 'sent' | 'queued' | 'failed' | 'dropped';
+
+/**
+ * Плашки счётчиков с запуска сервера (шаг 171 — по каналам): выбран канал —
+ * его числа; «все каналы» — сумма и разбивка «Telegram N · почта M».
+ */
+function StatsCards({ stats, channel }: { stats: DeliveryStats; channel: ChannelFilter }) {
+  const of = (key: StatKey, only: DeliveryChannel) => stats.channels.find((item) => item.channel === only)?.[key] ?? 0;
+  const value = (key: StatKey) =>
+    channel !== 'all'
+      ? of(key, channel)
+      : key === 'queued'
+        ? stats.queued
+        : stats.channels.reduce((total, item) => total + item[key], 0);
+  const breakdown = (key: StatKey) => (channel === 'all' ? T.channelBreakdown(of(key, 'telegram'), of(key, 'email')) : null);
   const cards = [
-    { label: T.statSent, value: sum('sent') },
-    { label: T.statQueued, value: stats.queued },
-    { label: T.statFailed, value: sum('failed'), tone: 'red' },
-    { label: T.statDropped, value: sum('dropped') },
-  ];
+    { key: 'sent', label: T.statSent },
+    { key: 'queued', label: T.statQueued },
+    { key: 'failed', label: T.statFailed, tone: 'red' },
+    { key: 'dropped', label: T.statDropped },
+  ].map((card) => ({ ...card, value: value(card.key as StatKey), breakdown: breakdown(card.key as StatKey) }));
   return (
     <Stack gap={6}>
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
@@ -154,6 +186,11 @@ function StatsCards({ stats }: { stats: DeliveryStats }) {
             <Text fz={28} fw={700} lh={1.2} c={card.tone && card.value > 0 ? card.tone : undefined}>
               {card.value}
             </Text>
+            {card.breakdown && (
+              <Text size="xs" c="dimmed">
+                {card.breakdown}
+              </Text>
+            )}
           </Paper>
         ))}
       </SimpleGrid>
@@ -165,13 +202,16 @@ function StatsCards({ stats }: { stats: DeliveryStats }) {
 }
 
 function LogRow({ record }: { record: DeliveryRecord }) {
-  const reason = reasonText(record.errorCode);
+  const reason = reasonText(record.errorCode, record.channel);
   return (
     <Table.Tr>
       <Table.Td>
         <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
           {formatEventTime(record.at)}
         </Text>
+      </Table.Td>
+      <Table.Td>
+        {record.channel ? <ChannelIcon channel={record.channel} /> : <Text size="sm">{UI_MESSAGES.common.emptyValue}</Text>}
       </Table.Td>
       <Table.Td>
         <Text size="sm">{record.recipientName}</Text>
@@ -215,11 +255,14 @@ function SourceCell({ source }: { source: DeliveryRecord['source'] }) {
   );
 }
 
-/** Код записи словами: свои причины очереди и ответы Telegram, иначе — шаблон из каталога ошибок. */
-function reasonText(code: string | null): string | null {
+/**
+ * Код записи словами: свои причины очереди, ответы канала (у Telegram и почты
+ * одни коды значат разное), иначе — шаблон из каталога ошибок.
+ */
+function reasonText(code: string | null, channel: DeliveryChannel | null): string | null {
   if (code === null) return null;
-  const known = T.reasons[code];
+  const known = T.reasons[code] ?? T.channelReasons[channel ?? 'telegram'][code];
   if (known) return known;
   if (code in ERROR_CATALOG) return formatErrorMessage(code as ErrorCode);
-  return T.unknownReason(code);
+  return T.unknownReason(code, channel);
 }

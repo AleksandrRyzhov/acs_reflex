@@ -2256,10 +2256,11 @@ export const UI_MESSAGES = {
   /** Раздел «Рассылки» (этап 5): экран — шаг 161; тексты сервера для аудита — внизу секции. */
   notifications: {
     title: 'Рассылки',
-    subtitle: 'Сообщения о событиях системы в Telegram',
+    subtitle: 'Сообщения о событиях системы в Telegram и на почту',
     tabRules: 'Правила',
     tabRecipients: 'Получатели',
     tabBot: 'Бот',
+    tabMail: 'Почта',
     tabDeliveries: 'Отчёты по расписанию',
     tabLog: 'Журнал отправки',
     /** Вкладка «Отчёты по расписанию» и шторка рассылки (шаг 167). */
@@ -2335,6 +2336,7 @@ export const UI_MESSAGES = {
       sectionRecipients: 'Кому',
       recipients: 'Получатели',
       recipientsPlaceholder: 'Выберите получателей',
+      emailPdfHint: 'Почтой придёт PDF вложением',
       /**
        * Когда уходит рассылка: «по будням в 09:30», «каждый день в 09:30»,
        * «пн, ср, пт в 09:30», «1-го числа в 08:00».
@@ -2420,15 +2422,46 @@ export const UI_MESSAGES = {
         noAddress: 'адрес почты не задан',
         auth: 'почтовый сервер не принял логин или пароль',
         certificate: 'сертификат почтового сервера не принят',
-        network: 'нет связи с Telegram',
-        timeout: 'Telegram не ответил вовремя',
-        '400': 'Telegram отклонил сообщение',
-        '401': 'токен бота отозван',
-        '403': 'бот заблокирован',
-        '429': 'слишком частые сообщения — повтор позже',
       } as Record<string, string>,
-      /** Код без своего текста: ответ Telegram 5xx — «сбой Telegram», прочее — «ошибка N». */
-      unknownReason: (code: string) => (/^5\d\d$/.test(code) ? `сбой на стороне Telegram (${code})` : `ошибка ${code}`),
+      /** Коды ответа канала — у Telegram и почты одни и те же коды значат разное (шаг 171). */
+      channelReasons: {
+        telegram: {
+          network: 'нет связи с Telegram',
+          timeout: 'Telegram не ответил вовремя',
+          '400': 'Telegram отклонил сообщение',
+          '401': 'токен бота отозван',
+          '403': 'бот заблокирован',
+          '429': 'слишком частые сообщения — повтор позже',
+        } as Record<string, string>,
+        email: {
+          network: 'нет связи с почтовым сервером',
+          timeout: 'почтовый сервер не ответил вовремя',
+          '530': 'почтовый сервер не принял логин или пароль',
+          '534': 'почтовый сервер не принял логин или пароль',
+          '535': 'почтовый сервер не принял логин или пароль',
+          '550': 'почтовый сервер ответил, что такого адреса нет',
+          '551': 'почтовый сервер ответил, что такого адреса нет',
+          '552': 'письмо слишком большое для ящика получателя',
+          '553': 'адрес не принят почтовым сервером',
+        } as Record<string, string>,
+      },
+      /**
+       * Код без своего текста: Telegram 5xx — «сбой Telegram»; почта 4xx — временный
+       * отказ, 5xx — письмо отклонено; прочее — «ошибка N».
+       */
+      unknownReason: (code: string, channel: 'telegram' | 'email' | null = 'telegram'): string => {
+        if (channel === 'email') {
+          if (/^4\d\d$/.test(code)) return `почтовый сервер временно не принимает письма (${code})`;
+          if (/^5\d\d$/.test(code)) return `почтовый сервер отклонил письмо (${code})`;
+          return `ошибка ${code}`;
+        }
+        return /^5\d\d$/.test(code) ? `сбой на стороне Telegram (${code})` : `ошибка ${code}`;
+      },
+      columnChannel: 'Канал',
+      channelFilter: 'Канал',
+      channelAll: 'Все каналы',
+      /** Разбивка счётчика плашки по каналам: «Telegram 12 · почта 3». */
+      channelBreakdown: (telegram: number, email: number): string => `Telegram ${telegram} · почта ${email}`,
     },
     /** Вкладка «Правила» и редактор правила (шаг 165). */
     rules: {
@@ -2456,13 +2489,15 @@ export const UI_MESSAGES = {
       emptyHint:
         'Правило решает, о чём и кому сообщать. Например: «Сообщать директору, когда приходят руководители», ' +
         '«Тревоги дверей — в группу охраны»',
-      botNotReady: 'Бот не настроен или выключен — сообщения по правилам не уйдут.',
+      botNotReady: 'Ни бот, ни почта не настроены или выключены — сообщения по правилам не уйдут.',
       botNotReadyLink: 'Настроить бота',
       noActiveRecipients: 'Нет ни одного подключённого получателя — сообщения по правилам некому отправить.',
       noActiveRecipientsLink: 'К получателям',
       /** Статус получателя в подсказке у серого имени. */
-      recipientStatus: (status: string): string =>
-        ((
+      recipientStatus: (status: string, channel: 'telegram' | 'email' = 'telegram'): string =>
+        channel === 'email' && status === 'blocked'
+          ? 'адреса нет на сервере'
+          : ((
           {
             unlinked: 'не подключён',
             pendingLink: 'ждёт входа по ссылке',
@@ -2514,6 +2549,21 @@ export const UI_MESSAGES = {
       recipients: 'Получатели',
       recipientsPlaceholder: 'Выберите получателей',
       groupHint: 'Сообщения в группу увидят все участники группы',
+      /** Блок «Письма» (шаг 171): только если среди получателей есть почта. */
+      emailMode: {
+        title: 'Письма',
+        immediate: 'Сразу',
+        digest: 'Сводкой',
+        every: 'Как часто',
+        everyMinutes: (minutes: number): string => `раз в ${minutes} минут`,
+        digestHint: 'Сводка — одно письмо со всеми событиями за период; удобно для проходов',
+        alwaysImmediateHint: 'Пожарная тревога и вызовы домофона приходят сразу всегда',
+        immediateHint: 'Письмо на каждое событие',
+      },
+      previewChannel: 'Канал предпросмотра',
+      previewTelegram: 'Telegram',
+      previewEmail: 'Письмо',
+      previewSubject: 'Тема',
       sectionPreview: 'Как будет выглядеть',
       previewFor: (trigger: string) => `Пример для события «${trigger}»`,
       previewEmpty: 'Выберите событие — здесь появится пример сообщения',
@@ -2601,17 +2651,125 @@ export const UI_MESSAGES = {
         'Скопируйте токен из ответа BotFather и вставьте его в поле «Токен бота».',
       ],
     },
+    /** Вкладка «Почта» и окно кода получателя-почты (шаг 171). */
+    mail: {
+      cardTitle: 'Почтовый сервер',
+      statusOk: (from: string | null) => (from ? `работает · ${from}` : 'работает'),
+      statusUnreachable: 'нет связи',
+      statusAuthFailed: 'отказ входа',
+      statusKeyMismatch: 'нужно ввести пароль заново',
+      statusOff: 'выключено',
+      /** Пояснение к красному статусу по коду последней ошибки (`MailErrorCode`). */
+      errorReason: (code: number | 'network' | 'timeout' | 'certificate' | null): string => {
+        if (code === 'network') return 'сервер не найден или не отвечает';
+        if (code === 'timeout') return 'сервер не ответил вовремя';
+        if (code === 'certificate') return 'сертификат сервера не принят';
+        if (code === 530 || code === 534 || code === 535) return 'логин или пароль не приняты';
+        if (code === null) return 'причина неизвестна';
+        return `ошибка ${code}`;
+      },
+      provider: 'Почтовая служба',
+      providers: { yandex: 'Яндекс', mailru: 'Mail.ru', gmail: 'Gmail', custom: 'Свой сервер' },
+      /** Предустановки служб: поля остаются редактируемыми. */
+      presets: {
+        yandex: { host: 'smtp.yandex.ru', port: 465, security: 'tls' },
+        mailru: { host: 'smtp.mail.ru', port: 465, security: 'tls' },
+        gmail: { host: 'smtp.gmail.com', port: 465, security: 'tls' },
+      },
+      host: 'Сервер',
+      hostPlaceholder: 'smtp.company.ru',
+      port: 'Порт',
+      security: 'Защита',
+      securityTls: 'TLS',
+      securityStarttls: 'STARTTLS',
+      securityNone: 'Без шифрования',
+      securityNoneHint: 'Только для почтового сервера в сети объекта',
+      username: 'Логин',
+      usernamePlaceholder: 'robot@company.ru',
+      usernameHint: 'Обычно — адрес ящика. Пусто — вход без пароля (почтовый сервер в сети организации)',
+      password: 'Пароль',
+      passwordSet: 'Пароль задан',
+      passwordReplace: 'Заменить пароль',
+      passwordReplaceHint: 'Оставьте пустым, чтобы не менять',
+      passwordHint: 'Хранится зашифрованным и больше не показывается',
+      appPasswordTitle: 'Нужен пароль приложения, а не пароль от почты',
+      appPasswordHowTo: {
+        yandex:
+          'Яндекс ID → «Безопасность» → «Пароли приложений» → «Почта»: создайте пароль и вставьте его сюда. ' +
+          'В настройках почты («Почтовые программы») должен быть разрешён доступ по IMAP с паролями приложений.',
+        mailru:
+          'Mail ID → «Безопасность» → «Пароли для внешних приложений»: создайте пароль с доступом «Почта» и ' +
+          'вставьте его сюда.',
+        gmail:
+          'Аккаунт Google → «Безопасность»: включите двухэтапную аутентификацию, затем «Пароли приложений» — ' +
+          'создайте пароль из 16 букв и вставьте его сюда.',
+      },
+      fromAddress: 'Адрес отправителя',
+      fromAddressHint: 'У Яндекса, Mail.ru и Gmail — тот же адрес, что и логин',
+      fromName: 'Имя отправителя',
+      fromNamePlaceholder: 'СКУД «Рефлекс» — Склад №3',
+      maxPerHour: 'Не больше писем в час',
+      maxPerHourHint: 'У бесплатных ящиков есть дневные лимиты',
+      allowSelfSigned: 'Доверять самоподписанному сертификату',
+      selfSignedWarning:
+        'Сервер не будет проверяться: письма и пароль может перехватить тот, кто встанет между сервером СКУД и ' +
+        'почтовым сервером. Включайте, только если почтовый сервер — в сети объекта и сертификат у него свой.',
+      enabled: 'Включено',
+      check: 'Проверить вход',
+      checkOk: 'Вход на почтовый сервер выполнен',
+      checkFailed: (reason: string) => `Почтовый сервер: ${reason}`,
+      sendTest: 'Отправить проверочное письмо…',
+      saved: 'Настройки почты сохранены',
+      lastOkAt: (when: string) => `Последний удачный обмен: ${when}`,
+      /** Окно проверочного письма. */
+      testTitle: 'Проверочное письмо',
+      testTo: 'Кому',
+      testHint: 'Письмо уйдёт сразу, мимо получателей. Не больше 5 писем в час',
+      testSend: 'Отправить',
+      testSent: (to: string) => `Письмо отправлено на ${to} — проверьте ящик и папку «Спам»`,
+      /** «ivan@company.ru» → «i***@company.ru»: адрес в окне кода, чтобы не читать его вслух целиком. */
+      maskEmail: (address: string): string => {
+        const at = address.lastIndexOf('@');
+        if (at <= 0) return address;
+        return `${address.charAt(0)}***${address.slice(at)}`;
+      },
+      /** Окно получателя-почты. */
+      name: 'Имя',
+      namePlaceholder: 'Например, «Директор» или «Бухгалтерия»',
+      email: 'Адрес почты',
+      emailPlaceholder: 'ivan@company.ru',
+      sendCode: 'Отправить код',
+      changeEmailTitle: (name: string) => `Сменить адрес: ${name}`,
+      newEmail: 'Новый адрес',
+      changeEmailHint: 'На новый адрес уйдёт письмо с кодом; до ввода кода рассылка на почту приостановится',
+      codeTitle: (name: string) => `Код подтверждения: ${name}`,
+      codeSentTo: (masked: string) => `Код отправлен на ${masked}`,
+      code: 'Код из письма',
+      codeHint: 'Попросите получателя назвать код из письма. Письмо может попасть в «Спам»',
+      attemptsLeft: (count: number): string => `Осталось попыток: ${count}`,
+      verify: 'Подтвердить',
+      resend: 'Отправить ещё раз',
+      resendIn: (seconds: number): string => `Отправить ещё раз через ${seconds} с`,
+      codeResent: 'Новый код отправлен',
+      verified: 'Адрес подтверждён — письма будут приходить на него',
+    },
     /** Вкладка «Получатели». */
     recipients: {
       add: 'Добавить получателя',
       botRequired: 'Сначала подключите бота',
+      mailRequired: 'Сначала настройте почту',
+      channelRequired: 'Сначала подключите бота или настройте почту',
       empty: 'Получателей пока нет',
-      emptyHint: 'Добавьте получателя и покажите ему QR-код — он подключится сам',
+      emptyHint: 'Добавьте получателя: в Telegram он подключится по QR-коду, на почту — по коду из письма',
       columnName: 'Имя',
       columnChannel: 'Канал',
       channelTelegram: 'Telegram',
+      channelEmail: 'Почта',
       columnKind: 'Вид',
-      columnTelegram: 'Telegram',
+      columnTarget: 'Куда',
+      changeEmail: 'Сменить адрес',
+      sendCode: 'Отправить код',
+      sendTestEmail: 'Отправить проверочное письмо',
       columnStatus: 'Статус',
       columnOperator: 'Оператор',
       columnUsage: 'Используется',
@@ -2621,7 +2779,8 @@ export const UI_MESSAGES = {
       statusPendingLink: (seconds: number) =>
         seconds > 0 ? `ждёт входа по ссылке · ещё ${Math.ceil(seconds / 60)} мин` : 'ссылка устарела',
       statusPendingConfirm: 'ждёт подтверждения',
-      statusPendingCode: 'ждёт кода из письма',
+      statusPendingCode: 'ждёт код',
+      statusEmailGone: 'адреса нет на сервере',
       statusActive: 'активен',
       statusBlocked: 'заблокировал бота',
       statusLeft: 'бот исключён из группы',
@@ -2650,6 +2809,12 @@ export const UI_MESSAGES = {
     /** Окно «Добавить получателя» / «Новая ссылка». */
     linkModal: {
       createTitle: 'Добавить получателя',
+      /** Шаг 1 окна (шаг 171): канал. */
+      channel: 'Канал',
+      channelTelegramTitle: 'Telegram',
+      channelTelegramDescription: 'Личный чат или группа',
+      channelEmailTitle: 'Почта',
+      channelEmailDescription: 'На адрес',
       newLinkTitle: (name: string) => `Новая ссылка: ${name}`,
       name: 'Имя',
       namePlaceholder: 'Например, «Директор» или «Охрана — группа»',

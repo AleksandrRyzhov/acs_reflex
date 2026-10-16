@@ -1,11 +1,15 @@
 import {
+  defaultNotificationEmailMode,
   NOTIFICATION_MESSAGES,
+  NOTIFICATION_RULE_DEFAULT_DIGEST_MINUTES,
   NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES,
   NOTIFICATION_TRIGGERS,
   notificationTriggersAllowPhoto,
   notificationTriggersScope,
   saveNotificationRuleSchema,
   UI_MESSAGES,
+  type NotificationEmailDigestMinutes,
+  type NotificationEmailMode,
   type NotificationRuleItem,
   type NotificationTrigger,
   type NotificationTriggerScope,
@@ -49,6 +53,14 @@ export interface RuleFormValues {
   attachPhoto: boolean;
   offlineMinutes: number | string;
   recipientIds: string[];
+  /** Письма сразу или сводкой (шаг 171); `null` — не выбрано: по событиям (`defaultNotificationEmailMode`). */
+  emailMode: NotificationEmailMode | null;
+  emailDigestMinutes: NotificationEmailDigestMinutes;
+}
+
+/** Режим писем формы: выбранный, а пока не выбран — по событиям, как решит сервер. */
+export function formEmailMode(values: Pick<RuleFormValues, 'emailMode' | 'triggers'>): NotificationEmailMode {
+  return values.emailMode ?? defaultNotificationEmailMode(values.triggers);
 }
 
 /**
@@ -71,6 +83,8 @@ export function initialRuleValues(rule: NotificationRuleItem | null, template: R
       attachPhoto: false,
       offlineMinutes: NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES,
       recipientIds: [],
+      emailMode: null,
+      emailDigestMinutes: NOTIFICATION_RULE_DEFAULT_DIGEST_MINUTES,
     };
   }
   return {
@@ -87,6 +101,8 @@ export function initialRuleValues(rule: NotificationRuleItem | null, template: R
     attachPhoto: rule.attachPhoto,
     offlineMinutes: rule.offlineMinutes,
     recipientIds: rule.recipients.map((recipient) => recipient.id),
+    emailMode: rule.emailMode,
+    emailDigestMinutes: rule.emailDigestMinutes,
   };
 }
 
@@ -134,6 +150,9 @@ export function toRuleDto(values: RuleFormValues): SaveNotificationRuleInput {
         ? values.offlineMinutes
         : Number.NaN,
     recipientIds: values.recipientIds,
+    // Передаётся всегда: иначе сервер при каждом сохранении брал бы режим по событиям заново.
+    emailMode: formEmailMode(values),
+    emailDigestMinutes: values.emailDigestMinutes,
   };
 }
 

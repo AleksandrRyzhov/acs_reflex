@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  Divider,
   Drawer,
   Fieldset,
   Group,
@@ -17,8 +18,10 @@ import {
 } from '@mantine/core';
 import { useForm, type UseFormReturnType } from '@mantine/form';
 import {
+  EMAIL_ALWAYS_IMMEDIATE_TRIGGERS,
   formatErrorMessage,
   formatNotificationPreview,
+  NOTIFICATION_EMAIL_DIGEST_MINUTES,
   NOTIFICATION_MESSAGES,
   NOTIFICATION_RULE_MAX_OFFLINE_MINUTES,
   NOTIFICATION_TRIGGERS,
@@ -26,6 +29,8 @@ import {
   PERMISSION_CATALOG,
   saveNotificationRuleSchema,
   UI_MESSAGES,
+  type NotificationEmailDigestMinutes,
+  type NotificationEmailMode,
   type NotificationRuleItem,
   type NotificationTrigger,
 } from '@reflex/shared';
@@ -44,6 +49,7 @@ import {
   IconBell,
   IconCalendar,
   IconCamera,
+  IconMail,
   IconMapPin,
   IconNote,
   IconSend,
@@ -61,6 +67,7 @@ import {
   useTerritoryOptions,
 } from '../pickers/ScopePickers';
 import {
+  formEmailMode,
   formScope,
   incompatibleTrigger,
   initialRuleValues,
@@ -73,7 +80,7 @@ import {
 } from './rule-form';
 import type { RuleTemplate } from './rule-templates';
 import { FormSection } from './FormSection';
-import { RecipientsSelect } from './RecipientsSelect';
+import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.rules;
 const NO_RECIPIENTS: NotificationRuleItem['recipients'] = [];
@@ -172,6 +179,13 @@ function RuleForm({
     if (incompatibleTrigger(trigger, values.triggers)) return T.incompatible;
     return null;
   };
+
+  const recipients = useRecipientDirectory(rule?.recipients ?? NO_RECIPIENTS);
+  const withEmail = hasEmailRecipient(recipients, values.recipientIds);
+  // Только почтовые получатели — предпросмотр сразу письмом; переключить можно всегда.
+  const onlyEmail = withEmail && values.recipientIds.every((id) => recipients.get(id)?.channel === 'email');
+  const [previewChannel, setPreviewChannel] = useState<PreviewChannel | null>(null);
+  const preview = previewChannel ?? (onlyEmail ? 'email' : 'telegram');
 
   const showOffline = values.triggers.includes('deviceOffline');
   const showPhoto = notificationTriggersAllowPhoto(values.triggers);
@@ -295,8 +309,27 @@ function RuleForm({
             />
           </FormSection>
 
-          <FormSection icon={<IconTelegram size={16} />} title={T.sectionPreview}>
-            <RulePreview rule={rule} values={values} />
+          {withEmail && (
+            <FormSection icon={<IconMail size={16} />} title={T.emailMode.title}>
+              <EmailModeFields form={form} />
+            </FormSection>
+          )}
+
+          <FormSection
+            icon={preview === 'email' ? <IconMail size={16} /> : <IconTelegram size={16} />}
+            title={T.sectionPreview}
+          >
+            <SegmentedControl
+              aria-label={T.previewChannel}
+              value={preview}
+              onChange={(channel) => setPreviewChannel(channel as PreviewChannel)}
+              data={[
+                { value: 'telegram', label: T.previewTelegram },
+                { value: 'email', label: T.previewEmail },
+              ]}
+              maw={280}
+            />
+            <RulePreview rule={rule} values={values} channel={preview} />
           </FormSection>
         </Stack>
       </Fieldset>
@@ -346,6 +379,54 @@ function TestButton({ dirty, loading, onClick }: { dirty: boolean; loading: bool
 }
 
 type RuleFormApi = UseFormReturnType<RuleFormValues>;
+type PreviewChannel = 'telegram' | 'email';
+
+/**
+ * Блок «Письма» (шаг 171): сразу или сводкой раз в 5 / 15 / 60 минут. Пока не
+ * выбрано — по событиям правила, как решит сервер.
+ */
+function EmailModeFields({ form }: { form: RuleFormApi }) {
+  const mode = formEmailMode(form.values);
+  const alwaysImmediate = form.values.triggers.some((trigger) => EMAIL_ALWAYS_IMMEDIATE_TRIGGERS.has(trigger));
+  return (
+    <>
+      <Group gap="md" align="flex-end" wrap="wrap">
+        <SegmentedControl
+          aria-label={T.emailMode.title}
+          value={mode}
+          onChange={(value) => form.setFieldValue('emailMode', value as NotificationEmailMode)}
+          data={[
+            { value: 'immediate', label: T.emailMode.immediate },
+            { value: 'digest', label: T.emailMode.digest },
+          ]}
+        />
+        {mode === 'digest' && (
+          <Select
+            aria-label={T.emailMode.every}
+            value={String(form.values.emailDigestMinutes)}
+            onChange={(value) =>
+              value && form.setFieldValue('emailDigestMinutes', Number(value) as NotificationEmailDigestMinutes)
+            }
+            data={NOTIFICATION_EMAIL_DIGEST_MINUTES.map((minutes) => ({
+              value: String(minutes),
+              label: T.emailMode.everyMinutes(minutes),
+            }))}
+            allowDeselect={false}
+            maw={200}
+          />
+        )}
+      </Group>
+      <Text size="sm" c="dimmed">
+        {mode === 'digest' ? T.emailMode.digestHint : T.emailMode.immediateHint}
+      </Text>
+      {(mode === 'digest' || alwaysImmediate) && (
+        <Text size="sm" c="dimmed">
+          {T.emailMode.alwaysImmediateHint}
+        </Text>
+      )}
+    </>
+  );
+}
 
 /** «Всегда» / «Только по расписанию» + расписание доступа из справочника. */
 function WhenFields({ rule, form }: { rule: NotificationRuleItem | null; form: RuleFormApi }) {
@@ -418,8 +499,19 @@ function ScopeSummary({ rule, values, withPeople }: { rule: NotificationRuleItem
   );
 }
 
-/** Пример сообщения для первого выбранного события — без сервера, той же функцией, что у него. */
-function RulePreview({ rule, values }: { rule: NotificationRuleItem | null; values: RuleFormValues }) {
+/**
+ * Пример сообщения для первого выбранного события — без сервера, той же функцией,
+ * что у него. Письмо (шаг 171) — тема и тело простым текстом, без HTML письма.
+ */
+function RulePreview({
+  rule,
+  values,
+  channel,
+}: {
+  rule: NotificationRuleItem | null;
+  values: RuleFormValues;
+  channel: PreviewChannel;
+}) {
   const names = useScopeNames(rule, values);
   // Момент примера — время открытия шторки: предпросмотр не тикает.
   const [at] = useState(() => new Date());
@@ -437,11 +529,47 @@ function RulePreview({ rule, values }: { rule: NotificationRuleItem | null; valu
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(typeof values.offlineMinutes === 'number' && { offlineMinutes: values.offlineMinutes }),
   });
+  const headline = preview.icon ? `${preview.icon} ${preview.title}` : preview.title;
+  if (channel === 'email') {
+    return (
+      <Stack gap={6}>
+        <Paper withBorder p="md">
+          <Stack gap="xs">
+            <Text size="sm">
+              <Text span size="sm" c="dimmed">
+                {T.previewSubject}:{' '}
+              </Text>
+              <Text span size="sm" fw={600}>
+                {headline}
+              </Text>
+            </Text>
+            <Divider />
+            <Stack gap={4}>
+              <Text size="md" fw={600}>
+                {headline}
+              </Text>
+              {preview.lines.map((line, index) => (
+                <Text key={index} size="sm">
+                  {line}
+                </Text>
+              ))}
+              <Text size="xs" c="dimmed" pt="xs">
+                {NOTIFICATION_MESSAGES.mail.footer}
+              </Text>
+            </Stack>
+          </Stack>
+        </Paper>
+        <Text size="xs" c="dimmed">
+          {T.previewFor(NOTIFICATION_MESSAGES.triggers[trigger].title)}
+        </Text>
+      </Stack>
+    );
+  }
   return (
     <Stack gap={6}>
       <Paper className="rx-telegram-bubble">
         <Text size="sm" fw={700}>
-          {preview.icon ? `${preview.icon} ${preview.title}` : preview.title}
+          {headline}
         </Text>
         {preview.lines.map((line, index) => (
           <Text key={index} size="sm">
