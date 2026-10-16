@@ -47,6 +47,9 @@ const LOGIN_TYPES: ReadonlySet<JournalEventType> = new Set<JournalEventType>(['a
 const PROBLEM_CHANNEL: Partial<Record<HealthProblem, DeliveryChannel>> = {
   'telegram.unreachable': 'telegram',
   'telegram.keyMismatch': 'telegram',
+  'mail.unreachable': 'email',
+  'mail.authFailed': 'email',
+  'mail.keyMismatch': 'email',
 };
 
 type DoorsCommanded = DomainEventMap['doors.allCommanded'];

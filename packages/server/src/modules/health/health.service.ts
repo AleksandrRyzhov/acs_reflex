@@ -16,6 +16,7 @@ import { FREE_DISK_SPACE, type FreeDiskSpace } from '../devices/events/passage-p
 import { DeviceClocks } from '../devices/runtime/device-clocks';
 import { LicenseService } from '../license/license.service';
 import { ServerHealthFeed } from '../notifications/router/server-health-feed';
+import { MailState } from '../notifications/mail/mail-state';
 import { TelegramBotState } from '../notifications/telegram/telegram-bot-state';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
@@ -52,6 +53,7 @@ export class HealthService implements OnModuleInit {
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
     private readonly backupStatus: BackupStatusService,
     private readonly telegram: TelegramBotState,
+    private readonly mail: MailState,
     private readonly feed: ServerHealthFeed,
   ) {}
 
@@ -99,6 +101,10 @@ export class HealthService implements OnModuleInit {
     // Шаг 159 (ADR-0032, п. 10): из памяти, без имени бота и токена.
     if (this.telegram.keyMismatch) problems.push('telegram.keyMismatch');
     if (this.telegram.unreachable(now)) problems.push('telegram.unreachable');
+    // Шаг 169: почта — так же, из памяти.
+    if (this.mail.keyMismatch) problems.push('mail.keyMismatch');
+    if (this.mail.authFailed()) problems.push('mail.authFailed');
+    if (this.mail.unreachable(now)) problems.push('mail.unreachable');
 
     return {
       status: statusOf(problems),

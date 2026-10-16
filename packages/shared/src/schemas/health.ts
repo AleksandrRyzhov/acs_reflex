@@ -24,6 +24,9 @@ export const HEALTH_PROBLEMS = [
   'backup.stale',
   'telegram.unreachable',
   'telegram.keyMismatch',
+  'mail.unreachable',
+  'mail.authFailed',
+  'mail.keyMismatch',
 ] as const;
 export type HealthProblem = (typeof HEALTH_PROBLEMS)[number];
 

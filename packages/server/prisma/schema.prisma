@@ -79,7 +79,8 @@ model User {
   personaChanges PersonaChange[] @relation("PersonaChangeActor")
 
   /// Кто последним сохранил настройки Telegram-бота (шаг 159).
-  telegramBotUpdates TelegramBot[] @relation("TelegramBotUpdatedBy")
+  telegramBotUpdates              TelegramBot[]           @relation("TelegramBotUpdatedBy")
+  mailSettingsUpdates             MailSettings[]          @relation("MailSettingsUpdatedBy")
   notificationRecipients          NotificationRecipient[] @relation("NotificationRecipientUser")
   confirmedNotificationRecipients NotificationRecipient[] @relation("NotificationRecipientConfirmedBy")
 
@@ -248,8 +249,8 @@ model Schedule {
   name        String  @unique
   description String?
 
-  intervals        ScheduleInterval[]
-  accessGroupZones AccessGroupZone[]
+  intervals         ScheduleInterval[]
+  accessGroupZones  AccessGroupZone[]
   /// «Когда активно» у правил рассылки (шаг 163); Restrict — используемое не удалить.
   notificationRules NotificationRule[]
 
@@ -1556,6 +1557,43 @@ model TelegramBot {
   @@map("telegram_bot")
 }
 
+/// Настройки SMTP (шаг 169, ADR-0034): одна строка, как telegram_bot. Пароль — MasterKeyCipher
+/// с назначением `mail`, AAD `mail-settings`; наружу не отдаётся.
+model MailSettings {
+  id Int @id @default(1)
+
+  /// Выключена — сервер не обращается к почтовому серверу.
+  enabled Boolean @default(false)
+
+  host            String
+  port            Int
+  /// `tls` (465) / `starttls` (587) / `none` — только сервер в частной сети (CHECK списка).
+  security        String
+  /// Доверять самоподписанному сертификату — только явной галочкой.
+  allowSelfSigned Boolean @default(false) @map("allow_self_signed")
+
+  /// `NULL` — вход без пароля (релей организации).
+  username String?
+
+  passwordNonce  Bytes?  @map("password_nonce")
+  passwordCipher Bytes?  @map("password_cipher")
+  passwordTag    Bytes?  @map("password_tag")
+  /// Отпечаток ключа: не совпал с текущим PIN_MASTER_KEY — пароль нужно ввести заново.
+  passwordKeyId  String? @map("password_key_id")
+
+  fromAddress String @map("from_address")
+  fromName    String @map("from_name")
+  /// Предел писем в час для очереди (шаг 170).
+  maxPerHour  Int    @map("max_per_hour") @db.SmallInt
+
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  /// SetNull: удаление оператора не трогает настройки.
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedBy       User?    @relation("MailSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("mail_settings")
+}
+
 /// Получатель рассылок (этап 5, шаг 160, ADR-0032 п. 3, ADR-0034 п. 1) — общая
 /// таблица каналов: правила и рассылки отчётов ссылаются на получателя, не зная
 /// канала. Колонки канала необязательные, «какое поле у какого канала» держит
@@ -1565,8 +1603,8 @@ model TelegramBot {
 /// кода), `pendingConfirm` — чат пришёл и ждёт администратора, `active`,
 /// `blocked` — бот заблокирован, `left` — исключён из группы или `/stop`.
 model NotificationRecipient {
-  id   String @id @default(uuid()) @db.Uuid
-  name String @unique
+  id      String @id @default(uuid()) @db.Uuid
+  name    String @unique
   /// `telegram` (шаг 170 добавит `email`) — CHECK.
   channel String
   status  String
@@ -1580,12 +1618,12 @@ model NotificationRecipient {
   confirmedBy       User?     @relation("NotificationRecipientConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
 
   /// Telegram: `private` / `group` (супергруппа — тоже `group`).
-  telegramKind     String?   @map("telegram_kind")
+  telegramKind      String?   @map("telegram_kind")
   /// Id чата Telegram; не выходит за сервер. Есть у всех статусов, кроме `unlinked` и `pendingLink` (CHECK).
-  chatId           BigInt?   @unique @map("chat_id")
+  chatId            BigInt?   @unique @map("chat_id")
   /// Название группы или имя человека из Telegram — для подтверждения администратором.
-  telegramTitle    String?   @map("telegram_title")
-  telegramUsername String?   @map("telegram_username")
+  telegramTitle     String?   @map("telegram_title")
+  telegramUsername  String?   @map("telegram_username")
   /// SHA-256 (hex) одноразового кода подключения; сам код не хранится. Есть только в `pendingLink`.
   linkCodeHash      String?   @unique @map("link_code_hash")
   linkCodeExpiresAt DateTime? @map("link_code_expires_at")

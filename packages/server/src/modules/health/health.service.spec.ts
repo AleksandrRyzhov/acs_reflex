@@ -69,6 +69,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     },
     { read: async () => stubs.backup } as never,
     { keyMismatch: stubs.telegram.keyMismatch, unreachable: () => stubs.telegram.unreachable } as never,
+    { keyMismatch: false, authFailed: () => false, unreachable: () => false } as never,
     new ServerHealthFeed(),
   );
   return { service, asked };

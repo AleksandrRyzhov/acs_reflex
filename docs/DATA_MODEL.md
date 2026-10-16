@@ -22,7 +22,7 @@
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
-| Рассылки | `telegram_bot` (1 строка), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166) | notifications |
+| Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166) | notifications |
 
 ## Связи
 
@@ -143,6 +143,14 @@ erDiagram
 - CHECK `devices_placement` (только в миграции): при `territory_id IS NULL` остальные три `NULL`;
   `outer_territory_id <> territory_id`; направления — только `in`/`out`. Индексы по обеим колонкам зон.
 
+**`mail_settings`** — настройки SMTP (шаг 169, [ADR-0034](adr/0034-email-notifications.md), п. 4), одна строка, как
+`telegram_bot`: `enabled`, `host`, `port`, `security` (`tls` / `starttls` / `none`), `allow_self_signed`,
+`username?` (`NULL` — вход без пароля), `password_nonce/cipher/tag/key_id`, `from_address`, `from_name`,
+`max_per_hour smallint` (предел очереди, шаг 170), `updated_at`, `updated_by_user_id?` (`SetNull`).
+- CHECK (только в миграции): `id = 1`, `port BETWEEN 1 AND 65535`, `security IN (…)`, `max_per_hour BETWEEN 1 AND
+  3600`, шифр пароля — все четыре колонки или ни одной, nonce 12 и тег 16 байт.
+- `security = 'none'` только для адреса в частной сети — правило сервиса (адрес может быть именем узла), не CHECK.
+
 **`notification_recipients`** — получатель рассылок (этап 5, шаг 160, [ADR-0034](adr/0034-email-notifications.md), п. 1).
 - Одна таблица на все каналы: `channel` (`telegram`; шаг 170 добавит `email`), `status` (`unlinked`, `pendingLink`,
   `pendingConfirm`, `active`, `blocked`, `left`), колонки каждого канала необязательные — «какое поле у какого канала»
@@ -189,6 +197,7 @@ erDiagram
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
 | Подпись документа отчёта | Ed25519 (`report_documents.signature`), ключ HKDF из мастер-ключа (`reflex/reports/sign/v1`); файл не хранится — только SHA-256 | `PIN_MASTER_KEY` |
 | Токен Telegram-бота и адрес прокси | AES-256-GCM (`telegram_bot.token_*`, `proxy_*`), `MasterKeyCipher` с назначением `telegram` (HKDF `reflex/telegram/v1`), AAD = `telegram-bot`; все четыре колонки или ни одной (CHECK). Наружу — только «задан» и имя бота | `PIN_MASTER_KEY` |
+| Пароль почтового ящика (SMTP) | AES-256-GCM (`mail_settings.password_*`), `MasterKeyCipher` с назначением `mail` (HKDF `reflex/mail/v1`), AAD = `mail-settings`; все четыре колонки или ни одной (CHECK). Наружу — только `passwordSet`; в аудите — «пароль заменён» или «прежний» | `PIN_MASTER_KEY` |
 | Код подключения Telegram | SHA-256 hex (`notification_recipients.link_code_hash`, CHECK на 64 hex), 15 минут, стирается при подключении. Открытый код — только в ответе выпуска | — |
 | Код первичной настройки | SHA-256 (`licenses.setup_code_hash`, CHECK на 64 hex), гасится после создания администратора | — |
 

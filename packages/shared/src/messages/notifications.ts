@@ -197,6 +197,9 @@ export const NOTIFICATION_MESSAGES = {
       'backup.stale': 'резервной копии больше двух суток',
       'telegram.unreachable': 'Telegram недоступен больше 15 минут',
       'telegram.keyMismatch': 'токен Telegram-бота зашифрован другим ключом',
+      'mail.unreachable': 'почтовый сервер недоступен больше 30 минут',
+      'mail.authFailed': 'почтовый сервер не принимает логин или пароль',
+      'mail.keyMismatch': 'пароль почты зашифрован другим ключом',
     } satisfies Record<HealthProblem, string>,
   },
   /** Данные примера сообщения: предпросмотр в редакторе правила и «Отправить тест» (шаг 165). */
@@ -233,6 +236,13 @@ export const NOTIFICATION_MESSAGES = {
     source: (name: string): string => `Рассылка «${name}»`,
   },
   /** Группы триггеров в редакторе правила — по порядку на экране. */
+  /** Проверочное письмо (шаг 169): `POST /mail/settings/test`, мимо получателей. */
+  mailTest: {
+    subject: 'Проверка почты СКУД «Рефлекс»',
+    title: 'Почта настроена',
+    body: 'Это проверочное письмо: СКУД «Рефлекс» умеет отправлять почту через этот сервер. Отвечать на него не нужно.',
+    sentAt: (time: string): string => `Отправлено: ${time}`,
+  },
   triggerGroups: [
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
     { title: 'Безопасность', triggers: ['unknownPerson', 'doorAlarm', 'deviceTamper', 'emergency'] },
@@ -250,6 +260,7 @@ export const NOTIFICATION_MESSAGES = {
   preview: Record<string, string>;
   ruleTest: Record<string, (value: string) => string>;
   reportSummary: Record<string, string | ((...args: never[]) => string)>;
+  mailTest: { subject: string; title: string; body: string; sentAt: (time: string) => string };
   triggerGroups: readonly { title: string; triggers: readonly NotificationTrigger[] }[];
 };
 

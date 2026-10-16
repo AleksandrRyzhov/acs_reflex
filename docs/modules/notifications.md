@@ -13,7 +13,7 @@
 [client.md](client.md#раздел-рассылки-шаги-161-165)); очередь доставки и транспорт Telegram, журнал отправки (шаг 162).
 Справочник правил событий и каталог триггеров (шаг 163); маршрутизатор — срабатывание правил по событиям терминала
 (шаг 164); вкладка «Правила», редактор правила с предпросмотром и «Отправить тест» (шаг 165,
-[client.md](client.md#раздел-рассылки-шаги-161-165)). Отчёты по расписанию — справочник и планировщик (шаг 166); вкладки «Отчёты по расписанию» и «Журнал отправки», проверка связи с получателем из меню (шаг 167). [Системные триггеры](#системные-триггеры) — «все двери», связь терминалов, блокировка входа, проблемы сервера; шаблоны правил на вкладке «Правила» (шаг 168).
+[client.md](client.md#раздел-рассылки-шаги-161-165)). Отчёты по расписанию — справочник и планировщик (шаг 166); вкладки «Отчёты по расписанию» и «Журнал отправки», проверка связи с получателем из меню (шаг 167). [Системные триггеры](#системные-триггеры) — «все двери», связь терминалов, блокировка входа, проблемы сервера; шаблоны правил на вкладке «Правила» (шаг 168). [Почта](#почта-настройки-smtp): настройки SMTP, проверка входа, проверочное письмо, фейковый SMTP (шаг 169).
 
 ## Структура
 
@@ -31,6 +31,14 @@ notifications/
     telegram-poller.ts         TelegramPoller — long polling getUpdates, пока бот включён
     html.ts                    TelegramHtml, tgHtml, renderTelegram — безопасный HTML Telegram
     telegram-transport.ts      TelegramTransport — транспорт очереди: темп, деление, ответы → классы ошибок
+  mail/
+    mail-sender.ts             MailSender — nodemailer: пул SMTP, заголовки автоматического письма
+    classify-smtp-error.ts     classifySmtpError — ошибка SMTP → класс очереди (чистая функция)
+    mail-state.ts              MailState — состояние почты в памяти: статус, health
+    private-host.ts            isPrivateMailHost — разрешена ли почта без шифрования
+    mail-settings.repository.ts  строка mail_settings (id = 1)
+    mail-settings.service.ts   настройки, проверка входа, проверочное письмо, activeSender() для шага 170
+    mail-settings.controller.ts  /api/mail/settings
   delivery/
     notification-outbox.ts     NotificationOutbox — одна очередь в памяти для всех каналов
     delivery-types.ts          OutgoingNotification, NotificationTransport, DeliveryError, RecipientDirectory
@@ -69,12 +77,14 @@ shared/src/notifications/delivery.ts DeliveryRecord, DeliveryStats — журн�
 shared/src/notifications/delivery-schedule.ts  nextRun, dueRun — когда запускать отчёт по расписанию
 shared/src/notifications/report-summary.ts   summarizeReport — сводка отчёта для подписи
 shared/src/schemas/report-delivery.ts  saveReportDeliverySchema, ReportDeliveryItem
+shared/src/schemas/mail.ts          saveMailSettingsSchema, sendTestMailSchema, MailSettingsView
 shared/src/notifications/format.ts   terminalNotificationText, formatNotificationPreview — текст сообщения, общий для сервера и редактора
 shared/src/notifications/triggers.ts NOTIFICATION_TRIGGERS — закрытый каталог триггеров правил
 shared/src/schemas/notification-rule.ts  saveNotificationRuleSchema, NotificationRuleItem
 shared/src/schemas/notification-recipient.ts  схемы и NotificationRecipientItem
 common/crypto/master-key-cipher.ts   MasterKeyCipher — общий шифр секретов от PIN_MASTER_KEY
 testing/fake-telegram.ts             фейковый Telegram для тестов
+testing/fake-smtp.ts                 фейковый SMTP-сервер и parseRawMail для тестов
 testing/virtual-clock.ts             VirtualClock — виртуальные часы очереди для тестов
 ```
 
@@ -179,6 +189,101 @@ const e2e = await createE2eApp('x', {
 - `fake.failNext(fault, method?)`: `{ code: 429, retryAfter: 2 }`, `{ code: 403 }`, `{ code: 400 }` (chat not found),
   `{ code: 400, migrateToChatId }`, `{ code: 409 }`, `'drop'` — обрыв соединения без ответа.
 - `fake.pendingFaults` — сколько отказов ещё не случилось (тест опроса ждёт, пока обрыв произойдёт).
+
+## Почта: настройки SMTP
+
+Шаг 169 ([ADR-0034](../adr/0034-email-notifications.md), п. 3, 4, 8, 9) — устроено как бот. Писем получателям ещё
+нет (шаг 170): есть настройки, проверка входа, отправитель и проверочное письмо.
+
+### Безопасность пароля
+
+- Пароль ящика — в `mail_settings.password_*`, `MasterKeyCipher(PIN_MASTER_KEY, 'mail')`, AAD `mail-settings`.
+  Наружу — только `passwordSet`; аудит `mail.settingsSaved` — «почта включена, сервер smtp.yandex.ru:465,
+  отправитель …, пароль заменён», без пароля. Чужой `password_key_id` — статус `keyMismatch`, health
+  `mail.keyMismatch`, пароль вводится заново.
+- Журнал nodemailer выключен (`logger: false`, `debug: false`): ни писем, ни пароля в логе. Текст ответа SMTP-сервера
+  не логируется и не попадает в ошибки API (там бывают адреса) — в лог только `SMTP send failed: rejected 550`.
+- `security: 'none'` — только сервер в частной сети, на этом компьютере или link-local (`private-host.ts`: 10/8,
+  172.16/12, 192.168/16, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10). Имя узла разрешается через DNS — частными
+  должны быть все адреса. Иначе 400 `mail.insecureNotAllowed` (`fieldErrors.security`) — до подключения: пароль не
+  уходит по сети открытым текстом.
+- Проверка сертификата отключается только галочкой `allowSelfSigned`; TLS не ниже 1.2.
+
+### Отправитель — `MailSender`
+
+`new MailSender(config, { onOutcome? })`: `verify()` — вход без отправки, `send(message)` → `{ messageId }`,
+`close()`. Транспорт nodemailer — пул из 2 соединений, `secure` при `tls`, `requireTLS` при `starttls`, таймауты
+10/10/30 с. Каждое письмо: `From: "<from_name>" <from_address>` (имя — RFC 2047), `Auto-Submitted: auto-generated`,
+`X-Auto-Response-Suppress: All`, `Message-ID` — `<uuid@домен from_address>`, `Date` — nodemailer. Вложения —
+`{ filename, contentType, content, cid? }`.
+
+`MailSettingsService` держит одного отправителя текущих настроек (`activeSender()` — для шага 170; `null`, если почта
+выключена или пароль под чужим ключом) и пересоздаёт его после каждого сохранения (прежний пул — `close()`). Новые
+параметры проверяет отдельный отправитель без `onOutcome` — чужие параметры не портят статус работающей почты.
+
+### Классы ошибок — `classifySmtpError`
+
+Чистая функция: ошибка nodemailer → `DeliveryError` очереди (шаг 162); используется транспортом почты шага 170.
+
+| Ответ SMTP | Класс | Код журнала |
+|---|---|---|
+| сеть, DNS, обрыв; таймаут | `temporary` | `network`; `timeout` |
+| 421, 450, 451, 452, прочие 4xx | `temporary` | код ответа |
+| 530, 534, 535; `EAUTH` без ответа | `channelDown` + статус `error`, health `mail.authFailed` | код ответа; `auth` |
+| сертификат не принят | `channelDown` | `certificate` |
+| 550, 551, 553 и «user unknown» в 5xx — на `RCPT TO` | `recipientGone('blocked')` | код ответа |
+| 550, 551, 553 на `MAIL FROM` или после `DATA` | `rejected` — не принят отправитель или письмо, а не адрес | код ответа |
+| 552, прочие 5xx | `rejected` | код ответа |
+
+### Состояние — `MailState`
+
+Как `TelegramBotState`, в памяти: `off` (нет настроек или выключена), `keyMismatch`, `error` (`lastErrorCode` — код
+ответа, `network`, `timeout`, `certificate`), `ok`. Health: `mail.unreachable` — почта включена, а удачной проверки или
+отправки нет 30 минут с первой неудачи подряд (отказ входа сюда не входит — он отдельно); `mail.authFailed` — последнее
+обращение получило отказ входа; `mail.keyMismatch`. Проблемы почты в рассылке «проблемы сервера» уходят только в
+Telegram (`PROBLEM_CHANNEL`).
+
+### API
+
+| Метод и путь | Право | Вход | Ответ |
+|---|---|---|---|
+| `GET /api/mail/settings` | `notifications.view` | — | `MailSettingsView` |
+| `PUT /api/mail/settings` | `notifications.manage` | `saveMailSettingsSchema` | `MailSettingsView` |
+| `POST /api/mail/settings/check` | `notifications.manage` | — | `MailSettingsView` — вход на SMTP сейчас |
+| `POST /api/mail/settings/test` | `notifications.manage` | `{ to }` | 202 — проверочное письмо отправлено |
+
+- `MailSettingsView`: `configured`, `enabled`, `host`, `port`, `security`, `allowSelfSigned`, `username`,
+  `passwordSet`, `fromAddress`, `fromName`, `maxPerHour`, `status`, `lastErrorCode`, `lastOkAt`. Пока настроек нет —
+  `configured: false` и значения формы по умолчанию (587, `starttls`, «СКУД «Рефлекс»», 100 в час). **Без пароля.**
+- `saveMailSettingsSchema`: `host` (имя или IP), `port`, `security`, `allowSelfSigned`, `username?` (пусто — вход без
+  пароля, сохранённый пароль удаляется), `password?` — только если меняется, `fromAddress`, `fromName` (1–100, одной
+  строкой), `maxPerHour` (1–3600), `enabled`.
+- **Включённые** параметры проверяются `verify()` до транзакции: отказ входа — 400 `mail.authFailed`
+  (`fieldErrors.password`), нет связи — 502 `mail.unreachable` (`fieldErrors.host`), сертификат — 502
+  `mail.certificateRejected` (`fieldErrors.allowSelfSigned`, с подсказкой про галочку). Пароля нет (или он под чужим
+  ключом) — 400 `mail.passwordRequired`. **Выключенная** почта сохраняется без входа: выключить её можно и при
+  недоступном сервере.
+- `check`: неудача — не ошибка запроса, а `status: 'error'` в ответе.
+- `test`: письмо «Проверка почты СКУД «Рефлекс»» на любой адрес — мимо получателей, тем же отправителем. Синхронно:
+  ответ 202 — сервер принял письмо; отказ — ошибка с причиной (`mail.authFailed`, `mail.unreachable`,
+  `mail.recipientRejected` с `fieldErrors.to`, `mail.sendFailed` с кодом). Почта выключена — 409 `mail.notConfigured`.
+  Не больше 5 попыток в час, дошедших до SMTP (память процесса) — 429 `mail.testTooOften`. Аудит `mail.testSent` с
+  адресом — после удачной отправки.
+- SSE: `mail.settingsSaved`, `mail.testSent` → ключ `notifications.mail`.
+- Ограниченный режим лицензии: `PUT`, `check`, `test` — 403 `license.restricted`; чтение открыто.
+
+### Фейковый SMTP
+
+`startFakeSmtp()` (`testing/fake-smtp.ts`) — `Bun.listen` на порту 0, без TLS (STARTTLS не объявляет). В тестах
+настройки — `host: '127.0.0.1'`, `port: fake.port`, `security: 'none'`; провайдеры подменять не нужно.
+
+- `EHLO`/`HELO`, `AUTH PLAIN` и `LOGIN`, `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `NOOP`, `QUIT`.
+- `fake.setCredentials(логин, пароль)` — чужая пара получает 535; без вызова принимается любая.
+- `fake.messages` — конверт (`from`, `to`, `user`) и сырое тело; `fake.commands` — команды по порядку.
+- `fake.failNext('RCPT', 550)`, `failNext('AUTH', 535)`, `failNext('DATA', 451)`, `failNext('EHLO', 'drop')` —
+  обрыв соединения без ответа.
+- `parseRawMail(raw)` — заголовки, тема (RFC 2047), части `text/plain` и `text/html`, вложения (имя, тип, размер,
+  `cid`).
 
 ## Получатели
 
@@ -497,7 +602,7 @@ health раз в 60 с, повтор проблемы без сообщения 
   сообщали). Вернулась раньше `healthRepeatQuietMs` (30 мин) после устранения — без сообщения (и без «устранено»
   потом). **Первая проверка после старта только запоминает набор.**
 - Проблема канала не уходит в этот же канал: `telegram.unreachable`, `telegram.keyMismatch` — только получателям других
-  каналов (с шага 170 — почта); проблемы почты (шаг 169) — только в Telegram.
+  каналов (с шага 170 — почта); проблемы почты `mail.unreachable`, `mail.authFailed`, `mail.keyMismatch` (шаг 169) — только в Telegram.
 - Тексты — `NOTIFICATION_MESSAGES.system.healthProblems` по кодам `HEALTH_PROBLEMS`.
 
 ### Шаблоны правил

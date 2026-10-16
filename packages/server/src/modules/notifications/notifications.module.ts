@@ -50,6 +50,10 @@ import {
   TelegramPoller,
 } from './telegram/telegram-poller';
 import { TelegramTransport } from './telegram/telegram-transport';
+import { MailSettingsController } from './mail/mail-settings.controller';
+import { MailSettingsRepository } from './mail/mail-settings.repository';
+import { MAIL_SECRET_CIPHER, MailSettingsService } from './mail/mail-settings.service';
+import { MailState } from './mail/mail-state';
 
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
 // шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
@@ -60,6 +64,8 @@ import { TelegramTransport } from './telegram/telegram-transport';
 // проблемы сервера (HealthService регистрируется в ServerHealthFeed — health зависит от рассылок, не наоборот).
 // Шаг 166 — отчёты по расписанию: ReportDeliveryScheduler (в тестах выключен: REPORT_DELIVERY_SCHEDULER_ENABLED)
 // строит отчёт и документ через ReportsModule и шлёт через ту же очередь; часы — ClockTrust устройств.
+// Шаг 169 — почта: настройки SMTP, отправитель MailSender (nodemailer), состояние MailState (health);
+// письма получателям — шаг 170.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -84,6 +90,7 @@ import { TelegramTransport } from './telegram/telegram-transport';
     NotificationRulesController,
     NotificationLogController,
     ReportDeliveriesController,
+    MailSettingsController,
   ],
   providers: [
     TelegramBotRepository,
@@ -119,6 +126,14 @@ import { TelegramTransport } from './telegram/telegram-transport';
       inject: [AppConfigService],
     },
     { provide: TELEGRAM_POLL_DELAYS, useValue: DEFAULT_TELEGRAM_POLL_DELAYS },
+    MailSettingsRepository,
+    MailState,
+    MailSettingsService,
+    {
+      provide: MAIL_SECRET_CIPHER,
+      useFactory: (config: AppConfigService) => new MasterKeyCipher(config.pinMasterKey, 'mail'),
+      inject: [AppConfigService],
+    },
     ReportDeliveriesRepository,
     ReportDeliveriesService,
     ReportDeliveryScheduler,
@@ -128,6 +143,6 @@ import { TelegramTransport } from './telegram/telegram-transport';
       inject: [AppConfigService],
     },
   ],
-  exports: [TelegramBotService, TelegramBotState, NotificationOutbox, ServerHealthFeed],
+  exports: [TelegramBotService, TelegramBotState, MailState, NotificationOutbox, ServerHealthFeed],
 })
 export class NotificationsModule {}

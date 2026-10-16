@@ -750,6 +750,21 @@ export const EVENT_CATALOG = {
     requiredPermission: 'notifications.view',
     template: 'Сохранены настройки Telegram-бота: {changes}',
   },
+  // Шаг 169: {changes} — UI_MESSAGES.notifications.mailSavedSummary: включена ли почта, сервер,
+  // порт, отправитель, сменён ли пароль. Без пароля.
+  'mail.settingsSaved': {
+    group: 'notifications',
+    title: 'Изменение настроек почты',
+    requiredPermission: 'notifications.view',
+    template: 'Сохранены настройки почты: {changes}',
+  },
+  // Проверочное письмо — действие администратора на любой адрес (мимо получателей): {to} — адрес.
+  'mail.testSent': {
+    group: 'notifications',
+    title: 'Проверочное письмо',
+    requiredPermission: 'notifications.view',
+    template: 'Отправлено проверочное письмо на {to}',
+  },
   // Шаг 160: получатели рассылок. {name} — имя получателя в системе; {chat} —
   // UI_MESSAGES.notifications.telegramChatLabel: имя из Telegram и @username.
   // `linked` и `lost` — действия из Telegram, без оператора (actor: null).

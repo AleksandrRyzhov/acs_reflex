@@ -17,6 +17,7 @@
     "@prisma/client": "7.10.0",
     "@reflex/shared": "workspace:*",
     "cookie-parser": "1.4.7",
+    "nodemailer": "10.0.12",
     "pdf-lib": "1.17.1",
     "pg": "8.23.0",
     "prisma": "7.10.0",

@@ -188,6 +188,8 @@ export const queryKeys = {
   notifications: {
     all: ['notifications'] as const,
     bot: ['notifications', 'bot'] as const,
+    // Настройки почты (шаг 169); экран — шаг 171.
+    mail: ['notifications', 'mail'] as const,
     // Окно подключения следит за статусом получателя по этому же ключу.
     recipients: ['notifications', 'recipients'] as const,
     // Правила событий (шаг 163); экран — шаг 165.

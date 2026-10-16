@@ -102,6 +102,9 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
 
   // Шаг 161: раздел «Рассылки». Смена бота отвязывает получателей (botReplaced).
   'telegram.botSaved': [queryKeys.notifications.bot, queryKeys.notifications.recipients],
+  // Шаг 169: почта; проверочное письмо обновляет «последняя удачная отправка».
+  'mail.settingsSaved': [queryKeys.notifications.mail],
+  'mail.testSent': [queryKeys.notifications.mail],
   'notificationRecipient.created': [queryKeys.notifications.recipients],
   // Имя получателя видно в правилах; удалённый уходит из них (шаг 163).
   'notificationRecipient.updated': [queryKeys.notifications.recipients, queryKeys.notifications.rules],

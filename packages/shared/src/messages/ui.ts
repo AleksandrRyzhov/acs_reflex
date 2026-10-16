@@ -189,6 +189,9 @@ export const UI_MESSAGES = {
       'backup.stale': 'Резервной копии больше двух суток',
       'telegram.unreachable': 'Telegram недоступен больше 15 минут — рассылка не уходит',
       'telegram.keyMismatch': 'Токен Telegram-бота зашифрован другим ключом — введите токен заново',
+      'mail.unreachable': 'Почтовый сервер недоступен больше 30 минут — письма не уходят',
+      'mail.authFailed': 'Почтовый сервер не принимает логин или пароль — письма не уходят',
+      'mail.keyMismatch': 'Пароль почты зашифрован другим ключом — введите пароль заново',
     } satisfies Record<HealthProblem, string>,
     lastBackup: 'Последняя резервная копия',
     version: 'Версия',
@@ -2683,6 +2686,20 @@ export const UI_MESSAGES = {
         p.enabled ? 'бот включён' : 'бот выключен',
         p.tokenChanged ? 'токен заменён' : 'токен прежний',
         p.proxyConfigured ? 'через прокси' : 'без прокси',
+      ].join(', '),
+    /** {changes} аудита `mail.settingsSaved` (шаг 169): без пароля — только сменён ли он. */
+    mailSavedSummary: (p: {
+      enabled: boolean;
+      host: string;
+      port: number;
+      fromAddress: string;
+      passwordChanged: boolean;
+    }): string =>
+      [
+        p.enabled ? 'почта включена' : 'почта выключена',
+        `сервер ${p.host}:${p.port}`,
+        `отправитель ${p.fromAddress}`,
+        p.passwordChanged ? 'пароль заменён' : 'пароль прежний',
       ].join(', '),
     /** {state} аудита `notificationRule.toggled` (шаг 163). */
     ruleEnabledState: (enabled: boolean): string => (enabled ? 'включено' : 'выключено'),

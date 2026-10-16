@@ -242,6 +242,52 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Telegram-бот не подключён — сначала укажите токен бота',
   },
+  // --- Рассылки: почта (шаг 169, ADR-0034) ---
+  // Новые параметры проверяются входом на SMTP до сохранения. Ни пароля, ни ответа сервера в тексте.
+  // Поле — в fieldErrors.password.
+  'mail.authFailed': {
+    status: ErrorStatus.badRequest,
+    template:
+      'Почтовый сервер не принял логин или пароль. Для Яндекса и Mail.ru нужен пароль приложения, а не пароль от ящика',
+  },
+  'mail.passwordRequired': {
+    status: ErrorStatus.badRequest,
+    template: 'Укажите пароль почтового ящика',
+  },
+  // Поле — в fieldErrors.host.
+  'mail.unreachable': {
+    status: ErrorStatus.badGateway,
+    template: 'Нет связи с почтовым сервером {host}:{port} — проверьте адрес, порт и доступ в интернет',
+  },
+  'mail.certificateRejected': {
+    status: ErrorStatus.badGateway,
+    template:
+      'Сертификату почтового сервера {host} нельзя доверять. Если это сервер вашей организации с самоподписанным сертификатом — включите «Доверять самоподписанному сертификату»',
+  },
+  // Поле — в fieldErrors.security: пароль не уходит по сети открытым текстом.
+  'mail.insecureNotAllowed': {
+    status: ErrorStatus.badRequest,
+    template:
+      'Без шифрования можно подключаться только к серверу в сети организации или на этом компьютере — выберите TLS или STARTTLS',
+  },
+  'mail.notConfigured': {
+    status: ErrorStatus.conflict,
+    template: 'Почта не настроена или выключена — сначала сохраните и включите настройки почтового сервера',
+  },
+  'mail.testTooOften': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Проверочных писем — не больше 5 в час. Повторите через {minutes} мин',
+  },
+  // Поле — в fieldErrors.to.
+  'mail.recipientRejected': {
+    status: ErrorStatus.badRequest,
+    template: 'Почтовый сервер отказался принять письмо для {to}',
+  },
+  // {code} — код ответа SMTP (552, 554…).
+  'mail.sendFailed': {
+    status: ErrorStatus.badGateway,
+    template: 'Почтовый сервер не принял письмо (код {code})',
+  },
   // --- Рассылки: получатели (шаг 160) ---
   'notificationRecipient.notFound': {
     status: ErrorStatus.notFound,

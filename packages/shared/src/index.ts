@@ -58,6 +58,7 @@ export * from './schemas/position';
 export * from './schemas/schedule';
 export * from './schemas/territory';
 export * from './schemas/telegram';
+export * from './schemas/mail';
 export * from './schemas/notification-recipient';
 export * from './schemas/notification-rule';
 export * from './schemas/report-delivery';

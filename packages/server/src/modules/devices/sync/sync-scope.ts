@@ -144,6 +144,8 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
 
   // Рассылки (этап 5) терминалов не касаются.
   'telegram.botSaved': 'none',
+  'mail.settingsSaved': 'none',
+  'mail.testSent': 'none',
   'notificationRecipient.created': 'none',
   'notificationRecipient.updated': 'none',
   'notificationRecipient.deleted': 'none',
