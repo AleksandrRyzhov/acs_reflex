@@ -2,8 +2,7 @@
 
 - **Дата:** 2026-10-17
 - **Статус:** принято (план)
-- **Шаг:** этап 5 — [stage5-notifications.md](../plan/stage5-notifications.md), шаги 183–186 (и 187 — по решению
-  заказчика). Заменяет [ADR-0032](0032-telegram-notifications.md), п. 7 (в части «очередь только в памяти», сроков и
+- **Шаг:** этап 5 — [stage5-notifications.md](../plan/stage5-notifications.md), шаги 183–186. Заменяет [ADR-0032](0032-telegram-notifications.md), п. 7 (в части «очередь только в памяти», сроков и
   «Последствий») и [ADR-0034](0034-email-notifications.md), п. 8 (сроки повторов почты).
 
 ## Контекст
