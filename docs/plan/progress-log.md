@@ -950,3 +950,20 @@
   `reports.load.spec.ts` «приём 100 событий во время табеля» — отношение 2,07 при пределе 2,0 (работали dev-сервер и
   браузер проверки); файл отдельно — 11 из 11, отношение 0,82. Отчётов и приёма событий правка не касалась — в «Открытые
   хвосты» как нестабильный замер.
+
+### Шаг 183. Таблицы неотправленного и репозиторий (2026-10-17)
+
+- Черновик из рабочей копии сверен с шагом и принят без правок: модели `NotificationOutboxMessage`,
+  `NotificationOutboxLine`, `NotificationOutboxDocument` (+ `outboxMessages` у `NotificationRecipient`), миграция
+  `20261016221405_notification_outbox` (CHECK `notification_outbox_priority`, `_source_kind`, `_photo_key`,
+  `notification_outbox_lines_position`, `notification_outbox_documents_verification` — руками), репозиторий
+  `delivery/outbox.repository.ts` (`existingRecipientIds`, `insertDocuments`, `insertMessages`, `deleteMessages`,
+  `findAll`). `prisma migrate status` — «up to date», новой миграции не понадобилось. Очередь таблицы ещё не использует.
+- Тесты — `delivery/outbox.repository.spec.ts`, 9 по списку шага, схема `outbox-repository`. Получатели — свои на
+  каждый тест (разный `chat_id`), `findAll` в тесте фильтруется по получателю: файл не зависит от порядка тестов.
+- Отказ «документ со ссылкой не удаляется» проверен прямым `delete` документа (FK `Restrict`); чистка документов без
+  ссылок — отдельным тестом `deleteMessages`.
+- Проверка: `bun run typecheck`, проверка кириллицы — пусто; `bun run test` — 2838 из 2838; этап замеров — 25 из 28:
+  в `reports.load.spec.ts` «lateness — месяц» 39 с и «violations — 31 день» 43,5 с при лимите 10 с, «приём 100 событий
+  во время табеля» — за пределом. Файл отдельно — 11 из 11 (приём — отношение 0,91). Отчётов шаг не касается; это уже
+  записанный в «Открытые хвосты» нестабильный замер («Нарушения» за 31 день ближе всех к краю).

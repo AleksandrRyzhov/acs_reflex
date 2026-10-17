@@ -22,7 +22,7 @@
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
-| Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166) | notifications |
+| Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183) | notifications |
 
 ## Связи
 
@@ -68,6 +68,9 @@ erDiagram
   report_presets ||--o{ report_deliveries : "Cascade"
   report_deliveries ||--o{ report_delivery_recipients : "Cascade"
   notification_recipients ||--o{ report_delivery_recipients : "Cascade"
+  notification_recipients ||--o{ notification_outbox : "Cascade"
+  notification_outbox ||--o{ notification_outbox_lines : "Cascade"
+  notification_outbox_documents |o--o{ notification_outbox : "document_id, Restrict"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -108,6 +111,7 @@ erDiagram
 | Получатель-почта (шаг 170): адрес задан, колонок Telegram нет, статусы `pendingCode`/`active`/`blocked`; хэш кода есть ровно в `pendingCode` и только со сроком; попыток `0..5`; у Telegram нет адреса; один адрес — один получатель, регистр не важен | CHECK `notification_recipients_email_channel`, `_email_code`, `_email_code_expires`, `_email_code_hex`, `_email_code_attempts`, `_telegram_no_email`; частичный unique `notification_recipients_email_key` `lower(email) WHERE channel = 'email'` |
 | Правило рассылки: триггер — ключ закрытого каталога `NOTIFICATION_TRIGGERS` (новый триггер — новая миграция); `offline_minutes 1..1440`; почта — `email_mode` `immediate`/`digest`, сводка раз в `5`/`15`/`60` мин; имя уникально и не пустое; расписание правила не удаляется | CHECK `notification_rule_triggers_trigger`, `notification_rules_offline_minutes`, `_email_mode`, `_email_digest_minutes`, `_name_not_blank`; unique `name`; FK `active_schedule_id` `Restrict` (→ `schedule.inUseByRules`) |
 | Рассылка отчёта: `frequency` — `daily`/`monthly`, день месяца ровно у `monthly` и `1..28`; `time_minute 0..1439`; `format` — `pdf`/`summary`/`both`; итог `ok`/`failed`/`skipped` вместе с `last_run_at`; день недели `1..7`; имя уникально и не пустое. «У ежедневной ≥ 1 дня» — Zod (между таблицами CHECK не пишется) | CHECK `report_deliveries_frequency`, `_day_of_month`, `_time_minute`, `_format`, `_last_run`, `_name_not_blank`, `report_delivery_weekdays_weekday`; unique `name`; FK `preset_id` `Cascade` |
+| Неотправленное сообщение рассылки (шаг 183): приоритет `alarm`/`normal`/`bulk`, источник `rule`/`delivery`/`system`/`test`; ключ кадра — три колонки вместе или ни одной; позиция строки ≥ 0; адрес проверки документа — только при номере; документ со ссылками не удаляется | CHECK `notification_outbox_priority`, `_source_kind`, `_photo_key`, `notification_outbox_lines_position`, `notification_outbox_documents_verification`; FK `recipient_id` `Cascade`, `document_id` `Restrict` |
 
 ## Ключевые сущности
 
@@ -181,6 +185,19 @@ erDiagram
 - Связи с PK пары, `Cascade`: `report_delivery_weekdays(delivery_id, weekday)` (1 — понедельник … 7 — воскресенье),
   `report_delivery_recipients(delivery_id, recipient_id)` (удаление получателя убирает его из рассылок).
 - PDF не хранится: каждый запуск — новый документ в `report_documents` с `source = schedule`.
+
+**`notification_outbox`** — неотправленное сообщение рассылки (шаг 183, [ADR-0035](adr/0035-durable-notification-delivery.md),
+п. 1, 2, 4): копия сообщения очереди получателю из таблицы, пока оно не получило итог. `id uuid` задаёт код (UUID v7),
+`recipient_id` → `notification_recipients` (`Cascade`), `priority`, `icon`, `title`, `at`, `late`, `trigger?` (копия
+текста, без CHECK по каталогу), `source_kind`, `source_id?`, `source_label`, `created_at`; кадр — ключом
+(`photo_device_id?`, `photo_serial_no?`, `photo_device_time?`), не байтами; `document_id?` →
+`notification_outbox_documents` (`Restrict`).
+- Строка за жизнь — один `INSERT` (только если ждёт дольше 3 с, пачкой) и один `DELETE`; попытки и паузы — в памяти,
+  `UPDATE` нет. Письма с кодом и ответы бота не хранятся.
+- `notification_outbox_lines(outbox_id, position)` — строки текста по порядку (`Cascade`), вместо массива.
+- `notification_outbox_documents` — PDF отчёта по расписанию, один на всех получателей рассылки: `name`, `mime`,
+  `bytes bytea`, `verification_number?`, `verification_url?`, `created_at`; удаляется с последним сообщением
+  (`OutboxRepository.deleteMessages`).
 
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 

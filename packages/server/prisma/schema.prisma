@@ -1644,6 +1644,8 @@ model NotificationRecipient {
   notificationRules NotificationRuleRecipient[]
   /// Рассылки отчётов с этим получателем (шаг 166): строка уходит каскадом.
   reportDeliveries  ReportDeliveryRecipient[]
+  /// Неотправленные сообщения получателю (шаг 183): уходят каскадом.
+  outboxMessages    NotificationOutboxMessage[]
 
   @@map("notification_recipients")
 }
@@ -1660,13 +1662,13 @@ model NotificationRule {
   activeSchedule   Schedule? @relation(fields: [activeScheduleId], references: [id], onDelete: Restrict)
 
   /// Прикладывать кадр с камеры терминала (только у триггеров с кадром — проверяет Zod).
-  attachPhoto    Boolean @default(false) @map("attach_photo")
+  attachPhoto        Boolean @default(false) @map("attach_photo")
   /// `deviceOffline`: «не на связи дольше N минут», 1..1440.
-  offlineMinutes Int     @default(5) @map("offline_minutes") @db.SmallInt
+  offlineMinutes     Int     @default(5) @map("offline_minutes") @db.SmallInt
   /// Почта (шаг 170, ADR-0034 п. 7): `immediate` — письмо на каждое событие, `digest` — сводкой.
-  emailMode          String @default("digest") @map("email_mode")
+  emailMode          String  @default("digest") @map("email_mode")
   /// Сводка — раз в 5 / 15 / 60 минут с первой записи в ней (CHECK).
-  emailDigestMinutes Int    @default(5) @map("email_digest_minutes") @db.SmallInt
+  emailDigestMinutes Int     @default(5) @map("email_digest_minutes") @db.SmallInt
 
   createdByUserId String? @map("created_by_user_id") @db.Uuid
   createdBy       User?   @relation("NotificationRuleCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -1812,4 +1814,71 @@ model ReportDeliveryRecipient {
   @@id([deliveryId, recipientId])
   @@index([recipientId])
   @@map("report_delivery_recipients")
+}
+
+/// Неотправленное сообщение рассылки (шаг 183, ADR-0035): копия сообщения очереди получателю из
+/// таблицы, пока оно не получило итог. Пишется, только если ждёт дольше 3 с, пачкой; доставленное
+/// удаляется пачкой. Строка за жизнь — один INSERT и один DELETE: попытки и паузы — в памяти.
+/// Ответы бота и письма с кодом не хранятся. CHECK — в migration.sql руками.
+model NotificationOutboxMessage {
+  /// Задаётся в памяти при постановке (`Bun.randomUUIDv7()` — по порядку времени).
+  id          String                @id @db.Uuid
+  recipientId String                @map("recipient_id") @db.Uuid
+  recipient   NotificationRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  /// `alarm` / `normal` / `bulk` — CHECK.
+  priority    String
+  icon        String
+  title       String
+  /// Момент события (`NotificationContent.at`).
+  at          DateTime
+  late        Boolean
+  /// Ключ каталога триггеров — копия из сообщения, без CHECK по каталогу.
+  trigger     String?
+  /// `rule` / `delivery` / `system` / `test` — CHECK.
+  sourceKind  String                @map("source_kind")
+  sourceId    String?               @map("source_id")
+  sourceLabel String                @map("source_label")
+  createdAt   DateTime              @map("created_at")
+
+  /// Ключ кадра прохода (`PassagePhotoKey`), не байты: три колонки вместе или ни одной (CHECK).
+  photoDeviceId   String?   @map("photo_device_id") @db.Uuid
+  photoSerialNo   BigInt?   @map("photo_serial_no")
+  photoDeviceTime DateTime? @map("photo_device_time")
+
+  documentId String?                     @map("document_id") @db.Uuid
+  document   NotificationOutboxDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  lines NotificationOutboxLine[]
+
+  @@index([recipientId])
+  @@index([documentId])
+  @@map("notification_outbox")
+}
+
+/// Строки текста неотправленного сообщения (`NotificationContent.lines`) по порядку.
+model NotificationOutboxLine {
+  outboxId String                    @map("outbox_id") @db.Uuid
+  message  NotificationOutboxMessage @relation(fields: [outboxId], references: [id], onDelete: Cascade)
+  position Int                       @db.SmallInt
+  text     String
+
+  @@id([outboxId, position])
+  @@map("notification_outbox_lines")
+}
+
+/// Документ-вложение неотправленных сообщений (PDF отчёта по расписанию): один на всех получателей
+/// рассылки, удаляется с последним сообщением.
+model NotificationOutboxDocument {
+  id                 String   @id @db.Uuid
+  name               String
+  mime               String
+  bytes              Bytes
+  /// Номер документа с дефисами и адрес проверки (ADR-0030); адрес — только при номере (CHECK).
+  verificationNumber String?  @map("verification_number")
+  verificationUrl    String?  @map("verification_url")
+  createdAt          DateTime @map("created_at")
+
+  messages NotificationOutboxMessage[]
+
+  @@map("notification_outbox_documents")
 }
