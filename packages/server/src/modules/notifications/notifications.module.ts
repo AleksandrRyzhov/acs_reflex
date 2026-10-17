@@ -21,6 +21,13 @@ import { NotificationLogController } from './delivery/notification-log.controlle
 import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
 import { NotificationRecipientDirectory } from './delivery/notification-recipient-directory';
 import { OUTBOX_CLOCK, systemOutboxClock } from './delivery/outbox-clock';
+import { OutboxRepository } from './delivery/outbox.repository';
+import {
+  DEFAULT_OUTBOX_STORE_SETTINGS,
+  OUTBOX_STORE,
+  OUTBOX_STORE_SETTINGS,
+  OutboxStore,
+} from './delivery/outbox-store';
 import { NotificationRecipientsController } from './recipients/notification-recipients.controller';
 import { NotificationRecipientsRepository } from './recipients/notification-recipients.repository';
 import { NotificationRecipientsService } from './recipients/notification-recipients.service';
@@ -69,6 +76,8 @@ import { MailTransport } from './mail/mail-transport';
 // Шаг 169 — почта: настройки SMTP, отправитель MailSender (nodemailer), состояние MailState (health);
 // шаг 170 — получатели-адреса с кодом из письма, транспорт MailTransport (регистрируется в очереди сам),
 // сводки MailDigest (по настройке правила; таймер — как у маршрутизатора).
+// Шаг 184 — хранилище неотправленного OutboxStore (ADR-0035): копия ждущего дольше 3 с в БД, пачками раз в секунду;
+// очередь его ещё не вызывает (шаг 185).
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -109,6 +118,10 @@ import { MailTransport } from './mail/mail-transport';
     { provide: RECIPIENT_DIRECTORY, useExisting: NotificationRecipientDirectory },
     { provide: OUTBOX_CLOCK, useValue: systemOutboxClock },
     NotificationOutbox,
+    OutboxRepository,
+    OutboxStore,
+    { provide: OUTBOX_STORE, useExisting: OutboxStore },
+    { provide: OUTBOX_STORE_SETTINGS, useValue: DEFAULT_OUTBOX_STORE_SETTINGS },
     TelegramTransport,
     RuleIndex,
     NotificationRouter,

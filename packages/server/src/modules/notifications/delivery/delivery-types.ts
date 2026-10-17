@@ -5,6 +5,7 @@ import type {
   NotificationRecipientStatus,
   TelegramChatKind,
 } from '@reflex/shared';
+import type { PassagePhotoKey } from '../../devices/events/passage-photo-storage';
 
 /**
  * Кому транспорт отправляет: получатель, прочитанный в момент отправки, или —
@@ -88,6 +89,8 @@ interface OutgoingNotificationBase {
   readonly content: NotificationContent;
   /** Ленивая загрузка кадра: `null` — кадра нет, уходит текст. */
   readonly photo?: () => Promise<Uint8Array | null>;
+  /** Ключ кадра (шаг 184): по нему сохранённое сообщение найдёт кадр после перезапуска. */
+  readonly photoKey?: PassagePhotoKey;
   readonly document?: OutgoingDocument;
   /** Письмо особого вида (шаг 170); Telegram его не получает. */
   readonly mail?: MailLayout;
