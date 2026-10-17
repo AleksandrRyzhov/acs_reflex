@@ -288,6 +288,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.badGateway,
     template: 'Почтовый сервер не принял письмо (код {code})',
   },
+  // --- Рассылки: состояние каналов (шаг 188) ---
+  // «Отправить сейчас» для канала без транспорта, с выключенным ботом или почтой. params.channel.
+  'notifications.channelOff': {
+    status: ErrorStatus.conflict,
+    template: 'Канал выключен или не настроен',
+  },
   // --- Рассылки: получатели (шаг 160) ---
   'notificationRecipient.notFound': {
     status: ErrorStatus.notFound,

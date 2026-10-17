@@ -77,6 +77,8 @@ const RESTRICTED_MODE_MUTATIONS = [
   'POST /reports/violations/pdf',
   'POST /reports/departmentAttendance/pdf',
   'POST /verify',
+  // Шаг 188: «Отправить сейчас» — досылка накопленного (в том числе тревог) не зависит от лицензии.
+  'POST /notifications/channels/:channel/retry',
 ];
 
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */

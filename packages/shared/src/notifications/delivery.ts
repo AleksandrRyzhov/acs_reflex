@@ -77,3 +77,24 @@ export interface DeliveryLogResponse {
   readonly records: readonly DeliveryRecord[];
   readonly stats: DeliveryStats;
 }
+
+/**
+ * Состояние канала доставки (шаг 188; ADR-0035, п. 8): нет ли связи, сколько
+ * ждёт, когда следующая проверка. `GET /notifications/channels`, ответ
+ * `POST /notifications/channels/:channel/retry`. Время — ISO, `null` — нечего показать.
+ */
+export interface DeliveryChannelState {
+  readonly channel: DeliveryChannel;
+  /** ok — на связи; paused — нет связи, ждёт проверки; off — канал выключен или не настроен. */
+  readonly state: 'ok' | 'paused' | 'off';
+  /** С какого момента нет связи. */
+  readonly since: string | null;
+  /** Следующая проверка связи. */
+  readonly nextAttemptAt: string | null;
+  /** Код канала последней неудачи, как в журнале; только у `paused`. */
+  readonly lastErrorCode: string | null;
+  /** Ждут отправки в канале. */
+  readonly queued: number;
+  /** `createdAt` самого старого ждущего. */
+  readonly oldestQueuedAt: string | null;
+}

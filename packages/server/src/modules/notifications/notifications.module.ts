@@ -17,6 +17,7 @@ import {
   REPORT_DELIVERY_SCHEDULER_ENABLED,
   ReportDeliveryScheduler,
 } from './deliveries/report-delivery-scheduler';
+import { NotificationChannelsController } from './delivery/notification-channels.controller';
 import { NotificationLogController } from './delivery/notification-log.controller';
 import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
 import { NotificationRecipientDirectory } from './delivery/notification-recipient-directory';
@@ -78,6 +79,7 @@ import { MailTransport } from './mail/mail-transport';
 // сводки MailDigest (по настройке правила; таймер — как у маршрутизатора).
 // Шаг 184 — хранилище неотправленного OutboxStore (ADR-0035): копия ждущего дольше 3 с в БД, пачками раз в секунду;
 // шаг 185 — очередь отдаёт ему ждущее (OUTBOX_STORE), на остановке дописывает, при запуске досылает сохранённое.
+// Шаг 188 — состояние каналов и «Отправить сейчас» (NotificationChannelsController).
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -101,6 +103,7 @@ import { MailTransport } from './mail/mail-transport';
     NotificationRecipientsController,
     NotificationRulesController,
     NotificationLogController,
+    NotificationChannelsController,
     ReportDeliveriesController,
     MailSettingsController,
   ],

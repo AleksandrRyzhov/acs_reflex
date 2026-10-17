@@ -10,6 +10,7 @@ import {
   DELIVERY_CHANNELS,
   NOTIFICATION_MESSAGES,
   type DeliveryChannel,
+  type DeliveryChannelState,
   type DeliveryErrorCode,
   type DeliveryOutcome,
   type DeliveryRecord,
@@ -51,6 +52,8 @@ export const TEMPORARY_RETRY_MAX_MS = 30 * 60_000;
 export const CHANNEL_PAUSE_FIRST_MS = 60_000;
 export const CHANNEL_PAUSE_MAX_MS = 30 * 60_000;
 export const CHANNEL_PAUSE_JITTER = 0.2;
+/** «Отправить сейчас» (шаг 188): проверка связи канала — не чаще раза в 5 с. */
+export const RETRY_NOW_MIN_INTERVAL_MS = 5_000;
 /** Сколько на остановке досылаются тревоги. */
 export const SHUTDOWN_GRACE_MS = 5_000;
 /** Пауза перед новой попыткой прочитать сохранённое при запуске, когда БД не ответила. */
@@ -116,6 +119,10 @@ interface ChannelState {
   probing: Promise<void> | null;
   /** Прервать ожидание проверки до `pausedUntil`: связь вернулась раньше (опрос бота). */
   probeWake: AbortController | null;
+  /** Сколько раз связь возвращалась (`markChannelUp`): неудачная проверка не ставит паузу, если связь вернулась, пока она шла. */
+  ups: number;
+  /** Последнее «Отправить сейчас» с проверкой — не чаще `RETRY_NOW_MIN_INTERVAL_MS`. */
+  lastRetryAt: number | null;
   readonly waiters: (() => void)[];
   sent: number;
   failed: number;
@@ -261,6 +268,38 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     };
   }
 
+  /** Состояние каналов для экрана (шаг 188; ADR-0035, п. 8) — по `DELIVERY_CHANNELS`. */
+  channelStates(): DeliveryChannelState[] {
+    return DELIVERY_CHANNELS.map((channel) => this.channelState(channel));
+  }
+
+  /**
+   * «Отправить сейчас» (шаг 188): проверка связи канала сразу, не дожидаясь
+   * паузы; идущая проверка не повторяется — её итог и ждём. Удалась —
+   * `markChannelUp` (и у канала на связи: сброшены адресные отсрочки, ждущее
+   * уходит сразу); нет — пауза следующей длины. Чаще раза в 5 с на канал — без
+   * проверки, текущее состояние. Выключенный канал не проверяется (`off`).
+   */
+  async retryNow(channel: DeliveryChannel): Promise<DeliveryChannelState> {
+    const transport = this.transports.get(channel);
+    if (!transport || !transport.isEnabled()) return this.channelState(channel);
+    const state = this.channel(channel);
+    const now = this.clock.now();
+    if (state.lastRetryAt !== null && now - state.lastRetryAt < RETRY_NOW_MIN_INTERVAL_MS) {
+      return this.channelState(channel);
+    }
+    state.lastRetryAt = now;
+    if (state.pausedUntil > 0) {
+      // Пауза кончается сейчас: ждущая её проверка просыпается и проверяет.
+      state.pausedUntil = Math.min(state.pausedUntil, now);
+      state.probeWake?.abort();
+      await this.ensureProbe(channel, transport);
+    } else {
+      await (state.probing ?? this.track(state, this.check(channel, state, transport)));
+    }
+    return this.channelState(channel);
+  }
+
   /** Канал на паузе (нет связи или она ещё не проверена) — опрос бота не зовёт `markChannelUp` на каждый ответ. */
   isPaused(channel: DeliveryChannel): boolean {
     return (this.channels.get(channel)?.pausedUntil ?? 0) > 0;
@@ -278,6 +317,7 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     state.pausedUntil = 0;
     state.failures = 0;
     state.since = null;
+    state.ups += 1;
     state.probeWake?.abort();
     for (const queue of this.queues.values()) {
       if (queue.channel !== channel) continue;
@@ -727,13 +767,16 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   /** Проверка связи канала: идущая или новая — одна на канал одновременно. */
   private ensureProbe(name: DeliveryChannel, transport: NotificationTransport): Promise<void> {
     const state = this.channel(name);
-    if (!state.probing) {
-      const probing = this.probe(name, state, transport).finally(() => {
-        if (state.probing === probing) state.probing = null;
-      });
-      state.probing = probing;
-    }
-    return state.probing;
+    return state.probing ?? this.track(state, this.probe(name, state, transport));
+  }
+
+  /** Идущая проверка канала — `probing`, пока не закончится. */
+  private track(state: ChannelState, check: Promise<void>): Promise<void> {
+    const probing = check.finally(() => {
+      if (state.probing === probing) state.probing = null;
+    });
+    state.probing = probing;
+    return probing;
   }
 
   /**
@@ -753,13 +796,22 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
       }
     }
     if (state.pausedUntil === 0 || this.abort.signal.aborted) return;
+    await this.check(name, state, transport);
+  }
+
+  /**
+   * Сама проверка связи: удалась — `markChannelUp`; нет — пауза следующей
+   * длины, если связь не вернулась другим путём, пока проверка шла.
+   */
+  private async check(name: DeliveryChannel, state: ChannelState, transport: NotificationTransport): Promise<void> {
+    const ups = state.ups;
     try {
       await transport.probe();
     } catch (error) {
       const failure =
         error instanceof DeliveryError ? error : DeliveryError.channelUnavailable((error as Error)?.name ?? 'unknown');
       if (!(error instanceof DeliveryError)) this.logger.warn(`Notification channel probe failed: ${failure.code}`);
-      if (state.pausedUntil !== 0) this.pauseChannel(state, failure.code, this.clock.now());
+      if (state.ups === ups) this.pauseChannel(state, failure.code, this.clock.now());
       return;
     }
     this.markChannelUp(name);
@@ -778,6 +830,33 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
+  /** Состояние канала: `off` — нет транспорта или он выключен; время — ISO. */
+  private channelState(channel: DeliveryChannel): DeliveryChannelState {
+    let queued = 0;
+    let oldest: number | null = null;
+    for (const queue of this.queues.values()) {
+      if (queue.channel !== channel) continue;
+      queued += queue.items.length;
+      for (const entry of queue.items) {
+        const at = entry.message.createdAt.getTime();
+        if (oldest === null || at < oldest) oldest = at;
+      }
+    }
+    const transport = this.transports.get(channel);
+    const state = this.channels.get(channel);
+    const off = !transport || !transport.isEnabled();
+    const paused = !off && state !== undefined && state.pausedUntil > 0;
+    return {
+      channel,
+      state: off ? 'off' : paused ? 'paused' : 'ok',
+      since: paused && state.since !== null ? new Date(state.since).toISOString() : null,
+      nextAttemptAt: paused ? new Date(state.pausedUntil).toISOString() : null,
+      lastErrorCode: paused ? state.lastErrorCode : null,
+      queued,
+      oldestQueuedAt: oldest === null ? null : new Date(oldest).toISOString(),
+    };
+  }
+
   private channel(channel: DeliveryChannel): ChannelState {
     let state = this.channels.get(channel);
     if (!state) {
@@ -789,6 +868,8 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
         lastErrorCode: null,
         probing: null,
         probeWake: null,
+        ups: 0,
+        lastRetryAt: null,
         waiters: [],
         sent: 0,
         failed: 0,

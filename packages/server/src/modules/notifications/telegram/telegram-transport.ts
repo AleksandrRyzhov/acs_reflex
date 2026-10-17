@@ -98,6 +98,11 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
     }
   }
 
+  /** Бот включён и его токен — под текущим ключом (шаг 188): по состоянию в памяти, без БД. */
+  isEnabled(): boolean {
+    return this.bot.isEnabled();
+  }
+
   /**
    * Кадр вернул байты — фото с подписью; документ — документ; иначе текст.
    * Кадр не загрузился — текст. Подпись длиннее 1024 — с вложением только

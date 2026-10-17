@@ -23,6 +23,8 @@ export class FakeTransport implements NotificationTransport {
   readonly probes: number[] = [];
   /** Что ответить на проверку связи номер `attempt`: `undefined` — связь есть. */
   probeFail: (attempt: number) => DeliveryError | undefined = () => undefined;
+  /** Канал включён (шаг 188). */
+  enabled = true;
 
   constructor(
     readonly channel: DeliveryChannel,
@@ -49,6 +51,10 @@ export class FakeTransport implements NotificationTransport {
     this.probes.push(this.clock.now());
     const error = this.probeFail(this.probes.length);
     if (error) throw error;
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
   }
 
   titles(): string[] {

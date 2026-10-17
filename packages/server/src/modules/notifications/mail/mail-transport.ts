@@ -86,6 +86,11 @@ export class MailTransport implements NotificationTransport, OnModuleInit, OnMod
     }
   }
 
+  /** Почта включена и настроена (шаг 188): есть действующий отправитель. */
+  isEnabled(): boolean {
+    return this.settings.activeSender() !== null;
+  }
+
   private async compose(to: string, message: OutgoingNotification): Promise<MailMessage> {
     const photo = message.photo ? await loadPhoto(message.photo) : null;
     const rendered = renderEmail(message.content, {

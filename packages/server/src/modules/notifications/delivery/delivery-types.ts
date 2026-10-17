@@ -125,6 +125,11 @@ export interface NotificationTransport {
    * бросает `DeliveryError` (`channelUnavailable`); канал выключен — `rejected`.
    */
   probe(): Promise<void>;
+  /**
+   * Канал включён и настроен (шаг 188) — без запроса к БД и к серверу канала:
+   * выключенный канал показывается как `off`, «Отправить сейчас» ему — 409.
+   */
+  isEnabled(): boolean;
 }
 
 /**

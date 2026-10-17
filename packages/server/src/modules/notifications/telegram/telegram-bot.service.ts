@@ -145,6 +145,11 @@ export class TelegramBotService implements OnModuleInit {
     this.savedListeners.add(listener);
   }
 
+  /** Бот включён, токен под текущим ключом — по состоянию в памяти (шаг 188: канал не `off`). */
+  isEnabled(): boolean {
+    return this.state.isEnabled();
+  }
+
   /** Строка настроек — для опроса и ответов в чат. */
   findBot(): Promise<TelegramBot | null> {
     return this.repository.find(this.prisma);

@@ -48,6 +48,7 @@ notifications/
     delivery-types.ts          OutgoingNotification, NotificationTransport, DeliveryError, RecipientDirectory
     notification-recipient-directory.ts  кэш получателей для очереди, отметка «получатель потерян»
     notification-log.controller.ts       /api/notifications/log
+    notification-channels.controller.ts  /api/notifications/channels — состояние каналов, «Отправить сейчас» (шаг 188)
     outbox-clock.ts            OutboxClock — время очереди (тесты — виртуальные часы)
     outbox-store.ts            OutboxStore — копия ждущего в БД: запись с отсрочкой, пачками (шаг 184)
     outbox.repository.ts       таблицы notification_outbox, строки текста, документы (шаг 183)
@@ -884,6 +885,18 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
   удачная проверка, удачная отправка, пока канал на паузе (сообщение было в полёте), удачный `getUpdates` опроса бота.
 - `isPaused(channel)` — канал на паузе; опрос бота зовёт `markChannelUp` только тогда.
 - Пришедшее во время проверки просто ждёт в очереди и уходит вместе с остальными.
+- **Состояние для экрана** (шаг 188; ADR-0035, п. 8): `channelStates()` — `DeliveryChannelState` по каждому из
+  `DELIVERY_CHANNELS`: `state` (`ok` — на связи; `paused` — нет связи, ждёт проверки; `off` — нет транспорта
+  или `transport.isEnabled()` ложно: Telegram — бот включён, токен есть и под текущим ключом, по `TelegramBotState`
+  без БД; почта — `activeSender() !== null`), `since` и `nextAttemptAt` (начало паузы и следующая проверка, ISO),
+  `lastErrorCode` (только у `paused`), `queued` и `oldestQueuedAt` (`createdAt` самого старого ждущего).
+  Сообщение в полёте и получатель, чей канал ещё не прочитан, в `queued` канала не входят.
+- **«Отправить сейчас»** `retryNow(channel)`: проверка связи сразу — у канала на паузе пауза кончается сейчас
+  (ждущая проверка просыпается; идущая не повторяется — ждём её итог), у канала на связи — та же проверка.
+  Удалась — `markChannelUp` (и на связи: адресные отсрочки сброшены, ждущее уходит сразу; пауза `retry_after`
+  остаётся); нет — пауза следующей длины. Чаще раза в 5 с на канал (`RETRY_NOW_MIN_INTERVAL_MS`) — без проверки,
+  текущее состояние. Выключенный канал не проверяется. Неудачная проверка не ставит паузу, если связь вернулась
+  другим путём, пока она шла (счётчик `ups` в `markChannelUp`).
 
 - **Переполнение**: у получателя больше 200 ждущих — выбрасываются самые старые `normal`/`bulk` (запись `overflow`),
   в конец — одно «Пропущено N сообщений из-за перегрузки» (N растёт, сообщение у получателя одно). Тревоги не
@@ -976,5 +989,7 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 | Метод и путь | Право | Ответ |
 |---|---|---|
 | `GET /api/notifications/log` | `notifications.view` | `DeliveryLogResponse`: `{ records: DeliveryRecord[]; stats: DeliveryStats }` — последние 500, новые сверху; статистика по каналам `telegram`, `email` |
+| `GET /api/notifications/channels` | `notifications.view` | `DeliveryChannelState[]` — по `telegram`, `email` (шаг 188) |
+| `POST /api/notifications/channels/:channel/retry` | `notifications.manage`, открыт в ограниченном режиме | 200 `DeliveryChannelState` — проверка связи сейчас; не удалась — 200 с `state: 'paused'`, не ошибка. Канал `off` — 409 `notifications.channelOff` (`params.channel`). Аудита нет |
 
 Чтение открыто и в ограниченном режиме лицензии; рассылка в нём работает (ADR-0032, п. 9).

@@ -1095,3 +1095,33 @@
 - Документация: notifications.md — «Очередь доставки» (состояние канала, проверка связи, `markChannelUp`), «Опрос
   бота» (признак связи), транспорты Telegram и почты (`probe`).
 - Проверка: `bun run typecheck`, проверка кириллицы — пусто; `bun run test` — 2876 из 2876, замеры — 28 из 28.
+
+### Шаг 188. API состояния каналов и «Отправить сейчас» (2026-10-17)
+
+- `shared`: тип `DeliveryChannelState` (`notifications/delivery.ts`), схема пути `deliveryChannelParamSchema`
+  (`schemas/notification-channel.ts`), код ошибки `notifications.channelOff` (409, «Канал выключен или не настроен»).
+- `NotificationTransport.isEnabled()` — синхронно, без БД: Telegram — `TelegramBotState.isEnabled()` (токен есть, бот
+  включён, ключ совпадает; через `TelegramBotService.isEnabled()` — конструктор транспорта не менялся), почта —
+  `activeSender() !== null`. Подставной транспорт — поле `enabled`.
+- `delivery/notification-outbox.ts`: `channelStates()`, `retryNow(channel)`, константа `RETRY_NOW_MIN_INTERVAL_MS`
+  (5 с). Проверка вынесена в `check()` (её зовут и `probe()` после паузы, и `retryNow` у канала на связи), учёт
+  идущей проверки — `track()`.
+- `delivery/notification-channels.controller.ts`: `GET /notifications/channels` (`notifications.view`),
+  `POST /notifications/channels/:channel/retry` (`notifications.manage`, `@AllowInRestrictedMode`, 200; `off` — 409).
+- Решения исполнителя:
+  - **Матричный тест всё же правится**, вопреки шагу («менять не нужно»): `@AllowInRestrictedMode` на изменяющем
+    маршруте сверяется закрытым списком `RESTRICTED_MODE_MUTATIONS` — туда добавлен новый маршрут.
+  - `retryNow` у канала на паузе ставит `pausedUntil = now` и будит ждущую проверку (`probeWake`), а не запускает
+    вторую: проверка по-прежнему одна на канал. Идущая настоящая проверка не повторяется — ждём её итог.
+  - Повтор чаще 5 с возвращает состояние **сразу**, не дожидаясь идущей проверки: она может спать до следующей
+    паузы (до 30 мин), и запрос бы повис.
+  - Неудачная проверка канала, бывшего на связи, ставит паузу (как сказано в шаге). Прежнее условие «пауза ещё стоит»
+    заменено счётчиком `ups` (растёт в `markChannelUp`): пауза не ставится, только если связь вернулась другим путём,
+    пока проверка шла.
+  - `lastErrorCode` в ответе — **только у `paused`**: у канала на связи старый код вводил бы в заблуждение (в очереди он
+    по-прежнему не сбрасывается, шаг 187). У `off` — `since`, `nextAttemptAt`, `lastErrorCode` пустые; `queued` и
+    `oldestQueuedAt` считаются у любого состояния.
+  - Выключенный канал не проверяется: `retryNow` возвращает `off`, контроллер отвечает 409.
+- Тесты: `notification-channels.e2e.spec.ts` (виртуальные часы очереди, фейковые Telegram и SMTP) — все 7 из шага.
+- Документация: notifications.md — структура, «Очередь доставки» (состояние для экрана, «Отправить сейчас»), API.
+- Проверка: `bun run typecheck`, проверка кириллицы — пусто; `bun run test` — 2883 из 2883, замеры — 28 из 28.

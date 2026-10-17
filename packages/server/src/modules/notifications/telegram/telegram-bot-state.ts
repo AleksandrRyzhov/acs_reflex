@@ -61,6 +61,11 @@ export class TelegramBotState {
     return this.lastErrorCode === null ? 'ok' : 'error';
   }
 
+  /** Включён, токен есть и под текущим ключом — бот может отправлять (шаг 188). */
+  isEnabled(): boolean {
+    return this.config.configured && this.config.enabled && !this.config.keyMismatch;
+  }
+
   /** Включён, вызовы были, удачного нет TELEGRAM_UNREACHABLE_AFTER_MS. */
   unreachable(now: Date = new Date()): boolean {
     if (this.status() !== 'error' || this.failingSince === null) return false;
