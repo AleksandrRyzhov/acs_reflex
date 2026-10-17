@@ -76,6 +76,9 @@ export type MailLayout =
       readonly rows: readonly MailDigestRow[];
     };
 
+/** Ушедшее позже этого срока после постановки — с пометкой «доставлено с задержкой» (ADR-0035, п. 5). */
+export const DELAYED_AFTER_MS = 5 * 60_000;
+
 /** Документ-вложение; у отчёта (шаг 166) — номер для проверки подлинности (ADR-0030). */
 export interface OutgoingDocument {
   readonly name: string;
@@ -123,10 +126,12 @@ export interface NotificationTransport {
  * Класс ошибки доставки — транспорт переводит ответ своего канала, очередь
  * решает, что делать (шаг 162, п. 3):
  * - `rateLimited` — пауза получателя на `retryAfterMs`, потом то же сообщение;
- * - `temporary` — повтор с отсрочкой 2, 4, 8 … 60 с до предела приоритета;
+ * - `temporary` — беда одного получателя: его отсрочка 2, 4, 8 … 30 мин, без
+ *   предела срока (шаг 186, ADR-0035, п. 5–6);
  * - `recipientGone` — получатель → `status`, его очередь очищается;
  * - `recipientMoved` — адрес сменился (группа стала супергруппой), повтор сразу;
- * - `channelDown` — пауза всего канала на 60 с;
+ * - `channelUnavailable` — нет связи с сервером канала: пауза всего канала
+ *   1, 2, 4 … 30 мин с разбросом ±20 %;
  * - `rejected` — выбросить, код — в журнал.
  */
 export type DeliveryErrorKind =
@@ -134,7 +139,7 @@ export type DeliveryErrorKind =
   | 'temporary'
   | 'recipientGone'
   | 'recipientMoved'
-  | 'channelDown'
+  | 'channelUnavailable'
   | 'rejected';
 
 export class DeliveryError extends Error {
@@ -171,8 +176,8 @@ export class DeliveryError extends Error {
     return new DeliveryError('recipientMoved', code, { movedToChatId: telegramChatId });
   }
 
-  static channelDown(code: string): DeliveryError {
-    return new DeliveryError('channelDown', code);
+  static channelUnavailable(code: string): DeliveryError {
+    return new DeliveryError('channelUnavailable', code);
   }
 
   static rejected(code: string): DeliveryError {

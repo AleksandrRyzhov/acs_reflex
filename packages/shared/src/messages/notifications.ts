@@ -45,6 +45,8 @@ export const NOTIFICATION_MESSAGES = {
   }),
   /** Событие пришло позже, чем случилось (догон после офлайна терминала). */
   late: 'с опозданием',
+  /** Ушло позже 5 минут после постановки: связь с каналом пропадала (шаг 186, ADR-0035, п. 5). */
+  delayed: 'доставлено с задержкой',
   /** Подписи источников в журнале отправки. */
   sources: {
     system: 'Система',
@@ -290,6 +292,7 @@ export const NOTIFICATION_MESSAGES = {
   test: NotificationText;
   skipped: (count: number) => NotificationText;
   late: string;
+  delayed: string;
   sources: Record<string, string>;
   events: { icons: Partial<Record<NotificationTrigger, string>> } & Record<string, unknown>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;

@@ -64,6 +64,8 @@ export interface RenderEmailExtras {
   readonly photo: boolean;
   readonly document?: Pick<OutgoingDocument, 'name' | 'verification'>;
   readonly layout?: MailLayout;
+  /** Ушло позже 5 минут после постановки (`DELAYED_AFTER_MS`, шаг 186): строка над подвалом. */
+  readonly delayed?: boolean;
 }
 
 export interface RenderedEmail {
@@ -81,10 +83,13 @@ export interface RenderedEmail {
 export function renderEmail(content: NotificationContent, extras: RenderEmailExtras): RenderedEmail {
   const subject = subjectOf(content, extras);
   const body = bodyOf(content, extras);
+  const delayed = extras.delayed ? `⏱ ${NOTIFICATION_MESSAGES.delayed}` : null;
+  const html = delayed === null ? body.html : emailHtml`${body.html}${muted(delayed)}`;
+  const text = delayed === null ? body.text : [...body.text, '', delayed];
   return {
     subject,
-    html: page(subject, body.html).html,
-    text: [...body.text, '', '—', M.footer].join('\n'),
+    html: page(subject, html).html,
+    text: [...text, '', '—', M.footer].join('\n'),
   };
 }
 

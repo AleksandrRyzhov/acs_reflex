@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import { PrismaService } from '../../../database/prisma.service';
 import {
+  DELAYED_AFTER_MS,
   DeliveryError,
   NotificationOutbox,
   type ActiveRecipient,
@@ -89,7 +90,9 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
    * первая строка, остальное следом текстом.
    */
   private async deliver(client: TelegramClient, chatId: bigint, message: OutgoingNotification): Promise<void> {
-    const html = renderTelegram(message.content);
+    // Ушло позже 5 минут после постановки — связь с Telegram пропадала (ADR-0035, п. 5).
+    const options = { delayed: this.clock.now() - message.createdAt.getTime() > DELAYED_AFTER_MS };
+    const html = renderTelegram(message.content, options);
     const photo = message.photo ? await loadPhoto(message.photo) : null;
     if (photo || message.document) {
       const fits = html.length <= TELEGRAM_CAPTION_LIMIT;
@@ -100,7 +103,7 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
         await this.call((options) => client.sendDocument(chatId, document, caption, options));
       }
       if (fits) return;
-      const rest = telegramBody(message.content);
+      const rest = telegramBody(message.content, options);
       if (rest.length === 0) return;
       await this.sendText(client, chatId, joinTelegramLines(rest));
       return;
@@ -148,17 +151,21 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
     }
   }
 
-  /** Ответ Telegram → класс ошибки очереди (шаг 162, п. 4). */
+  /**
+   * Ответ Telegram → класс ошибки очереди (шаг 162, п. 4; шаг 186): нет сети,
+   * таймаут, 5xx и 401 — канал недоступен (пауза всего канала), остальное —
+   * дело одного чата.
+   */
   private async classify(error: unknown, recipient: ActiveRecipient, chatId: bigint): Promise<DeliveryError> {
     if (error instanceof DeliveryError) return error;
     if (!(error instanceof TelegramApiError)) return DeliveryError.temporary((error as Error)?.name ?? 'unknown');
-    if (error.kind !== 'api' || error.code === null) return DeliveryError.temporary(error.kind);
+    if (error.kind !== 'api' || error.code === null) return DeliveryError.channelUnavailable(error.kind);
     const code = String(error.code);
     if (error.code === 429) return DeliveryError.rateLimited((error.retryAfterSeconds ?? 1) * 1000, code);
-    if (error.code >= 500) return DeliveryError.temporary(code);
+    if (error.code >= 500) return DeliveryError.channelUnavailable(code);
     if (error.code === 401) {
       this.client = null;
-      return DeliveryError.channelDown(code);
+      return DeliveryError.channelUnavailable(code);
     }
     const gone = recipient.telegramKind === 'group' ? 'left' : 'blocked';
     if (error.code === 403) return DeliveryError.recipientGone(gone, code);

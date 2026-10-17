@@ -1,5 +1,6 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import {
+  DELAYED_AFTER_MS,
   DeliveryError,
   NotificationOutbox,
   type ActiveRecipient,
@@ -81,6 +82,7 @@ export class MailTransport implements NotificationTransport, OnModuleInit, OnMod
       photo: photo !== null,
       ...(message.document ? { document: message.document } : {}),
       ...(message.mail ? { layout: message.mail } : {}),
+      delayed: this.clock.now() - message.createdAt.getTime() > DELAYED_AFTER_MS,
     });
     const attachments: NonNullable<MailMessage['attachments']>[number][] = [];
     if (photo) attachments.push({ filename: 'frame.jpg', contentType: 'image/jpeg', content: photo, cid: MAIL_FRAME_CID });

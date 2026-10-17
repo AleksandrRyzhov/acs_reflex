@@ -53,9 +53,13 @@ export function isCertificateError(error: SmtpErrorLike): boolean {
  * Ошибка SMTP → класс ошибки очереди (шаг 169, п. 5; ADR-0034, п. 8). Чистая:
  * ответ сервера читается только по коду, кроме «user unknown» в 5xx на RCPT TO.
  *
- * - сеть, таймаут, 421, 450, 451, 452, прочие 4xx — `temporary`;
- * - 530, 534, 535 — `channelDown` (вход не принят: канал на паузе);
- * - сертификат не принят — `channelDown`: каждое письмо упрётся в него же;
+ * Шаг 186 (ADR-0035, п. 6): беда сервера, а не адреса, — `channelUnavailable`
+ * (пауза всего канала), беда одного адреса — `temporary` (отсрочка получателя).
+ *
+ * - сеть, DNS, обрыв, таймаут, 421 — `channelUnavailable`;
+ * - 530, 534, 535 — `channelUnavailable` (вход не принят);
+ * - сертификат не принят — `channelUnavailable`: каждое письмо упрётся в него же;
+ * - 450, 451, 452, прочие 4xx — `temporary`;
  * - 550, 551, 553 и «user unknown» в 5xx на `RCPT TO` — `recipientGone('blocked')`;
  *   те же коды на `MAIL FROM` или после `DATA` — `rejected`: не принят отправитель
  *   или письмо, а не адрес получателя;
@@ -65,15 +69,17 @@ export function classifySmtpError(error: SmtpErrorLike): DeliveryError {
   const code = String(smtpErrorCode(error));
   const responseCode = error.responseCode;
   if (typeof responseCode !== 'number' || responseCode < 400) {
-    if (isSmtpAuthError(error)) return DeliveryError.channelDown('auth');
-    if (isCertificateError(error)) return DeliveryError.channelDown(code);
+    if (isSmtpAuthError(error)) return DeliveryError.channelUnavailable('auth');
+    if (isCertificateError(error)) return DeliveryError.channelUnavailable(code);
     if (error.code === 'EENVELOPE' || error.code === 'EMESSAGE') return DeliveryError.rejected(error.code.toLowerCase());
-    // Соединение, DNS, сокет, таймаут.
-    return DeliveryError.temporary(code);
+    // Соединение, DNS, сокет, обрыв, таймаут.
+    return DeliveryError.channelUnavailable(code);
   }
-  // 421, 450, 451, 452 и прочие 4xx: сервер просит повторить позже.
+  // 421 — сервер закрывает соединение: недоступен для всех.
+  if (responseCode === 421) return DeliveryError.channelUnavailable(code);
+  // 450, 451, 452 и прочие 4xx: этот адрес — повторить позже.
   if (responseCode < 500) return DeliveryError.temporary(code);
-  if (AUTH_CODES.has(responseCode)) return DeliveryError.channelDown(code);
+  if (AUTH_CODES.has(responseCode)) return DeliveryError.channelUnavailable(code);
   if (isRecipientCommand(error.command)) {
     if (RECIPIENT_GONE_CODES.has(responseCode) || /user unknown/i.test(error.response ?? '')) {
       return DeliveryError.recipientGone('blocked', code);

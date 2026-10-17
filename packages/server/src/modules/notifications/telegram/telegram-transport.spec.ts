@@ -9,6 +9,7 @@ import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../tes
 import { VirtualClock } from '../../../testing/virtual-clock';
 import { AuditWriter } from '../../audit/audit.writer';
 import {
+  DELAYED_AFTER_MS,
   DeliveryError,
   NotificationOutbox,
   type ActiveRecipient,
@@ -17,6 +18,7 @@ import {
 import { NotificationRecipientDirectory } from '../delivery/notification-recipient-directory';
 import type { OutboxClock } from '../delivery/outbox-clock';
 import { NotificationRecipientsRepository } from '../recipients/notification-recipients.repository';
+import { TelegramApiError } from './telegram-api-error';
 import type { TelegramBotService } from './telegram-bot.service';
 import { TelegramClient } from './telegram-client';
 import {
@@ -166,15 +168,59 @@ describe('TelegramTransport', () => {
     const missing = await caught(() => subject.send(PRIVATE, outgoing()));
     expect([missing.kind, missing.goneStatus]).toEqual(['recipientGone', 'blocked']);
 
-    // Остальное: 401 — канал, сеть и 5xx — временные, прочие 400 — отказ.
-    fake.failNext({ code: 401 }, 'sendMessage');
-    expect((await caught(() => subject.send(PRIVATE, outgoing()))).kind).toBe('channelDown');
-    fake.failNext({ code: 502 }, 'sendMessage');
-    expect((await caught(() => subject.send(PRIVATE, outgoing()))).kind).toBe('temporary');
-    fake.failNext('drop', 'sendMessage');
-    expect(await caught(() => subject.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'temporary', code: 'network' });
+    // Прочие 400 — отказ.
     fake.failNext({ code: 400, description: 'Bad Request: message is too long' }, 'sendMessage');
     expect(await caught(() => subject.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'rejected', code: '400' });
+  });
+
+  it('сеть, таймаут и 5xx → channelUnavailable', async () => {
+    const subject = transport(new SteppingClock());
+    fake.failNext({ code: 502 }, 'sendMessage');
+    expect(await caught(() => subject.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'channelUnavailable', code: '502' });
+    fake.failNext('drop', 'sendMessage');
+    expect(await caught(() => subject.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'channelUnavailable', code: 'network' });
+
+    // Таймаут — клиент, не дождавшийся ответа (15 с настоящего ожидания в тесте не нужны).
+    const hanging = {
+      sendMessage: async () => {
+        throw new TelegramApiError('sendMessage', 'timeout', null);
+      },
+    } as unknown as TelegramClient;
+    const bot = { activeClient: async () => hanging, onSaved: () => undefined } as unknown as TelegramBotService;
+    const placeholder = { registerTransport: () => undefined } as unknown as NotificationOutbox;
+    const slow = new TelegramTransport(bot, prisma as never, repository, placeholder, new SteppingClock());
+    expect(await caught(() => slow.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'channelUnavailable', code: 'timeout' });
+  });
+
+  it('401 → channelUnavailable и новый клиент', async () => {
+    const client = new TelegramClient({ token: TOKEN, proxyUrl: null }, { baseUrl: fake.baseUrl });
+    let loads = 0;
+    const bot = {
+      activeClient: async () => {
+        loads += 1;
+        return client;
+      },
+      onSaved: () => undefined,
+    } as unknown as TelegramBotService;
+    const placeholder = { registerTransport: () => undefined } as unknown as NotificationOutbox;
+    const subject = new TelegramTransport(bot, prisma as never, repository, placeholder, new SteppingClock());
+    await subject.send(PRIVATE, outgoing());
+    await subject.send(PRIVATE, outgoing());
+    expect(loads).toBe(1);
+
+    fake.failNext({ code: 401 }, 'sendMessage');
+    expect(await caught(() => subject.send(PRIVATE, outgoing()))).toMatchObject({ kind: 'channelUnavailable', code: '401' });
+    // Токен мог смениться: следующая отправка берёт клиент заново.
+    await subject.send(PRIVATE, outgoing());
+    expect(loads).toBe(2);
+  });
+
+  it('пометка «доставлено с задержкой» — позже 5 минут после постановки', async () => {
+    const clock = new SteppingClock();
+    const subject = transport(clock);
+    await subject.send(PRIVATE, outgoing({ createdAt: new Date(clock.time - DELAYED_AFTER_MS) }));
+    await subject.send(PRIVATE, outgoing({ createdAt: new Date(clock.time - DELAYED_AFTER_MS - 1) }));
+    expect(fake.sent.map((sent) => sent.text.includes('доставлено с задержкой'))).toEqual([false, true]);
   });
 
   it('migrate_to_chat_id → новый chat_id в БД и доставка', async () => {

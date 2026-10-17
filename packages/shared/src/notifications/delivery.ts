@@ -29,10 +29,9 @@ export type DeliveryErrorCode =
   | 'recipientInactive'
   | 'channelNotConfigured'
   | 'channelOff'
-  | 'channelDown'
+  | 'channelUnavailable'
   | 'overflow'
   | 'overloaded'
-  | 'expired'
   | 'recipientGone'
   | 'shutdown'
   /** Событие совпало с несколькими правилами одного получателя: ушло одно сообщение (шаг 164). */

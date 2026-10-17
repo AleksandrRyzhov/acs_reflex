@@ -33,4 +33,11 @@ describe('Telegram-HTML', () => {
     expect(late.html).toBe('<b>A&lt;b&gt;</b>\nx &amp; y\n⏱ с опозданием');
     expect(stripTelegramHtml(late)).toBe('A<b>\nx & y\n⏱ с опозданием');
   });
+
+  it('пометка «доставлено с задержкой»', () => {
+    expect(renderTelegram(CONTENT, { delayed: false }).html).not.toContain('задержкой');
+    // Последней строкой — после «с опозданием».
+    const delayed = renderTelegram({ ...CONTENT, late: true }, { delayed: true });
+    expect(delayed.html.split('\n').slice(-2)).toEqual(['⏱ с опозданием', '⏱ доставлено с задержкой']);
+  });
 });

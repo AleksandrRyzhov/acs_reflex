@@ -229,14 +229,16 @@ const e2e = await createE2eApp('x', {
 
 ### Классы ошибок — `classifySmtpError`
 
-Чистая функция: ошибка nodemailer → `DeliveryError` очереди (шаг 162); используется транспортом почты шага 170.
+Чистая функция: ошибка nodemailer → `DeliveryError` очереди (шаг 162); используется транспортом почты шага 170. Шаг 186
+(ADR-0035, п. 6): беда сервера — `channelUnavailable` (пауза всего канала), беда одного адреса — `temporary`.
 
 | Ответ SMTP | Класс | Код журнала |
 |---|---|---|
-| сеть, DNS, обрыв; таймаут | `temporary` | `network`; `timeout` |
-| 421, 450, 451, 452, прочие 4xx | `temporary` | код ответа |
-| 530, 534, 535; `EAUTH` без ответа | `channelDown` + статус `error`, health `mail.authFailed` | код ответа; `auth` |
-| сертификат не принят | `channelDown` | `certificate` |
+| сеть, DNS, обрыв; таймаут | `channelUnavailable` | `network`; `timeout` |
+| 421 | `channelUnavailable` | `421` |
+| 450, 451, 452, прочие 4xx | `temporary` | код ответа |
+| 530, 534, 535; `EAUTH` без ответа | `channelUnavailable` + статус `error`, health `mail.authFailed` | код ответа; `auth` |
+| сертификат не принят | `channelUnavailable` + статус `error` | `certificate` |
 | 550, 551, 553 и «user unknown» в 5xx — на `RCPT TO` | `recipientGone('blocked')` | код ответа |
 | 550, 551, 553 на `MAIL FROM` или после `DATA` | `rejected` — не принят отправитель или письмо, а не адрес | код ответа |
 | 552, прочие 5xx | `rejected` | код ответа |
@@ -851,11 +853,18 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 | Класс `DeliveryError.kind` | Действие очереди | Запись |
 |---|---|---|
 | `rateLimited(retryAfterMs)` | пауза этого получателя, потом то же сообщение | `retrying` |
-| `temporary` | повтор через 2, 4, 8 … 60 с; если следующая попытка уже за пределом (`alarm` — 30 мин, `normal` — 10 мин, `bulk` — 2 ч от `createdAt`) — выбросить | `retrying`, затем `failed` `expired` |
+| `temporary` | беда одного получателя: его отсрочка 2, 4, 8 … 30 мин, **без предела срока** — сообщение ждёт, пока не уйдёт (шаг 186) | `retrying` на каждую попытку |
 | `recipientGone(status)` | получатель → `blocked`/`left` (из `active`), транзакция + аудит `notificationRecipient.lost` (`actor: null`); очередь получателя очищается | `failed` с кодом канала, остальные — `dropped` `recipientGone` |
 | `recipientMoved(chatId)` | адрес уже обновлён транспортом: кэш сбрасывается (у ответа бота — новый чат в сообщении), повтор сразу | `retrying` |
-| `channelDown` | пауза **всего канала** на 60 с, остальные каналы работают | `retrying` |
+| `channelUnavailable` | нет связи с сервером канала: пауза **всего канала** `channelPauseMs(failures)` — 1, 2, 4 … 30 мин с разбросом ±20 %; `failures` (канальных ошибок подряд) обнуляет удачная отправка. Остальные каналы работают; на паузе сообщения канала не пробуются | `retrying` — **одна на переход канала в паузу**; отказы других сообщений, бывших в полёте, — без записи |
 | `rejected` | выбросить | `failed` с кодом |
+
+Предела по возрасту нет (ADR-0035, п. 5): сообщение уходит из очереди, только когда доставлено, отклонено
+(`rejected`), получатель не активен или потерян, или вытеснено переполнением. Ушедшее позже 5 мин после постановки
+(`DELAYED_AFTER_MS`, от `createdAt`) транспорт помечает строкой «⏱ доставлено с задержкой» — в Telegram последней
+(после «с опозданием»), в письме — над подвалом. Константы — `TEMPORARY_RETRY_*`, `CHANNEL_PAUSE_FIRST_MS`,
+`CHANNEL_PAUSE_MAX_MS`, `CHANNEL_PAUSE_JITTER` в `notification-outbox.ts`; разброс — `outbox.random` (тесты
+подставляют постоянное).
 
 - **Переполнение**: у получателя больше 200 ждущих — выбрасываются самые старые `normal`/`bulk` (запись `overflow`),
   в конец — одно «Пропущено N сообщений из-за перегрузки» (N растёт, сообщение у получателя одно). Тревоги не
@@ -882,7 +891,7 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 - **Хранилище неотправленного** (шаг 184, ADR-0035, п. 2–4) — `OutboxStore` (токен `OUTBOX_STORE`, интерфейс
   `OutboxPersistence`: `track`, `settle`, `flushAll`, `loadPending`). Очередь вызывает его с шага 185: `track` — при
   постановке (и для «Пропущено N»), `settle` — при любом итоге (отправлено, выброшено, отклонено, получатель потерян —
-  все его сообщения, `expired`, вытеснено переполнением); `retrying` — не итог. Без провайдера (тесты очереди) —
+  все его сообщения, вытеснено переполнением); `retrying` — не итог. Без провайдера (тесты очереди) —
   `nullOutboxStore`.
   **Пишется** сообщение получателю из таблицы (`recipientId`), ждущее дольше `persistAfterMs` (3 с) с постановки:
   содержимое колонками, строки текста — `notification_outbox_lines`, документ — одна строка на всех получателей
@@ -907,7 +916,7 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 - **HTML**: `tgHtml` — шаблонная функция, экранирует каждую подстановку (`&`, `<`, `>`, `"`), вложенный `TelegramHtml`
   вставляется как есть. `TelegramHtml` — класс с `#private`-полем: TypeScript сравнивает такие типы по имени, и
   строка вместо него — ошибка компиляции. `renderTelegram(content)` — значок и **жирный** заголовок первой строкой,
-  строки ниже, «⏱ с опозданием» при `late`.
+  строки ниже, «⏱ с опозданием» при `late`, «⏱ доставлено с задержкой» при `delayed` (шаг 186).
 - **Что отправляется**: `photo()` вернул байты — `sendPhoto` с подписью; `document` — `sendDocument`; иначе
   `sendMessage` (без превью ссылок). Кадр не загрузился (ошибка или `null`) — текст. Подпись длиннее 1024 — с
   вложением только первая строка, остальное следом текстом. Текст длиннее 4096 — несколько сообщений по границам
@@ -919,11 +928,11 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 | Ответ Telegram | Класс |
 |---|---|
 | 429 | `rateLimited(retry_after)` |
-| сеть, таймаут, 5xx | `temporary` |
+| сеть, таймаут, 5xx | `channelUnavailable` |
 | 403; 400 `chat not found` | `recipientGone`: личный чат — `blocked`, группа — `left` |
 | 400 с `migrate_to_chat_id` | новый `chat_id` в БД (без аудита: чат тот же) + `recipientMoved`; новый id уже занят — `rejected` |
 | 400 «can't parse entities» | один повтор без разметки (теги вырезаны) и предупреждение в лог без текста — это ошибка кода |
-| 401 | `channelDown` (клиент пересоздаётся) |
+| 401 | `channelUnavailable` (клиент пересоздаётся) |
 | прочие | `rejected` с кодом |
 
 ### Транспорт почты
@@ -934,8 +943,8 @@ outbox.enqueue({ directEmail: { address, name, recipientId }, content, mail: { k
 
 - **Темп**: адрес — не чаще раза в 2 с; `maxInFlight` 2 (пул SMTP); всего — не больше `max_per_hour` настроек за любой
   час (скользящее окно в памяти): лишнее ждёт свободного места в окне (сообщение держит слот отправки).
-- **Ошибки** — `classifySmtpError` ([таблица](#классы-ошибок--classifysmtperror)): 4xx и сеть — повтор; 535/534/530 —
-  пауза канала (Telegram работает), health `mail.authFailed`; 550/551/553 на `RCPT TO` — получатель `blocked` и
+- **Ошибки** — `classifySmtpError` ([таблица](#классы-ошибок--classifysmtperror)): 450–452 и прочие 4xx — отсрочка адреса; сеть,
+  таймаут, 421, 535/534/530, сертификат — пауза канала (Telegram работает), у входа — health `mail.authFailed`; 550/551/553 на `RCPT TO` — получатель `blocked` и
   `notificationRecipient.lost`; прочие 5xx — `failed`.
 
 ### API

@@ -44,11 +44,13 @@ export const OUTBOX_TOTAL_LIMIT = 5000;
 export const DELIVERY_HISTORY_SIZE = 500;
 /** Длина заголовка в журнале. */
 export const DELIVERY_TITLE_LENGTH = 80;
-/** Отсрочки повтора `temporary`: 2, 4, 8 … 60 с. */
+/** Отсрочки повтора `temporary` (беда одного получателя): 2, 4, 8 … 30 мин, без предела срока. */
 export const TEMPORARY_RETRY_FIRST_MS = 2_000;
-export const TEMPORARY_RETRY_MAX_MS = 60_000;
-/** Пауза канала после `channelDown`. */
-export const CHANNEL_DOWN_PAUSE_MS = 60_000;
+export const TEMPORARY_RETRY_MAX_MS = 30 * 60_000;
+/** Пауза всего канала после `channelUnavailable`: 1, 2, 4 … 30 мин с разбросом ±20 %. */
+export const CHANNEL_PAUSE_FIRST_MS = 60_000;
+export const CHANNEL_PAUSE_MAX_MS = 30 * 60_000;
+export const CHANNEL_PAUSE_JITTER = 0.2;
 /** Сколько на остановке досылаются тревоги. */
 export const SHUTDOWN_GRACE_MS = 5_000;
 /** Пауза перед новой попыткой прочитать сохранённое при запуске, когда БД не ответила. */
@@ -57,13 +59,6 @@ export const RESTORE_RETRY_MS = 10_000;
 /** Сколько очередей (и пустых) держать, прежде чем убрать отжившие; пустая отжила через минуту. */
 const IDLE_QUEUES_PRUNE_SIZE = 1000;
 const IDLE_QUEUE_TTL_MS = 60_000;
-
-/** Предел повторов `temporary` по возрасту сообщения (от `createdAt`). */
-export const RETRY_AGE_LIMIT_MS: Record<NotificationPriority, number> = {
-  alarm: 30 * 60_000,
-  normal: 10 * 60_000,
-  bulk: 2 * 60 * 60_000,
-};
 
 const PRIORITY_RANK: Record<NotificationPriority, number> = { alarm: 0, normal: 1, bulk: 2 };
 
@@ -104,6 +99,8 @@ interface RecipientQueue {
 interface ChannelState {
   inFlight: number;
   pausedUntil: number;
+  /** Канальных ошибок подряд — длина следующей паузы; удачная отправка обнуляет. */
+  failures: number;
   readonly waiters: (() => void)[];
   sent: number;
   failed: number;
@@ -153,6 +150,8 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   /** Запуск: идёт первое чтение сохранённого — циклы ждут его перед отправкой. */
   private loading: Promise<void> | null = null;
   private restored: Promise<void> | null = null;
+  /** Случайное в [0, 1) — разброс паузы канала; тесты подставляют постоянное. */
+  random: () => number = Math.random;
 
   constructor(
     @Inject(RECIPIENT_DIRECTORY) private readonly directory: RecipientDirectory,
@@ -537,6 +536,7 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
       queue.lastSentAt = this.clock.now();
       try {
         await transport.send(recipient, entry.message);
+        channel.failures = 0;
         this.finish(entry);
         this.record(entry.message, recipient, 'sent', null);
       } catch (error) {
@@ -632,8 +632,14 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
         queue.lastSentAt = Number.NEGATIVE_INFINITY;
         this.retry(queue, entry, recipient, failure.code);
         return;
-      case 'channelDown':
-        channel.pausedUntil = now + CHANNEL_DOWN_PAUSE_MS;
+      case 'channelUnavailable':
+        // Канал уже на паузе (отказали несколько сообщений в полёте) — без новой записи и без роста паузы.
+        if (channel.pausedUntil > now) {
+          this.push(queue, entry);
+          return;
+        }
+        channel.pausedUntil = now + channelPauseMs(channel.failures, this.random);
+        channel.failures += 1;
         this.retry(queue, entry, recipient, failure.code);
         return;
       case 'rejected':
@@ -644,23 +650,15 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   }
 
   /**
-   * Повтор с отсрочкой 2, 4, 8 … 60 с; сообщение, которое к следующей попытке
-   * будет старше предела своего приоритета (от `createdAt`), — выбрасывается. Сообщение уже вынуто из очереди
+   * Повтор с отсрочкой 2, 4, 8 … 30 мин без предела срока (шаг 186, ADR-0035,
+   * п. 5): сообщение ждёт, пока не уйдёт. Сообщение уже вынуто из очереди
    * (`temporary`) или ещё в ней (справочник не ответил).
    */
   private postpone(queue: RecipientQueue, entry: Entry, recipient: ActiveRecipient | null, code: string | null): void {
-    const now = this.clock.now();
     const inQueue = queue.items.includes(entry);
     const delay = Math.min(TEMPORARY_RETRY_MAX_MS, TEMPORARY_RETRY_FIRST_MS * 2 ** entry.failures);
-    // Следующая попытка была бы уже за пределом — выбросить сейчас, а не через минуту.
-    if (now + delay - entry.message.createdAt.getTime() > RETRY_AGE_LIMIT_MS[entry.message.content.priority]) {
-      if (inQueue) this.remove(queue, entry);
-      this.finish(entry);
-      this.record(entry.message, recipient ?? queue.known, 'failed', 'expired');
-      return;
-    }
     entry.failures += 1;
-    entry.notBefore = now + delay;
+    entry.notBefore = this.clock.now() + delay;
     if (inQueue) return;
     if (recipient && code) this.retry(queue, entry, recipient, code);
     else this.push(queue, entry);
@@ -682,7 +680,7 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   private channel(channel: DeliveryChannel): ChannelState {
     let state = this.channels.get(channel);
     if (!state) {
-      state = { inFlight: 0, pausedUntil: 0, waiters: [], sent: 0, failed: 0, dropped: 0 };
+      state = { inFlight: 0, pausedUntil: 0, failures: 0, waiters: [], sent: 0, failed: 0, dropped: 0 };
       this.channels.set(channel, state);
     }
     return state;
@@ -715,6 +713,16 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     });
     if (this.records.length > DELIVERY_HISTORY_SIZE) this.records.splice(0, this.records.length - DELIVERY_HISTORY_SIZE);
   }
+}
+
+/**
+ * Пауза канала после `failures` канальных ошибок подряд: 1, 2, 4 … 30 мин,
+ * умноженная на `1 ± CHANNEL_PAUSE_JITTER` — после обрыва каналы и серверы не
+ * стучатся разом. `random` — в [0, 1): 0,5 — ровно без разброса.
+ */
+export function channelPauseMs(failures: number, random: () => number): number {
+  const base = Math.min(CHANNEL_PAUSE_MAX_MS, CHANNEL_PAUSE_FIRST_MS * 2 ** failures);
+  return Math.round(base * (1 + CHANNEL_PAUSE_JITTER * (2 * random() - 1)));
 }
 
 /** «Пропущено N сообщений из-за перегрузки» — адресовано тому же получателю, что и очередь. */

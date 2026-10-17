@@ -67,10 +67,16 @@ export function telegramLines(html: TelegramHtml): TelegramHtml[] {
 
 /**
  * Сообщение очереди в Telegram-HTML: значок и **жирный** заголовок первой
- * строкой, строки ниже, «⏱ с опозданием» при `late`.
+ * строкой, строки ниже, «⏱ с опозданием» при `late`, «⏱ доставлено с
+ * задержкой» при `delayed` (шаг 186).
  */
-export function renderTelegram(content: NotificationContent): TelegramHtml {
-  return joinTelegramLines([telegramHeadline(content), ...telegramBody(content)]);
+export function renderTelegram(content: NotificationContent, options: TelegramRenderOptions = {}): TelegramHtml {
+  return joinTelegramLines([telegramHeadline(content), ...telegramBody(content, options)]);
+}
+
+export interface TelegramRenderOptions {
+  /** Ушло позже 5 минут после постановки (`DELAYED_AFTER_MS`). */
+  readonly delayed?: boolean;
 }
 
 /** Первая строка: значок и жирный заголовок. */
@@ -78,10 +84,11 @@ export function telegramHeadline(content: NotificationContent): TelegramHtml {
   return content.icon ? tgHtml`${content.icon} <b>${content.title}</b>` : tgHtml`<b>${content.title}</b>`;
 }
 
-/** Строки под заголовком; «⏱ с опозданием» — последней. */
-export function telegramBody(content: NotificationContent): TelegramHtml[] {
+/** Строки под заголовком; «⏱ с опозданием», затем «⏱ доставлено с задержкой» — последними. */
+export function telegramBody(content: NotificationContent, options: TelegramRenderOptions = {}): TelegramHtml[] {
   const lines = content.lines.map((line) => tgHtml`${line}`);
   if (content.late) lines.push(tgHtml`⏱ ${NOTIFICATION_MESSAGES.late}`);
+  if (options.delayed) lines.push(tgHtml`⏱ ${NOTIFICATION_MESSAGES.delayed}`);
   return lines;
 }
 

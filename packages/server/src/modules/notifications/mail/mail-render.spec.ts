@@ -51,6 +51,23 @@ describe('renderEmail', () => {
     expect(mail.text).toContain('Кадр с камеры терминала — во вложении.');
   });
 
+  it('пометка «доставлено с задержкой»', () => {
+    expect(renderEmail(content(), { timeZone: TZ, report: false, photo: false }).text).not.toContain('задержкой');
+    const mail = renderEmail(content({ late: true }), {
+      timeZone: TZ,
+      report: true,
+      photo: false,
+      document: { name: 'Отчёт.pdf' },
+      delayed: true,
+    });
+    // Над подвалом: после вложения и «с опозданием».
+    const footer = 'Автоматическое письмо СКУД «Рефлекс». Изменить рассылку может администратор системы.';
+    expect(mail.text).toContain(`Документ во вложении: Отчёт.pdf\n\n⏱ доставлено с задержкой\n\n—\n${footer}`);
+    expect(mail.text.indexOf('⏱ с опозданием')).toBeLessThan(mail.text.indexOf('⏱ доставлено с задержкой'));
+    expect(mail.html.indexOf('Отчёт.pdf')).toBeLessThan(mail.html.indexOf('⏱ доставлено с задержкой'));
+    expect(mail.html.indexOf('⏱ доставлено с задержкой')).toBeLessThan(mail.html.lastIndexOf(footer));
+  });
+
   it('отчёт: тема с датой, PDF во вложении и номер для проверки', () => {
     const mail = renderEmail(content({ icon: '📊', title: 'Не пришли сегодня', lines: ['Не пришли: 3'], trigger: null }), {
       timeZone: TZ,
