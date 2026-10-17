@@ -50,6 +50,8 @@ notifications/
     notification-log.controller.ts       /api/notifications/log
     notification-channels.controller.ts  /api/notifications/channels — состояние каналов, «Отправить сейчас» (шаг 188)
     outbox-clock.ts            OutboxClock — время очереди (тесты — виртуальные часы)
+    fold-store.ts              FoldStore — накопленное для сводок в БД; пишется в транзакции пачки OutboxStore (шаг 189)
+    fold.repository.ts         таблица notification_fold_items (шаг 189)
     outbox-store.ts            OutboxStore — копия ждущего в БД: запись с отсрочкой, пачками (шаг 184)
     outbox.repository.ts       таблицы notification_outbox, строки текста, документы (шаг 183)
   recipients/

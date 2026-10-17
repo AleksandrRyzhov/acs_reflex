@@ -22,6 +22,8 @@ import { NotificationLogController } from './delivery/notification-log.controlle
 import { NotificationOutbox, RECIPIENT_DIRECTORY } from './delivery/notification-outbox';
 import { NotificationRecipientDirectory } from './delivery/notification-recipient-directory';
 import { OUTBOX_CLOCK, systemOutboxClock } from './delivery/outbox-clock';
+import { FoldStore } from './delivery/fold-store';
+import { FoldRepository } from './delivery/fold.repository';
 import { OutboxRepository } from './delivery/outbox.repository';
 import {
   DEFAULT_OUTBOX_STORE_SETTINGS,
@@ -80,6 +82,7 @@ import { MailTransport } from './mail/mail-transport';
 // Шаг 184 — хранилище неотправленного OutboxStore (ADR-0035): копия ждущего дольше 3 с в БД, пачками раз в секунду;
 // шаг 185 — очередь отдаёт ему ждущее (OUTBOX_STORE), на остановке дописывает, при запуске досылает сохранённое.
 // Шаг 188 — состояние каналов и «Отправить сейчас» (NotificationChannelsController).
+// Шаг 189 — накопленное для сводок FoldStore: строки пишутся в транзакции пачки OutboxStore (join).
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -125,6 +128,8 @@ import { MailTransport } from './mail/mail-transport';
     OutboxStore,
     { provide: OUTBOX_STORE, useExisting: OutboxStore },
     { provide: OUTBOX_STORE_SETTINGS, useValue: DEFAULT_OUTBOX_STORE_SETTINGS },
+    FoldRepository,
+    FoldStore,
     TelegramTransport,
     RuleIndex,
     NotificationRouter,

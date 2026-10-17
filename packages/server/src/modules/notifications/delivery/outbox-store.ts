@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { DeliverySourceKind, NotificationPriority } from '@reflex/shared';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { PrismaService } from '../../../database/prisma.service';
+import type { TransactionClient } from '../../../database/transaction.types';
 import { PassagePhotoStorage, type PassagePhotoKey } from '../../devices/events/passage-photo-storage';
 import type { OutgoingDocument, OutgoingNotification } from './delivery-types';
 import { OUTBOX_CLOCK, type OutboxClock } from './outbox-clock';
@@ -59,6 +60,30 @@ export function isPersistable(m: OutgoingNotification): boolean {
   return m.recipientId !== undefined && m.mail === undefined;
 }
 
+/**
+ * Сообщение глазами соседней записи: `saved` — в БД (или пишется в этой же
+ * транзакции), `waiting` — ещё не записано, но может быть, `gone` — не будет.
+ */
+export type OutboxMessageState = 'saved' | 'waiting' | 'gone';
+
+/**
+ * Запись, идущая в той же транзакции, что и сообщения (шаг 189: строки
+ * сводок, `FoldStore`): один тик — одна транзакция на носитель.
+ */
+export interface OutboxBatchPart {
+  hasWork(stateOf: (outboxId: string) => OutboxMessageState): boolean;
+  /** Внутри транзакции: после вставки сообщений, до их удаления. */
+  write(tx: TransactionClient, stateOf: (outboxId: string) => OutboxMessageState): Promise<void>;
+  /** Транзакция завершилась: `ok` — зафиксирована. */
+  written(ok: boolean): void;
+}
+
+/** Что получает присоединённая запись: разбудить цикл пачек и записать сейчас. */
+export interface OutboxBatchHandle {
+  wake(): void;
+  flush(): Promise<void>;
+}
+
 interface Tracked {
   readonly message: OutgoingNotification;
   /** `clock.now()` при `track`. */
@@ -90,6 +115,7 @@ export class OutboxStore implements OutboxPersistence {
   /** Записи идут по одной: тик и остановка не пишут одно и то же дважды. */
   private writes: Promise<void> = Promise.resolve();
   private closed = false;
+  private part: OutboxBatchPart | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -145,10 +171,32 @@ export class OutboxStore implements OutboxPersistence {
     return this.writes;
   }
 
+  /** Присоединить запись, которая пойдёт в транзакции каждой пачки (одна на хранилище). */
+  join(part: OutboxBatchPart): OutboxBatchHandle {
+    if (this.part) throw new Error('Outbox batch part already joined');
+    this.part = part;
+    return { wake: () => this.wake(), flush: () => this.write(false) };
+  }
+
   private hasWork(): boolean {
     if (this.deletions.size > 0) return true;
     for (const entry of this.tracked.values()) if (entry.state === 'waiting') return true;
-    return false;
+    return this.part?.hasWork((id) => this.stateOf(id, null)) ?? false;
+  }
+
+  /**
+   * Сообщение для соседней записи. `existing` — получатели, проверенные в
+   * текущей транзакции: пишущееся сейчас с живым получателем уже `saved`;
+   * вне транзакции (`null`) пишущееся — ещё `waiting`.
+   */
+  private stateOf(id: string, existing: ReadonlySet<string> | null): OutboxMessageState {
+    const entry = this.tracked.get(id);
+    if (!entry) return 'gone';
+    if (entry.state === 'saved') return 'saved';
+    if (entry.state === 'writing' && existing) {
+      return existing.has(entry.message.recipientId as string) ? 'saved' : 'gone';
+    }
+    return 'waiting';
   }
 
   /** Запускает цикл пачек, если есть работа; по завершении — снова, если работа появилась. */
@@ -184,7 +232,8 @@ export class OutboxStore implements OutboxPersistence {
       writing.push(item);
     }
     const deletions = [...this.deletions];
-    if (writing.length === 0 && deletions.length === 0) return;
+    const part = this.part?.hasWork((id) => this.stateOf(id, null)) ? this.part : null;
+    if (writing.length === 0 && deletions.length === 0 && !part) return;
 
     let existing = new Set<string>();
     const newDocuments: OutgoingDocument[] = [];
@@ -212,6 +261,8 @@ export class OutboxStore implements OutboxPersistence {
         const documentIds = [...new Set(deletions.flatMap(([, documentId]) => (documentId ? [documentId] : [])))];
         await this.repository.insertDocuments(tx, documents);
         await this.repository.insertMessages(tx, messages);
+        // Строки сводок — после сообщений (привязка к только что записанному), до удаления.
+        if (part) await part.write(tx, (id) => this.stateOf(id, existing));
         await this.repository.deleteMessages(
           tx,
           deletions.map(([id]) => id),
@@ -219,6 +270,7 @@ export class OutboxStore implements OutboxPersistence {
         );
       });
     } catch (error) {
+      part?.written(false);
       let lost = 0;
       for (const [id, entry] of writing) {
         if (entry.settled) this.tracked.delete(id);
@@ -233,6 +285,7 @@ export class OutboxStore implements OutboxPersistence {
       return;
     }
 
+    part?.written(true);
     for (const [id, entry] of writing) {
       if (entry.settled) {
         this.tracked.delete(id);

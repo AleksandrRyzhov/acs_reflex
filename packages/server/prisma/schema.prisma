@@ -1646,6 +1646,8 @@ model NotificationRecipient {
   reportDeliveries  ReportDeliveryRecipient[]
   /// Неотправленные сообщения получателю (шаг 183): уходят каскадом.
   outboxMessages    NotificationOutboxMessage[]
+  /// Накопленное для сводок получателю (шаг 189): уходит каскадом.
+  foldItems         NotificationFoldItem[]
 
   @@map("notification_recipients")
 }
@@ -1682,6 +1684,8 @@ model NotificationRule {
   devices     NotificationRuleDevice[]
   territories NotificationRuleTerritory[]
   recipients  NotificationRuleRecipient[]
+  /// Накопленное для сводок по правилу (шаг 189): уходит каскадом.
+  foldItems   NotificationFoldItem[]
 
   @@index([activeScheduleId])
   @@map("notification_rules")
@@ -1848,7 +1852,9 @@ model NotificationOutboxMessage {
   documentId String?                     @map("document_id") @db.Uuid
   document   NotificationOutboxDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
 
-  lines NotificationOutboxLine[]
+  lines     NotificationOutboxLine[]
+  /// Строки сводки, собранной в это сообщение (шаг 189): привязаны, а не скопированы.
+  foldItems NotificationFoldItem[]
 
   @@index([recipientId])
   @@index([documentId])
@@ -1881,4 +1887,47 @@ model NotificationOutboxDocument {
   messages NotificationOutboxMessage[]
 
   @@map("notification_outbox_documents")
+}
+
+/// Накопленное для сводки (шаг 189, ADR-0035, п. 9): событие ждёт письма-сводки почты (`digest`),
+/// сводки всплеска Telegram (`burst`) или сводки «за время без связи» (`stale`). Пишется пачкой раз
+/// в секунду; при сборке сводки — удаляется или привязывается к сообщению очереди (`outbox_id`).
+/// CHECK — в migration.sql руками.
+model NotificationFoldItem {
+  /// Задаётся в памяти (`Bun.randomUUIDv7()`).
+  id          String                @id @db.Uuid
+  /// `digest` / `burst` / `stale` — CHECK.
+  kind        String
+  ruleId      String                @map("rule_id") @db.Uuid
+  rule        NotificationRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  recipientId String                @map("recipient_id") @db.Uuid
+  recipient   NotificationRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  /// Только у `stale` (CHECK): часть ключа сводки, без FK — удалённое устройство сводку не отменяет.
+  deviceId    String?               @map("device_id") @db.Uuid
+  deviceName  String?               @map("device_name")
+  /// Срок сводки.
+  dueAt       DateTime              @map("due_at")
+  occurredAt  DateTime              @map("occurred_at")
+  /// `alarm` / `normal` / `bulk` — CHECK.
+  priority    String
+  icon        String
+  /// `digest` — название события, `burst` — строка сводки, `stale` — пусто.
+  text        String
+  door        String?
+  direction   String?
+  passageLike Boolean               @map("passage_like")
+
+  /// Ключ кадра прохода (`PassagePhotoKey`), не байты: три колонки вместе или ни одной (CHECK).
+  photoDeviceId   String?   @map("photo_device_id") @db.Uuid
+  photoSerialNo   BigInt?   @map("photo_serial_no")
+  photoDeviceTime DateTime? @map("photo_device_time")
+
+  /// Сообщение очереди, в которое собрана сводка; строки удаляются вместе с ним.
+  outboxId String?                    @map("outbox_id") @db.Uuid
+  outbox   NotificationOutboxMessage? @relation(fields: [outboxId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+  @@index([recipientId])
+  @@index([outboxId])
+  @@map("notification_fold_items")
 }
