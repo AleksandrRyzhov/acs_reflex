@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { NotificationOutbox } from '../delivery/notification-outbox';
 import { TelegramUpdatesHandler } from '../recipients/telegram-updates.handler';
 import { TelegramApiError } from './telegram-api-error';
 import { TelegramBotService } from './telegram-bot.service';
@@ -41,6 +42,9 @@ const JITTER = 0.2;
  * пока бот включён и настроен. Перезапускается при сохранении настроек бота,
  * останавливается в `onModuleDestroy` (`AbortController`).
  *
+ * Удачный `getUpdates` — признак связи с Telegram (шаг 187): канал на паузе
+ * в очереди доставки снимается с паузы (`markChannelUp`).
+ *
  * `offset` — в памяти: после перезапуска процесса Telegram отдаст
  * необработанное за сутки повторно, обработка идемпотентна. Обновления
  * обрабатываются по одному, по порядку.
@@ -58,6 +62,7 @@ export class TelegramPoller implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly bot: TelegramBotService,
     private readonly handler: TelegramUpdatesHandler,
+    private readonly outbox: NotificationOutbox,
     @Inject(TELEGRAM_POLLING_ENABLED) private readonly enabled: boolean,
     @Inject(TELEGRAM_POLL_DELAYS) private readonly delays: TelegramPollDelays,
   ) {}
@@ -122,6 +127,8 @@ export class TelegramPoller implements OnModuleInit, OnModuleDestroy {
         );
         failures = 0;
         conflictLogged = false;
+        // Telegram ответил — связь есть: накопленное в очереди уходит, не дожидаясь паузы канала (шаг 187).
+        if (this.outbox.isPaused('telegram')) this.outbox.markChannelUp('telegram');
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof TelegramApiError && error.kind === 'api' && error.code === 409) {

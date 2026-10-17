@@ -74,6 +74,18 @@ export class MailTransport implements NotificationTransport, OnModuleInit, OnMod
     }
   }
 
+  /** Проверка связи (шаг 187): вход на SMTP без письма. Почта выключена — `mailOff`. */
+  async probe(): Promise<void> {
+    const sender = this.settings.activeSender();
+    if (!sender) throw DeliveryError.rejected('mailOff');
+    try {
+      await sender.verify();
+    } catch (error) {
+      if (isSmtpError(error)) throw classifySmtpError(error);
+      throw DeliveryError.channelUnavailable((error as Error)?.name ?? 'unknown');
+    }
+  }
+
   private async compose(to: string, message: OutgoingNotification): Promise<MailMessage> {
     const photo = message.photo ? await loadPhoto(message.photo) : null;
     const rendered = renderEmail(message.content, {

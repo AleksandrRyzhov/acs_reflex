@@ -215,6 +215,27 @@ describe('TelegramTransport', () => {
     expect(loads).toBe(2);
   });
 
+  it('probe — getMe; бот выключен — channelOff', async () => {
+    const subject = transport(new SteppingClock());
+    const getMeCalls = (): number => fake.calls.filter((call) => call.method === 'getMe').length;
+    const before = getMeCalls();
+    await subject.probe();
+    expect(getMeCalls()).toBe(before + 1);
+    // Проверка — не сообщение: в чаты ничего не ушло.
+    expect(fake.sent).toEqual([]);
+
+    // Нет связи — тот же перевод ошибок, что у отправки.
+    fake.failNext('drop', 'getMe');
+    expect(await caught(() => subject.probe())).toMatchObject({ kind: 'channelUnavailable', code: 'network' });
+    fake.failNext({ code: 502 }, 'getMe');
+    expect(await caught(() => subject.probe())).toMatchObject({ kind: 'channelUnavailable', code: '502' });
+
+    const off = { activeClient: async () => null, onSaved: () => undefined } as unknown as TelegramBotService;
+    const placeholder = { registerTransport: () => undefined } as unknown as NotificationOutbox;
+    const disabled = new TelegramTransport(off, prisma as never, repository, placeholder, new SteppingClock());
+    expect(await caught(() => disabled.probe())).toMatchObject({ kind: 'rejected', code: 'channelOff' });
+  });
+
   it('пометка «доставлено с задержкой» — позже 5 минут после постановки', async () => {
     const clock = new SteppingClock();
     const subject = transport(clock);

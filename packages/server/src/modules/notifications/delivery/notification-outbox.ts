@@ -92,15 +92,30 @@ interface RecipientQueue {
   known: ActiveRecipient | null;
   /** Идёт ли цикл отправки этого получателя: в полёте — не больше одного сообщения. */
   draining: Promise<void> | null;
-  /** Прервать паузу цикла: остановка не ждёт отсрочек очереди без тревог. */
+  /**
+   * Прервать ожидание цикла: остановка не ждёт отсрочек очереди без тревог;
+   * связь канала вернулась (`markChannelUp`) — отсрочки сброшены.
+   */
   interrupt: AbortController | null;
 }
 
 interface ChannelState {
   inFlight: number;
+  /**
+   * Канал на паузе (шаги 186–187): `0` — на связи; иначе — момент следующей
+   * проверки связи. Истёкшая пауза ещё не «на связи»: сообщения ждут проверки.
+   */
   pausedUntil: number;
-  /** Канальных ошибок подряд — длина следующей паузы; удачная отправка обнуляет. */
+  /** Канальных ошибок и неудачных проверок подряд — длина следующей паузы; связь вернулась — 0. */
   failures: number;
+  /** С какого момента канал на паузе; `null` — на связи. */
+  since: number | null;
+  /** Код последней канальной ошибки или неудачной проверки — как в журнале. */
+  lastErrorCode: string | null;
+  /** Идущая проверка связи: одна на канал, сколько бы получателей ни ждало. */
+  probing: Promise<void> | null;
+  /** Прервать ожидание проверки до `pausedUntil`: связь вернулась раньше (опрос бота). */
+  probeWake: AbortController | null;
   readonly waiters: (() => void)[];
   sent: number;
   failed: number;
@@ -244,6 +259,31 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
         };
       }),
     };
+  }
+
+  /** Канал на паузе (нет связи или она ещё не проверена) — опрос бота не зовёт `markChannelUp` на каждый ответ. */
+  isPaused(channel: DeliveryChannel): boolean {
+    return (this.channels.get(channel)?.pausedUntil ?? 0) > 0;
+  }
+
+  /**
+   * Связь канала есть (шаг 187; ADR-0035, п. 7): удачная проверка, удачная
+   * отправка или удачный `getUpdates` опроса бота. Пауза канала снята,
+   * адресные отсрочки (`temporary`) сообщений канала сброшены — повтор сразу;
+   * пауза получателя по `retry_after` (`queue.pausedUntil`) остаётся — её
+   * требует Telegram. Ждущие циклы канала будятся и уходят в обычном темпе.
+   */
+  markChannelUp(channel: DeliveryChannel): void {
+    const state = this.channel(channel);
+    state.pausedUntil = 0;
+    state.failures = 0;
+    state.since = null;
+    state.probeWake?.abort();
+    for (const queue of this.queues.values()) {
+      if (queue.channel !== channel) continue;
+      for (const entry of queue.items) entry.notBefore = 0;
+      queue.interrupt?.abort();
+    }
   }
 
   /**
@@ -446,12 +486,17 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     });
   }
 
-  /** Пауза цикла; её прерывает остановка (`abort`) или — очереди без тревог — `interrupt`. */
-  private async pause(queue: RecipientQueue, ms: number): Promise<void> {
+  /** Пауза цикла; её прерывает остановка (`abort`) или `interrupt` (остановка без тревог, связь вернулась). */
+  private pause(queue: RecipientQueue, ms: number): Promise<void> {
+    return this.wait(queue, (signal) => this.clock.sleep(ms, signal));
+  }
+
+  /** Ожидание цикла, которое прерывают остановка и `queue.interrupt`. */
+  private async wait(queue: RecipientQueue, until: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const interrupt = new AbortController();
     queue.interrupt = interrupt;
     try {
-      await this.clock.sleep(ms, AbortSignal.any([this.abort.signal, interrupt.signal]));
+      await until(AbortSignal.any([this.abort.signal, interrupt.signal]));
     } finally {
       if (queue.interrupt === interrupt) queue.interrupt = null;
     }
@@ -520,7 +565,13 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
       }
 
       const channel = this.channel(recipient.channel);
-      const waitUntil = Math.max(channel.pausedUntil, queue.lastSentAt + transport.pacing(recipient).spacingMs);
+      // Канал на паузе — не сообщение, а проверка связи, одна на канал (шаг 187).
+      if (channel.pausedUntil > 0) {
+        const probe = this.ensureProbe(recipient.channel, transport);
+        await this.wait(queue, (signal) => untilAborted(probe, signal));
+        continue;
+      }
+      const waitUntil = queue.lastSentAt + transport.pacing(recipient).spacingMs;
       if (waitUntil > this.clock.now()) {
         await this.pause(queue, waitUntil - this.clock.now());
         continue;
@@ -536,7 +587,9 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
       queue.lastSentAt = this.clock.now();
       try {
         await transport.send(recipient, entry.message);
-        channel.failures = 0;
+        // Ушло, пока канал на паузе (было в полёте), — связь есть.
+        if (channel.pausedUntil > 0) this.markChannelUp(recipient.channel);
+        else channel.failures = 0;
         this.finish(entry);
         this.record(entry.message, recipient, 'sent', null);
       } catch (error) {
@@ -634,12 +687,11 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
         return;
       case 'channelUnavailable':
         // Канал уже на паузе (отказали несколько сообщений в полёте) — без новой записи и без роста паузы.
-        if (channel.pausedUntil > now) {
+        if (channel.pausedUntil > 0) {
           this.push(queue, entry);
           return;
         }
-        channel.pausedUntil = now + channelPauseMs(channel.failures, this.random);
-        channel.failures += 1;
+        this.pauseChannel(channel, failure.code, now);
         this.retry(queue, entry, recipient, failure.code);
         return;
       case 'rejected':
@@ -664,6 +716,55 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     else this.push(queue, entry);
   }
 
+  /** Канал — на паузу следующей длины: 1, 2, 4 … 30 мин (шаг 186). */
+  private pauseChannel(channel: ChannelState, code: string, now: number): void {
+    channel.pausedUntil = now + channelPauseMs(channel.failures, this.random);
+    channel.failures += 1;
+    channel.since ??= now;
+    channel.lastErrorCode = code;
+  }
+
+  /** Проверка связи канала: идущая или новая — одна на канал одновременно. */
+  private ensureProbe(name: DeliveryChannel, transport: NotificationTransport): Promise<void> {
+    const state = this.channel(name);
+    if (!state.probing) {
+      const probing = this.probe(name, state, transport).finally(() => {
+        if (state.probing === probing) state.probing = null;
+      });
+      state.probing = probing;
+    }
+    return state.probing;
+  }
+
+  /**
+   * Дождаться конца паузы и проверить связь (`transport.probe`) — не сообщением.
+   * Удалась — `markChannelUp`; нет — пауза следующей длины, сообщения не
+   * пробуются. Связь могла вернуться другим путём (опрос бота) — тогда
+   * проверка не нужна.
+   */
+  private async probe(name: DeliveryChannel, state: ChannelState, transport: NotificationTransport): Promise<void> {
+    while (state.pausedUntil > this.clock.now() && !this.abort.signal.aborted) {
+      const wake = new AbortController();
+      state.probeWake = wake;
+      try {
+        await this.clock.sleep(state.pausedUntil - this.clock.now(), AbortSignal.any([this.abort.signal, wake.signal]));
+      } finally {
+        if (state.probeWake === wake) state.probeWake = null;
+      }
+    }
+    if (state.pausedUntil === 0 || this.abort.signal.aborted) return;
+    try {
+      await transport.probe();
+    } catch (error) {
+      const failure =
+        error instanceof DeliveryError ? error : DeliveryError.channelUnavailable((error as Error)?.name ?? 'unknown');
+      if (!(error instanceof DeliveryError)) this.logger.warn(`Notification channel probe failed: ${failure.code}`);
+      if (state.pausedUntil !== 0) this.pauseChannel(state, failure.code, this.clock.now());
+      return;
+    }
+    this.markChannelUp(name);
+  }
+
   private retry(queue: RecipientQueue, entry: Entry, recipient: ActiveRecipient, code: string): void {
     this.push(queue, entry);
     this.record(entry.message, recipient, 'retrying', code);
@@ -680,7 +781,19 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   private channel(channel: DeliveryChannel): ChannelState {
     let state = this.channels.get(channel);
     if (!state) {
-      state = { inFlight: 0, pausedUntil: 0, failures: 0, waiters: [], sent: 0, failed: 0, dropped: 0 };
+      state = {
+        inFlight: 0,
+        pausedUntil: 0,
+        failures: 0,
+        since: null,
+        lastErrorCode: null,
+        probing: null,
+        probeWake: null,
+        waiters: [],
+        sent: 0,
+        failed: 0,
+        dropped: 0,
+      };
       this.channels.set(channel, state);
     }
     return state;
@@ -723,6 +836,19 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
 export function channelPauseMs(failures: number, random: () => number): number {
   const base = Math.min(CHANNEL_PAUSE_MAX_MS, CHANNEL_PAUSE_FIRST_MS * 2 ** failures);
   return Math.round(base * (1 + CHANNEL_PAUSE_JITTER * (2 * random() - 1)));
+}
+
+/** Ждёт `promise`, но не дольше отмены `signal` (без ошибки). */
+function untilAborted(promise: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done);
+    promise.then(done, done);
+  });
 }
 
 /** «Пропущено N сообщений из-за перегрузки» — адресовано тому же получателю, что и очередь. */

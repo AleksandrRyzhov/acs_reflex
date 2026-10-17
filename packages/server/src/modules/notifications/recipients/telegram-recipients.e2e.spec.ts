@@ -12,6 +12,7 @@ import {
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { expectRejects } from '../../../testing/expect-rejects';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../testing/fake-telegram';
+import { NotificationOutbox } from '../delivery/notification-outbox';
 import { renderTelegram } from '../telegram/html';
 import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { TELEGRAM_POLL_DELAYS, TELEGRAM_POLLING_ENABLED, TelegramPoller } from '../telegram/telegram-poller';
@@ -383,6 +384,33 @@ describe('Получатели Telegram (e2e)', () => {
     // Опрос продолжился после паузы: оборванный запрос и хотя бы один после него.
     await flush();
     expect(fake.calls.filter((call) => call.method === 'getUpdates').length).toBeGreaterThanOrEqual(pollsBefore + 2);
+  });
+
+  it('удачный опрос снимает паузу канала Telegram', async () => {
+    const user: TelegramUser = { id: 5077, is_bot: false, first_name: 'Ольга' };
+    const id = await activeRecipient('Пауза канала', user);
+    const outbox = e2e.get(NotificationOutbox);
+    outbox.random = () => 0.5;
+
+    // 502 на отправку — канал на паузе 1 мин: проверочное сообщение ждёт.
+    fake.failNext({ code: 502 }, 'sendMessage');
+    const tests = (): string[] => repliesTo(user.id).filter((text) => text.includes(NOTIFICATION_MESSAGES.test.title));
+    const sentBefore = tests().length;
+    expect((await admin.post(`/notification-recipients/${id}/test`)).status).toBe(202);
+    await until(() => outbox.isPaused('telegram'));
+    expect(tests()).toHaveLength(sentBefore);
+
+    // Ответ getUpdates — связь есть: сообщение уходит задолго до конца паузы.
+    const start = Date.now();
+    say(privateChat(user), 'привет', user);
+    await until(() => tests().length > sentBefore);
+    expect(Date.now() - start).toBeLessThan(10_000);
+    expect(outbox.isPaused('telegram')).toBe(false);
+    const log = await admin.get<DeliveryLogResponse>('/notifications/log');
+    expect(log.body.records.filter((record) => record.recipientId === id).map((record) => [record.outcome, record.errorCode])).toContainEqual([
+      'retrying',
+      '502',
+    ]);
   });
 
   it('смена бота → все получатели Telegram unlinked', async () => {

@@ -85,6 +85,20 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
   }
 
   /**
+   * Проверка связи (шаг 187): `getMe` клиентом сохранённого включённого бота —
+   * его итог обновляет и статус бота. Бот выключен — `channelOff`.
+   */
+  async probe(): Promise<void> {
+    const client = await this.activeClient();
+    if (!client) throw DeliveryError.rejected('channelOff');
+    try {
+      await client.getMe();
+    } catch (error) {
+      throw await this.classify(error);
+    }
+  }
+
+  /**
    * Кадр вернул байты — фото с подписью; документ — документ; иначе текст.
    * Кадр не загрузился — текст. Подпись длиннее 1024 — с вложением только
    * первая строка, остальное следом текстом.
@@ -154,9 +168,9 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
   /**
    * Ответ Telegram → класс ошибки очереди (шаг 162, п. 4; шаг 186): нет сети,
    * таймаут, 5xx и 401 — канал недоступен (пауза всего канала), остальное —
-   * дело одного чата.
+   * дело одного чата. Без чата (проверка связи) отказ по чату — `rejected`.
    */
-  private async classify(error: unknown, recipient: ActiveRecipient, chatId: bigint): Promise<DeliveryError> {
+  private async classify(error: unknown, recipient?: ActiveRecipient, chatId?: bigint): Promise<DeliveryError> {
     if (error instanceof DeliveryError) return error;
     if (!(error instanceof TelegramApiError)) return DeliveryError.temporary((error as Error)?.name ?? 'unknown');
     if (error.kind !== 'api' || error.code === null) return DeliveryError.channelUnavailable(error.kind);
@@ -167,6 +181,7 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
       this.client = null;
       return DeliveryError.channelUnavailable(code);
     }
+    if (!recipient || chatId === undefined) return DeliveryError.rejected(code);
     const gone = recipient.telegramKind === 'group' ? 'left' : 'blocked';
     if (error.code === 403) return DeliveryError.recipientGone(gone, code);
     if (error.code === 400 && error.migrateToChatId !== undefined) {

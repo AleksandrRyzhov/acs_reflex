@@ -120,6 +120,11 @@ export interface NotificationTransport {
   pacing(recipient: ActiveRecipient): { spacingMs: number };
   /** Сколько сообщений канала одновременно в полёте всего. */
   readonly maxInFlight: number;
+  /**
+   * Лёгкая проверка, что канал отвечает (шаг 187), — без сообщения. Нет связи —
+   * бросает `DeliveryError` (`channelUnavailable`); канал выключен — `rejected`.
+   */
+  probe(): Promise<void>;
 }
 
 /**
@@ -131,7 +136,8 @@ export interface NotificationTransport {
  * - `recipientGone` — получатель → `status`, его очередь очищается;
  * - `recipientMoved` — адрес сменился (группа стала супергруппой), повтор сразу;
  * - `channelUnavailable` — нет связи с сервером канала: пауза всего канала
- *   1, 2, 4 … 30 мин с разбросом ±20 %;
+ *   1, 2, 4 … 30 мин с разбросом ±20 %, по её истечении — проверка связи
+ *   (`probe`), а не сообщение (шаг 187);
  * - `rejected` — выбросить, код — в журнал.
  */
 export type DeliveryErrorKind =

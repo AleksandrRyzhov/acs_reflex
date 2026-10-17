@@ -27,6 +27,7 @@ import { PassagePhotoStorage } from '../../devices/events/passage-photo-storage'
 import { ClockTrust, type ClockTrustState } from '../../devices/runtime/clock-trust';
 import { DeviceSupervisor } from '../../devices/runtime/device-supervisor';
 import { ReportDeliveryScheduler } from '../deliveries/report-delivery-scheduler';
+import { NotificationOutbox } from '../delivery/notification-outbox';
 import { OUTBOX_CLOCK } from '../delivery/outbox-clock';
 import { NotificationRecipientDirectory } from '../delivery/notification-recipient-directory';
 import { NotificationRouter } from '../router/notification-router';
@@ -407,6 +408,59 @@ describe('Почта: письма и сводки (e2e)', () => {
     expect(view.body).toMatchObject({ status: 'error', lastErrorCode: 535 });
     const health = await admin.get<{ problems: string[] }>('/health');
     expect(JSON.stringify(health.body)).toContain('mail.authFailed');
+  });
+});
+
+/** Досылка после обрыва связи с почтовым сервером (шаг 187) — на виртуальных часах: пауза канала не ждётся. */
+describe('Почта: досылка после проверки связи (e2e)', () => {
+  let e2e: E2eApp;
+  let fake: FakeSmtp;
+  const clock = new VirtualClock(Date.now());
+
+  beforeAll(async () => {
+    fake = await startFakeSmtp();
+    e2e = await createE2eApp('mail-delivery-probe', {
+      override: (builder) => builder.overrideProvider(OUTBOX_CLOCK).useValue(clock),
+    });
+    e2e.get(NotificationOutbox).random = () => 0.5;
+    expect((await e2e.superadmin().put('/mail/settings', mailSettings(fake))).status).toBe(200);
+  });
+
+  afterAll(async () => {
+    await e2e?.close();
+    await fake?.stop();
+  });
+
+  it('почтовый сервер вернулся — письма ушли после проверки связи', async () => {
+    const admin = e2e.superadmin();
+    const ids: string[] = [];
+    for (const index of [1, 2]) {
+      const created = await e2e.prisma.notificationRecipient.create({
+        data: { name: `Досылка ${index}`, channel: 'email', status: 'active', email: `probe${index}@corp.example` },
+      });
+      ids.push(created.id);
+    }
+    e2e.get(NotificationRecipientDirectory).forget();
+    const outbox = e2e.get(NotificationOutbox);
+
+    // Сервер оборвал соединение на приветствии — канал на паузе.
+    fake.failNext('EHLO', 'drop');
+    expect((await admin.post(`/notification-recipients/${ids[0]}/test`)).status).toBe(202);
+    await until(() => outbox.isPaused('email'));
+    expect((await admin.post(`/notification-recipients/${ids[1]}/test`)).status).toBe(202);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fake.messages).toHaveLength(0);
+    const ehloBefore = fake.commands.filter((command) => command === 'EHLO').length;
+
+    // Пауза истекла: вход на SMTP без письма, затем оба письма.
+    await clock.advance(MINUTE);
+    await until(() => fake.messages.length === 2);
+    expect(fake.commands.filter((command) => command === 'EHLO').length).toBeGreaterThan(ehloBefore);
+    expect(fake.messages.map((message) => message.to[0]).sort()).toEqual(['probe1@corp.example', 'probe2@corp.example']);
+    expect(outbox.isPaused('email')).toBe(false);
+    const records = (await admin.get<DeliveryLogResponse>('/notifications/log')).body.records;
+    expect(records.filter((record) => record.outcome === 'retrying')).toHaveLength(1);
+    expect(records.filter((record) => record.outcome === 'sent')).toHaveLength(2);
   });
 });
 

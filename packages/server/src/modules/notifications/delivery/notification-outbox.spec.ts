@@ -247,16 +247,138 @@ describe('NotificationOutbox', () => {
     const { clock, directory, transport, outbox } = setup();
     outbox.random = () => 0.5;
     const a = directory.add('a');
-    transport.fail = (_message, attempt) => (attempt <= 7 ? DeliveryError.channelUnavailable('network') : undefined);
+    transport.fail = (_message, attempt) => (attempt === 1 ? DeliveryError.channelUnavailable('network') : undefined);
+    // По истечении паузы — проверка связи (шаг 187); неудачная удлиняет паузу.
+    transport.probeFail = (attempt) => (attempt <= 6 ? DeliveryError.channelUnavailable('network') : undefined);
     const start = clock.now();
     outbox.enqueue(message(clock, a, 'обычное'));
     await clock.advance(3 * 60 * 60_000);
 
-    const tries = transport.attempts.map((attempt) => (attempt.at - start) / 60_000);
     // Паузы 1, 2, 4, 8, 16, 30, 30 мин.
-    expect(tries).toEqual([0, 1, 3, 7, 15, 31, 61, 91]);
+    expect(transport.probes.map((at) => (at - start) / 60_000)).toEqual([1, 3, 7, 15, 31, 61, 91]);
+    expect(transport.attempts.map((attempt) => (attempt.at - start) / 60_000)).toEqual([0, 91]);
     expect(transport.titles()).toEqual(['обычное']);
-    expect(outbox.history().filter((record) => record.outcome === 'retrying')).toHaveLength(7);
+    expect(outbox.history().filter((record) => record.outcome === 'retrying')).toHaveLength(1);
+  });
+
+  it('пауза истекла — проверка связи, а не сообщение', async () => {
+    const { clock, directory, transport, outbox } = setup();
+    outbox.random = () => 0.5;
+    const a = directory.add('a');
+    transport.fail = (m, attempt) =>
+      m.content.title === 'первое' && attempt === 1 ? DeliveryError.channelUnavailable('network') : undefined;
+    const start = clock.now();
+    outbox.enqueue(message(clock, a, 'первое'));
+    await clock.advance(0);
+    expect(outbox.isPaused('telegram')).toBe(true);
+    outbox.enqueue(message(clock, a, 'второе'));
+
+    await clock.advance(60_000 - 1);
+    expect(transport.probes).toEqual([]);
+    expect(transport.attempts).toHaveLength(1);
+    await clock.advance(1);
+    // Сначала проверка, затем сообщения — в тот же момент.
+    expect(transport.probes).toEqual([start + 60_000]);
+    expect(transport.attempts.map((attempt) => attempt.at - start)).toEqual([0, 60_000, 60_000]);
+    expect(transport.titles()).toEqual(['первое', 'второе']);
+    expect(outbox.isPaused('telegram')).toBe(false);
+  });
+
+  it('проверка удалась — вся очередь канала уходит в темпе', async () => {
+    const { clock, directory, transport, outbox } = setup(1_000);
+    outbox.random = () => 0.5;
+    const a = directory.add('a');
+    const b = directory.add('b');
+    transport.fail = (m, attempt) =>
+      m.content.title === 'a1' && attempt === 1 ? DeliveryError.channelUnavailable('502') : undefined;
+    const start = clock.now();
+    outbox.enqueue(message(clock, a, 'a1'));
+    await clock.advance(0);
+    // Пока нет связи, копится очередь обоих получателей.
+    await clock.advance(10_000);
+    for (const title of ['a2', 'a3']) outbox.enqueue(message(clock, a, title));
+    for (const title of ['b1', 'b2', 'b3']) outbox.enqueue(message(clock, b, title));
+    await clock.advance(10 * 60_000);
+
+    expect(transport.probes).toHaveLength(1);
+    const times = (id: string): number[] =>
+      transport.sent.filter((sent) => sent.recipientId === id).map((sent) => sent.at - start);
+    expect(times(a)).toEqual([60_000, 61_000, 62_000]);
+    expect(times(b)).toEqual([60_000, 61_000, 62_000]);
+    expect(outbox.stats().queued).toBe(0);
+  });
+
+  it('проверка не удалась — пауза растёт, сообщений не было', async () => {
+    const { clock, directory, transport, outbox } = setup();
+    outbox.random = () => 0.5;
+    const a = directory.add('a');
+    const b = directory.add('b');
+    transport.fail = (_message, attempt) => (attempt === 1 ? DeliveryError.channelUnavailable('network') : undefined);
+    transport.probeFail = () => DeliveryError.channelUnavailable('timeout');
+    const start = clock.now();
+    outbox.enqueue(message(clock, a, 'первое'));
+    await clock.advance(0);
+    outbox.enqueue(message(clock, b, 'второе'));
+    await clock.advance(7 * 60_000);
+
+    // Проверки через 1, затем 2, затем 4 мин; ни одного сообщения после первого отказа.
+    expect(transport.probes.map((at) => (at - start) / 60_000)).toEqual([1, 3, 7]);
+    expect(transport.attempts.map((attempt) => attempt.title)).toEqual(['первое']);
+    expect(outbox.isPaused('telegram')).toBe(true);
+    expect(outbox.history().filter((record) => record.outcome === 'retrying')).toHaveLength(1);
+    expect(outbox.stats().queued).toBe(2);
+  });
+
+  it('одна проверка на канал, сколько бы получателей ни ждало', async () => {
+    const { clock, directory, transport, outbox } = setup();
+    outbox.random = () => 0.5;
+    const recipients = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => directory.add(id));
+    transport.fail = (m, attempt) =>
+      m.content.title === 'для a' && attempt === 1 ? DeliveryError.channelUnavailable('network') : undefined;
+    let fails = 2;
+    transport.probeFail = () => (fails-- > 0 ? DeliveryError.channelUnavailable('network') : undefined);
+    outbox.enqueue(message(clock, recipients[0]!, 'для a'));
+    await clock.advance(0);
+    for (const id of recipients.slice(1)) outbox.enqueue(message(clock, id, 'для ' + id));
+    await clock.advance(0);
+
+    await clock.advance(60_000);
+    expect(transport.probes).toHaveLength(1);
+    await clock.advance(2 * 60_000);
+    expect(transport.probes).toHaveLength(2);
+    await clock.advance(4 * 60_000);
+    expect(transport.probes).toHaveLength(3);
+    expect(transport.titles().sort()).toEqual(recipients.map((id) => 'для ' + id).sort());
+  });
+
+  it('markChannelUp снимает адресные отсрочки', async () => {
+    const { clock, directory, transport, outbox } = setup();
+    const a = directory.add('a');
+    transport.fail = (_message, attempt) => (attempt <= 5 ? DeliveryError.temporary('452') : undefined);
+    const start = clock.now();
+    outbox.enqueue(message(clock, a, 'ящик'));
+    // Попытки в 0, 2, 6, 14, 30 с; следующая была бы в 62 с.
+    await clock.advance(31_000);
+    expect(transport.attempts.map((attempt) => (attempt.at - start) / 1000)).toEqual([0, 2, 6, 14, 30]);
+
+    outbox.markChannelUp('telegram');
+    await clock.advance(0);
+    expect(transport.sent).toEqual([{ recipientId: a, title: 'ящик', at: start + 31_000 }]);
+  });
+
+  it('пауза по retry_after не сбрасывается восстановлением связи', async () => {
+    const { clock, directory, transport, outbox } = setup();
+    const a = directory.add('a');
+    transport.fail = (_message, attempt) => (attempt === 1 ? DeliveryError.rateLimited(30_000, '429') : undefined);
+    const start = clock.now();
+    outbox.enqueue(message(clock, a, 'частое'));
+    await clock.advance(10_000);
+
+    outbox.markChannelUp('telegram');
+    await clock.advance(19_999);
+    expect(transport.sent).toEqual([]);
+    await clock.advance(1);
+    expect(transport.sent.map((sent) => sent.at - start)).toEqual([30_000]);
   });
 
   it('другой канал работает, пока этот на паузе', async () => {

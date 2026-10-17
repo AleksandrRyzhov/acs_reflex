@@ -19,6 +19,10 @@ export class FakeTransport implements NotificationTransport {
   fail: (message: OutgoingNotification, attempt: number) => DeliveryError | undefined = () => undefined;
   /** Пока задан — отправка висит (переполнение очереди, остановка). */
   gate: Promise<void> | null = null;
+  /** Моменты проверок связи (шаг 187). */
+  readonly probes: number[] = [];
+  /** Что ответить на проверку связи номер `attempt`: `undefined` — связь есть. */
+  probeFail: (attempt: number) => DeliveryError | undefined = () => undefined;
 
   constructor(
     readonly channel: DeliveryChannel,
@@ -39,6 +43,12 @@ export class FakeTransport implements NotificationTransport {
     if (error) throw error;
     this.sent.push({ recipientId: recipient.id, title, at: this.clock.now() });
     this.delivered.push(message);
+  }
+
+  async probe(): Promise<void> {
+    this.probes.push(this.clock.now());
+    const error = this.probeFail(this.probes.length);
+    if (error) throw error;
   }
 
   titles(): string[] {
