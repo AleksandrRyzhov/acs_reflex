@@ -33,6 +33,7 @@ import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
 import { SectionCard } from '../common/SectionCard';
 import { IconAlertTriangle, IconInfoCircle, IconMail } from '../icons';
+import { ChannelDeliveryState } from './ChannelDeliveryState';
 
 const T = UI_MESSAGES.notifications.mail;
 
@@ -387,6 +388,7 @@ export function MailSettingsTab({ mail }: { mail: MailSettingsView }) {
             </Group>
           </Stack>
         </form>
+        <ChannelDeliveryState channel="email" />
       </SectionCard>
 
       <TestMailModal opened={testOpened} defaultTo={mail.fromAddress ?? ''} onClose={() => setTestOpened(false)} />

@@ -229,6 +229,30 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   `unknownReason(code, channel)`: почта 4xx — «временно не принимает письма», 5xx — «отклонил письмо».
 - SSE: `mail.settingsSaved`, `mail.testSent` → `notifications.mail` (шаг 169); получатели почты — `notificationRecipient.*`.
 
+### Состояние доставки (шаг 191)
+
+Очередь доставки живёт в памяти сервера и в базе (ADR-0035) — экран показывает, нет ли у канала связи, сколько ждёт и
+когда следующая попытка (`GET /notifications/channels`, шаг 188).
+
+- **Запрос** (`components/notifications/delivery-channels.ts`): `useDeliveryChannels()` — ключ
+  `queryKeys.notifications.channels`, без SSE, `refetchInterval` от данных: 10 с, если хоть один канал `paused` или
+  `queued > 0`, иначе 60 с. `useDeliveryChannel(channel)` — один канал из того же запроса. `useRetryChannel()` —
+  `POST …/channels/:channel/retry`; итог нотификацией (`ok` — «Связь есть — отправляем N сообщений»; `paused` — «Связи
+  по-прежнему нет: причина»; 409 `notifications.channelOff` — текст сервера), после — `invalidateQueries` каналов и журнала.
+  `channelReason(channel, code)` — причина паузы теми же словами, что у статуса бота (`bot.errorReason`) и почты
+  (`mail.errorReason`); код очереди без своего текста — из `log.reasons`.
+- **Блок «Доставка»** (`ChannelDeliveryState`, пропс `channel`) — в `SectionCard` вкладок «Бот» и «Почта» под формой,
+  через `Divider` с подписью. `ok` и очередь пуста — серым «Очередь пуста»; `ok` и очередь не пуста — «Отправляется: N ·
+  самое старое — 14:02»; `paused` — красный `Alert` «Нет связи с 14:02»: причина, «В очереди: N · следующая попытка в
+  14:32», «Отправить сейчас» (`default`, `size="xs"`, внутри `PermissionGate notifications.manage`) и подпись «Сообщения
+  не пропадут…»; `off` — блока нет. Время — `formatShortTime` (`lib/format.ts`): сегодня «14:32», иначе «17 октября, 14:32».
+- **Журнал отправки**: над плашками — строка на каждый канал на паузе (`Paper withBorder`: `ChannelIcon`, красным «Telegram:
+  нет связи с 14:02, ждут 37», справа «Отправить сейчас» `subtle` `compact-sm` под тем же правом; на узком экране кнопка
+  переносится под текст). Подпись под плашками: «…Неотправленные сообщения хранятся в базе и переживают перезапуск сервера».
+- **Вкладки** (`pages/notifications.tsx`): красная точка (`Indicator`, 8 px) на «Журнале отправки», если на паузе хоть
+  один канал, на «Боте» / «Почте» — если на паузе этот канал. Запрос каналов страница держит всегда (опрос 60 с в покое).
+- Тексты — `UI_MESSAGES.notifications.delivery`; склонение «сообщение / сообщения / сообщений» — `pluralizeMessages`.
+
 ## Экран «Территории» (шаг 132)
 
 `pages/territories.tsx` (маршрут и схема `?zone=` — `routes/territories*.ts*`) + `components/territories/`. Данные — один запрос `GET /territories/layout`

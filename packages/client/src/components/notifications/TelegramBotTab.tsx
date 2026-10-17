@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
 import { SectionCard } from '../common/SectionCard';
 import { IconInfoCircle, IconTelegram } from '../icons';
+import { ChannelDeliveryState } from './ChannelDeliveryState';
 
 const T = UI_MESSAGES.notifications.bot;
 
@@ -160,6 +161,7 @@ export function TelegramBotTab({ bot }: { bot: TelegramBotView }) {
             </Group>
           </Stack>
         </form>
+        <ChannelDeliveryState channel="telegram" />
       </SectionCard>
 
       <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />} title={T.howToTitle}>

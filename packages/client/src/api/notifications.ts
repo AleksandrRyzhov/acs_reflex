@@ -1,6 +1,8 @@
 import type {
   CreateEmailRecipientDto,
   CreateTelegramRecipientDto,
+  DeliveryChannel,
+  DeliveryChannelState,
   DeliveryLogResponse,
   MailSettingsView,
   NotificationRecipientItem,
@@ -69,4 +71,9 @@ export const notificationsApi = {
   removeDelivery: (id: string) => api.delete<void>(`/report-deliveries/${id}`),
 
   log: () => api.get<DeliveryLogResponse>('/notifications/log'),
+
+  // Состояние каналов доставки и «Отправить сейчас» (шаги 188, 191).
+  channels: () => api.get<DeliveryChannelState[]>('/notifications/channels'),
+  retryChannel: (channel: DeliveryChannel) =>
+    api.post<DeliveryChannelState>(`/notifications/channels/${channel}/retry`),
 };

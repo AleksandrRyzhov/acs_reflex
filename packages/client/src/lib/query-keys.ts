@@ -197,6 +197,8 @@ export const queryKeys = {
     // Отчёты по расписанию и журнал отправки (шаг 167). Журнал — опросом раз в 5 с, без SSE.
     deliveries: ['notifications', 'deliveries'] as const,
     log: ['notifications', 'log'] as const,
+    // Состояние каналов доставки (шаг 191) — опросом: 10 с, пока канал на паузе или очередь не пуста.
+    channels: ['notifications', 'channels'] as const,
   },
   photoControl: {
     all: ['photoControl'] as const,

@@ -31,11 +31,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
-import { formatEventTime } from '../../lib/format';
+import { formatEventTime, formatShortTime } from '../../lib/format';
 import { queryKeys } from '../../lib/query-keys';
 import { EmptyBlock } from '../common/EmptyBlock';
+import { PermissionGate } from '../PermissionGate';
 import { IconSearch, IconSend } from '../icons';
 import { ChannelIcon } from './ChannelIcon';
+import { useDeliveryChannels, useRetryChannel } from './delivery-channels';
 
 const T = UI_MESSAGES.notifications.log;
 
@@ -92,6 +94,7 @@ export function DeliveryLogTab() {
 
   return (
     <Stack gap="md">
+      <PausedChannels />
       <StatsCards stats={log.data.stats} channel={channel} />
 
       <Card padding="md">
@@ -153,6 +156,52 @@ export function DeliveryLogTab() {
     </Stack>
   );
 }
+
+/**
+ * Каналы без связи над плашками (шаг 191): «Telegram: нет связи с 14:02, ждут 37» и
+ * «Отправить сейчас». Канал на связи строки не получает.
+ */
+function PausedChannels() {
+  const channels = useDeliveryChannels();
+  const retry = useRetryChannel();
+  const paused = (channels.data ?? []).filter((item) => item.state === 'paused');
+  if (paused.length === 0) return null;
+  return (
+    <Stack gap="xs">
+      {paused.map((item) => (
+        <Paper key={item.channel} withBorder px="md" py="xs">
+          <Group justify="space-between" gap="xs">
+            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+              <ChannelIcon channel={item.channel} />
+              <Text size="sm" fw={500} c="red">
+                {UI_MESSAGES.notifications.delivery.logPaused(
+                  CHANNEL_LABEL[item.channel],
+                  item.since ? formatShortTime(item.since) : null,
+                  item.queued,
+                )}
+              </Text>
+            </Group>
+            <PermissionGate permission="notifications.manage">
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                loading={retry.isPending && retry.variables === item.channel}
+                onClick={() => retry.mutate(item.channel)}
+              >
+                {UI_MESSAGES.notifications.delivery.retryNow}
+              </Button>
+            </PermissionGate>
+          </Group>
+        </Paper>
+      ))}
+    </Stack>
+  );
+}
+
+const CHANNEL_LABEL: Record<DeliveryChannel, string> = {
+  telegram: UI_MESSAGES.notifications.recipients.channelTelegram,
+  email: UI_MESSAGES.notifications.recipients.channelEmail,
+};
 
 type StatKey = 'sent' | 'queued' | 'failed' | 'dropped';
 

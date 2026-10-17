@@ -25,3 +25,11 @@ export function formatEventTime(iso: string, now: Date = new Date()): string {
   if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString('ru-RU');
   return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+
+/** Время до минут: сегодня — «14:32», иначе «17 октября, 14:32» (состояние доставки, шаг 191). */
+export function formatShortTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (date.toDateString() === now.toDateString()) return time;
+  return `${date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${time}`;
+}

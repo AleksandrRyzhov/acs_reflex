@@ -2263,6 +2263,24 @@ export const UI_MESSAGES = {
     tabMail: 'Почта',
     tabDeliveries: 'Отчёты по расписанию',
     tabLog: 'Журнал отправки',
+    /** Состояние каналов доставки и «Отправить сейчас» (шаг 191). */
+    delivery: {
+      title: 'Доставка',
+      queueEmpty: 'Очередь пуста',
+      queuedSince: (count: number, time: string | null) =>
+        `Отправляется: ${count}${time ? ` · самое старое — ${time}` : ''}`,
+      pausedSince: (time: string | null) => (time ? `Нет связи с ${time}` : 'Нет связи'),
+      inQueue: (count: number) => `В очереди: ${count}`,
+      nextAttempt: (time: string) => `следующая попытка в ${time}`,
+      retryNow: 'Отправить сейчас',
+      keepsTrying: 'Сообщения не пропадут: система повторяет сама и отправит всё, как только связь вернётся',
+      retryOk: (count: number) =>
+        count > 0 ? `Связь есть — отправляем ${count} ${pluralizeMessages(count)}` : 'Связь есть, очередь пуста',
+      retryFailed: (reason: string) => `Связи по-прежнему нет: ${reason}`,
+      /** Строка над плашками журнала: «Telegram: нет связи с 14:02, ждут 37». */
+      logPaused: (channel: string, time: string | null, count: number) =>
+        `${channel}: нет связи${time ? ` с ${time}` : ''}, ${pluralForm(count, 'ждёт', 'ждут', 'ждут')} ${count}`,
+    },
     /** Вкладка «Отчёты по расписанию» и шторка рассылки (шаг 167). */
     deliveries: {
       create: 'Новая рассылка',
@@ -2382,7 +2400,9 @@ export const UI_MESSAGES = {
       statQueued: 'В очереди',
       statFailed: 'Ошибок',
       statDropped: 'Выброшено',
-      statsHint: 'Счётчики — с запуска сервера. Журнал хранится в памяти: после перезапуска сервера начинается заново',
+      statsHint:
+        'Счётчики — с запуска сервера. Журнал хранится в памяти: после перезапуска сервера начинается заново. ' +
+        'Неотправленные сообщения хранятся в базе и переживают перезапуск сервера',
       onlyErrors: 'Только ошибки',
       search: 'Поиск по получателю',
       columnTime: 'Время',
@@ -3264,4 +3284,9 @@ export function confirmServerClockMessage(serverTime: string): string {
     `Сейчас на сервере ${serverTime}. Подтвердите, только если это время верное: ` +
     'сервер выставит его всем терминалам, а от времени терминала зависят расписания доступа и время проходов в журнале.'
   );
+}
+
+/** «1 сообщение», «3 сообщения», «37 сообщений» (шаг 191). */
+function pluralizeMessages(count: number): string {
+  return pluralForm(count, 'сообщение', 'сообщения', 'сообщений');
 }

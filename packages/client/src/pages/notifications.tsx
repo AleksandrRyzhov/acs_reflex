@@ -1,11 +1,13 @@
-import { Center, Loader, Stack, Tabs } from '@mantine/core';
-import { UI_MESSAGES } from '@reflex/shared';
+import { Center, Indicator, Loader, Stack, Tabs } from '@mantine/core';
+import { UI_MESSAGES, type DeliveryChannel } from '@reflex/shared';
+import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { notificationsApi } from '../api/notifications';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { useDeliveryChannels } from '../components/notifications/delivery-channels';
 import { DeliveriesTab } from '../components/notifications/DeliveriesTab';
 import { DeliveryLogTab } from '../components/notifications/DeliveryLogTab';
 import { MailSettingsTab } from '../components/notifications/MailSettingsTab';
@@ -25,6 +27,9 @@ function NotificationsPage() {
   const navigate = useNavigate({ from: '/notifications' });
   const bot = useQuery({ queryKey: queryKeys.notifications.bot, queryFn: notificationsApi.bot });
   const mail = useQuery({ queryKey: queryKeys.notifications.mail, queryFn: notificationsApi.mail });
+  const channels = useDeliveryChannels();
+  const paused = (channel: DeliveryChannel) =>
+    channels.data?.some((item) => item.channel === channel && item.state === 'paused') ?? false;
 
   // Вкладка не выбрана: ни бот, ни почта не настроены — сначала «Бот», иначе «Правила». Решается
   // один раз при открытии: сохранение настроек не должно перебрасывать на другую вкладку.
@@ -63,9 +68,15 @@ function NotificationsPage() {
             <Tabs.Tab value="rules">{UI_MESSAGES.notifications.tabRules}</Tabs.Tab>
             <Tabs.Tab value="deliveries">{UI_MESSAGES.notifications.tabDeliveries}</Tabs.Tab>
             <Tabs.Tab value="recipients">{UI_MESSAGES.notifications.tabRecipients}</Tabs.Tab>
-            <Tabs.Tab value="log">{UI_MESSAGES.notifications.tabLog}</Tabs.Tab>
-            <Tabs.Tab value="bot">{UI_MESSAGES.notifications.tabBot}</Tabs.Tab>
-            <Tabs.Tab value="mail">{UI_MESSAGES.notifications.tabMail}</Tabs.Tab>
+            <Tabs.Tab value="log">
+              <PausedDot paused={paused('telegram') || paused('email')}>{UI_MESSAGES.notifications.tabLog}</PausedDot>
+            </Tabs.Tab>
+            <Tabs.Tab value="bot">
+              <PausedDot paused={paused('telegram')}>{UI_MESSAGES.notifications.tabBot}</PausedDot>
+            </Tabs.Tab>
+            <Tabs.Tab value="mail">
+              <PausedDot paused={paused('email')}>{UI_MESSAGES.notifications.tabMail}</PausedDot>
+            </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="rules">
             <RulesTab bot={bot.data} mail={mail.data} />
@@ -89,6 +100,15 @@ function NotificationsPage() {
         </Tabs>
       )}
     </Stack>
+  );
+}
+
+/** Красная точка на вкладке: канал без связи (шаг 191). */
+function PausedDot({ paused, children }: { paused: boolean; children: ReactNode }) {
+  return (
+    <Indicator inline color="red" size={8} offset={-4} disabled={!paused}>
+      {children}
+    </Indicator>
   );
 }
 
