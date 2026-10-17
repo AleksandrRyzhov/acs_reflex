@@ -33,8 +33,24 @@ export interface OutboxMessageRow {
   lines: readonly string[];
 }
 
-/** Сообщение, прочитанное при запуске: с документом целиком. */
-export type StoredOutboxRow = Omit<OutboxMessageRow, 'documentId'> & { document: OutboxDocumentRow | null };
+/** Строка письма-сводки, привязанная к сообщению (шаг 190). */
+export interface OutboxDigestItemRow {
+  id: string;
+  occurredAt: Date;
+  icon: string;
+  text: string;
+  door: string | null;
+  direction: string | null;
+  photoDeviceId: string | null;
+  photoSerialNo: bigint | null;
+  photoDeviceTime: Date | null;
+}
+
+/** Сообщение, прочитанное при запуске: с документом целиком и строками письма-сводки (по времени события). */
+export type StoredOutboxRow = Omit<OutboxMessageRow, 'documentId'> & {
+  document: OutboxDocumentRow | null;
+  digestItems: OutboxDigestItemRow[];
+};
 
 /**
  * Таблицы неотправленного (шаг 183, ADR-0035): `notification_outbox`, строки
@@ -79,12 +95,30 @@ export class OutboxRepository {
   async findAll(db: PrismaLike): Promise<StoredOutboxRow[]> {
     const rows = await db.notificationOutboxMessage.findMany({
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: { lines: { orderBy: { position: 'asc' } }, document: true },
+      include: {
+        lines: { orderBy: { position: 'asc' } },
+        document: true,
+        foldItems: {
+          orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            occurredAt: true,
+            icon: true,
+            text: true,
+            door: true,
+            direction: true,
+            photoDeviceId: true,
+            photoSerialNo: true,
+            photoDeviceTime: true,
+          },
+        },
+      },
     });
-    return rows.map(({ lines, documentId: _documentId, document, ...row }) => ({
+    return rows.map(({ lines, documentId: _documentId, document, foldItems, ...row }) => ({
       ...row,
       lines: lines.map((line) => line.text),
       document: document ? { ...document, bytes: new Uint8Array(document.bytes) } : null,
+      digestItems: foldItems,
     }));
   }
 }

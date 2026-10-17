@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   isInsideSchedule,
   NOTIFICATION_MESSAGES,
@@ -13,9 +20,10 @@ import { PrismaService } from '../../../database/prisma.service';
 import { PassagePhotoStorage, type PassagePhotoKey } from '../../devices/events/passage-photo-storage';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { TerritoriesRepository } from '../../territories/territories.repository';
+import { FoldStore } from '../delivery/fold-store';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
 import { MailDigest } from '../mail/mail-digest';
-import { BurstFolder, summarizeBurst } from './burst-folder';
+import { BurstFolder, summarizeBurst, type BurstItem } from './burst-folder';
 import { classifyTerminalEvent, isPassageCode } from './classify-terminal-event';
 import {
   formatBurstLine,
@@ -50,15 +58,21 @@ interface Waiting extends Candidate {
   readonly expiresAt: number;
 }
 
+/** Кому уходит сводка: после перезапуска правила может не быть в индексе (выключено). */
+interface FoldTarget {
+  readonly source: OutgoingNotification['source'];
+  readonly recipientId: string;
+}
+
 /** Старые события одного правила с одного терминала одному получателю — одна сводка. */
-interface StaleBucket {
-  readonly rule: IndexedRule;
-  readonly recipient: IndexedRecipient;
+interface StaleBucket extends FoldTarget {
   readonly deviceName: string;
+  /** Строки `notification_fold_items` (шаг 190). */
+  readonly ids: string[];
   count: number;
   from: Date;
   to: Date;
-  readonly flushAt: number;
+  flushAt: number;
 }
 
 /**
@@ -76,11 +90,14 @@ interface StaleBucket {
  *   сообщение (первое правило по имени), остальные — «дубль» в журнале.
  * - Старше 6 ч — сводкой «за время без связи»; старше 2 мин — «с опозданием».
  * - Всплеск в чат Telegram — сводкой (BurstFolder); тревоги — всегда по одной.
+ * - Свёрнутое во всплеск и в сводку «за время без связи» — строки
+ *   `notification_fold_items` (шаг 190, `FoldStore`): при запуске они
+ *   возвращаются с прежним сроком, сводка ушла — строки удаляются.
  *
  * Тексты сообщений не логируются: в них ФИО.
  */
 @Injectable()
-export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
+export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(NotificationRouter.name);
   private buffer: Incoming[] = [];
   private batchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,7 +109,7 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
   private readonly waiting = new Map<string, Waiting>();
   private readonly stale = new Map<string, StaleBucket>();
   private readonly folder: BurstFolder;
-  private readonly burstTargets = new Map<string, { readonly rule: IndexedRule; readonly recipient: IndexedRecipient }>();
+  private readonly burstTargets = new Map<string, FoldTarget>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private failing = false;
   private stopped = false;
@@ -106,6 +123,7 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
     private readonly outbox: NotificationOutbox,
     private readonly domainEvents: DomainEventsService,
     private readonly digest: MailDigest,
+    private readonly folds: FoldStore,
     @Inject(NOTIFICATION_ROUTER_SETTINGS) private readonly settings: NotificationRouterSettings,
     @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
   ) {
@@ -123,6 +141,11 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
     );
     this.tickTimer = setInterval(() => void this.tick(), this.settings.tickMs);
     this.tickTimer.unref?.();
+  }
+
+  /** Накопленное до перезапуска — обратно в сводки; пакеты и тики ждут его в той же цепочке. */
+  onApplicationBootstrap(): void {
+    void this.enqueueWork(() => this.restore());
   }
 
   onModuleDestroy(): void {
@@ -231,20 +254,26 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
     for (const [key, bucket] of this.stale) {
       if (bucket.flushAt > now) continue;
       this.stale.delete(key);
-      this.outbox.enqueue({
-        recipientId: bucket.recipient.id,
+      const id = this.outbox.enqueue({
+        recipientId: bucket.recipientId,
         content: staleSummary(bucket, this.timeZone),
-        source: ruleSource(bucket.rule),
+        source: bucket.source,
         createdAt: new Date(now),
       });
+      // Текст сводки — уже в строках сообщения (шаг 185); не принято (остановка) — строки ждут запуска.
+      if (id !== null) this.folds.consume(bucket.ids);
     }
 
     for (const summary of this.folder.due(now)) {
       const target = this.burstTargets.get(summary.key);
-      if (!target) continue;
+      const ids = summary.items.flatMap((item) => (item.id ? [item.id] : []));
+      if (!target) {
+        this.folds.consume(ids);
+        continue;
+      }
       const text = summarizeBurst(summary.items, this.timeZone, this.settings.burstMaxLines);
-      this.outbox.enqueue({
-        recipientId: target.recipient.id,
+      const id = this.outbox.enqueue({
+        recipientId: target.recipientId,
         content: {
           icon: '',
           title: text.title,
@@ -254,9 +283,64 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
           priority: 'normal',
           trigger: null,
         },
-        source: ruleSource(target.rule),
+        source: target.source,
         createdAt: new Date(now),
       });
+      if (id !== null) this.folds.consume(ids);
+    }
+  }
+
+  /**
+   * Запуск (шаг 190): строки `burst` — обратно в `BurstFolder` режимом сводки
+   * с прежним сроком, строки `stale` — в сводки «за время без связи». Правило —
+   * по индексу, выключенное — имя из БД. БД не ответила — строки остаются в ней
+   * до следующего запуска.
+   */
+  private async restore(): Promise<void> {
+    const burst = await this.folds.loadPending('burst');
+    const stale = await this.folds.loadPending('stale');
+    if (burst.length === 0 && stale.length === 0) return;
+    const snapshot = await this.index.snapshot();
+    const names = await this.folds.ruleNames(
+      [...burst, ...stale].map((item) => item.ruleId),
+      (id) => snapshot.rules.find((rule) => rule.id === id)?.name,
+    );
+    const source = (ruleId: string): OutgoingNotification['source'] | null => {
+      const label = names.get(ruleId);
+      return label === undefined ? null : { kind: 'rule', id: ruleId, label };
+    };
+
+    const bursts = new Map<string, { since: number; items: BurstItem[] }>();
+    for (const item of burst) {
+      const target = source(item.ruleId);
+      if (!target) continue;
+      const key = `${item.ruleId}:${item.recipientId}`;
+      this.burstTargets.set(key, { source: target, recipientId: item.recipientId });
+      const since = item.dueAt.getTime() - this.settings.burstWindowMs;
+      const entry = bursts.get(key) ?? { since, items: [] };
+      entry.since = Math.min(entry.since, since);
+      entry.items.push({
+        id: item.id,
+        at: item.occurredAt,
+        line: item.text,
+        passageLike: item.passageLike,
+        priority: item.priority,
+      });
+      bursts.set(key, entry);
+    }
+    for (const [key, { since, items }] of bursts) this.folder.restore(key, since, items);
+
+    for (const item of stale) {
+      const target = source(item.ruleId);
+      if (!target || item.deviceId === undefined) continue;
+      this.putStale(
+        { source: target, recipientId: item.recipientId },
+        item.deviceId,
+        item.deviceName ?? '',
+        item.id,
+        item.occurredAt,
+        item.dueAt.getTime(),
+      );
     }
   }
 
@@ -366,25 +450,34 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
         event: message.content.title,
         door: event.deviceName || null,
         direction: moved ? NOTIFICATION_MESSAGES.events.movement(event.fromName, event.toName) : null,
-        ...(message.photo ? { photo: async () => (await this.photos.find(photoKey)) !== null } : {}),
+        ...(message.photo ? { photo: async () => (await this.photos.find(photoKey)) !== null, photoKey } : {}),
       });
       return;
     }
     // Всплеск сворачивается только в Telegram.
     if (recipient.channel === 'telegram') {
       const key = `${rule.id}:${recipient.id}`;
-      const verdict = this.folder.offer(
-        key,
-        {
-          at: occurredAt,
-          line: formatBurstLine(event, this.timeZone),
-          passageLike: event.trigger === 'arrival' || event.trigger === 'departure' || event.trigger === 'passage',
-          priority: message.content.priority,
-        },
-        now,
-      );
-      if (verdict === 'folded') {
-        this.burstTargets.set(key, { rule, recipient });
+      const item = {
+        id: Bun.randomUUIDv7(),
+        at: occurredAt,
+        line: formatBurstLine(event, this.timeZone),
+        passageLike: event.trigger === 'arrival' || event.trigger === 'departure' || event.trigger === 'passage',
+        priority: message.content.priority,
+      };
+      if (this.folder.offer(key, item, now) === 'folded') {
+        this.burstTargets.set(key, { source: ruleSource(rule), recipientId: recipient.id });
+        this.folds.add({
+          id: item.id,
+          kind: 'burst',
+          ruleId: rule.id,
+          recipientId: recipient.id,
+          dueAt: new Date(this.folder.dueAt(key) ?? now + this.settings.burstWindowMs),
+          occurredAt,
+          priority: item.priority,
+          icon: '',
+          text: item.line,
+          passageLike: item.passageLike,
+        });
         return;
       }
     }
@@ -399,15 +492,53 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
     at: Date,
     now: number,
   ): void {
-    const key = `${rule.id}:${deviceId}:${recipient.id}`;
+    const id = Bun.randomUUIDv7();
+    const bucket = this.putStale(
+      { source: ruleSource(rule), recipientId: recipient.id },
+      deviceId,
+      deviceName,
+      id,
+      at,
+      now + this.settings.staleFlushMs,
+    );
+    this.folds.add({
+      id,
+      kind: 'stale',
+      ruleId: rule.id,
+      recipientId: recipient.id,
+      deviceId,
+      deviceName,
+      dueAt: new Date(bucket.flushAt),
+      occurredAt: at,
+      priority: 'normal',
+      icon: '',
+      text: '',
+      passageLike: false,
+    });
+  }
+
+  /** Событие в сводку «за время без связи»; срок — у первого (после перезапуска — ранний из сохранённых). */
+  private putStale(
+    target: FoldTarget,
+    deviceId: string,
+    deviceName: string,
+    id: string,
+    at: Date,
+    flushAt: number,
+  ): StaleBucket {
+    const key = `${target.source.id}:${deviceId}:${target.recipientId}`;
     const bucket = this.stale.get(key);
     if (!bucket) {
-      this.stale.set(key, { rule, recipient, deviceName, count: 1, from: at, to: at, flushAt: now + this.settings.staleFlushMs });
-      return;
+      const created: StaleBucket = { ...target, deviceName, ids: [id], count: 1, from: at, to: at, flushAt };
+      this.stale.set(key, created);
+      return created;
     }
+    bucket.ids.push(id);
     bucket.count += 1;
+    bucket.flushAt = Math.min(bucket.flushAt, flushAt);
     if (at < bucket.from) bucket.from = at;
     if (at > bucket.to) bucket.to = at;
+    return bucket;
   }
 
   private matches(rule: IndexedRule, candidate: Candidate): boolean {

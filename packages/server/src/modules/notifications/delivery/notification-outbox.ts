@@ -165,8 +165,6 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   /** Хранилище записало всё на остановке: новое не принимается. */
   private closed = false;
   private readonly abort = new AbortController();
-  /** Вызываются в начале остановки, пока очередь ещё принимает: сводки почты отправляются сразу (шаг 170). */
-  private readonly stopHooks: (() => void)[] = [];
   /** Сохраняемые в полёте: на остановке их копия тоже уходит в БД (отправка могла не завершиться). */
   private sendingSaved = 0;
   /** Запуск: идёт первое чтение сохранённого — циклы ждут его перед отправкой. */
@@ -188,24 +186,20 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
   }
 
   /**
-   * Перед остановкой: `hook` ставит в очередь то, что ждало в памяти (сводки
-   * почты). Чтобы такие сообщения не выбросились, их ставят с приоритетом
-   * `alarm` — они досылаются те же 5 с, что и тревоги.
+   * В очередь. Возвращает id сообщения, если оно принято и сохраняется в БД
+   * (по нему строки письма-сводки привязываются к копии, шаг 190); `null` —
+   * выброшено или не сохраняется.
    */
-  onStopping(hook: () => void): void {
-    this.stopHooks.push(hook);
-  }
-
-  enqueue(message: OutgoingNotification): void {
+  enqueue(message: OutgoingNotification): string | null {
     const id = isPersistable(message) ? Bun.randomUUIDv7() : null;
     // Остановка: несохраняемое теряется; сохраняемое уйдёт в БД с остальным, пока хранилище не закрыто.
     if (this.closed || (this.stopping && id === null)) {
       this.record(message, null, 'dropped', 'shutdown');
-      return;
+      return null;
     }
     if (message.content.priority === 'bulk' && this.waiting >= OUTBOX_TOTAL_LIMIT) {
       this.record(message, null, 'dropped', 'overloaded');
-      return;
+      return null;
     }
     const queue = this.queueFor(message);
     this.push(queue, { id, message, seq: ++this.seq, notBefore: 0, failures: 0 });
@@ -213,6 +207,7 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
     if (id !== null) this.store.track(id, message);
     this.trimOverflow(queue);
     this.startDrain(queue);
+    return id;
   }
 
   /**
@@ -334,13 +329,6 @@ export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestr
    */
   async onModuleDestroy(): Promise<void> {
     if (this.stopping) return;
-    for (const hook of this.stopHooks.splice(0)) {
-      try {
-        hook();
-      } catch (error) {
-        this.logger.error(`Notification stop hook failed: ${(error as Error)?.name ?? 'unknown'}`);
-      }
-    }
     this.stopping = true;
     let dropped = 0;
     for (const queue of this.queues.values()) {

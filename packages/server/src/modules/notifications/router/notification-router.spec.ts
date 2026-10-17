@@ -2,10 +2,21 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { isoWeekday, zonedDateString, type DeliveryErrorCode, type NotificationRuleItem } from '@reflex/shared';
 import type { CommittedTerminalRow } from '../../../common/events/domain-events.map';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
+import { PrismaService } from '../../../database/prisma.service';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { VirtualClock } from '../../../testing/virtual-clock';
+import { PassagePhotoStorage } from '../../devices/events/passage-photo-storage';
+import { PersonasRepository } from '../../personas/personas.repository';
+import { TerritoriesRepository } from '../../territories/territories.repository';
+import { FoldStore } from '../delivery/fold-store';
+import { FoldRepository } from '../delivery/fold.repository';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
+import { DEFAULT_OUTBOX_STORE_SETTINGS, OutboxStore } from '../delivery/outbox-store';
+import { OutboxRepository } from '../delivery/outbox.repository';
+import { MailDigest } from '../mail/mail-digest';
 import { hhmm } from './format-notification';
 import { NotificationRouter } from './notification-router';
+import { RuleIndex } from './rule-index';
 import {
   DEFAULT_NOTIFICATION_ROUTER_SETTINGS,
   NOTIFICATION_ROUTER_SETTINGS,
@@ -21,9 +32,9 @@ class CollectingOutbox {
   readonly sent: OutgoingNotification[] = [];
   readonly notes: { message: OutgoingNotification; recipientId: string | null; code: DeliveryErrorCode }[] = [];
   registerTransport(): void {}
-  onStopping(): void {}
-  enqueue(message: OutgoingNotification): void {
+  enqueue(message: OutgoingNotification): string {
     this.sent.push(message);
+    return Bun.randomUUIDv7();
   }
   note(message: OutgoingNotification, recipient: { id: string | null }, code: DeliveryErrorCode): void {
     this.notes.push({ message, recipientId: recipient.id, code });
@@ -278,6 +289,105 @@ describe('Маршрутизатор событий', () => {
     expect(outbox.sent[0]!.content.title).toStartWith('Получено 3 события терминала «Склад» за время без связи (');
     expect(outbox.sent[0]!.content.title).toContain(`${hhmm(new Date(Math.floor(Date.now() / MINUTE) * MINUTE - 7 * HOUR), TZ)})`);
     expect(outbox.sent[0]!.recipientId).toBe(recipientA);
+  });
+
+  /**
+   * «Запуск сервера» для перезапуска (шаг 190): свои маршрутизатор, очередь-сборщик,
+   * хранилище и шина доменных событий на той же БД — приложение событий не видит.
+   */
+  interface Instance {
+    readonly router: NotificationRouter;
+    readonly outbox: CollectingOutbox;
+    readonly store: OutboxStore;
+    readonly bus: DomainEventsService;
+  }
+
+  function startInstance(): Instance {
+    const store = new OutboxStore(
+      e2e.prisma as never,
+      new OutboxRepository(),
+      { find: async () => null },
+      new VirtualClock(),
+      DEFAULT_OUTBOX_STORE_SETTINGS,
+      TZ,
+    );
+    const folds = new FoldStore(e2e.prisma as never, new FoldRepository(), store);
+    const collecting = new CollectingOutbox();
+    const bus = new DomainEventsService();
+    const instance = new NotificationRouter(
+      e2e.get(PrismaService),
+      e2e.get(RuleIndex),
+      e2e.get(PersonasRepository),
+      e2e.get(TerritoriesRepository),
+      e2e.get(PassagePhotoStorage),
+      collecting as never,
+      bus,
+      e2e.get(MailDigest),
+      folds,
+      { ...DEFAULT_NOTIFICATION_ROUTER_SETTINGS, batchMs: HOUR, tickMs: HOUR, indexReloadMs: 0 },
+      TZ,
+    );
+    instance.onModuleInit();
+    return { router: instance, outbox: collecting, store, bus };
+  }
+
+  /** Остановка: маршрутизатор отписан, накопленное дописано в БД. */
+  async function stopInstance(instance: Instance): Promise<void> {
+    instance.router.onModuleDestroy();
+    await instance.store.flushAll();
+  }
+
+  async function committedTo(instance: Instance, rows: readonly CommittedTerminalRow[], device = deviceId): Promise<void> {
+    instance.bus.emit('journal.committed', { deviceId: device, rows });
+    await instance.router.flush();
+  }
+
+  it('всплеск Telegram после перезапуска уходит сводкой', async () => {
+    const created = await rule({ name: 'Всплеск' });
+    const first = startInstance();
+    await committedTo(first, Array.from({ length: 7 }, () => row()));
+    // Пять — по одному, шестое и седьмое — в сводку.
+    expect(first.outbox.sent).toHaveLength(5);
+    await stopInstance(first);
+    expect(await e2e.prisma.notificationFoldItem.count({ where: { ruleId: created.id, kind: 'burst' } })).toBe(2);
+
+    const second = startInstance();
+    second.router.onApplicationBootstrap();
+    // Не раньше срока: окно сводки — минута от первого свёрнутого.
+    await second.router.tick(Date.now() + 30_000);
+    expect(second.outbox.sent).toEqual([]);
+    await second.router.tick(Date.now() + 61_000);
+    expect(second.outbox.sent).toHaveLength(1);
+    const [summary] = second.outbox.sent;
+    expect(summary!.content.title).toMatch(/^Проходы \d\d:\d\d–\d\d:\d\d \(2\):$/);
+    expect(summary!.content.lines).toHaveLength(2);
+    expect(summary).toMatchObject({ recipientId: recipientA, source: { kind: 'rule', id: created.id, label: 'Всплеск' } });
+    // Сводка ушла — строки удалены.
+    await stopInstance(second);
+    expect(await e2e.prisma.notificationFoldItem.count({ where: { ruleId: created.id } })).toBe(0);
+  });
+
+  it('старые события за время без связи после перезапуска — одна сводка', async () => {
+    const created = await rule({ name: 'Склад после перезапуска', deviceIds: [otherDeviceId] });
+    const old = (hoursAgo: number) => row({ occurredAt: new Date(Math.floor(Date.now() / MINUTE) * MINUTE - hoursAgo * HOUR) });
+    const first = startInstance();
+    await committedTo(first, [old(7), old(8)], otherDeviceId);
+    await stopInstance(first);
+    expect(first.outbox.sent).toEqual([]);
+
+    // После перезапуска терминал дочитал ещё одно старое событие — та же сводка.
+    const second = startInstance();
+    second.router.onApplicationBootstrap();
+    await committedTo(second, [old(9)], otherDeviceId);
+    await second.router.tick(Date.now() + 29_000);
+    expect(second.outbox.sent).toEqual([]);
+    await second.router.tick(Date.now() + 31_000);
+    expect(second.outbox.sent).toHaveLength(1);
+    expect(second.outbox.sent[0]!.content.title).toStartWith('Получено 3 события терминала «Склад» за время без связи (');
+    expect(second.outbox.sent[0]!.content.title).toContain(`${hhmm(new Date(Math.floor(Date.now() / MINUTE) * MINUTE - 9 * HOUR), TZ)}`);
+    expect(second.outbox.sent[0]).toMatchObject({ recipientId: recipientA, source: { id: created.id } });
+    await stopInstance(second);
+    expect(await e2e.prisma.notificationFoldItem.count({ where: { ruleId: created.id } })).toBe(0);
   });
 
   it('повтор строки — одно сообщение', async () => {

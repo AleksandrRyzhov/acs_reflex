@@ -26,12 +26,23 @@ import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } fr
 import { PassagePhotoStorage } from '../../devices/events/passage-photo-storage';
 import { ClockTrust, type ClockTrustState } from '../../devices/runtime/clock-trust';
 import { DeviceSupervisor } from '../../devices/runtime/device-supervisor';
+import { FakeDirectory, FakeTransport } from '../../../testing/outbox-fakes';
 import { ReportDeliveryScheduler } from '../deliveries/report-delivery-scheduler';
-import { NotificationOutbox } from '../delivery/notification-outbox';
-import { OUTBOX_CLOCK } from '../delivery/outbox-clock';
+import type { OutgoingNotification } from '../delivery/delivery-types';
+import { FoldStore } from '../delivery/fold-store';
+import { FoldRepository } from '../delivery/fold.repository';
+import { NotificationOutbox, SHUTDOWN_GRACE_MS } from '../delivery/notification-outbox';
+import { OUTBOX_CLOCK, systemOutboxClock } from '../delivery/outbox-clock';
+import { DEFAULT_OUTBOX_STORE_SETTINGS, OutboxStore } from '../delivery/outbox-store';
+import { OutboxRepository } from '../delivery/outbox.repository';
 import { NotificationRecipientDirectory } from '../delivery/notification-recipient-directory';
 import { NotificationRouter } from '../router/notification-router';
-import { DEFAULT_NOTIFICATION_ROUTER_SETTINGS, NOTIFICATION_ROUTER_SETTINGS } from '../router/router-settings';
+import { RuleIndex } from '../router/rule-index';
+import {
+  DEFAULT_NOTIFICATION_ROUTER_SETTINGS,
+  NOTIFICATION_ROUTER_SETTINGS,
+  NOTIFICATION_TIME_ZONE,
+} from '../router/router-settings';
 import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { MailDigest } from './mail-digest';
 
@@ -375,6 +386,62 @@ describe('Почта: письма и сводки (e2e)', () => {
     expect(mailsTo(to)[0]!.subject).toBe('🔔 Проверка связи с СКУД «Рефлекс»');
   });
 
+  it('сводка почты переживает перезапуск и уходит в свой срок', async () => {
+    const olga = await persona('Морозова', 'Ольга', 'female');
+    const to = 'restart@corp.example';
+    const created = await rule({
+      personaIds: [olga.id],
+      emailMode: 'digest',
+      emailDigestMinutes: 5,
+      recipientIds: [await recipient('После перезапуска', to)],
+    });
+    for (let index = 0; index < 3; index += 1) await pass(olga.terminalNo);
+    // Накопленное — в БД пачкой раз в секунду.
+    const saved = () => e2e.prisma.notificationFoldItem.count({ where: { ruleId: created.id, kind: 'digest' } });
+    for (let attempt = 0; attempt < 100 && (await saved()) < 3; attempt += 1) await Bun.sleep(50);
+    expect(await saved()).toBe(3);
+    const dueAt = (await e2e.prisma.notificationFoldItem.findFirstOrThrow({ where: { ruleId: created.id } })).dueAt;
+
+    // «Второй запуск»: свои хранилище и сводки на той же БД, очередь — приложения.
+    const store = new OutboxStore(
+      e2e.prisma as never,
+      new OutboxRepository(),
+      e2e.get(PassagePhotoStorage),
+      systemOutboxClock,
+      DEFAULT_OUTBOX_STORE_SETTINGS,
+      e2e.get<string>(NOTIFICATION_TIME_ZONE),
+    );
+    const folds = new FoldStore(e2e.prisma as never, new FoldRepository(), store);
+    const restarted = new MailDigest(
+      e2e.get(NotificationOutbox),
+      folds,
+      e2e.get(RuleIndex),
+      e2e.get(PassagePhotoStorage),
+      DEFAULT_NOTIFICATION_ROUTER_SETTINGS,
+      e2e.get<string>(NOTIFICATION_TIME_ZONE),
+    );
+    try {
+      restarted.onApplicationBootstrap();
+      // До прежнего срока — ни письма, хотя сервер «перезапущен».
+      await restarted.tick(dueAt.getTime() - 1_000);
+      expect(restarted.pendingCount).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(mailsTo(to)).toHaveLength(0);
+
+      await restarted.tick(dueAt.getTime());
+      await until(() => mailsTo(to).length === 1);
+      const [mail] = mailsTo(to);
+      expect(mail!.subject).toMatch(/^Рефлекс: 3 события, \d\d:\d\d–\d\d:\d\d$/);
+      expect(mail!.html!.match(/Морозова Ольга прошла/g)).toHaveLength(3);
+      expect(restarted.pendingCount).toBe(0);
+      // Сводка ушла — строки удалены.
+      for (let attempt = 0; attempt < 100 && (await saved()) > 0; attempt += 1) await Bun.sleep(50);
+      expect(await saved()).toBe(0);
+    } finally {
+      await store.flushAll();
+    }
+  });
+
   // Последним: после 535 канал почты на паузе 60 с.
   it('535 — канал на паузе, Telegram продолжает', async () => {
     const mailId = await recipient('Почта при 535', 'auth@corp.example');
@@ -408,6 +475,165 @@ describe('Почта: письма и сводки (e2e)', () => {
     expect(view.body).toMatchObject({ status: 'error', lastErrorCode: 535 });
     const health = await admin.get<{ problems: string[] }>('/health');
     expect(JSON.stringify(health.body)).toContain('mail.authFailed');
+  });
+});
+
+/**
+ * Сводки и перезапуск (шаг 190): два «запуска сервера» — свои очередь,
+ * хранилище и сводки на одной БД, как в `notification-outbox.restart.spec.ts`.
+ * Транспорт почты — подставной: письмо сравнивается как сообщение очереди.
+ */
+describe('Почта: сводки и перезапуск (e2e)', () => {
+  const TZ = 'Europe/Moscow';
+  let e2e: E2eApp;
+  let photoDir: string;
+  let photoPath: string;
+  const photoKey = { deviceId: Bun.randomUUIDv7(), serialNo: 41n, deviceTime: new Date('2026-10-13T06:00:05.000Z') };
+  // Кадр есть только у одного события.
+  const photos = { find: async (key: { serialNo: bigint }) => (key.serialNo === photoKey.serialNo ? photoPath : null) };
+
+  beforeAll(async () => {
+    e2e = await createE2eApp('mail-digest-restart');
+    photoDir = mkdtempSync(join(tmpdir(), 'reflex-digest-restart-'));
+    photoPath = join(photoDir, 'frame.jpg');
+    await Bun.write(photoPath, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+  });
+
+  afterAll(async () => {
+    await e2e?.close();
+    rmSync(photoDir, { recursive: true, force: true });
+  });
+
+  interface Instance {
+    readonly clock: VirtualClock;
+    readonly store: OutboxStore;
+    readonly outbox: NotificationOutbox;
+    readonly digest: MailDigest;
+    readonly transport: FakeTransport;
+    readonly enqueued: OutgoingNotification[];
+  }
+
+  /** Один «запуск сервера»; отправка почты висит — письмо остаётся неотправленным. */
+  function start(recipientId: string): Instance {
+    const clock = new VirtualClock();
+    const directory = new FakeDirectory();
+    directory.add(recipientId, { channel: 'email' });
+    const store = new OutboxStore(e2e.prisma as never, new OutboxRepository(), photos as never, clock, DEFAULT_OUTBOX_STORE_SETTINGS, TZ);
+    const folds = new FoldStore(e2e.prisma as never, new FoldRepository(), store);
+    const outbox = new NotificationOutbox(directory, clock, store);
+    const transport = new FakeTransport('email', clock);
+    transport.gate = new Promise(() => undefined);
+    outbox.registerTransport(transport);
+    const enqueued: OutgoingNotification[] = [];
+    const enqueue = outbox.enqueue.bind(outbox);
+    outbox.enqueue = (message) => {
+      enqueued.push(message);
+      return enqueue(message);
+    };
+    const digest = new MailDigest(outbox, folds, e2e.get(RuleIndex), photos as never, DEFAULT_NOTIFICATION_ROUTER_SETTINGS, TZ);
+    return { clock, store, outbox, digest, transport, enqueued };
+  }
+
+  async function stop(instance: Instance): Promise<void> {
+    instance.digest.onModuleDestroy();
+    const stopping = instance.outbox.onModuleDestroy();
+    await instance.clock.advance(SHUTDOWN_GRACE_MS);
+    await stopping;
+  }
+
+  async function pair(): Promise<{ rule: { id: string; name: string }; recipientId: string }> {
+    const recipientId = (
+      await e2e.prisma.notificationRecipient.create({
+        data: { name: `Сводка ${Bun.randomUUIDv7()}`, channel: 'email', status: 'active', email: `digest${Bun.randomUUIDv7()}@corp.example` },
+      })
+    ).id;
+    const created = await e2e.superadmin().post<NotificationRuleItem>('/notification-rules', {
+      name: `Сводка ${Math.random().toString(36).slice(2, 8)}`,
+      triggers: ['passage'],
+      emailMode: 'digest',
+      emailDigestMinutes: 60,
+      recipientIds: [recipientId],
+    });
+    expect(created.status).toBe(201);
+    return { rule: { id: created.body.id, name: created.body.name }, recipientId };
+  }
+
+  /** События сводки: первое — с кадром; дверь и направление — у всех. */
+  function route(instance: Instance, target: { rule: { id: string; name: string }; recipientId: string }, count: number): void {
+    const base = instance.clock.now();
+    for (let index = 0; index < count; index += 1) {
+      const at = new Date(base - (count - index) * 60_000);
+      const key = index === 0 ? photoKey : { ...photoKey, serialNo: 100n + BigInt(index) };
+      instance.digest.route(
+        {
+          recipientId: target.recipientId,
+          content: { icon: '🔹', title: `Событие ${index + 1}`, lines: [], at: at.toISOString(), late: false, priority: 'normal', trigger: 'passage' },
+          source: { kind: 'rule', id: target.rule.id, label: target.rule.name },
+          createdAt: new Date(base),
+        },
+        { ...target.rule, emailMode: 'digest', emailDigestMinutes: 60 },
+        { id: target.recipientId, name: 'Сводка', channel: 'email' },
+        {
+          at,
+          icon: '🔹',
+          event: `Событие ${index + 1}`,
+          door: 'Проходная',
+          direction: index % 2 === 0 ? 'Снаружи → Офис' : null,
+          photoKey: key,
+          photo: async () => (await photos.find(key)) !== null,
+        },
+        base,
+      );
+    }
+  }
+
+  it('остановка — сводки остаются в БД', async () => {
+    const target = await pair();
+    const first = start(target.recipientId);
+    const routedAt = first.clock.now();
+    route(first, target, 2);
+    await stop(first);
+    // Письма нет: ни в очереди, ни отправленного — накопленное ждёт срока в БД.
+    expect(first.enqueued).toEqual([]);
+    expect(first.transport.attempts).toEqual([]);
+    expect(await e2e.prisma.notificationOutboxMessage.count({ where: { recipientId: target.recipientId } })).toBe(0);
+    const rows = await e2e.prisma.notificationFoldItem.findMany({ where: { ruleId: target.rule.id }, orderBy: { occurredAt: 'asc' } });
+    expect(rows.map((row) => [row.kind, row.text, row.outboxId])).toEqual([
+      ['digest', 'Событие 1', null],
+      ['digest', 'Событие 2', null],
+    ]);
+    // Срок у строк одной корзины — один: первая строка + 60 минут.
+    expect(new Set(rows.map((row) => row.dueAt.getTime())).size).toBe(1);
+    expect(rows[0]!.dueAt.getTime()).toBe(routedAt + 60 * MINUTE);
+  });
+
+  it('письмо-сводка после перезапуска — с той же таблицей строк', async () => {
+    const target = await pair();
+    const first = start(target.recipientId);
+    route(first, target, 3);
+    // Строки записаны пачкой — потом срок сводки: письмо в очередь, отправка висит.
+    await first.clock.advance(1_000);
+    await first.store.whenWritten();
+    await first.digest.tick(first.clock.now() + 60 * MINUTE);
+    expect(first.enqueued).toHaveLength(1);
+    await stop(first);
+    const letter = first.enqueued[0]!;
+    expect(letter.mail).toMatchObject({ kind: 'digest', count: 3 });
+
+    // Строки не скопированы, а привязаны к копии письма.
+    const message = await e2e.prisma.notificationOutboxMessage.findFirstOrThrow({ where: { recipientId: target.recipientId } });
+    const rows = await e2e.prisma.notificationFoldItem.findMany({ where: { ruleId: target.rule.id } });
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.outboxId === message.id)).toBe(true);
+
+    const second = start(target.recipientId);
+    const stored = (await second.store.loadPending()).find((entry) => entry.message.recipientId === target.recipientId);
+    expect(stored?.message.content.title).toBe(letter.content.title);
+    expect(stored?.message.mail).toEqual(letter.mail);
+    expect([...(stored?.message.digestItemIds ?? [])].sort()).toEqual([...(letter.digestItemIds ?? [])].sort());
+    // Кадр — только у первого события; направление — через одно.
+    expect(letter.mail?.kind === 'digest' && letter.mail.rows.map((row) => row.photo)).toEqual([true, false, false]);
+    await e2e.prisma.notificationOutboxMessage.deleteMany({ where: { recipientId: target.recipientId } });
   });
 });
 

@@ -82,6 +82,20 @@ describe('BurstFolder', () => {
     expect(folder.offer('k', item(21), START + 21)).toBe('folded');
   });
 
+  it('restore — режим сводки с прежним сроком', () => {
+    const folder = new BurstFolder();
+    // Сводка до перезапуска началась в START: срок — START + минута.
+    folder.restore('k', START, [item(0, 'a'), item(1_000, 'b')]);
+    expect(folder.dueAt('k')).toBe(START + MINUTE);
+    // Новое после запуска — в ту же сводку, а не по одному: счёт «ушедших» с нуля, режим сводки сохранён.
+    expect(folder.offer('k', item(2_000, 'c'), START + 2_000)).toBe('folded');
+    expect(folder.due(START + MINUTE - 1)).toEqual([]);
+    const [summary] = folder.due(START + MINUTE);
+    expect(summary!.items.map((entry) => entry.line)).toEqual(['a', 'b', 'c']);
+    // Накопилось не больше порога — ключ снова отправляет по одному.
+    expect(folder.offer('k', item(MINUTE + 1), START + MINUTE + 1)).toBe('send');
+  });
+
   it('тихий ключ забывается — память не растёт', () => {
     const folder = new BurstFolder();
     folder.offer('k', item(0), START);

@@ -1,13 +1,21 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { DeliverySourceKind, NotificationPriority } from '@reflex/shared';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { PrismaService } from '../../../database/prisma.service';
 import type { TransactionClient } from '../../../database/transaction.types';
 import { PassagePhotoStorage, type PassagePhotoKey } from '../../devices/events/passage-photo-storage';
+import {
+  MAIL_DIGEST_MAX_ROWS,
+  mailDigestLayout,
+  type MailDigestEntry,
+  type MailDigestLayout,
+} from '../mail/mail-digest-layout';
+import { NOTIFICATION_TIME_ZONE } from '../router/router-settings';
 import type { OutgoingDocument, OutgoingNotification } from './delivery-types';
 import { OUTBOX_CLOCK, type OutboxClock } from './outbox-clock';
 import {
   OutboxRepository,
+  type OutboxDigestItemRow,
   type OutboxDocumentRow,
   type OutboxMessageRow,
   type StoredOutboxRow,
@@ -55,9 +63,14 @@ export interface OutboxStoreSettings {
 export const OUTBOX_STORE_SETTINGS = Symbol('OUTBOX_STORE_SETTINGS');
 export const DEFAULT_OUTBOX_STORE_SETTINGS: OutboxStoreSettings = { persistAfterMs: 3_000, flushMs: 1_000 };
 
-/** Сохраняется: получателю из таблицы и без особого вида письма (код, сводка почты). */
+/**
+ * Сохраняется: получателю из таблицы и без особого вида письма (код). Письмо-сводка
+ * сохраняется, если собрано из строк `notification_fold_items` (`digestItemIds`,
+ * шаг 190): таблица письма — в них, а не в копии сообщения.
+ */
 export function isPersistable(m: OutgoingNotification): boolean {
-  return m.recipientId !== undefined && m.mail === undefined;
+  if (m.recipientId === undefined) return false;
+  return m.mail === undefined || (m.mail.kind === 'digest' && m.digestItemIds !== undefined);
 }
 
 /**
@@ -123,6 +136,10 @@ export class OutboxStore implements OutboxPersistence {
     @Inject(PassagePhotoStorage) private readonly photos: Pick<PassagePhotoStorage, 'find'>,
     @Inject(OUTBOX_CLOCK) private readonly clock: OutboxClock,
     @Inject(OUTBOX_STORE_SETTINGS) private readonly settings: OutboxStoreSettings,
+    /** Пояс времени таблицы письма-сводки, собранного после перезапуска. */
+    @Optional()
+    @Inject(NOTIFICATION_TIME_ZONE)
+    private readonly timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
   ) {
     this.throttled = new ThrottledLog(this.logger, undefined, () => this.clock.now());
   }
@@ -159,11 +176,13 @@ export class OutboxStore implements OutboxPersistence {
     // Документ с одним id — один объект на все сообщения.
     const documents = new Map<string, OutgoingDocument>();
     const now = this.clock.now();
-    return rows.map((row) => {
-      const message = this.toMessage(row, documents);
+    const stored: StoredMessage[] = [];
+    for (const row of rows) {
+      const message = await this.toMessage(row, documents);
       this.tracked.set(row.id, { message, trackedAt: now, state: 'saved', settled: false });
-      return { id: row.id, message };
-    });
+      stored.push({ id: row.id, message });
+    }
+    return stored;
   }
 
   /** Дождаться начатых записей: тесты на виртуальных часах читают БД после них. */
@@ -334,7 +353,7 @@ export class OutboxStore implements OutboxPersistence {
     return message.document ? (this.documents.get(message.document)?.id ?? null) : null;
   }
 
-  private toMessage(row: StoredOutboxRow, documents: Map<string, OutgoingDocument>): OutgoingNotification {
+  private async toMessage(row: StoredOutboxRow, documents: Map<string, OutgoingDocument>): Promise<OutgoingNotification> {
     let document: OutgoingDocument | undefined;
     if (row.document) {
       document = documents.get(row.document.id);
@@ -375,7 +394,44 @@ export class OutboxStore implements OutboxPersistence {
       createdAt: row.createdAt,
       ...(document && { document }),
       ...(photoKey && { photoKey, photo: () => this.loadPhoto(photoKey) }),
+      ...(row.digestItems.length > 0 && {
+        mail: await this.digestLayout(row.sourceLabel, row.digestItems),
+        digestItemIds: row.digestItems.map((item) => item.id),
+      }),
     };
+  }
+
+  /**
+   * Письмо-сводка после перезапуска (шаг 190): правило — `source.label`,
+   * число и период — по всем привязанным строкам, таблица — первые 200 по
+   * времени события; отметка кадра — есть ли файл сейчас.
+   */
+  private async digestLayout(ruleName: string, items: readonly OutboxDigestItemRow[]): Promise<MailDigestLayout> {
+    const entries: MailDigestEntry[] = [];
+    for (const item of items.slice(0, MAIL_DIGEST_MAX_ROWS)) {
+      let photo = false;
+      if (item.photoDeviceId !== null && item.photoSerialNo !== null && item.photoDeviceTime !== null) {
+        try {
+          photo =
+            (await this.photos.find({
+              deviceId: item.photoDeviceId,
+              serialNo: item.photoSerialNo,
+              deviceTime: item.photoDeviceTime,
+            })) !== null;
+        } catch {
+          // Кадр не прочитался — отметки нет.
+        }
+      }
+      entries.push({ at: item.occurredAt, icon: item.icon, event: item.text, door: item.door, direction: item.direction, photo });
+    }
+    return mailDigestLayout(
+      ruleName,
+      items.length,
+      items[0]!.occurredAt,
+      items.at(-1)!.occurredAt,
+      entries,
+      this.timeZone,
+    );
   }
 
   /** Кадр уже на диске (сохранён до перезапуска) — без ожидания; нет файла — уходит текст. */

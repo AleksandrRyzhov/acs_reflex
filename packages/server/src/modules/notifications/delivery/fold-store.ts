@@ -110,14 +110,31 @@ export class FoldStore {
     await this.handle.flush();
   }
 
-  /** Запуск: ждущее сводки — не привязанное к сообщению, по времени события. */
-  async loadPending(): Promise<FoldItem[]> {
-    const rows = await this.repository.findPending(this.prisma);
+  /** Запуск: ждущее сводки — не привязанное к сообщению, по времени события; `kind` — только этого вида. */
+  async loadPending(kind?: FoldKind): Promise<FoldItem[]> {
+    const rows = await this.repository.findPending(this.prisma, kind);
     return rows.map((row) => {
       const item = toItem(row);
       this.entries.set(item.id, { item: null, state: 'saved', consumed: null });
       return item;
     });
+  }
+
+  /**
+   * Имена правил для восстановленного (шаг 190): из индекса правил (`known`),
+   * недостающие (правило выключено) — одним запросом. Удалённое правило унесло
+   * свои строки каскадом, его имени не будет.
+   */
+  async ruleNames(ids: readonly string[], known: (id: string) => string | undefined): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    const missing: string[] = [];
+    for (const id of new Set(ids)) {
+      const name = known(id);
+      if (name === undefined) missing.push(id);
+      else names.set(id, name);
+    }
+    for (const [id, name] of await this.repository.ruleNames(this.prisma, missing)) names.set(id, name);
+    return names;
   }
 
   private hasWork(stateOf: (outboxId: string) => OutboxMessageState): boolean {

@@ -21,6 +21,8 @@ export interface BurstItem {
   /** Проход, приход или уход: сводка из одних проходов — «Проходы …». */
   readonly passageLike: boolean;
   readonly priority: NotificationPriority;
+  /** Строка `notification_fold_items` свёрнутого (шаг 190): по ней сводка собирается после перезапуска. */
+  readonly id?: string;
 }
 
 export interface BurstSummary {
@@ -91,6 +93,29 @@ export class BurstFolder {
       state.folding = folding.items.length > this.settings.threshold ? { since: now, items: [] } : null;
     }
     return summaries;
+  }
+
+  /** Срок текущей сводки ключа (`since + windowMs`); не в режиме сводки — `null`. */
+  dueAt(key: string): number | null {
+    const folding = this.states.get(key)?.folding;
+    return folding ? folding.since + this.settings.windowMs : null;
+  }
+
+  /**
+   * Запуск (шаг 190): накопленное до перезапуска — режим сводки с прежним
+   * сроком `since + windowMs`. Счёт «ушедших по одному» — с нуля. Уже
+   * свёрнутое после запуска остаётся в той же сводке, срок — ранний.
+   */
+  restore(key: string, since: number, items: readonly BurstItem[]): void {
+    const state = this.states.get(key);
+    const folding = state?.folding;
+    this.states.set(key, {
+      sent: [],
+      folding: {
+        since: folding ? Math.min(folding.since, since) : since,
+        items: [...items, ...(folding?.items ?? [])],
+      },
+    });
   }
 
   /** Ключей с состоянием — для тестов. */

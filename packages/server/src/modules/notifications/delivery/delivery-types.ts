@@ -97,6 +97,12 @@ interface OutgoingNotificationBase {
   readonly document?: OutgoingDocument;
   /** Письмо особого вида (шаг 170); Telegram его не получает. */
   readonly mail?: MailLayout;
+  /**
+   * Письмо-сводка (шаг 190): id строк `notification_fold_items`, из которых оно
+   * собрано. Строки привязываются к копии сообщения в БД, после перезапуска
+   * таблица письма собирается из них заново.
+   */
+  readonly digestItemIds?: readonly string[];
   readonly source: { readonly kind: DeliverySourceKind; readonly id?: string; readonly label: string };
   readonly createdAt: Date;
 }

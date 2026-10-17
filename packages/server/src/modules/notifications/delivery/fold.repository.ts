@@ -67,10 +67,20 @@ export class FoldRepository {
     await db.notificationFoldItem.deleteMany({ where: { id: { in: [...ids] } } });
   }
 
-  /** Ждущее сводки — не собранное в сообщение, по времени события. */
-  async findPending(db: PrismaLike): Promise<FoldItemRow[]> {
+  /** Имена правил (шаг 190): выключенного нет в индексе, а сводка от его имени всё равно уходит. */
+  async ruleNames(db: PrismaLike, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db.notificationRule.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
+  /** Ждущее сводки — не собранное в сообщение, по времени события; `kind` — только этого вида. */
+  async findPending(db: PrismaLike, kind?: string): Promise<FoldItemRow[]> {
     const rows = await db.notificationFoldItem.findMany({
-      where: { outboxId: null },
+      where: { outboxId: null, ...(kind !== undefined && { kind }) },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     });
     return rows.map(({ outboxId: _outboxId, ...row }) => row);
