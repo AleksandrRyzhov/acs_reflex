@@ -92,6 +92,7 @@ sequenceDiagram
   participant PC as PassageConfirmations
   participant NR as NotificationRouter
   participant OB as NotificationOutbox
+  participant OS as OutboxStore
   participant TG as Telegram
   participant UI as Браузер
 
@@ -109,7 +110,11 @@ sequenceDiagram
   EV-->>NR: после коммита: journal.committed (записанные строки)
   PC-->>NR: после записи: passage.decided (итоги датчика)
   NR->>OB: раз в 500 мс: строка → триггеры → правила → сообщения
+  OB->>OS: track (сообщение получателю из таблицы)
+  OS->>DB: ждёт > 3 с → пачкой раз в 1 с: INSERT notification_outbox (+ строки, документ)
   OB->>TG: sendMessage / sendPhoto (очередь, темп, повторы)
+  OB->>OS: итог → settle
+  OS->>DB: записанное → пачкой раз в 1 с: DELETE
 ```
 
 - Поток только будит приём. Строки пишет **один** писатель — выборка по курсору
@@ -128,6 +133,11 @@ sequenceDiagram
   рассылок (`NotificationRouter`) раз в 500 мс превращает строки в сообщения по правилам; журнал `events` он **не
   читает** (ни опроса, ни индексов). Доступ на двери «по датчику» ждёт итога в памяти (до 10 мин). Событие,
   пришедшее, пока сервер лежал, не уведомляет. Подробно — [notifications](modules/notifications.md#маршрутизатор-событий).
+- **Неотправленное — в БД** (шаг 185, [ADR-0035](adr/0035-durable-notification-delivery.md)): очередь отдаёт
+  каждое сообщение получателю из таблицы хранилищу `OutboxStore`; ушедшее за 3 с в БД не пишется, ждущее дольше —
+  одной строкой (`INSERT` пачкой), итог — `DELETE` пачкой. Остановка дописывает всё неотправленное, запуск
+  (`onApplicationBootstrap`) читает таблицу один раз и ставит прочитанное в очередь раньше нового. Ответы бота и письма
+  с кодом не сохраняются.
 - **→ отчёт по расписанию** (шаг 166): журнал не читается на каждый проход — `ReportDeliveryScheduler` раз в 30 с
   проверяет расписания в памяти; в плановый момент строит отчёт тем же `ReportsService` (под лимитером отчётов, с
   правами владельца набора), регистрирует PDF в `report_documents` и ставит документ со сводкой в очередь доставки.

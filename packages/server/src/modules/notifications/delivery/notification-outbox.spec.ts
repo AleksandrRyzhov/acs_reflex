@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { DeliveryChannel, NotificationPriority, NotificationRecipientStatus } from '@reflex/shared';
 import type { PrismaClient } from '../../../../generated/prisma/client';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import type { OutboxPoker } from '../../../common/events/outbox-poker';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
+import { FakeDirectory, FakeTransport, fakeMessage as message } from '../../../testing/outbox-fakes';
 import { settle, VirtualClock } from '../../../testing/virtual-clock';
 import { AuditWriter } from '../../audit/audit.writer';
 import { NotificationRecipientsRepository } from '../recipients/notification-recipients.repository';
@@ -11,89 +11,43 @@ import {
   DeliveryError,
   NotificationOutbox,
   RECIPIENT_QUEUE_LIMIT,
-  type ActiveRecipient,
-  type NotificationTransport,
   type OutgoingNotification,
-  type RecipientDirectory,
-  type RecipientSnapshot,
 } from './notification-outbox';
 import { NotificationRecipientDirectory } from './notification-recipient-directory';
+import type { OutboxPersistence, StoredMessage } from './outbox-store';
 
-/** Подставной транспорт: запоминает отправки с моментом, отказы — по сценарию. */
-class FakeTransport implements NotificationTransport {
-  readonly sent: { recipientId: string | null; title: string; at: number }[] = [];
-  readonly attempts: { title: string; at: number }[] = [];
-  /** Что ответить на попытку: `undefined` — доставлено. */
-  fail: (message: OutgoingNotification, attempt: number) => DeliveryError | undefined = () => undefined;
-  /** Пока задан — отправка висит (переполнение очереди). */
-  gate: Promise<void> | null = null;
+/** Хранилище в памяти: запоминает `track`/`settle`/`flushAll`; `loadPending` отдаёт `pending`. */
+class FakeStore implements OutboxPersistence {
+  readonly tracked = new Map<string, OutgoingNotification>();
+  readonly settled = new Set<string>();
+  flushes = 0;
+  pending: StoredMessage[] = [];
 
-  constructor(
-    readonly channel: DeliveryChannel,
-    private readonly clock: VirtualClock,
-    private readonly spacingMs = 0,
-    readonly maxInFlight = 4,
-  ) {}
-
-  pacing(): { spacingMs: number } {
-    return { spacingMs: this.spacingMs };
+  track(id: string, message: OutgoingNotification): void {
+    this.tracked.set(id, message);
   }
 
-  async send(recipient: ActiveRecipient, message: OutgoingNotification): Promise<void> {
-    const title = message.content.title;
-    this.attempts.push({ title, at: this.clock.now() });
-    if (this.gate) await this.gate;
-    const error = this.fail(message, this.attempts.filter((attempt) => attempt.title === title).length);
-    if (error) throw error;
-    this.sent.push({ recipientId: recipient.id, title, at: this.clock.now() });
+  settle(id: string): void {
+    this.settled.add(id);
   }
 
-  titles(): string[] {
-    return this.sent.map((sent) => sent.title);
-  }
-}
-
-/** Справочник в памяти. */
-class FakeDirectory implements RecipientDirectory {
-  readonly recipients = new Map<string, RecipientSnapshot>();
-  readonly gone: { id: string; status: string }[] = [];
-
-  add(id: string, options: { status?: NotificationRecipientStatus; channel?: DeliveryChannel } = {}): string {
-    this.recipients.set(id, {
-      id,
-      name: `Получатель ${id}`,
-      channel: options.channel ?? 'telegram',
-      status: options.status ?? 'active',
-      telegramChatId: 1000n + BigInt(this.recipients.size),
-      telegramKind: 'private',
-      email: null,
-    });
-    return id;
+  async flushAll(): Promise<void> {
+    this.flushes += 1;
   }
 
-  async find(id: string): Promise<RecipientSnapshot | null> {
-    return this.recipients.get(id) ?? null;
+  async loadPending(): Promise<StoredMessage[]> {
+    return this.pending;
   }
 
-  async markGone(recipient: ActiveRecipient & { id: string }, status: 'blocked' | 'left'): Promise<void> {
-    this.gone.push({ id: recipient.id, status });
+  /** Заголовки поставленных, которые ещё ждут итога (останутся в БД). */
+  unsettled(): string[] {
+    return [...this.tracked].filter(([id]) => !this.settled.has(id)).map(([, m]) => m.content.title);
   }
 
-  forget(): void {}
-}
-
-function message(
-  clock: VirtualClock,
-  recipientId: string,
-  title: string,
-  priority: NotificationPriority = 'normal',
-): OutgoingNotification {
-  return {
-    recipientId,
-    content: { icon: '🟢', title, lines: [], at: new Date(clock.now()).toISOString(), late: false, priority, trigger: null },
-    source: { kind: 'test', label: 'Проверка связи' },
-    createdAt: new Date(clock.now()),
-  };
+  /** Заголовки поставленных, получивших итог (удалены из БД). */
+  settledTitles(): string[] {
+    return [...this.tracked].filter(([id]) => this.settled.has(id)).map(([, m]) => m.content.title);
+  }
 }
 
 function setup(spacingMs = 0): {
@@ -101,15 +55,16 @@ function setup(spacingMs = 0): {
   directory: FakeDirectory;
   transport: FakeTransport;
   outbox: NotificationOutbox;
+  store: FakeStore;
 } {
   const clock = new VirtualClock();
   const directory = new FakeDirectory();
-  const outbox = new NotificationOutbox(directory, clock);
+  const store = new FakeStore();
+  const outbox = new NotificationOutbox(directory, clock, store);
   const transport = new FakeTransport('telegram', clock, spacingMs);
   outbox.registerTransport(transport);
-  return { clock, directory, transport, outbox };
+  return { clock, directory, transport, outbox, store };
 }
-
 describe('NotificationOutbox', () => {
   it('порядок внутри получателя', async () => {
     const { clock, directory, transport, outbox } = setup(1_000);
@@ -369,8 +324,8 @@ describe('NotificationOutbox', () => {
     expect(outbox.history()[0]!.title).toBe('Д'.repeat(80));
   });
 
-  it('остановка досылает тревоги ≤ 5 с', async () => {
-    const { clock, directory, transport, outbox } = setup();
+  it('остановка: тревоги досылаются ≤ 5 с, остальное сохраняется', async () => {
+    const { clock, directory, transport, outbox, store } = setup();
     const a = directory.add('a');
     const b = directory.add('b');
     transport.fail = (message, attempt) =>
@@ -390,12 +345,111 @@ describe('NotificationOutbox', () => {
     expect(stopped).toBe(true);
     await clock.advance(60_000);
     expect(transport.titles()).toEqual(['тревога A']);
-    expect(outbox.history().find((record) => record.title === 'обычное')).toMatchObject({
-      outcome: 'dropped',
-      errorCode: 'shutdown',
-    });
+    // Обычное не выброшено, а осталось в хранилище; недосланная тревога получателю — тоже.
+    expect(outbox.history().some((record) => record.title === 'обычное' && record.outcome === 'dropped')).toBe(false);
+    expect(store.unsettled().sort()).toEqual(['обычное', 'тревога B']);
+    expect(store.flushes).toBe(1);
     // После остановки новые сообщения не принимаются.
     outbox.enqueue(message(clock, a, 'после'));
     expect(outbox.history()[0]).toMatchObject({ title: 'после', errorCode: 'shutdown' });
+    expect(store.tracked.size).toBe(3);
+  });
+
+  it('остановка без тревог не ждёт 5 с', async () => {
+    const { clock, directory, transport, outbox, store } = setup();
+    const a = directory.add('a');
+    transport.fail = (_message, attempt) => (attempt === 1 ? DeliveryError.rateLimited(10_000, '429') : undefined);
+    outbox.enqueue(message(clock, a, 'обычное'));
+    await clock.advance(0);
+    expect(transport.attempts).toHaveLength(1);
+
+    let stopped = false;
+    void outbox.onModuleDestroy().then(() => (stopped = true));
+    await clock.advance(0);
+    expect(stopped).toBe(true);
+    expect(store.unsettled()).toEqual(['обычное']);
+    await clock.advance(60_000);
+    expect(transport.titles()).toEqual([]);
+  });
+
+  it('ответ бота и письмо с кодом не сохраняются', async () => {
+    const { clock, outbox, store, transport } = setup();
+    outbox.registerTransport(new FakeTransport('email', clock));
+    const base = message(clock, 'x', 'ответ');
+    outbox.enqueue({ content: base.content, source: base.source, createdAt: base.createdAt, telegramChat: { chatId: 77n, name: 'Чат', recipientId: null } });
+    outbox.enqueue({
+      content: { ...base.content, title: 'код' },
+      source: base.source,
+      createdAt: base.createdAt,
+      directEmail: { address: 'guard@example.com', name: 'Охрана', recipientId: 'm' },
+      mail: { kind: 'code', code: '123456' },
+    });
+    await clock.advance(1_000);
+    expect(transport.titles()).toEqual(['ответ']);
+    expect(store.tracked.size).toBe(0);
+  });
+
+  it('итог удаляет копию: отправлено, получатель не активен, rejected, recipientGone — все сообщения получателя', async () => {
+    const { clock, directory, transport, outbox, store } = setup();
+    const sent = directory.add('a');
+    const inactive = directory.add('p', { status: 'pendingConfirm' });
+    const rejected = directory.add('r');
+    const gone = directory.add('g');
+    transport.fail = (m) =>
+      m.content.title === 'отклонено'
+        ? DeliveryError.rejected('400')
+        : m.content.title === 'потерян 1'
+          ? DeliveryError.recipientGone('blocked', '403')
+          : undefined;
+    outbox.enqueue(message(clock, sent, 'отправлено'));
+    outbox.enqueue(message(clock, inactive, 'не активен'));
+    outbox.enqueue(message(clock, rejected, 'отклонено'));
+    for (const n of [1, 2, 3]) outbox.enqueue(message(clock, gone, `потерян ${n}`));
+    await clock.advance(1_000);
+
+    expect(outbox.stats().queued).toBe(0);
+    expect(store.tracked.size).toBe(6);
+    expect(store.unsettled()).toEqual([]);
+    expect(store.settledTitles().sort()).toEqual(
+      ['отправлено', 'не активен', 'отклонено', 'потерян 1', 'потерян 2', 'потерян 3'].sort(),
+    );
+  });
+
+  it('выброшенное переполнением удаляется из БД', async () => {
+    const { clock, directory, transport, outbox, store } = setup();
+    const a = directory.add('a');
+    transport.gate = new Promise(() => undefined);
+    outbox.enqueue(message(clock, a, 'в полёте'));
+    await clock.advance(0);
+    for (let n = 1; n <= RECIPIENT_QUEUE_LIMIT + 10; n++) outbox.enqueue(message(clock, a, `n${n}`));
+
+    const overflow = outbox
+      .history()
+      .filter((record) => record.errorCode === 'overflow')
+      .map((record) => record.title);
+    expect(overflow).toHaveLength(11);
+    const settledMessages = store.settledTitles().filter((title) => !title.startsWith('Пропущено'));
+    expect(settledMessages.sort()).toEqual([...overflow].sort());
+    // «Пропущено N» — тоже сохраняемое: заменённое удаляется, последнее ждёт.
+    const notices = [...store.tracked.values()].filter((m) => m.content.title.startsWith('Пропущено'));
+    expect(notices.length).toBeGreaterThan(1);
+    expect(store.unsettled().filter((title) => title.startsWith('Пропущено'))).toEqual([
+      'Пропущено 11 сообщений из-за перегрузки',
+    ]);
+  });
+
+  it('сохранённое встаёт раньше нового и в прежнем порядке', async () => {
+    const { clock, directory, transport, outbox, store } = setup();
+    const a = directory.add('a');
+    store.pending = [
+      { id: 'stored-1', message: message(clock, a, 'старое 1') },
+      { id: 'stored-2', message: message(clock, a, 'старое 2') },
+    ];
+    outbox.enqueue(message(clock, a, 'новое'));
+    outbox.onApplicationBootstrap();
+    await outbox.whenRestored();
+    await clock.advance(1_000);
+    expect(transport.titles()).toEqual(['старое 1', 'старое 2', 'новое']);
+    expect([...store.settled].filter((id) => id.startsWith('stored-')).sort()).toEqual(['stored-1', 'stored-2']);
   });
 });

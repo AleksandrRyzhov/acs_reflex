@@ -322,7 +322,7 @@ export class NotificationRouter implements OnModuleInit, OnModuleDestroy {
           const message: OutgoingNotification = {
             recipientId: recipient.id,
             content,
-            ...(withPhoto && { photo: () => this.loadPhoto(row.photoKey) }),
+            ...(withPhoto && { photo: () => this.loadPhoto(row.photoKey), photoKey: row.photoKey }),
             source: ruleSource(rule),
             createdAt: new Date(now),
           };

@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import {
   DELIVERY_CHANNELS,
   NOTIFICATION_MESSAGES,
@@ -17,7 +24,15 @@ import {
   type OutgoingNotification,
   type RecipientDirectory,
 } from './delivery-types';
+import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { OUTBOX_CLOCK, type OutboxClock } from './outbox-clock';
+import {
+  isPersistable,
+  nullOutboxStore,
+  OUTBOX_STORE,
+  type OutboxPersistence,
+  type StoredMessage,
+} from './outbox-store';
 
 export * from './delivery-types';
 
@@ -36,6 +51,8 @@ export const TEMPORARY_RETRY_MAX_MS = 60_000;
 export const CHANNEL_DOWN_PAUSE_MS = 60_000;
 /** Сколько на остановке досылаются тревоги. */
 export const SHUTDOWN_GRACE_MS = 5_000;
+/** Пауза перед новой попыткой прочитать сохранённое при запуске, когда БД не ответила. */
+export const RESTORE_RETRY_MS = 10_000;
 
 /** Сколько очередей (и пустых) держать, прежде чем убрать отжившие; пустая отжила через минуту. */
 const IDLE_QUEUES_PRUNE_SIZE = 1000;
@@ -54,6 +71,8 @@ const PRIORITY_RANK: Record<NotificationPriority, number> = { alarm: 0, normal: 
 export type RecipientNote = Pick<ActiveRecipient, 'id' | 'name' | 'channel'>;
 
 interface Entry {
+  /** Id копии в БД; `null` — не сохраняется (`isPersistable` ложно). */
+  readonly id: string | null;
   message: OutgoingNotification;
   /** Порядок постановки внутри приоритета. */
   seq: number;
@@ -78,6 +97,8 @@ interface RecipientQueue {
   known: ActiveRecipient | null;
   /** Идёт ли цикл отправки этого получателя: в полёте — не больше одного сообщения. */
   draining: Promise<void> | null;
+  /** Прервать паузу цикла: остановка не ждёт отсрочек очереди без тревог. */
+  interrupt: AbortController | null;
 }
 
 interface ChannelState {
@@ -101,14 +122,19 @@ type Resolution =
  * порядку постановки; в полёте — не больше одного сообщения на получателя и
  * `maxInFlight` транспорта всего. Получатель читается в момент отправки.
  *
- * Ничего не пишет в БД на сообщение (кроме смены статуса получателя через
- * справочник); журнал отправки — кольцо в памяти. При перезапуске неотправленное
- * теряется (ADR-0032, «Последствия»); на остановке до 5 с досылаются тревоги.
- * Тексты сообщений не логируются — в них ФИО.
+ * Неотправленное переживает перезапуск (шаг 185, ADR-0035, п. 1–4): каждое
+ * сообщение получателю из таблицы отдаётся хранилищу `OUTBOX_STORE` (`track`),
+ * итог — `settle`; хранилище пишет в БД только ждущее дольше 3 с. На остановке
+ * до 5 с досылаются тревоги, остальное сохраняемое дописывается в БД; при
+ * запуске сохранённое встаёт в очередь раньше нового, в прежнем порядке.
+ * Теряются: ответы бота и письма с кодом (не сохраняются вовсе, на остановке —
+ * `shutdown`), сообщения последних ~3 с перед внезапным отключением питания,
+ * журнал отправки (кольцо в памяти). Тексты сообщений не логируются — в них ФИО.
  */
 @Injectable()
-export class NotificationOutbox implements OnModuleDestroy {
+export class NotificationOutbox implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(NotificationOutbox.name);
+  private readonly throttled: ThrottledLog;
   private readonly queues = new Map<string, RecipientQueue>();
   private readonly transports = new Map<DeliveryChannel, NotificationTransport>();
   private readonly channels = new Map<DeliveryChannel, ChannelState>();
@@ -117,14 +143,24 @@ export class NotificationOutbox implements OnModuleDestroy {
   private seq = 0;
   private waiting = 0;
   private stopping = false;
+  /** Хранилище записало всё на остановке: новое не принимается. */
+  private closed = false;
   private readonly abort = new AbortController();
   /** Вызываются в начале остановки, пока очередь ещё принимает: сводки почты отправляются сразу (шаг 170). */
   private readonly stopHooks: (() => void)[] = [];
+  /** Сохраняемые в полёте: на остановке их копия тоже уходит в БД (отправка могла не завершиться). */
+  private sendingSaved = 0;
+  /** Запуск: идёт первое чтение сохранённого — циклы ждут его перед отправкой. */
+  private loading: Promise<void> | null = null;
+  private restored: Promise<void> | null = null;
 
   constructor(
     @Inject(RECIPIENT_DIRECTORY) private readonly directory: RecipientDirectory,
     @Inject(OUTBOX_CLOCK) private readonly clock: OutboxClock,
-  ) {}
+    @Optional() @Inject(OUTBOX_STORE) private readonly store: OutboxPersistence = nullOutboxStore,
+  ) {
+    this.throttled = new ThrottledLog(this.logger, undefined, () => this.clock.now());
+  }
 
   registerTransport(transport: NotificationTransport): void {
     this.transports.set(transport.channel, transport);
@@ -140,7 +176,9 @@ export class NotificationOutbox implements OnModuleDestroy {
   }
 
   enqueue(message: OutgoingNotification): void {
-    if (this.stopping) {
+    const id = isPersistable(message) ? Bun.randomUUIDv7() : null;
+    // Остановка: несохраняемое теряется; сохраняемое уйдёт в БД с остальным, пока хранилище не закрыто.
+    if (this.closed || (this.stopping && id === null)) {
       this.record(message, null, 'dropped', 'shutdown');
       return;
     }
@@ -149,9 +187,24 @@ export class NotificationOutbox implements OnModuleDestroy {
       return;
     }
     const queue = this.queueFor(message);
-    this.push(queue, { message, seq: ++this.seq, notBefore: 0, failures: 0 });
+    this.push(queue, { id, message, seq: ++this.seq, notBefore: 0, failures: 0 });
+    // До переполнения: оно может сразу выбросить это же сообщение.
+    if (id !== null) this.store.track(id, message);
     this.trimOverflow(queue);
     this.startDrain(queue);
+  }
+
+  /**
+   * Запуск (транспорты уже зарегистрировались в `onModuleInit`): сохранённое
+   * до перезапуска встаёт в очередь.
+   */
+  onApplicationBootstrap(): void {
+    this.restored ??= this.restore();
+  }
+
+  /** Сохранённое прочитано и поставлено — для тестов. */
+  whenRestored(): Promise<void> {
+    return this.restored ?? Promise.resolve();
   }
 
   /**
@@ -195,8 +248,10 @@ export class NotificationOutbox implements OnModuleDestroy {
   }
 
   /**
-   * Остановка: всё, кроме тревог, выбрасывается; тревоги досылаются не дольше
-   * `SHUTDOWN_GRACE_MS`, остальное теряется — в лог только числа.
+   * Остановка: несохраняемое (ответы бота, письма с кодом), кроме тревог,
+   * выбрасывается; тревоги досылаются не дольше `SHUTDOWN_GRACE_MS`; всё
+   * сохраняемое неотправленное дописывается в БД и уйдёт после запуска. В лог —
+   * только числа.
    */
   async onModuleDestroy(): Promise<void> {
     if (this.stopping) return;
@@ -211,12 +266,16 @@ export class NotificationOutbox implements OnModuleDestroy {
     let dropped = 0;
     for (const queue of this.queues.values()) {
       for (const entry of [...queue.items]) {
-        if (entry.message.content.priority === 'alarm') continue;
+        if (entry.id !== null || entry.message.content.priority === 'alarm') continue;
         this.remove(queue, entry);
         this.record(entry.message, queue.known, 'dropped', 'shutdown');
         dropped += 1;
       }
+      // Тревог нет — паузу не ждать: сохраняемое уйдёт после запуска.
+      if (this.head(queue) === null) queue.interrupt?.abort();
     }
+    // Ждущие слот канала проверят заново: без тревог их цикл закончится.
+    for (const channel of this.channels.values()) for (const wake of channel.waiters.splice(0)) wake();
     const drains = [...this.queues.values()].flatMap((queue) => (queue.draining ? [queue.draining] : []));
     const graceOver = new AbortController();
     await Promise.race([
@@ -226,9 +285,65 @@ export class NotificationOutbox implements OnModuleDestroy {
     graceOver.abort();
     this.abort.abort();
     for (const channel of this.channels.values()) for (const wake of channel.waiters.splice(0)) wake();
-    if (dropped > 0 || this.waiting > 0) {
-      this.logger.warn(`Notification outbox stopped: ${dropped} dropped, ${this.waiting} alarms undelivered`);
+    let saved = this.sendingSaved;
+    let undelivered = 0;
+    for (const queue of this.queues.values()) {
+      for (const entry of queue.items) {
+        if (entry.id !== null) saved += 1;
+        else undelivered += 1;
+      }
     }
+    // Хранилище закрывается в начале `flushAll`: принятое позже уже не записалось бы.
+    this.closed = true;
+    await this.store.flushAll();
+    if (saved > 0 || dropped > 0 || undelivered > 0) {
+      this.logger.warn(
+        `Notification outbox stopped: ${saved} saved for restart, ${dropped} dropped, ${undelivered} alarms undelivered`,
+      );
+    }
+  }
+
+  /**
+   * Чтение сохранённого; БД не ответила — повтор через `RESTORE_RETRY_MS` до
+   * остановки. Пока идёт первая попытка, циклы ждут её: сохранённое уйдёт раньше
+   * пришедшего после запуска.
+   */
+  private async restore(): Promise<void> {
+    let release!: () => void;
+    this.loading = new Promise<void>((resolve) => (release = resolve));
+    const loaded = (): void => {
+      this.loading = null;
+      release();
+    };
+    while (!this.stopping) {
+      try {
+        const stored = await this.store.loadPending();
+        if (!this.stopping) this.put(stored);
+        loaded();
+        return;
+      } catch (error) {
+        this.throttled.warn('restore', `Notification outbox not restored: ${(error as Error)?.name ?? 'unknown'}`);
+        // Новое не ждёт повтора: сохранённое встанет перед ним, когда прочитается.
+        loaded();
+      }
+      await this.clock.sleep(RESTORE_RETRY_MS, this.abort.signal);
+    }
+    loaded();
+  }
+
+  /** Сохранённое — с отрицательными `seq` (`-N … -1`): раньше всего нового, в прежнем порядке. */
+  private put(stored: readonly StoredMessage[]): void {
+    const touched = new Set<RecipientQueue>();
+    stored.forEach(({ id, message }, index) => {
+      const queue = this.queueFor(message);
+      this.push(queue, { id, message, seq: index - stored.length, notBefore: 0, failures: 0 });
+      touched.add(queue);
+    });
+    for (const queue of touched) {
+      this.trimOverflow(queue);
+      this.startDrain(queue);
+    }
+    if (stored.length > 0) this.logger.log(`Notification outbox restored ${stored.length} unsent messages`);
   }
 
   private queueFor(message: OutgoingNotification): RecipientQueue {
@@ -248,6 +363,7 @@ export class NotificationOutbox implements OnModuleDestroy {
         channel: directChannel(message),
         known: null,
         draining: null,
+        interrupt: null,
       };
       this.queues.set(key, queue);
     }
@@ -300,29 +416,56 @@ export class NotificationOutbox implements OnModuleDestroy {
         .reduce<Entry | null>((first, entry) => (first === null || entry.seq < first.seq ? entry : first), null);
       if (!oldest) break;
       this.remove(queue, oldest);
+      this.finish(oldest);
       this.record(oldest.message, queue.known, 'dropped', 'overflow');
       dropped += 1;
     }
     if (dropped === 0) return;
     const count = (notice?.skipped ?? 0) + dropped;
-    if (notice) this.remove(queue, notice);
-    notice = { message: skippedNotice(queue, count, this.clock.now()), seq: ++this.seq, notBefore: 0, failures: 0, skipped: count };
+    if (notice) {
+      this.remove(queue, notice);
+      this.finish(notice);
+    }
+    const message = skippedNotice(queue, count, this.clock.now());
+    const id = isPersistable(message) ? Bun.randomUUIDv7() : null;
+    notice = { id, message, seq: ++this.seq, notBefore: 0, failures: 0, skipped: count };
     this.push(queue, notice);
+    if (id !== null) this.store.track(id, message);
+  }
+
+  /** Сообщение получило итог и ушло из очереди навсегда — копия в БД не нужна. */
+  private finish(entry: Entry): void {
+    if (entry.id !== null) this.store.settle(entry.id);
   }
 
   private startDrain(queue: RecipientQueue): void {
     if (queue.draining) return;
     queue.draining = this.drain(queue).finally(() => {
       queue.draining = null;
-      // Пока цикл заканчивался, могло прийти новое сообщение.
-      if (queue.items.length > 0 && !this.abort.signal.aborted) this.startDrain(queue);
+      // Пока цикл заканчивался, могло прийти новое сообщение (на остановке — только тревога).
+      if (this.head(queue) !== null && !this.abort.signal.aborted) this.startDrain(queue);
     });
   }
 
-  /** Следующее сообщение получателя: по приоритету, затем по порядку постановки. */
+  /** Пауза цикла; её прерывает остановка (`abort`) или — очереди без тревог — `interrupt`. */
+  private async pause(queue: RecipientQueue, ms: number): Promise<void> {
+    const interrupt = new AbortController();
+    queue.interrupt = interrupt;
+    try {
+      await this.clock.sleep(ms, AbortSignal.any([this.abort.signal, interrupt.signal]));
+    } finally {
+      if (queue.interrupt === interrupt) queue.interrupt = null;
+    }
+  }
+
+  /**
+   * Следующее сообщение получателя: по приоритету, затем по порядку постановки.
+   * На остановке — только тревоги: остальное сохранено до запуска.
+   */
   private head(queue: RecipientQueue): Entry | null {
     let best: Entry | null = null;
     for (const entry of queue.items) {
+      if (this.stopping && entry.message.content.priority !== 'alarm') continue;
       if (
         best === null ||
         PRIORITY_RANK[entry.message.content.priority] < PRIORITY_RANK[best.message.content.priority] ||
@@ -344,11 +487,16 @@ export class NotificationOutbox implements OnModuleDestroy {
       if (!entry) return;
       const readyAt = Math.max(entry.notBefore, queue.pausedUntil);
       if (readyAt > this.clock.now()) {
-        await this.clock.sleep(readyAt - this.clock.now(), this.abort.signal);
+        await this.pause(queue, readyAt - this.clock.now());
         continue;
       }
 
       const resolution = await this.resolve(entry.message);
+      // Запуск: сохранённое ещё читается — оно встанет раньше, голова выбирается заново.
+      if (this.loading) {
+        await this.loading;
+        continue;
+      }
       // Пока читался получатель, могла прийти тревога или сообщение — выброшено перегрузкой.
       if (this.head(queue) !== entry) continue;
       if ('unavailable' in resolution) {
@@ -358,6 +506,7 @@ export class NotificationOutbox implements OnModuleDestroy {
       if (resolution.recipient) queue.known = resolution.recipient;
       if ('drop' in resolution) {
         this.remove(queue, entry);
+        this.finish(entry);
         this.record(entry.message, resolution.recipient, 'dropped', resolution.drop);
         continue;
       }
@@ -366,6 +515,7 @@ export class NotificationOutbox implements OnModuleDestroy {
       const transport = this.transports.get(recipient.channel);
       if (!transport) {
         this.remove(queue, entry);
+        this.finish(entry);
         this.record(entry.message, recipient, 'dropped', 'channelNotConfigured');
         continue;
       }
@@ -373,7 +523,7 @@ export class NotificationOutbox implements OnModuleDestroy {
       const channel = this.channel(recipient.channel);
       const waitUntil = Math.max(channel.pausedUntil, queue.lastSentAt + transport.pacing(recipient).spacingMs);
       if (waitUntil > this.clock.now()) {
-        await this.clock.sleep(waitUntil - this.clock.now(), this.abort.signal);
+        await this.pause(queue, waitUntil - this.clock.now());
         continue;
       }
       if (channel.inFlight >= transport.maxInFlight) {
@@ -383,14 +533,17 @@ export class NotificationOutbox implements OnModuleDestroy {
 
       this.remove(queue, entry);
       channel.inFlight += 1;
+      if (entry.id !== null) this.sendingSaved += 1;
       queue.lastSentAt = this.clock.now();
       try {
         await transport.send(recipient, entry.message);
+        this.finish(entry);
         this.record(entry.message, recipient, 'sent', null);
       } catch (error) {
         await this.failed(queue, entry, recipient, channel, error);
       } finally {
         channel.inFlight -= 1;
+        if (entry.id !== null) this.sendingSaved -= 1;
         channel.waiters.shift()?.();
       }
     }
@@ -457,9 +610,11 @@ export class NotificationOutbox implements OnModuleDestroy {
         this.postpone(queue, entry, recipient, failure.code);
         return;
       case 'recipientGone':
+        this.finish(entry);
         this.record(entry.message, recipient, 'failed', failure.code);
         for (const rest of queue.items.splice(0)) {
           this.waiting -= 1;
+          this.finish(rest);
           this.record(rest.message, recipient, 'dropped', 'recipientGone');
         }
         if (recipient.id !== null) await this.markGone({ ...recipient, id: recipient.id }, failure.goneStatus ?? 'blocked');
@@ -482,6 +637,7 @@ export class NotificationOutbox implements OnModuleDestroy {
         this.retry(queue, entry, recipient, failure.code);
         return;
       case 'rejected':
+        this.finish(entry);
         this.record(entry.message, recipient, 'failed', failure.code);
         return;
     }
@@ -499,6 +655,7 @@ export class NotificationOutbox implements OnModuleDestroy {
     // Следующая попытка была бы уже за пределом — выбросить сейчас, а не через минуту.
     if (now + delay - entry.message.createdAt.getTime() > RETRY_AGE_LIMIT_MS[entry.message.content.priority]) {
       if (inQueue) this.remove(queue, entry);
+      this.finish(entry);
       this.record(entry.message, recipient ?? queue.known, 'failed', 'expired');
       return;
     }
