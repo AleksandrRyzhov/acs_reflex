@@ -144,8 +144,8 @@ export const UI_MESSAGES = {
     colorScheme: 'Оформление',
     /** Выключатель звука тревог (аудит 2026-10): aria-label и подсказки. */
     alarmSound: 'Звук тревог',
-    alarmSoundOn: 'Звук тревог включён — нажмите, чтобы выключить',
-    alarmSoundOff: 'Звук тревог выключен — нажмите, чтобы включить',
+    alarmSoundOn: 'Звук тревог на вкладках «Журнал», «Устройства», «Фотоконтроль» включён — нажмите, чтобы выключить',
+    alarmSoundOff: 'Звук тревог на вкладках «Журнал», «Устройства», «Фотоконтроль» выключен — нажмите, чтобы включить',
     colorSchemes: {
       light: 'Светлое',
       dark: 'Тёмное',
@@ -157,6 +157,8 @@ export const UI_MESSAGES = {
   sse: {
     reconnecting: 'Нет связи с сервером обновлений — переподключение…',
     resynced: 'Соединение восстановлено, данные обновлены',
+    /** Администратор изменил права этого оператора (ADR-0036): вкладка обновилась без перезагрузки. */
+    permissionsChanged: 'Ваши права изменены — экран обновлён',
   },
 
   /** Стартовая страница. */
@@ -445,6 +447,9 @@ export const UI_MESSAGES = {
   photoControl: {
     title: 'Фотоконтроль',
     description: 'Кадры проходов в реальном времени — сверка лица с фото в базе',
+    /** Полоса тревоги двери на окне (шаг 198): «Взлом двери · 23:20:53». */
+    alarmLabel: (title: string, time: string) => `${title} · ${time}`,
+    dismissAlarm: 'Снять тревогу с окна',
     devicesButton: (shown: number) => (shown > 0 ? `Устройства · ${shown}` : 'Устройства'),
     devicesTitle: 'Окна устройств',
     showAll: 'Все',
@@ -2100,6 +2105,18 @@ export const UI_MESSAGES = {
     openPersona: 'Открыть карточку сотрудника',
   },
 
+  /** Уведомления по вкладке (шаг 196, ADR-0036): что сейчас поменял другой оператор. */
+  liveNotices: {
+    byActor: (name: string) => `Оператор: ${name}`,
+    /** Пачка за секунду — одно уведомление: «12 изменений». */
+    manyTitle: (count: number) => `${count} ${pluralizeChanges(count)}`,
+    /** До трёх имён, остальные — числом: «Операторы: Петров, Сидоров и ещё 2». */
+    manyBy: (names: readonly string[], rest: number) => {
+      if (names.length === 1 && rest === 0) return `Оператор: ${names[0]}`;
+      return rest > 0 ? `Операторы: ${names.join(', ')} и ещё ${rest}` : `Операторы: ${names.join(', ')}`;
+    },
+  },
+
   /** Плашки активного фильтра над списком сотрудников (шаг 64). */
   personaFilters: {
     removeDimension: 'Снять фильтр',
@@ -2985,6 +3002,17 @@ export function pluralizeDays(count: number): string {
   if (last === 1) return 'день';
   if (last >= 2 && last <= 4) return 'дня';
   return 'дней';
+}
+
+/** «изменение» по числу: 1 изменение, 2 изменения, 5 изменений (уведомления по вкладке, шаг 196). */
+function pluralizeChanges(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'изменений';
+  if (last === 1) return 'изменение';
+  if (last >= 2 && last <= 4) return 'изменения';
+  return 'изменений';
 }
 
 /** «календарный» по числу: 1 календарный день, 2 календарных дня, 5 календарных дней. */

@@ -11,6 +11,9 @@ import { FACE_PROFILE_VERSION } from '../payload/payload-versions';
 import { DeviceSemaphores } from '../runtime/semaphore';
 import { TERMINAL_FACE_DERIVER, type TerminalFaceDeriver } from './terminal-face-deriver';
 
+/** Лицо делается из одного файла: что о нём говорили терминалы — забота сверки. */
+type PhotoFile = Pick<TerminalPhoto, 'sha256' | 'mimeType'>;
+
 /**
  * - `needsVips` — the deriver is not available (`available = false`; the
  *   built-in Bun.Image always is, a test fake may not be), and the original is
@@ -77,14 +80,14 @@ export class TerminalFaces {
    *   `null` — not reported: the profile's budget holds (TERMINAL_FACE_PROFILE).
    * @throws TerminalFaceUnavailable
    */
-  async jpegOf(photo: TerminalPhoto, deviceMaxBytes: number | null): Promise<Uint8Array> {
+  async jpegOf(photo: PhotoFile, deviceMaxBytes: number | null): Promise<Uint8Array> {
     const limit = Math.min(TERMINAL_FACE_PROFILE.maxBytes, deviceMaxBytes ?? Number.POSITIVE_INFINITY);
     const jpeg = (await this.cached(photo.sha256)) ?? (await this.semaphores.image.use(() => this.derive(photo, limit)));
     if (jpeg.byteLength > limit) throw new TerminalFaceUnavailable('unusable', limit);
     return jpeg;
   }
 
-  private async derive(photo: TerminalPhoto, limit: number): Promise<Uint8Array> {
+  private async derive(photo: PhotoFile, limit: number): Promise<Uint8Array> {
     // Another round may have made it while this one waited for the semaphore.
     const cached = await this.cached(photo.sha256);
     if (cached) return cached;

@@ -9,6 +9,7 @@ import {
   photoControlPersonaPhotoQuerySchema,
   type JournalPhotoParamsDto,
   type PhotoControlDevice,
+  type PhotoControlDoorAlarm,
   type PhotoControlDeviceParamsDto,
   type PhotoControlLatest,
   type PhotoControlPersonaParamsDto,
@@ -46,6 +47,13 @@ export class PhotoControlController {
   @RequirePermissions('photoControl.view')
   devices(): Promise<PhotoControlDevice[]> {
     return this.photoControl.listDevices();
+  }
+
+  /** Fresh door alarms — the red frame of a door's window (step 198). */
+  @Get('door-alarms')
+  @RequirePermissions('photoControl.view')
+  doorAlarms(): Promise<PhotoControlDoorAlarm[]> {
+    return this.photoControl.doorAlarms();
   }
 
   @Get('devices/:deviceId/latest')

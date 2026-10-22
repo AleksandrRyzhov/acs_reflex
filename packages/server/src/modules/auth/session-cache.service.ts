@@ -25,6 +25,7 @@ interface CacheEntry {
 @Injectable()
 export class SessionCacheService implements OnModuleInit, OnModuleDestroy {
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly revokedListeners = new Set<(tokenHash: string) => void>();
   private unsubscribeDeactivated: Unsubscribe | undefined;
   private unsubscribeDeleted: Unsubscribe | undefined;
 
@@ -77,9 +78,31 @@ export class SessionCacheService implements OnModuleInit, OnModuleDestroy {
     this.cache.set(tokenHash, { session, cachedAt: cached?.cachedAt ?? Date.now() });
   }
 
-  /** Сбрасывает кэш одной сессии — нужно при logout, чтобы отозванный токен не жил ещё 5 минут. */
+  /**
+   * Сбрасывает кэш одной сессии — нужно при logout, чтобы отозванный токен не жил ещё 5 минут.
+   *
+   * Через этот метод проходит любой отзыв (выход, «закрыть сессию», смена
+   * пароля, отключение и удаление пользователя), поэтому здесь же
+   * оповещаются подписчики: открытый поток SSE этой сессии должен закрыться
+   * сразу, а не жить до переподключения (шаг 192, ADR-0036).
+   */
   invalidateCache(tokenHash: string): void {
     this.cache.delete(tokenHash);
+    for (const listener of this.revokedListeners) {
+      try {
+        listener(tokenHash);
+      } catch {
+        // Сбой подписчика не должен ни сорвать отзыв, ни лишить оповещения остальных.
+      }
+    }
+  }
+
+  /** Подписка на отзыв сессии (шаг 192). Возвращает отписку. */
+  onRevoked(listener: (tokenHash: string) => void): Unsubscribe {
+    this.revokedListeners.add(listener);
+    return () => {
+      this.revokedListeners.delete(listener);
+    };
   }
 
   /** CSRF-токен той же сессии — переиспользует кэш, отдельного похода в БД не требуется. */

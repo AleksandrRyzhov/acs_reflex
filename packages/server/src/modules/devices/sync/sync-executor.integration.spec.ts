@@ -967,13 +967,13 @@ describe('Исполнитель синхронизации', () => {
         });
       });
 
-      it('терминал принял, другой явно отказал — фото удалено, и лицо уходит с принявшего терминала', async () => {
+      it('терминал принял, другой явно отказал — сбой, а не приговор: фото остаётся, у отказавшего — повтор, с принявшего лицо не уходит', async () => {
         const accepting = await createDevice(true, 'Проходная 2');
         const refusing = await createDevice();
         const group = await createGroup('Офис', accepting.id);
         await grantDeviceAccess(prisma, { accessGroupId: group.id, deviceId: refusing.id, scheduleId });
         const persona = await createPersona(group.id);
-        await setPhoto(persona.id);
+        const sha = await setPhoto(persona.id);
 
         const acceptingDriver = driver;
         await converge(accepting);
@@ -982,12 +982,95 @@ describe('Исполнитель синхронизации', () => {
         driver = new FaultyDriver(LIMITS);
         driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'poorFaceQuality'));
         await converge(refusing);
-        expect(await prisma.personaPhoto.count({ where: { personaId: persona.id } })).toBe(0);
+        expect(await photoOf(persona.id)).toMatchObject({ sha256: sha, terminalVerdict: 'accepted' });
+        expect(await rowOf(refusing.id, persona.id)).toMatchObject({ errorClass: 'conflict', errorCode: 'device.faceRetrying' });
 
         driver = acceptingDriver;
         await converge(accepting);
-        expect(acceptingDriver.faces.has(String(persona.terminalNo))).toBe(false);
-        expect(acceptingDriver.users.has(String(persona.terminalNo))).toBe(true);
+        expect(acceptingDriver.faces.has(String(persona.terminalNo))).toBe(true);
+      });
+
+      describe('отказ в уже принятом фото — сбой терминала', () => {
+        const markAccepted = (personaId: string) =>
+          prisma.personaPhoto.update({ where: { personaId }, data: { terminalVerdict: 'accepted', terminalCheckedAt: new Date() } });
+
+        it('удалили и вернули сотрудника, терминал не построил модель — фото не удалено и не помечено, событий нет; повтор после паузы записывает лицо', async () => {
+          settings.faceRetryInitialMs = 1_000;
+          const device = await createDevice();
+          const persona = await createPersona((await createGroup('Офис', device.id)).id);
+          const sha = await setPhoto(persona.id);
+          await converge(device);
+          expect(driver.faces.has(String(persona.terminalNo))).toBe(true);
+
+          await prisma.persona.update({ where: { id: persona.id }, data: { deletedAt: new Date() } });
+          await converge(device);
+          expect(driver.users.has(String(persona.terminalNo))).toBe(false);
+
+          await prisma.persona.update({ where: { id: persona.id }, data: { deletedAt: null } });
+          driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+          await converge(device);
+
+          expect(await photoOf(persona.id)).toMatchObject({ sha256: sha, terminalVerdict: 'accepted', rejectReason: null });
+          expect(await prisma.personaPhotoDiscard.count({ where: { personaId: persona.id } })).toBe(0);
+          expect(await rejectedEntries(persona.id)).toEqual([]);
+          expect(await discardedEntries(persona.id)).toEqual([]);
+          const row = await rowOf(device.id, persona.id);
+          expect(row).toMatchObject({ appliedUserHash: expect.any(String), appliedFaceKey: null, errorClass: 'conflict', errorCode: 'device.faceRetrying' });
+          expect(row.errorText).toContain('SubpicAnalysisModelingError');
+          expect(row.retryAt!.getTime()).toBeGreaterThan(Date.now());
+
+          // До паузы лицо не отправляется.
+          driver.faceAttempts.length = 0;
+          await converge(device);
+          expect(driver.faceAttempts).toEqual([]);
+
+          driver.refuseFace.clear();
+          await Bun.sleep(1_100);
+          await converge(device);
+          expect(driver.faces.has(String(persona.terminalNo))).toBe(true);
+          expect(await rowOf(device.id, persona.id)).toMatchObject({ appliedFaceKey: expect.any(String), errorClass: null, retryAt: null });
+        });
+
+        it('отказ за отказом — пауза растёт вдвое, не выше предела', async () => {
+          settings.faceRetryInitialMs = 200;
+          settings.faceRetryMaxMs = 800;
+          const device = await createDevice();
+          const persona = await createPersona((await createGroup('Офис', device.id)).id);
+          await setPhoto(persona.id);
+          await markAccepted(persona.id);
+          driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+
+          const pauses: number[] = [];
+          for (let attempt = 0; attempt < 4; attempt++) {
+            driver.faceAttempts.length = 0;
+            await converge(device);
+            expect(driver.faceAttempts).toEqual([String(persona.terminalNo)]);
+            const row = await rowOf(device.id, persona.id);
+            const pause = row.retryAt!.getTime() - row.updatedAt.getTime();
+            pauses.push(pause);
+            await Bun.sleep(pause + 50);
+          }
+
+          // Записанная пауза короче настоящей на время до записи пачки — но не вдвое: тогда ступень ряда угадывается.
+          const expected = [200, 400, 800, 800];
+          pauses.forEach((pause, index) => {
+            expect(pause).toBeLessThanOrEqual(expected[index]!);
+            expect(pause).toBeGreaterThan(expected[index]! / 2);
+          });
+          expect(await photoOf(persona.id)).toMatchObject({ terminalVerdict: 'accepted' });
+        });
+
+        it('фото ещё не принималось — отказ по-прежнему приговор: фото удалено', async () => {
+          const device = await createDevice();
+          const persona = await createPersona((await createGroup('Офис', device.id)).id);
+          await setPhoto(persona.id);
+          driver.refuseFace.set(String(persona.terminalNo), isapiError('data', 'SubpicAnalysisModelingError'));
+
+          await converge(device);
+
+          expect(await prisma.personaPhoto.count({ where: { personaId: persona.id } })).toBe(0);
+          expect(await discardedEntries(persona.id)).toHaveLength(1);
+        });
       });
 
       it('новое фото после отказа — снова «не проверено», а принятое терминалом — «подходит»', async () => {

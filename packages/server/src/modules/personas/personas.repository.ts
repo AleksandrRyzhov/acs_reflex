@@ -126,6 +126,8 @@ export interface PersonaTerminalFields {
 export interface TerminalPhoto {
   readonly sha256: string;
   readonly mimeType: PhotoMimeType;
+  /** Терминал уже записывал лицо из этого файла (`terminal_verdict = accepted`): отказ в нём — сбой, а не приговор. */
+  readonly accepted: boolean;
 }
 
 /** Массовое изменение (шаг 76): отсутствующее поле не трогается, null у должности и дат — «снять». */
@@ -424,10 +426,19 @@ export class PersonasRepository {
     if (ids.length === 0) return new Map();
     const rows = await db.persona.findMany({
       where: { id: { in: [...new Set(ids)] }, deletedAt: null },
-      select: { id: true, photo: { select: { sha256: true, mimeType: true } } },
+      select: { id: true, photo: { select: { sha256: true, mimeType: true, terminalVerdict: true } } },
     });
     return new Map(
-      rows.map((row) => [row.id, row.photo === null ? null : { sha256: row.photo.sha256, mimeType: row.photo.mimeType as PhotoMimeType }]),
+      rows.map((row) => [
+        row.id,
+        row.photo === null
+          ? null
+          : {
+              sha256: row.photo.sha256,
+              mimeType: row.photo.mimeType as PhotoMimeType,
+              accepted: row.photo.terminalVerdict === 'accepted',
+            },
+      ]),
     );
   }
 

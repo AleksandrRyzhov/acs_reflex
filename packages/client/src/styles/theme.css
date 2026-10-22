@@ -903,6 +903,50 @@ table.rx-table .rx-col-text {
   }
 }
 
+/*
+ * Тревога двери (шаг 198, ADR-0036): красная рамка окна, пока тревога свежая
+ * или оператор её не снял; полоса с названием — по низу кадра, поверх него,
+ * чтобы высота окна не менялась и соседние окна не сдвигались. Пульс
+ * гасит общее правило prefers-reduced-motion.
+ */
+.rx-pc-window[data-alarm] {
+  border-color: var(--mantine-color-red-6);
+  animation: rx-pc-alarm 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes rx-pc-alarm {
+  from {
+    box-shadow: 0 0 0 2px var(--mantine-color-red-6);
+  }
+  to {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--mantine-color-red-6) 35%, transparent);
+  }
+}
+
+.rx-pc-alarm {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 4px 2px 10px;
+  /* red-8, а не red-filled: в тёмной теме filled светлее, и белый текст терял контраст (≈ 4,5:1 у red-8). */
+  background: var(--mantine-color-red-8);
+  color: var(--mantine-color-white);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.rx-pc-alarm-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @keyframes rx-pc-fresh {
   from {
     box-shadow: inset 0 0 0 3px var(--rx-pc-accent);

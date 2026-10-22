@@ -21,7 +21,8 @@ function noticeKey(notice: PhotoRejectionNotice): string {
 const individualId = (key: string) => `photo-rejected-${key}`;
 
 /**
- * Нотификация «фото не подошло для терминала» — на любом экране. Монтируется
+ * Нотификация «фото не подошло для терминала» — в разделе сотрудников
+ * (`PHOTO_REJECTION_SECTIONS`, ADR-0036; появятся гости — и у них). Монтируется
  * в корневом макете под `personas.view`, ничего не рисует. Устроена как
  * DoorAlarmNotifier: SSE данных не несёт, сигнал `persona.photoRejected` (или
  * `persona.photoDiscarded` — фото удалено)
@@ -43,6 +44,16 @@ export function PhotoRejectionNotifier() {
   });
   const seen = useRef<ReadonlySet<string> | null>(null);
   const series = useRef<{ keys: string[]; lastAt: number }>({ keys: [], lastAt: 0 });
+
+  // Ушёл из раздела сотрудников — показанные отказы закрываются (ADR-0036).
+  useEffect(
+    () => () => {
+      // Серия на момент ухода, а не на момент монтирования: series.current заменяется новой серией.
+      for (const key of series.current.keys) notify.hide(individualId(key));
+      notify.hide(SUMMARY_ID);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!rejections.data) return;

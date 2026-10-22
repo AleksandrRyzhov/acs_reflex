@@ -16,6 +16,8 @@ export * from './events/catalog';
 export * from './events/access-catalog';
 export * from './events/severity';
 export * from './events/sse-timing';
+export * from './events/sse-frame';
+export * from './events/live-sections';
 export * from './messages/ui';
 export * from './messages/reports';
 export * from './messages/work-time';

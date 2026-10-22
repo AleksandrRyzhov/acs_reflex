@@ -1,7 +1,16 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { waitForDatabase } from './database-readiness';
 import { SerialPrismaPg } from './serial-prisma-pg';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaClient } from '../../generated/prisma/client';
+
+/**
+ * Сколько ждать запуска Postgres при старте сервера. После загрузки Pi база
+ * в Docker поднимается дольше сервера, а после отключения питания ещё и
+ * восстанавливается — на SD-карте это десятки секунд.
+ */
+const DATABASE_WAIT_TIMEOUT_MS = 120_000;
+const DATABASE_WAIT_INTERVAL_MS = 1_000;
 
 /**
  * Имя схемы из строки подключения.
@@ -41,7 +50,17 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    // Готовность проверяем запросом: соединение может оборваться и на нём.
+    // Хуки остальных модулей идут после этого: им база уже отвечает.
+    await waitForDatabase({
+      probe: async () => {
+        await this.$connect();
+        await this.$queryRaw`SELECT 1`;
+      },
+      timeoutMs: DATABASE_WAIT_TIMEOUT_MS,
+      intervalMs: DATABASE_WAIT_INTERVAL_MS,
+      onWaiting: () => this.logger.warn(`Database is not ready yet, retrying for up to ${DATABASE_WAIT_TIMEOUT_MS / 1000} s`),
+    });
     this.logger.log('Подключение к базе данных установлено');
   }
 

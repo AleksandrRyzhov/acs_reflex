@@ -61,9 +61,10 @@ export const SETTINGS_PATHS = {
 export const FIXED_TERMINAL_SETTINGS = {
   acsCfg: { faceDuplicateCheckEnabled: true },
   identityTerminal: { showMode: 'intercom' },
-  // Карты (заказчик, 2026-10-09, шаг 139): EM и M1 — по номеру, без шифрования сектора; остальные
-  // типы выключены — включённый DESFire без ключей отвечает на чужую карту `0x5/0xbc`, а не отказом.
-  cardTypes: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+  // Карты (заказчик, 2026-10-09, шаг 139): EM и M1 — по номеру, без шифрования сектора; CPU — тоже
+  // (заказчик, 2026-10-17: банковские карты; выключенный даёт отказ `0x5/0xaa`). DESFire и FeliCa
+  // выключены — включённый DESFire без ключей отвечает на чужую карту `0x5/0xbc`, а не отказом.
+  cardTypes: { EMCard: true, M1Card: true, CPUCard: true, DesfireCard: false, FelicaCard: false },
   nfc: { enable: true },
   nfcEncryption: { enabled: false },
   m1CardEncrypt: { enable: 'false', sectionID: '13' },

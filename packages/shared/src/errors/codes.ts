@@ -496,6 +496,14 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Устройство «{name}» не приняло фото: {reason} (код {code})',
   },
+  // Отказ в фото, которое терминалы уже принимали (тот же файл): сбой терминала,
+  // а не приговор фото — оно не удаляется и не помечается, лицо отправляется
+  // повторно с растущей паузой (время повтора — в retryAt пары).
+  'device.faceRetrying': {
+    status: ErrorStatus.unprocessable,
+    template:
+      'Устройство «{name}» не приняло фото, которое терминалы уже принимали (код {code}) — похоже на сбой терминала, отправка повторится автоматически',
+  },
   'device.faceNotPrepared': {
     status: ErrorStatus.unprocessable,
     template: 'Фото не удалось подготовить для устройства «{name}» (до {maxKb} КБ) — загрузите другое фото',

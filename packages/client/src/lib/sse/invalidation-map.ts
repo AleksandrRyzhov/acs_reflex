@@ -1,4 +1,4 @@
-import { isTransientEventType, TRANSIENT_EVENT_TYPES, type EventType } from '@reflex/shared';
+import { isTransientEventType, TRANSIENT_EVENT_TYPES, type EventType, type SseFrameData } from '@reflex/shared';
 import type { QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
 
@@ -48,6 +48,8 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'journal.passageDecided': [queryKeys.journal.outcomes, queryKeys.journal.recentAll, queryKeys.presence.all],
   // Шаг 105: перечитать свежие тревоги — нотификацию показывает DoorAlarmNotifier.
   'journal.doorAlarm': [queryKeys.journal.doorAlarms],
+  // Шаг 198: рамка окна двери на «Фотоконтроле».
+  'photoControl.doorAlarm': [queryKeys.photoControl.doorAlarms],
   // Шаг 96: включение, выключение и подтверждение замены другим оператором.
   'device.enabled': [queryKeys.devices.all, queryKeys.photoControl.devices],
   'device.disabled': [queryKeys.devices.all, queryKeys.photoControl.devices],
@@ -203,10 +205,10 @@ function appendsToJournal(type: EventType): boolean {
  * кадр дорого. Без данных (переподключение, `TRANSIENT_INVALIDATION_KEYS`)
  * отдаётся общий ключ: что именно пропущено, неизвестно.
  */
-const SSE_DATA_INVALIDATION: Partial<Record<EventType, (data: Record<string, unknown> | null) => readonly QueryKey[]>> = {
+const SSE_DATA_INVALIDATION: Partial<Record<EventType, (data: SseFrameData | null) => readonly QueryKey[]>> = {
   // Окно устройства, а не все окна: проходы идут на всех дверях сразу.
   'photoControl.passage': (data) =>
-    typeof data?.deviceId === 'string' ? [queryKeys.photoControl.latest(data.deviceId)] : [queryKeys.photoControl.all],
+    data?.ids.deviceId ? [queryKeys.photoControl.latest(data.ids.deviceId)] : [queryKeys.photoControl.all],
 };
 
 /** Нужны ли листенеру данные кадра — чтобы не разбирать JSON каждого кадра впустую. */
@@ -215,7 +217,7 @@ export function invalidationNeedsData(type: EventType): boolean {
 }
 
 /** Ключи запросов для данного типа события, либо пусто, если инвалидировать нечего. */
-export function invalidationKeysFor(type: EventType, data: Record<string, unknown> | null = null): readonly QueryKey[] {
+export function invalidationKeysFor(type: EventType, data: SseFrameData | null = null): readonly QueryKey[] {
   const keys = SSE_DATA_INVALIDATION[type]?.(data) ?? SSE_INVALIDATION_MAP[type] ?? [];
   return appendsToJournal(type) ? [...keys, ...JOURNAL_KEYS] : keys;
 }
@@ -228,3 +230,10 @@ export function invalidationKeysFor(type: EventType, data: Record<string, unknow
 export const TRANSIENT_INVALIDATION_KEYS: readonly QueryKey[] = TRANSIENT_EVENT_TYPES.flatMap((type) =>
   invalidationKeysFor(type),
 );
+
+/**
+ * Срочные ключи (шаг 195, ADR-0036): перечитываются и в свёрнутой вкладке.
+ * Свежие тревоги — звук и рамка должны сработать на посту, где окно браузера
+ * не в фокусе; остальное ждёт, пока оператор вернётся на вкладку.
+ */
+export const URGENT_INVALIDATION_KEYS: readonly QueryKey[] = [queryKeys.journal.doorAlarms, queryKeys.photoControl.doorAlarms];

@@ -15,7 +15,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
+import { DOOR_ALARM_SECTIONS, PHOTO_REJECTION_SECTIONS, UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -30,9 +30,11 @@ import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordMod
 import { LicenseReplaceModal } from '../components/license/LicenseReplaceModal';
 import { AlarmSoundToggle } from '../components/layout/AlarmSoundToggle';
 import { AppNavbar } from '../components/layout/AppNavbar';
+import { LiveNotices } from '../components/layout/LiveNotices';
 import { ClockSkewBanner } from '../components/layout/ClockSkewBanner';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
 import { notify } from '../lib/notify';
+import { useLiveSection } from '../lib/live/current-section';
 import { useSseStatus } from '../lib/sse/SseProvider';
 import { useActivationStatus } from '../hooks/useActivationStatus';
 import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
@@ -78,6 +80,10 @@ function RootLayout() {
   // currentUser.isError означает «сессии нет» (401) — это обычное
   // состояние для незалогиненного посетителя, не сбой (см. useCurrentUser).
   const isAuthenticated = currentUser.isSuccess;
+  // Раздел открытой вкладки (ADR-0036): тревоги, отказы фото и выключатель
+  // звука — только на своих вкладках, а не на любом экране.
+  const section = useLiveSection();
+  const alarmsHere = section !== null && DOOR_ALARM_SECTIONS.includes(section);
 
   useEffect(() => {
     if (!stage) return;
@@ -175,8 +181,8 @@ function RootLayout() {
           </Group>
           <Group gap="xs" wrap="nowrap">
             {isAuthenticated && <SseStatusIndicator />}
-            {isAuthenticated && (
-              <PermissionGate permission="journal.view">
+            {isAuthenticated && alarmsHere && (
+              <PermissionGate permission={section === 'photoControl' ? 'photoControl.view' : 'journal.view'}>
                 <AlarmSoundToggle />
               </PermissionGate>
             )}
@@ -196,13 +202,15 @@ function RootLayout() {
           {isAuthenticated && <RestrictedBanner />}
           {isAuthenticated && <ServerClockBanner />}
           {isAuthenticated && <ClockSkewBanner />}
-          {isAuthenticated && (
+          {isAuthenticated && <LiveNotices meId={currentUser.data.id} />}
+          {/* На «Фотоконтроле» тревога — рамкой у окна двери, а не уведомлением (шаг 198). */}
+          {isAuthenticated && alarmsHere && section !== 'photoControl' && (
             <PermissionGate permission="journal.view">
               <DoorAlarmNotifier />
             </PermissionGate>
           )}
-          {/* Терминал не принял фото — на любом экране, кто видит сотрудников. */}
-          {isAuthenticated && (
+          {/* Терминал не принял фото — в разделе сотрудников. */}
+          {isAuthenticated && section !== null && PHOTO_REJECTION_SECTIONS.includes(section) && (
             <PermissionGate permission="personas.view">
               <PhotoRejectionNotifier />
             </PermissionGate>

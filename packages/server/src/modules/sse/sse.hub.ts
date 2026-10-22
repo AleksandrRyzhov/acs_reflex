@@ -1,22 +1,34 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import {
   AppException,
-  EVENT_CATALOG,
   visibleEventTypes,
   type EventType,
   type Permission,
+  type SseFrameData,
+  type SseFrameIds,
   type TransientEventType,
 } from '@reflex/shared';
 import type { Response } from 'express';
+import { SSE_MAX_BUFFERED_BYTES } from './sse.constants';
+
+/** Heartbeat (ADR-0007) — один буфер на весь процесс: кадр не меняется никогда. */
+const HEARTBEAT_CHUNK = Buffer.from('event: sse.heartbeat\ndata: {}\n\n');
 
 /** Одно активное подключение к общему потоку. */
 export interface SseConnection {
   readonly id: string;
   readonly userId: string;
-  /** Эффективные права на момент подключения — фильтрация событий на шаге 39. */
+  /** Эффективные права на момент подключения; сменились — фильтр потока меняет хаб (`applyPermissions`). */
   readonly permissions: ReadonlySet<Permission>;
   readonly response: Response;
   readonly connectedAt: Date;
+  /**
+   * Сессия, которой открыт поток (шаг 192): отзыв сессии или истечение её
+   * срока закрывают поток сразу — иначе вкладка после выхода получала бы
+   * события до переподключения (OWASP A01/A07, ADR-0036).
+   */
+  readonly sessionTokenHash: string;
+  readonly sessionExpiresAt: Date;
   /**
    * Порог дедупликации на стыке догона и потока (шаг 40): broadcast()
    * не отправляет этому соединению сообщения с id ≤ этого значения — они
@@ -32,16 +44,27 @@ export interface SseConnection {
 /**
  * Сообщение для рассылки клиентам.
  *
- * Только тип события и идентификаторы затронутых сущностей — клиент в ответ
- * вызывает invalidateQueries (запрет на setQueryData в CLAUDE.md), содержимое
- * записи ему не нужно. `id` — идентификатор записи `event_outbox`: на нём
- * строится Last-Event-ID (шаг 40), закладывается уже сейчас.
+ * Тип события, идентификаторы затронутых сущностей и — для уведомления на
+ * вкладке — оператор и строка журнала (`SseFrameData`, шаг 194). Клиент в
+ * ответ вызывает invalidateQueries (запрет на setQueryData в CLAUDE.md), сами
+ * данные он перечитывает. `id` — идентификатор записи `event_outbox`: на нём
+ * строится Last-Event-ID (шаг 40).
  */
 export interface OutboxMessage {
   readonly id: string;
   readonly type: EventType;
-  readonly entityIds: Readonly<Record<string, string>>;
+  readonly data: SseFrameData;
 }
+
+/** Соединение в реестре с типами событий, которые ему видны. */
+interface Entry {
+  readonly connection: SseConnection;
+  /** Меняется на месте при смене прав оператора — соединение при этом не рвётся. */
+  visibleTypes: ReadonlySet<EventType>;
+}
+
+const NOTHING_VISIBLE: ReadonlySet<EventType> = new Set();
+const PERMISSIONS_CHANGED_CHUNK = Buffer.from('event: sse.permissionsChanged\ndata: {}\n\n');
 
 /** Соединений с одного пользователя — несколько вкладок нормальны, сотня нет. */
 const MAX_CONNECTIONS_PER_USER = 10;
@@ -62,7 +85,8 @@ const MAX_TOTAL_CONNECTIONS = 100;
  */
 @Injectable()
 export class SseHub implements OnModuleDestroy {
-  private readonly connections = new Map<string, SseConnection>();
+  private readonly connections = new Map<string, Entry>();
+  private revocations = 0;
 
   register(connection: SseConnection): void {
     if (this.connections.size >= MAX_TOTAL_CONNECTIONS) {
@@ -74,7 +98,10 @@ export class SseHub implements OnModuleDestroy {
       throw new AppException('sse.tooManyConnections');
     }
 
-    this.connections.set(connection.id, connection);
+    // Права раз и навсегда для соединения (они и так закэшированы до
+    // переподключения): на каждый кадр — `Set.has`, а не построение списка
+    // из сотни типов на каждое соединение (шаг 193).
+    this.connections.set(connection.id, { connection, visibleTypes: new Set(visibleEventTypes(connection.permissions)) });
   }
 
   unregister(id: string): void {
@@ -91,6 +118,10 @@ export class SseHub implements OnModuleDestroy {
    * шаг 34). Сбой записи в одно соединение не должен прерывать рассылку
    * остальным: сеть у одного клиента не связана с остальными.
    *
+   * Кадр собирается и кодируется в UTF-8 один раз, и один и тот же буфер
+   * пишется во все соединения (шаг 193): работа на событие не растёт с
+   * числом вкладок сверх самой записи в сокет.
+   *
    * `late` — запись с id меньше уже разосланных (заполненный пропуск, см.
    * OutboxDispatcher): порог `minBroadcastId` её не отсекает. Догон мог её не
    * застать — она закоммичена позже, — а повтор безвреден: клиент лишь ещё
@@ -99,50 +130,55 @@ export class SseHub implements OnModuleDestroy {
   broadcast(message: OutboxMessage, options: { readonly late?: boolean } = {}): void {
     if (this.connections.size === 0) return;
 
-    const payload = `id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.entityIds)}\n\n`;
+    const chunk = Buffer.from(outboxFrame(message));
+    const id = BigInt(message.id);
 
-    for (const connection of this.connections.values()) {
-      if (!visibleEventTypes(connection.permissions).includes(message.type)) continue;
-      if (!options.late && BigInt(message.id) <= connection.minBroadcastId) continue;
-
-      try {
-        connection.response.write(payload);
-      } catch {
-        // Соединение уже мертво — 'close' на request его уберёт из реестра;
-        // рассылку остальным это падение прерывать не должно.
-      }
+    for (const entry of [...this.connections.values()]) {
+      if (!entry.visibleTypes.has(message.type)) continue;
+      if (!options.late && id <= entry.connection.minBroadcastId) continue;
+      this.send(entry.connection, chunk);
     }
   }
 
   /**
    * Транзитный кадр (шаг 95, ADR-0013): без строки `id:` — браузер не
    * сдвигает Last-Event-ID, кадр не участвует в догоне и не отсекается
-   * порогом `minBroadcastId` (он про записи outbox). Фильтр по правам —
-   * тот же, что у `broadcast()`.
+   * порогом `minBroadcastId` (он про записи outbox). Фильтр по правам и
+   * один буфер на всех — как у `broadcast()`.
    *
    * Напрямую не вызывается: сигналы идут через `TransientEventsPublisher`,
-   * который держит троттлинг. Служебные `sse.heartbeat`/`sse.resyncRequired`
-   * адресны одному соединению и пишутся `SseController` сам.
+   * который держит троттлинг. Служебный `sse.resyncRequired` адресован одному
+   * соединению и пишется `SseController` сам.
    */
-  broadcastTransient(type: TransientEventType, data: Readonly<Record<string, string>>): void {
+  broadcastTransient(type: TransientEventType, ids: SseFrameIds): void {
     if (this.connections.size === 0) return;
 
-    const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    const data: SseFrameData = { ids };
+    const chunk = Buffer.from(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 
-    for (const connection of this.connections.values()) {
-      if (!connection.permissions.has(EVENT_CATALOG[type].requiredPermission)) continue;
+    for (const entry of [...this.connections.values()]) {
+      if (!entry.visibleTypes.has(type)) continue;
+      this.send(entry.connection, chunk);
+    }
+  }
 
-      try {
-        connection.response.write(payload);
-      } catch {
-        // Как в broadcast(): мёртвое соединение уберёт 'close'.
-      }
+  /**
+   * Heartbeat во все соединения (ADR-0007) — один таймер и один буфер на все
+   * потоки (`SseConnectionKeeper`), а не таймер на соединение.
+   */
+  heartbeat(): void {
+    for (const entry of [...this.connections.values()]) {
+      this.send(entry.connection, HEARTBEAT_CHUNK);
     }
   }
 
   /** Соединения конкретного пользователя — нужны при отзыве прав (см. OutboxDispatcher). */
   connectionsOf(userId: string): SseConnection[] {
-    return [...this.connections.values()].filter((connection) => connection.userId === userId);
+    const result: SseConnection[] = [];
+    for (const { connection } of this.connections.values()) {
+      if (connection.userId === userId) result.push(connection);
+    }
+    return result;
   }
 
   /**
@@ -151,16 +187,103 @@ export class SseHub implements OnModuleDestroy {
    * при каждом новом подключении). Используется при немедленном отзыве прав.
    */
   disconnect(id: string): void {
-    const connection = this.connections.get(id);
-    if (!connection) return;
+    const entry = this.connections.get(id);
+    if (!entry) return;
 
-    connection.response.end();
     this.connections.delete(id);
+    try {
+      entry.connection.response.end();
+    } catch {
+      // Сокет уже разорван — из реестра соединение убрано, этого достаточно.
+    }
+  }
+
+  /**
+   * Счётчик отзывов — прав и сессий. Подключение читает права и догон из БД
+   * до регистрации; отзыв в эти миллисекунды ещё не находит соединение в
+   * реестре и не закрывает его. `SseController` сравнивает счётчик до чтения
+   * и после — изменился, значит, что-то отозвали, и права с сессией
+   * перечитываются до регистрации. Один счётчик на всё: отзывы редки, лишняя
+   * перепроверка дешевле, чем учёт по пользователям.
+   */
+  revocationEpoch(): number {
+    return this.revocations;
+  }
+
+  /**
+   * Права оператора меняются (ADR-0036): до того как прочитаны новые, его
+   * потокам не уходит ничего — ни одного кадра по старым правам. Синхронно,
+   * в момент события, а новые права ставит `applyPermissions`.
+   */
+  suspendUser(userId: string): void {
+    this.revocations += 1;
+    for (const entry of this.connections.values()) {
+      if (entry.connection.userId === userId) entry.visibleTypes = NOTHING_VISIBLE;
+    }
+  }
+
+  /**
+   * Новые права оператора — его открытым потокам, без разрыва соединения, и
+   * им же личный кадр `sse.permissionsChanged`: вкладка перечитает права и
+   * данные, меню и кнопки обновятся без перезагрузки страницы.
+   */
+  applyPermissions(userId: string, permissions: ReadonlySet<Permission>): void {
+    const visibleTypes = new Set(visibleEventTypes(permissions));
+    for (const entry of [...this.connections.values()]) {
+      if (entry.connection.userId !== userId) continue;
+      entry.visibleTypes = visibleTypes;
+      this.send(entry.connection, PERMISSIONS_CHANGED_CHUNK);
+    }
+  }
+
+  /** Права оператора прочитать не удалось: закрыть его потоки — переподключатся и прочитают сами. */
+  disconnectUser(userId: string): void {
+    this.revocations += 1;
+    for (const { connection } of [...this.connections.values()]) {
+      if (connection.userId === userId) this.disconnect(connection.id);
+    }
+  }
+
+  /** Закрывает потоки отозванной сессии (шаг 192): выход, «закрыть сессию», смена пароля, отключение. */
+  disconnectSession(tokenHash: string): void {
+    this.revocations += 1;
+    for (const { connection } of [...this.connections.values()]) {
+      if (connection.sessionTokenHash === tokenHash) this.disconnect(connection.id);
+    }
+  }
+
+  /** Закрывает потоки сессий, чей срок вышел к `now` (шаг 192). Браузер переподключится и получит 401. */
+  disconnectExpired(now: number): void {
+    for (const { connection } of [...this.connections.values()]) {
+      if (connection.sessionExpiresAt.getTime() <= now) this.disconnect(connection.id);
+    }
+  }
+
+  /**
+   * Запись кадра в одно соединение.
+   *
+   * Медленный клиент (шаг 193): сокет, который не читает (вкладка уснула,
+   * сеть повисла), копит неотправленное в памяти процесса без предела. Больше
+   * `SSE_MAX_BUFFERED_BYTES` в очереди — соединение закрывается, а не кадр
+   * пропускается: пропуск — тихая потеря данных у клиента, а разрыв браузер
+   * заметит, переподключится с Last-Event-ID и получит догон.
+   */
+  private send(connection: SseConnection, chunk: Buffer): void {
+    if (connection.response.writableLength > SSE_MAX_BUFFERED_BYTES) {
+      this.disconnect(connection.id);
+      return;
+    }
+    try {
+      connection.response.write(chunk);
+    } catch {
+      // Соединение уже мертво — 'close' на request его уберёт из реестра;
+      // рассылку остальным это падение прерывать не должно.
+    }
   }
 
   private countByUser(userId: string): number {
     let count = 0;
-    for (const connection of this.connections.values()) {
+    for (const { connection } of this.connections.values()) {
       if (connection.userId === userId) count += 1;
     }
     return count;
@@ -174,9 +297,14 @@ export class SseHub implements OnModuleDestroy {
    * оставляет вкладки с неработающим SSE до перезагрузки страницы вручную.
    */
   onModuleDestroy(): void {
-    for (const connection of this.connections.values()) {
-      connection.response.end();
+    for (const id of [...this.connections.keys()]) {
+      this.disconnect(id);
     }
-    this.connections.clear();
   }
+}
+
+/** Кадр записи outbox — и для живой рассылки, и для догона (`SseController`). */
+export function outboxFrame(message: OutboxMessage): string {
+  // JSON.stringify экранирует перевод строки: summary с «\n» не разорвёт кадр на поля SSE.
+  return `id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.data)}\n\n`;
 }

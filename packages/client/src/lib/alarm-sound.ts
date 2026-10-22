@@ -4,22 +4,28 @@
  * Синтез через Web Audio: ни файла, ни зависимости.
  *
  * Выключатель — на браузер (localStorage): у поста свой компьютер, и
- * выключенный в одном месте звук не должен глохнуть на остальных. Хранилище
- * может быть недоступно — тогда звук просто включён.
+ * включённый в одном месте звук не должен звучать на остальных.
+ *
+ * По умолчанию выключен (решение заказчика 2026-10-18, ADR-0036): звучит
+ * только там, где его включили колокольчиком в шапке, — на посту, — а не у
+ * каждого, кто открыл журнал. Хранилище недоступно — выключен.
  */
 const STORAGE_KEY = 'rx-alarm-sound';
 
 let context: AudioContext | null = null;
+/** Выбор до перезагрузки страницы — когда хранилище недоступно. */
+let chosen: boolean | null = null;
 
 export function isAlarmSoundEnabled(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) !== 'off';
+    return localStorage.getItem(STORAGE_KEY) === 'on';
   } catch {
-    return true;
+    return chosen ?? false;
   }
 }
 
 export function setAlarmSoundEnabled(enabled: boolean): void {
+  chosen = enabled;
   try {
     localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off');
   } catch {

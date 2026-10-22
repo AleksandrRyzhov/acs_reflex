@@ -93,3 +93,17 @@ export const photoControlPersonaPhotoQuerySchema = photoVariantQuerySchema.exten
 });
 
 export type PhotoControlPersonaPhotoQueryDto = z.infer<typeof photoControlPersonaPhotoQuerySchema>;
+
+/**
+ * Свежая тревога двери для красной рамки окна (шаг 198, ADR-0036): только
+ * устройство, название и время — без людей и строки журнала. Хватает права
+ * `photoControl.view`: у охранника поста может не быть журнала.
+ */
+export interface PhotoControlDoorAlarm {
+  /** Ключ тревоги — id строки журнала строкой; по нему оператор снимает рамку. */
+  key: string;
+  deviceId: string;
+  /** «Взлом двери», «Дверь не закрыта вовремя» — из каталога кодов терминала. */
+  title: string;
+  occurredAt: string;
+}

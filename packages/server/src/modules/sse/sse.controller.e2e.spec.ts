@@ -16,6 +16,9 @@ import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database'
 import { createTestAppConfig } from '../../testing/test-app-config';
 import { signLicense, type LicensePayload } from '../license/license.format';
 import { AuditWriter } from '../audit/audit.writer';
+import { AuthService } from '../auth/auth.service';
+import { PermissionsService } from '../permissions/permissions.service';
+import { UsersService } from '../users/users.service';
 import { testPasswordHash } from '../../testing/test-password';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
@@ -321,6 +324,245 @@ describe('SseController (e2e)', () => {
     expect(body.code).toBe('sse.tooManyConnections');
   });
 
+  describe('поток закрывается вместе с сессией (шаг 192)', () => {
+    /** Конец потока: следующий read() отдаёт done (heartbeat до конца пропускается). */
+    async function expectStreamEnds(reader: ReadableStreamDefaultReader, timeoutMs = 2000): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const timeout = new Promise<{ done: 'timeout' }>((resolve) =>
+          setTimeout(() => resolve({ done: 'timeout' }), deadline - Date.now()),
+        );
+        const result = await Promise.race([reader.read(), timeout]);
+        if (result.done === true) return;
+        if (result.done === 'timeout') break;
+      }
+      throw new Error('поток не закрылся');
+    }
+
+    it('выход закрывает поток своей сессии, поток другой сессии того же оператора остаётся', async () => {
+      const operator = await createOperator();
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: operator.id } });
+      const leaving = await createSessionFor(operator.id);
+      const staying = await createSessionFor(operator.id);
+      const leavingStream = await openStream(leaving);
+      await openStream(staying);
+      await waitUntil(() => hub.connectionsOf(operator.id).length === 2);
+
+      await app.get(AuthService).logout(leaving, user);
+
+      await expectStreamEnds(leavingStream.reader);
+      expect(hub.connectionsOf(operator.id)).toHaveLength(1);
+    });
+
+    it('отключение оператора закрывает все его потоки', async () => {
+      const operator = await createOperator();
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      const first = await openStream(await createSessionFor(operator.id));
+      const second = await openStream(await createSessionFor(operator.id));
+      await waitUntil(() => hub.connectionsOf(operator.id).length === 2);
+
+      await app.get(UsersService).update(operator.id, { isActive: false }, admin);
+
+      await expectStreamEnds(first.reader);
+      await expectStreamEnds(second.reader);
+      expect(hub.connectionsOf(operator.id)).toHaveLength(0);
+    });
+
+    it('смена прав — без разрыва: личный кадр, затем поток фильтруется по новым правам', async () => {
+      const operator = await createOperator();
+      await prisma.userPermission.create({ data: { userId: operator.id, permission: 'users.view' } });
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      const users = app.get(UsersService);
+      const { reader } = await openStream(await createSessionFor(operator.id));
+      await waitUntil(() => hub.connectionsOf(operator.id).length === 1);
+
+      await users.update(operator.id, { permissions: [] }, admin);
+      const [revoked] = await readEventFrames(reader, 1);
+      expect(revoked?.event).toBe('sse.permissionsChanged');
+
+      await writeUserCreatedEvent('hidden-after-revocation');
+      expect(await readFramesForDuration(reader, 600)).toEqual([]);
+
+      await users.update(operator.id, { permissions: ['users.view'] }, admin);
+      const [granted] = await readEventFrames(reader, 1);
+      expect(granted?.event).toBe('sse.permissionsChanged');
+      await writeUserCreatedEvent('visible-after-grant');
+      const [visible] = await readEventFrames(reader, 1);
+      expect(visible?.event).toBe('user.created');
+
+      // Всё это время — одно и то же соединение.
+      expect(hub.connectionsOf(operator.id)).toHaveLength(1);
+    });
+
+    /** Подменяет чтение прав: первое чтение для `userId` перед возвратом выполняет `during` — отзыв посреди подключения. */
+    function interruptPermissionsRead(userId: string, during: () => Promise<void>): () => void {
+      const service = app.get(PermissionsService);
+      const original = service.getEffectivePermissions.bind(service);
+      let pending = true;
+      service.getEffectivePermissions = async (user) => {
+        const permissions = await original(user);
+        if (pending && user.id === userId) {
+          pending = false;
+          await during();
+        }
+        return permissions;
+      };
+      return () => {
+        service.getEffectivePermissions = original;
+      };
+    }
+
+    it('права отозвали, пока поток подключался, — он регистрируется уже с новыми правами', async () => {
+      const operator = await createOperator();
+      await prisma.userPermission.create({ data: { userId: operator.id, permission: 'users.view' } });
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      const restore = interruptPermissionsRead(operator.id, async () => {
+        await app.get(UsersService).update(operator.id, { permissions: [] }, admin);
+      });
+      try {
+        const { response, reader } = await openStream(await createSessionFor(operator.id));
+        expect(response.status).toBe(200);
+
+        await writeUserCreatedEvent('after-revocation');
+
+        // Без перечитывания соединение жило бы со старым users.view и получило бы кадр.
+        expect(await readFramesForDuration(reader, 600)).toEqual([]);
+      } finally {
+        restore();
+      }
+    });
+
+    it('сессию закрыли, пока поток подключался, — 401, а не открытый поток', async () => {
+      const operator = await createOperator();
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: operator.id } });
+      const token = await createSessionFor(operator.id);
+      const restore = interruptPermissionsRead(operator.id, () => app.get(AuthService).logout(token, user));
+      try {
+        const response = await fetch(`${baseUrl}/sse`, { headers: { cookie: `Authorization=${token}` } });
+
+        expect(response.status).toBe(401);
+        expect(((await response.json()) as ErrorResponse).code).toBe('auth.sessionExpired');
+        expect(hub.connectionsOf(operator.id)).toHaveLength(0);
+      } finally {
+        restore();
+      }
+    });
+
+    it('истёкшая сессия закрывает поток проверкой по таймеру', async () => {
+      const operator = await createOperator();
+      const token = randomUUID();
+      await prisma.session.create({
+        data: {
+          userId: operator.id,
+          tokenHash: hashToken(token),
+          csrfToken: randomUUID(),
+          // Сессия ещё действует при подключении и истекает вскоре после него.
+          expiresAt: new Date(Date.now() + 300),
+        },
+      });
+      const { response, reader } = await openStream(token);
+      expect(response.status).toBe(200);
+
+      await expectStreamEnds(reader);
+      expect(hub.connectionsOf(operator.id)).toHaveLength(0);
+    });
+  });
+
+  describe('?lastEventId= для вкладки, принявшей поток (шаг 199)', () => {
+    async function openWithQuery(sessionCookie: string, query: string) {
+      const response = await fetch(`${baseUrl}/sse?${query}`, { headers: { cookie: `Authorization=${sessionCookie}` } });
+      const reader = response.body!.getReader() as unknown as ReadableStreamDefaultReader;
+      openReaders.push(reader);
+      return reader;
+    }
+
+    it('без заголовка id из адреса даёт догон пропущенного', async () => {
+      const first = await openStream(await createSessionFor(adminId));
+      await writeUserCreatedEvent('before-handover');
+      const [seen] = await readEventFrames(first.reader, 1);
+      await first.reader.cancel();
+      await writeUserCreatedEvent('during-handover');
+
+      const reader = await openWithQuery(await createSessionFor(adminId), `lastEventId=${seen!.id!}`);
+      const [replayed] = await readEventFrames(reader, 1);
+
+      expect(replayed?.event).toBe('user.created');
+      expect(BigInt(replayed!.id!)).toBeGreaterThan(BigInt(seen!.id!));
+      expect((JSON.parse(replayed!.data!) as { replayed?: boolean }).replayed).toBe(true);
+    });
+
+    it('мусор в адресе и повтор параметра — sse.resyncRequired', async () => {
+      for (const query of ['lastEventId=abc', 'lastEventId=1&lastEventId=2']) {
+        const reader = await openWithQuery(await createSessionFor(adminId), query);
+        const [frame] = await readEventFrames(reader, 1);
+        expect(frame?.event, query).toBe('sse.resyncRequired');
+      }
+    });
+  });
+
+  describe('данные кадра для уведомлений (шаг 194)', () => {
+    it('кадр от оператора несёт ids, оператора и строку журнала — без адреса и user-agent', async () => {
+      const admin = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      const { reader } = await openStream(await createSessionFor(adminId));
+
+      await withDomainEvents(prisma, domainEvents, outboxPoker, async (tx) => {
+        await audit.write(tx, {
+          type: 'user.created',
+          actor: admin,
+          context: { ipAddress: '10.0.0.7', userAgent: 'secret-agent/1.0' },
+          target: { user: { id: admin.id, login: admin.login } },
+          params: { login: 'frame-data' },
+        });
+        return { result: undefined };
+      });
+
+      const [frame] = await readEventFrames(reader, 1);
+      const data = JSON.parse(frame!.data!) as Record<string, unknown>;
+      expect(data).toEqual({
+        ids: { userId: admin.id },
+        actor: { id: admin.id, name: admin.displayName },
+        summary: 'Создан пользователь frame-data',
+      });
+      expect(frame!.data).not.toContain('10.0.0.7');
+      expect(frame!.data).not.toContain('secret-agent');
+    });
+
+    it('системное событие — без оператора', async () => {
+      const { reader } = await openStream(await createSessionFor(adminId));
+
+      await writeUserCreatedEvent('system-frame');
+
+      const [frame] = await readEventFrames(reader, 1);
+      const data = JSON.parse(frame!.data!) as Record<string, unknown>;
+      expect(data.actor).toBeUndefined();
+      expect(data.summary).toBe('Создан пользователь system-frame');
+    });
+
+    it('кадр догона помечен replayed, живой — нет', async () => {
+      const first = await openStream(await createSessionFor(adminId));
+      await writeUserCreatedEvent('live-frame');
+      const [live] = await readEventFrames(first.reader, 1);
+      expect((JSON.parse(live!.data!) as Record<string, unknown>).replayed).toBeUndefined();
+      await first.reader.cancel();
+
+      await writeUserCreatedEvent('missed-frame');
+      const resumed = await openStream(await createSessionFor(adminId), live!.id!);
+      const [replayed] = await readEventFrames(resumed.reader, 1);
+
+      expect((JSON.parse(replayed!.data!) as Record<string, unknown>).replayed).toBe(true);
+    });
+
+    it('перевод строки в summary не разрывает кадр', async () => {
+      const { reader } = await openStream(await createSessionFor(adminId));
+
+      await writeUserCreatedEvent('line\n\nevent: injected\ndata: {}');
+
+      const frames = await readFramesForDuration(reader, 600);
+      expect(frames.map((frame) => frame.event)).toEqual(['user.created']);
+      expect((JSON.parse(frames[0]!.data!) as { summary: string }).summary).toContain('line\n\nevent: injected');
+    });
+  });
+
   describe('транзитные кадры (шаг 95)', () => {
     it('доходят до потока без id:, фильтруются по правам и не пишутся ни в outbox, ни в журнал', async () => {
       const publisher = app.get(TransientEventsPublisher);
@@ -334,7 +576,7 @@ describe('SseController (e2e)', () => {
       publisher.publish({ type: 'device.statusChanged', deviceId });
 
       const [frame] = await readEventFrames(admin.reader, 1);
-      expect(frame).toEqual({ event: 'device.statusChanged', data: JSON.stringify({ deviceId }) });
+      expect(frame).toEqual({ event: 'device.statusChanged', data: JSON.stringify({ ids: { deviceId } }) });
       await expect(readEventFrames(withoutRights.reader, 1, 300)).rejects.toThrow();
 
       expect(await prisma.eventOutbox.count()).toBe(outboxBefore);

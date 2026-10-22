@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { PhotoControlDevice, PhotoControlLatest, PhotoControlPassage } from '@reflex/shared';
+import { describeAccessEvent, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlLatest, type PhotoControlPassage } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../devices/events/passage-photo-storage';
@@ -94,6 +94,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
       const persona = crypto.randomUUID();
       for (const path of [
         '/photo-control/devices',
+        '/photo-control/door-alarms',
         `/photo-control/devices/${ids.door}/latest`,
         `/photo-control/frames/${ids.door}/1/1700000000`,
         `/photo-control/personas/${persona}/photo`,
@@ -102,6 +103,31 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
         expect((await e2e.anonymous().get(path)).status).toBe(401);
       }
     });
+  });
+
+  it('свежие тревоги дверей (шаг 198): устройство, название и время — без людей; старше 10 минут — нет', async () => {
+    const alarmDoor = ids.other;
+    const now = Date.now();
+    await insert(
+      row({ deviceId: alarmDoor, major: 0x5, minor: 0x1b, at: now - MINUTE, personaId: ids.worker }),
+      // Принята сервером 20 минут назад — не свежая.
+      row({ deviceId: alarmDoor, major: 0x5, minor: 0x1c, at: now - 20 * MINUTE }),
+      // Обычный проход — не тревога.
+      row({ deviceId: alarmDoor, at: now - MINUTE }),
+    );
+
+    const res = await guard.get<PhotoControlDoorAlarm[]>('/photo-control/door-alarms');
+
+    expect(res.status).toBe(200);
+    const mine = res.body.filter((alarm) => alarm.deviceId === alarmDoor);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toEqual({
+      key: expect.any(String),
+      deviceId: alarmDoor,
+      title: describeAccessEvent(0x5, 0x1b).title,
+      occurredAt: new Date(now - MINUTE).toISOString(),
+    });
+    expect(JSON.stringify(res.body)).not.toContain(ids.worker);
   });
 
   it('список устройств — по имени, с направлением, кадрами и состоянием связи', async () => {

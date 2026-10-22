@@ -30,14 +30,16 @@ sequenceDiagram
   TX->>D: poke()
   D->>DB: SELECT event_outbox
   D->>H: broadcast (фильтр по правам соединения)
-  H-->>UI: SSE: id + type + ids сущностей
-  UI->>UI: SSE_INVALIDATION_MAP → invalidateQueries → перезапрос
+  H-->>UI: SSE: id + type + ids, оператор, строка журнала
+  UI->>UI: пачка 100 мс → invalidateQueries → перезапрос; уведомление на своей вкладке (ADR-0036)
 ```
 
 - Откат транзакции откатывает и запись аудита, и outbox.
 - Нарушение unique/FK (`P2002`/`P2003`) ловится **вокруг** `withDomainEvents`: оно может всплыть на коммите.
 - Диспетчер ещё и опрашивает outbox каждые 500 мс: `poke()` даёт скорость, опрос даёт гарантию доставки.
-- Клиент получает только тип и id. Данные он перечитывает сам (`invalidateQueries`, не `setQueryData`).
+- Клиент получает тип, id, оператора и строку журнала (`SseFrameData`, ADR-0036) — то же, что видит в журнале с этим
+  правом. Данные экрана он перечитывает сам (`invalidateQueries`, не `setQueryData`); из кадра — только уведомление.
+- Поток закрывается вместе с сессией: выход, отзыв, отключение пользователя, истечение срока (шаг 192).
 - Переподключение: `Last-Event-ID` → догон из outbox (≤ 500), дальше — `sse.resyncRequired` (сброс кэша).
 - Heartbeat `sse.heartbeat` раз в 25 с; клиентский watchdog показывает потерю связи ([ADR-0007](adr/0007-sse-heartbeat-event-and-watchdog.md)).
 

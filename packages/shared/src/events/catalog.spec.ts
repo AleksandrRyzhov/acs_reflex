@@ -31,6 +31,13 @@ describe('каталог событий', () => {
     }
   });
 
+  // Запрет №6: summary уходит в журнал и в кадр SSE (шаг 194) — пин-кода в нём быть не может.
+  it('шаблоны summary не подставляют пин-код', () => {
+    for (const [type, definition] of entries) {
+      expect(definition.template, type).not.toMatch(/\{pin(?!Count\})/i);
+    }
+  });
+
   it('каждый тип принадлежит объявленной группе', () => {
     for (const [type, definition] of entries) {
       expect(EVENT_GROUPS, type).toHaveProperty(definition.group);
@@ -111,9 +118,11 @@ describe('транзитные события', () => {
         'journal.appended',
         'journal.doorAlarm',
         'journal.passageDecided',
+        'photoControl.doorAlarm',
         'photoControl.passage',
         'reportDelivery.ran',
         'sse.heartbeat',
+        'sse.permissionsChanged',
         'sse.resyncRequired',
       ]),
     );

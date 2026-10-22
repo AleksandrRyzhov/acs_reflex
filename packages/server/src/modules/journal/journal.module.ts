@@ -20,5 +20,7 @@ import { JournalService } from './journal.service';
   imports: [AuthModule, PermissionsModule, DevicesModule, DepartmentsModule, TerritoriesModule],
   controllers: [JournalController],
   providers: [JournalService, JournalRepository, PersonasRepository],
+  // Fresh door alarms for the photo control's red frame (step 198).
+  exports: [JournalRepository],
 })
 export class JournalModule {}

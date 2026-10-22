@@ -682,6 +682,8 @@ export class DeviceEvents {
     // wakes their reread of fresh door alarms (JournalService).
     if (stored.some((event) => isDoorAlarm(event.major, event.minor))) {
       this.transientEvents.publish({ type: 'journal.doorAlarm', deviceId: device.id });
+      // Step 198: the photo control frames the door's window in red.
+      this.transientEvents.publish({ type: 'photoControl.doorAlarm', deviceId: device.id });
     }
   }
 

@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SseController } from './sse.controller';
+import { SseConnectionKeeper } from './sse-connection-keeper';
 import { SseHub } from './sse.hub';
 import { TransientEventsPublisher } from './transient-events.publisher';
 import {
@@ -27,6 +28,7 @@ import {
   controllers: [SseController],
   providers: [
     SseHub,
+    SseConnectionKeeper,
     OutboxDispatcher,
     TransientEventsPublisher,
     { provide: SSE_HEARTBEAT_INTERVAL_MS, useValue: DEFAULT_SSE_HEARTBEAT_INTERVAL_MS },

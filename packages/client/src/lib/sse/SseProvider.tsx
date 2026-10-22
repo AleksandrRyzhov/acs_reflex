@@ -1,179 +1,205 @@
-import { ALL_EVENT_TYPES, SSE_WATCHDOG_TIMEOUT_MS, UI_MESSAGES } from '@reflex/shared';
-import { useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ALL_EVENT_TYPES,
+  isEventType,
+  parseSseFrameData,
+  SSE_WATCHDOG_TIMEOUT_MS,
+  UI_MESSAGES,
+  type EventType,
+  type SseFrameData,
+} from '@reflex/shared';
+import { partialMatchKey, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useActivationStatus } from '../../hooks/useActivationStatus';
-import { queryKeys } from '../query-keys';
 import { notify } from '../notify';
-import { invalidationKeysFor, invalidationNeedsData, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
+import { InvalidationBatcher, SSE_INVALIDATION_BATCH_MS } from './invalidation-batcher';
+import {
+  invalidationKeysFor,
+  invalidationNeedsData,
+  TRANSIENT_INVALIDATION_KEYS,
+  URGENT_INVALIDATION_KEYS,
+} from './invalidation-map';
+import { connectSharedStream, type SseStatus } from './shared-stream';
 
-/** Состояние соединения потока, видимое индикатору в шапке. */
-export type SseStatus = 'connecting' | 'open' | 'reconnecting';
+export type { SseStatus } from './shared-stream';
+
+/** Кадр для подписчиков (уведомления по вкладке): тип и разобранные данные, `null` — кадр без данных. */
+export type SseFrameListener = (type: EventType, data: SseFrameData | null) => void;
+
+interface SseFrames {
+  subscribe(listener: SseFrameListener): () => void;
+}
 
 const SseStatusContext = createContext<SseStatus>('connecting');
+const SseFramesContext = createContext<SseFrames>({ subscribe: () => () => undefined });
 
 /** Состояние SSE-потока для индикатора в шапке (см. `root.tsx`). */
 export function useSseStatus(): SseStatus {
   return useContext(SseStatusContext);
 }
 
+/**
+ * Подписка на кадры потока (шаг 195) — без перерисовок: листенер держится в
+ * ref, подписка одна на всё время жизни компонента. Данные по кадру — только
+ * для решения «показать ли уведомление»; сами данные экрана перечитываются
+ * инвалидацией, не отсюда.
+ */
+export function useSseFrames(listener: SseFrameListener): void {
+  const frames = useContext(SseFramesContext);
+  const ref = useRef(listener);
+  useEffect(() => {
+    ref.current = listener;
+  });
+  useEffect(() => frames.subscribe((type, data) => ref.current(type, data)), [frames]);
+}
+
+const isPageHidden = () => document.visibilityState === 'hidden';
+
 /** Как часто watchdog проверяет, не затянулась ли тишина — с запасом от таймаута, не на каждый тик. */
 const WATCHDOG_CHECK_INTERVAL_MS = 5_000;
 
-/** Пауза перед пересозданием закрытого браузером потока: удваивается до потолка, сбрасывается при открытии. */
-const RECREATE_DELAY_MIN_MS = 1_000;
-const RECREATE_DELAY_MAX_MS = 30_000;
+/** Типы, на которые подписывается поток; служебные обрабатывает сам `shared-stream`. */
+const STREAM_EVENT_TYPES = ALL_EVENT_TYPES.filter((type) => !type.startsWith('sse.'));
 
 /**
  * Подключает интерфейс к общему потоку событий (`GET /api/sse`, шаги 38–40).
  *
  * Открывает поток только когда система готова и пользователь вошёл: до
  * логина `/api/sse` закрыт `SessionGuard`, и `EventSource` бесконечно
- * переподключался бы, стуча 401.
+ * переподключался бы, стуча 401. Поток — один на браузер (шаг 199,
+ * `shared-stream.ts`): его держит одна вкладка и пересылает кадры остальным;
+ * переподключение и пересоздание закрытого браузером потока — там же.
  *
  * На каждое известное событие — точечная инвалидация по карте
- * (`invalidation-map.ts`), на `sse.resyncRequired` — сброс всего кэша.
- * `setQueryData` здесь не используется никогда: серверную фильтрацию,
- * сортировку и пагинацию на клиенте не воспроизвести (см. CLAUDE.md).
+ * (`invalidation-map.ts`) пачкой раз в 100 мс; свёрнутая вкладка копит ключи
+ * до возврата, кроме срочных (шаг 195, ADR-0036). На `sse.resyncRequired` и
+ * после переподключения без id — сброс всего кэша. Кадры с данными получают
+ * подписчики `useSseFrames`. `setQueryData` здесь не используется никогда:
+ * серверную фильтрацию, сортировку и пагинацию на клиенте не воспроизвести
+ * (см. CLAUDE.md).
  *
  * Watchdog тишины (ADR-0007): при жёсткой остановке сервера (падение
  * процесса, а не graceful shutdown) браузерный `EventSource` не замечает
  * обрыва TCP-соединения — `readyState` остаётся OPEN, `onerror` не
  * срабатывает часами. Поэтому статус `reconnecting` строится не только на
  * `onerror`, но и на отсутствии кадров (включая heartbeat) дольше порога.
- * Watchdog `EventSource` не закрывает и не пересоздаёт — это только
- * индикация.
- *
- * Пересоздание потока — только когда браузер сам сдался: на ответ не-200
- * (сервер лежит, прокси Vite/nginx отвечает 502) `EventSource` по
- * спецификации переходит в CLOSED и больше не переподключается. Без
- * пересоздания вкладка, открытая во время перезапуска сервера, глохла до
- * перезагрузки страницы. Новый `EventSource` не шлёт `Last-Event-ID`, поэтому
- * после такого переподключения перечитывается весь кэш, как на
- * `sse.resyncRequired`.
+ * Watchdog у каждой вкладки свой (ведущая пересылает и heartbeat), поток он
+ * не закрывает и не пересоздаёт — это только индикация.
  */
 export function SseProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const activationStatus = useActivationStatus();
   const currentUser = useCurrentUser(activationStatus.data?.stage === 'ready');
-  const isAuthenticated = currentUser.isSuccess;
-  const shouldConnect = activationStatus.data?.stage === 'ready' && isAuthenticated;
+  const userId = currentUser.isSuccess ? currentUser.data.id : null;
+  const shouldConnect = activationStatus.data?.stage === 'ready' && userId !== null;
 
   const [status, setStatus] = useState<SseStatus>('connecting');
-  // Первое успешное открытие соединения — до него «нет связи» ожидаемо
-  // (браузер ещё не пытался), показывать индикатор было бы шумом.
-  const everConnectedRef = useRef(false);
-  const lastFrameAtRef = useRef(0);
+
+  const listenersRef = useRef(new Set<SseFrameListener>());
+  const frames = useMemo<SseFrames>(
+    () => ({
+      subscribe: (listener) => {
+        listenersRef.current.add(listener);
+        return () => {
+          listenersRef.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
-    if (!shouldConnect) {
+    if (!shouldConnect || userId === null) {
       setStatus('connecting');
-      everConnectedRef.current = false;
       return;
     }
 
-    // Same-origin запрос (Vite проксирует /api, см. vite.config.ts) — браузер
-    // отправил бы cookie сессии и без withCredentials, но credentials: 'include'
-    // используется во всех остальных запросах к API (см. api/client.ts), и
-    // withCredentials здесь делает это явным, а не полагается на умолчание.
-    let source: EventSource;
-    let recreateTimer: ReturnType<typeof setTimeout> | null = null;
-    let recreateDelayMs = RECREATE_DELAY_MIN_MS;
+    // Первое успешное открытие — до него «нет связи» ожидаемо (браузер ещё не
+    // пытался), показывать индикатор было бы шумом.
+    let everConnected = false;
+    let lastFrameAt = 0;
 
-    const markAlive = () => {
-      lastFrameAtRef.current = Date.now();
-    };
-
-    const connect = (recreated: boolean) => {
-      source = new EventSource('/api/sse', { withCredentials: true });
-
-      source.onopen = () => {
-        const wasReconnecting = everConnectedRef.current;
-        everConnectedRef.current = true;
-        recreateDelayMs = RECREATE_DELAY_MIN_MS;
-        markAlive();
-        setStatus('open');
-        if (recreated) {
-          // Новый EventSource пришёл без Last-Event-ID: пропущенное за обрыв
-          // не догонится ни журнальными событиями, ни транзитными.
-          recreated = false;
-          void queryClient.invalidateQueries();
-          notify.info(UI_MESSAGES.sse.resynced);
-        } else if (wasReconnecting) {
-          // Журнальные события догонит Last-Event-ID, транзитные — нет (шаг 95):
-          // пропущенный за время обрыва сигнал не придёт никогда.
-          for (const queryKey of TRANSIENT_INVALIDATION_KEYS) {
-            void queryClient.invalidateQueries({ queryKey });
-          }
-          notify.info(UI_MESSAGES.sse.resynced);
-        }
-      };
-
-      source.onerror = () => {
-        // readyState CONNECTING означает, что EventSource уже сам
-        // переподключается — именно это состояние показываем оператору.
-        // При жёсткой остановке сервера этот колбэк может не сработать
-        // вовсе (см. ADR-0007) — тогда индикатор берёт на себя watchdog ниже.
-        if (everConnectedRef.current) {
-          setStatus('reconnecting');
-        }
-        // CLOSED — браузер сдался (ответ не-200) и сам больше не попробует.
-        if (source.readyState === EventSource.CLOSED && recreateTimer === null) {
-          recreateTimer = setTimeout(() => {
-            recreateTimer = null;
-            connect(true);
-          }, recreateDelayMs);
-          recreateDelayMs = Math.min(recreateDelayMs * 2, RECREATE_DELAY_MAX_MS);
-        }
-      };
-
-      source.addEventListener('sse.heartbeat', markAlive);
-
-      source.addEventListener('sse.resyncRequired', () => {
-        markAlive();
-        void queryClient.invalidateQueries();
-        notify.info(UI_MESSAGES.sse.resynced);
-      });
-
-      for (const type of ALL_EVENT_TYPES) {
-        if (type === 'sse.resyncRequired' || type === 'sse.heartbeat') continue;
-
-        const needsData = invalidationNeedsData(type);
-        source.addEventListener(type, (event) => {
-          markAlive();
-          const data = needsData ? parseFrameData((event as MessageEvent<string>).data) : null;
-          for (const queryKey of invalidationKeysFor(type, data)) {
-            void queryClient.invalidateQueries({ queryKey });
-          }
+    // Пачка (шаг 195): каждый запрос перезапускается не больше раза за окно,
+    // одним вызовом с предикатом — отдельные вызовы по ключам отменяли бы
+    // друг другу уже идущий запрос (cancelRefetch).
+    const batcher = new InvalidationBatcher({
+      delayMs: SSE_INVALIDATION_BATCH_MS,
+      urgent: URGENT_INVALIDATION_KEYS,
+      isHidden: isPageHidden,
+      flush: (keys: readonly QueryKey[]) => {
+        void queryClient.invalidateQueries({
+          predicate: (query) => keys.some((key) => partialMatchKey(query.queryKey, key)),
         });
-      }
+      },
+    });
+    const onVisibilityChange = () => {
+      if (!isPageHidden()) batcher.resume();
     };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    connect(false);
+    const disconnect = connectSharedStream({
+      userId,
+      eventTypes: STREAM_EVENT_TYPES,
+      handlers: {
+        alive: () => {
+          lastFrameAt = Date.now();
+        },
+        status: (next) => {
+          if (next === 'open') everConnected = true;
+          setStatus(next);
+        },
+        recovered: (scope, notifyUser) => {
+          if (scope === 'all') {
+            // Сброс всего кэша — мимо пачки: перечитывается всё, отложенное поглощено.
+            batcher.dispose();
+            void queryClient.invalidateQueries();
+          } else {
+            // Журнальные события догнал Last-Event-ID, транзитные — нет (шаг 95):
+            // пропущенный за время обрыва сигнал не придёт никогда.
+            batcher.add(TRANSIENT_INVALIDATION_KEYS);
+          }
+          if (notifyUser) notify.info(UI_MESSAGES.sse.resynced);
+        },
+        permissionsChanged: () => {
+          // Права другие — другое и меню, и кнопки, и видимые данные: перечитать
+          // всё, включая текущего пользователя, мимо пачки (ADR-0036).
+          batcher.dispose();
+          void queryClient.invalidateQueries();
+          notify.info(UI_MESSAGES.sse.permissionsChanged);
+        },
+        frame: (type, raw) => {
+          if (!isEventType(type)) return;
+          const listeners = listenersRef.current;
+          // Кадр разбирается один раз и только если данные кому-то нужны.
+          const data = invalidationNeedsData(type) || listeners.size > 0 ? parseSseFrameData(raw) : null;
+          batcher.add(invalidationKeysFor(type, data));
+          for (const listener of listeners) {
+            try {
+              listener(type, data);
+            } catch {
+              // Сбой одного подписчика (уведомления) не должен ломать поток и остальных.
+            }
+          }
+        },
+      },
+    });
 
     const watchdog = setInterval(() => {
-      if (!everConnectedRef.current) return;
-      if (Date.now() - lastFrameAtRef.current > SSE_WATCHDOG_TIMEOUT_MS) {
-        setStatus('reconnecting');
-      }
+      if (!everConnected) return;
+      if (Date.now() - lastFrameAt > SSE_WATCHDOG_TIMEOUT_MS) setStatus('reconnecting');
     }, WATCHDOG_CHECK_INTERVAL_MS);
 
     return () => {
       clearInterval(watchdog);
-      if (recreateTimer !== null) clearTimeout(recreateTimer);
-      source.close();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      disconnect();
+      batcher.dispose();
     };
-  }, [shouldConnect, queryClient]);
+  }, [shouldConnect, userId, queryClient]);
 
-  return <SseStatusContext.Provider value={status}>{children}</SseStatusContext.Provider>;
-}
-
-/** Данные кадра — объект JSON; испорченный кадр — как кадр без данных (перечитать всё). */
-function parseFrameData(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
+  return (
+    <SseStatusContext.Provider value={status}>
+      <SseFramesContext.Provider value={frames}>{children}</SseFramesContext.Provider>
+    </SseStatusContext.Provider>
+  );
 }

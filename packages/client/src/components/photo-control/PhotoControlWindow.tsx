@@ -1,5 +1,5 @@
 import { ActionIcon, Anchor, Badge, Button, Loader, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
-import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlPassage } from '@reflex/shared';
+import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlPassage } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
@@ -13,6 +13,7 @@ import { queryKeys } from '../../lib/query-keys';
 import { STATE_COLORS } from '../devices/DeviceStatusBadge';
 import { MovementBadge, recordedMovement } from '../territories/MovementBadge';
 import {
+  IconAlertTriangle,
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize,
   IconCamera,
@@ -56,6 +57,9 @@ export interface PhotoControlWindowProps {
   onResizeStart: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
   onNudge: (id: string, event: KeyboardEvent<HTMLElement>) => void;
   onFocus: (id: string) => void;
+  /** Свежая тревога двери (шаг 198): красная рамка и полоса с названием; `null` — нет. */
+  alarm: PhotoControlDoorAlarm | null;
+  onDismissAlarm: (key: string) => void;
 }
 
 /**
@@ -85,6 +89,8 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
   onResizeStart,
   onNudge,
   onFocus,
+  alarm,
+  onDismissAlarm,
 }: PhotoControlWindowProps) {
   const { dbPhotos } = settings;
   const holdMs = settings.holdSeconds * 1000;
@@ -116,6 +122,7 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
       data-result={shown?.category}
       data-fresh={fresh || undefined}
       data-dragging={dragging || undefined}
+      data-alarm={alarm !== null || undefined}
       style={style}
       aria-label={device.name}
       onPointerDownCapture={() => onFocus(device.id)}
@@ -222,6 +229,24 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
               style={{ animationDuration: `${Math.max(0, expiresAt - Date.now())}ms` }}
             />
           </>
+        )}
+
+        {alarm && (
+          <div className="rx-pc-alarm" role="alert">
+            <IconAlertTriangle size={16} />
+            <span className="rx-pc-alarm-text">{T.alarmLabel(alarm.title, formatEventTime(alarm.occurredAt))}</span>
+            <Tooltip label={T.dismissAlarm} withArrow portalProps={portal}>
+              <ActionIcon
+                variant="transparent"
+                c="white"
+                size="sm"
+                onClick={() => onDismissAlarm(alarm.key)}
+                aria-label={T.dismissAlarm}
+              >
+                <IconX size={14} />
+              </ActionIcon>
+            </Tooltip>
+          </div>
         )}
       </div>
 

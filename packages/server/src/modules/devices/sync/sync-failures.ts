@@ -3,7 +3,7 @@ import { AppException, UI_MESSAGES, faceRejectReasonOf } from '@reflex/shared';
 import { toDeviceException, type DeviceLabel } from '../connection/device-errors';
 import { TerminalFaceUnavailable } from '../faces/terminal-faces';
 import { IsapiError } from '../isapi/isapi-errors';
-import type { DesiredPersona } from './device-sync.repository';
+import type { DesiredPersona, PersonaFailure } from './device-sync.repository';
 
 /**
  * What the sync executor does with a failed write (step 112; stage2 plan,
@@ -29,6 +29,14 @@ export type SyncExecutorSettings = {
    */
   conflictRetryMs: number;
   /**
+   * Отказ в фото, которое терминалы уже принимали, — сбой терминала (разовый
+   * `SubpicAnalysisModelingError` на том же файле): лицо отправляется снова
+   * через эту паузу, удваиваясь с каждым отказом подряд…
+   */
+  faceRetryInitialMs: number;
+  /** …до этой: терминал, который так и не принимает файл, получает его раз в час, а не каждые полминуты. */
+  faceRetryMaxMs: number;
+  /**
    * A kind of work the terminal refused as a whole (class c: full, not
    * supported) is paused this long — or until the device connects again,
    * whichever is first. The safety round's interval: sooner is pointless for a
@@ -42,6 +50,8 @@ export const DEFAULT_SYNC_EXECUTOR_SETTINGS: SyncExecutorSettings = {
   backoffInitialMs: 1_000,
   backoffMaxMs: 60_000,
   conflictRetryMs: 30_000,
+  faceRetryInitialMs: 30_000,
+  faceRetryMaxMs: 60 * 60_000,
   devicePauseMs: 5 * 60_000,
 };
 
@@ -158,4 +168,41 @@ export function faceRejectedException(code: string | null, device: DeviceLabel):
     reason: UI_MESSAGES.photoCheck.reasons[faceRejectReasonOf(code)],
     code: code ?? '—',
   });
+}
+
+/** Ошибка пары при отказе в уже принятом фото: не приговор, а «повторим» (`device.faceRetrying`). */
+export function faceRetryingException(code: string | null, device: DeviceLabel): AppException {
+  return new AppException('device.faceRetrying', { name: device.name, deviceId: device.id, code: code ?? '—' });
+}
+
+const FACE_RETRYING = 'device.faceRetrying';
+
+/**
+ * Пауза после прошлого отказа в уже принятом фото — у пар, чья записанная
+ * ошибка именно такая. Счётчика попыток в `device_personas` нет: пауза
+ * восстанавливается из самой строки — `retry_at` минус `updated_at` (момент
+ * записи ошибки). Строку между отказами ничто другое не трогает: человек,
+ * ждущий повтора, в раунды не попадает.
+ */
+export function previousFaceRetries(failures: readonly PersonaFailure[]): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const failure of failures) {
+    if (failure.errorCode !== FACE_RETRYING || failure.retryAt === null) continue;
+    result.set(failure.personaId, Math.max(failure.retryAt.getTime() - failure.updatedAt.getTime(), 0));
+  }
+  return result;
+}
+
+/**
+ * Следующая пауза: первая — `faceRetryInitialMs`, дальше вдвое больше прошлой,
+ * не больше `faceRetryMaxMs`. Восстановленная пауза короче настоящей на время
+ * от отказа до записи пачки раунда — поэтому прошлой считается ступень ряда
+ * `initial·2ᵏ`, которой восстановленная не больше.
+ */
+export function nextFaceRetryMs(previousMs: number | undefined, settings: SyncExecutorSettings): number {
+  const { faceRetryInitialMs: initial, faceRetryMaxMs: max } = settings;
+  if (previousMs === undefined) return Math.min(initial, max);
+  let step = initial;
+  while (step < previousMs && step < max) step *= 2;
+  return Math.min(step * 2, max);
 }

@@ -26,7 +26,9 @@ import {
   DEVICE_SYNC_EXECUTOR_SETTINGS,
   faceRefusalCode,
   faceRejectedException,
+  faceRetryingException,
   failureAction,
+  nextFaceRetryMs,
   personFailureException,
   pinNotSentException,
   syncBackoffMs,
@@ -125,6 +127,8 @@ class RoundRun {
     readonly profile: TerminalPayloadProfile,
     readonly plan: RoundPlan,
     readonly total: number,
+    /** Прошлые паузы повтора лица (`PreparedRound.faceRetries`). */
+    readonly faceRetries: ReadonlyMap<string, number>,
   ) {}
 }
 
@@ -230,7 +234,7 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
       plan.cards.length +
       plan.faces.length +
       plan.retire.filter((item) => item.disable).length;
-    const round = new RoundRun(device, label, driver, prepared.profile, plan, total);
+    const round = new RoundRun(device, label, driver, prepared.profile, plan, total, prepared.faceRetries);
     try {
       await this.execute(round, state);
     } finally {
@@ -479,13 +483,21 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
             clearsError: !round.failedPersons.has(part.personaId),
           });
         } catch (error) {
-          // The terminal refused this photo (no face, poor quality): the photo
-          // is marked unfit after the round, and the pair's error says why in
-          // words, not as a bare code of the terminal.
           const refusal = faceRefusalCode(error);
-          if (refusal !== null) round.rejectedFaces.push({ personaId: part.personaId, sha256: photo.sha256, code: refusal.code });
-          const describe = refusal === null ? personFailureException : () => faceRejectedException(refusal.code, round.label);
-          this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired), describe);
+          if (refusal !== null && photo.accepted) {
+            // Тот же файл терминалы уже принимали — это сбой терминала (разовый
+            // SubpicAnalysisModelingError сразу после удаления и возврата
+            // сотрудника), а не приговор фото: его не удаляем и не помечаем,
+            // лицо уходит снова с растущей паузой.
+            this.faceRetry(round, part.personaId, this.inputHash(part.desired), refusal.code);
+          } else {
+            // The terminal refused this photo (no face, poor quality): the photo
+            // is marked unfit after the round, and the pair's error says why in
+            // words, not as a bare code of the terminal.
+            if (refusal !== null) round.rejectedFaces.push({ personaId: part.personaId, sha256: photo.sha256, code: refusal.code });
+            const describe = refusal === null ? personFailureException : () => faceRejectedException(refusal.code, round.label);
+            this.failed(round, state, kind, error, part.personaId, this.inputHash(part.desired), describe);
+          }
         }
         this.progress(round, state);
         await this.flushFull(round);
@@ -610,6 +622,26 @@ export class DeviceSyncExecutor implements DeviceSyncRunner {
       errorText: exception.message,
       errorInputHash: inputHash,
       retryAt: null,
+    });
+  }
+
+  /**
+   * Терминал отверг уже принятое фото: класс b — пара ждёт `retry_at`, затем
+   * лицо уходит снова; пауза удваивается с каждым таким отказом подряд
+   * (`nextFaceRetryMs`). Раунды идут только у терминала на связи, так что
+   * отказ — всегда ответ живого терминала, а не потеря связи.
+   */
+  private faceRetry(round: RoundRun, personaId: string, inputHash: string, code: string | null): void {
+    const exception = faceRetryingException(code, round.label);
+    round.failedPersons.add(personaId);
+    round.changes.push({
+      kind: 'failed',
+      personaId,
+      errorClass: 'conflict',
+      errorCode: exception.code,
+      errorText: exception.message,
+      errorInputHash: inputHash,
+      retryAt: new Date(Date.now() + nextFaceRetryMs(round.faceRetries.get(personaId), this.settings)),
     });
   }
 

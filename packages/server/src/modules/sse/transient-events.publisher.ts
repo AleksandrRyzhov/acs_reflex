@@ -1,5 +1,5 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
-import type { TransientEventType } from '@reflex/shared';
+import type { SseFrameIds, TransientEventType } from '@reflex/shared';
 import { SSE_TRANSIENT_THROTTLE_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
 
@@ -19,6 +19,8 @@ export type TransientSignal =
    * должна ждать окна, открытого тревогой другой.
    */
   | { readonly type: 'journal.doorAlarm'; readonly deviceId: string }
+  /** Тревога двери для рамки окна фотоконтроля (шаг 198): тот же ключ — устройство. */
+  | { readonly type: 'photoControl.doorAlarm'; readonly deviceId: string }
   | { readonly type: 'device.statusChanged'; readonly deviceId: string }
   | { readonly type: 'device.syncProgress'; readonly deviceId: string }
   /**
@@ -110,6 +112,6 @@ function throttleKey(signal: TransientSignal): string {
 }
 
 /** Только идентификаторы — клиент инвалидирует запросы, содержимое ему не нужно (как у outbox). */
-function dataOf(signal: TransientSignal): Record<string, string> {
+function dataOf(signal: TransientSignal): SseFrameIds {
   return 'deviceId' in signal ? { deviceId: signal.deviceId } : {};
 }

@@ -88,7 +88,30 @@ export const notify = {
     notifications.hide(id);
   },
 
-  alarm({ id, title, message, link }: { id: string; title: string; message: string; link: EntityLink | null }): void {
+  /**
+   * Что сейчас поменял другой оператор на этой вкладке (шаг 196, ADR-0036).
+   * Одна на раздел: `id` раздела, следующая пачка заменяет текст, а не
+   * добавляет вторую (update + show — как у `attention`). Не красная — это не
+   * ошибка; закрывается сама.
+   */
+  live({ id, title, lines, link }: { id: string; title: string; lines: readonly string[]; link: EntityLink | null }): void {
+    const message = (
+      <Stack gap={2}>
+        {lines.map((line, index) => (
+          <Text key={index} size="sm" c="dimmed">
+            {line}
+          </Text>
+        ))}
+        {link && entityNavigator && <LinkAnchor link={link} notificationId={id} />}
+      </Stack>
+    );
+    const options = { id, title, message, color: 'brand', autoClose: 6000 } as const;
+    notifications.update(options);
+    notifications.show(options);
+  },
+
+  /** Возвращает id нотификации — уход с вкладки тревог её закрывает (ADR-0036). */
+  alarm({ id, title, message, link }: { id: string; title: string; message: string; link: EntityLink | null }): string {
     const notificationId = `alarm-${id}`;
     notifications.show({
       id: notificationId,
@@ -97,6 +120,7 @@ export const notify = {
       color: 'red',
       autoClose: false,
     });
+    return notificationId;
   },
 };
 
@@ -111,22 +135,26 @@ function withLink(message: string, link: EntityLink, notificationId: string): Re
   return (
     <Stack gap={4}>
       <Text size="sm">{message}</Text>
-      {entityNavigator && (
-        <Anchor
-          component="button"
-          type="button"
-          size="sm"
-          ta="left"
-          onClick={() => {
-            // Переход сделан — нотификация своё отработала, закрываем её.
-            notifications.hide(notificationId);
-            entityNavigator?.(link);
-          }}
-        >
-          {LINK_LABELS[link.kind]}
-        </Anchor>
-      )}
+      {entityNavigator && <LinkAnchor link={link} notificationId={notificationId} />}
     </Stack>
+  );
+}
+
+function LinkAnchor({ link, notificationId }: { link: EntityLink; notificationId: string }) {
+  return (
+    <Anchor
+      component="button"
+      type="button"
+      size="sm"
+      ta="left"
+      onClick={() => {
+        // Переход сделан — нотификация своё отработала, закрываем её.
+        notifications.hide(notificationId);
+        entityNavigator?.(link);
+      }}
+    >
+      {LINK_LABELS[link.kind]}
+    </Anchor>
   );
 }
 

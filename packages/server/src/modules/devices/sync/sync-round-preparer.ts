@@ -7,7 +7,7 @@ import { terminalPayloadProfile, type PayloadProfileResult, type TerminalPayload
 import { DeviceSyncRepository, type PersonaDivergence, type PersonaFailure } from './device-sync.repository';
 import { DeviceTemplateAllocator } from './device-template-allocator';
 import { planRound, SYNC_ROUND_BUDGET, type RoundBudget, type RoundPlan, type WritableParts } from './round-planner';
-import { syncInputHash } from './sync-failures';
+import { previousFaceRetries, syncInputHash } from './sync-failures';
 import type { SyncRequest } from './sync-runner';
 import { TerminalPins } from './terminal-pins';
 
@@ -22,6 +22,11 @@ export type PreparedRound = {
    * the `UserInfo` builder needs (nobody is planned).
    */
   readonly errors: readonly AppException[];
+  /**
+   * Прошлая пауза повтора лица по сотрудникам, чьё уже принятое фото терминал
+   * отверг (`previousFaceRetries`): следующий такой отказ ждёт вдвое дольше.
+   */
+  readonly faceRetries: ReadonlyMap<string, number>;
 };
 
 export type PrepareOptions = {
@@ -60,7 +65,7 @@ export class SyncRoundPreparer {
     const now = options.now ?? new Date();
     return this.prisma.$transaction(async (tx) => {
       const device = await this.devices.findRuntimeDevice(tx, deviceId);
-      if (device === null) return { plan: null, profile: null, errors: [] };
+      if (device === null) return { plan: null, profile: null, errors: [], faceRetries: new Map() };
 
       const profile = deviceProfileOf(device);
       if (profile.profile === null) {
@@ -71,6 +76,7 @@ export class SyncRoundPreparer {
           plan: null,
           profile: null,
           errors: [new AppException('device.unsupported', { name: device.name, deviceId, features })],
+          faceRetries: new Map(),
         };
       }
 
@@ -89,7 +95,12 @@ export class SyncRoundPreparer {
       const leaving = planned.deletes.map((item) => item.personaId);
       const deleteAll = leaving.length > 0 && (await this.sync.countWrittenStaying(tx, deviceId, leaving)) === 0;
       const plan = deleteAll ? { ...planned, deleteAll } : planned;
-      return { plan, profile: profile.profile, errors: allocation.error ? [allocation.error] : [] };
+      return {
+        plan,
+        profile: profile.profile,
+        errors: allocation.error ? [allocation.error] : [],
+        faceRetries: previousFaceRetries(failures),
+      };
     });
   }
 }

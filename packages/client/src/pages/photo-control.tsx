@@ -13,6 +13,7 @@ import { IconCamera, IconFaceId, IconMaximize, IconMinimize, IconSitemap } from 
 import { PhotoControlWindow, type PhotoControlWindowProps, type WindowSettings } from '../components/photo-control/PhotoControlWindow';
 import { layoutRects, toGeometry, windowHeightPx, type PixelRect } from '../components/photo-control/desk-geometry';
 import { useDeskDrag } from '../components/photo-control/useDeskDrag';
+import { usePhotoControlDoorAlarms } from '../components/photo-control/usePhotoControlDoorAlarms';
 import {
   defaultWindow,
   usePhotoControlLayout,
@@ -40,6 +41,8 @@ function PhotoControlPage() {
   const devicesQuery = useQuery({ queryKey: queryKeys.photoControl.devices, queryFn: photoControlApi.devices });
   const { layout, setWindows } = usePhotoControlLayout();
   const personaLinks = usePermission('personas.view');
+  // Шаг 198: окно двери с тревогой — в красной рамке; один запрос на страницу.
+  const doorAlarms = usePhotoControlDoorAlarms();
 
   const devices = devicesQuery.data;
   const byId = useMemo(() => new Map((devices ?? []).map((device) => [device.id, device])), [devices]);
@@ -247,6 +250,8 @@ function PhotoControlPage() {
               onResizeStart={startResize}
               onNudge={keyNudge}
               onFocus={bringToFront}
+              alarm={doorAlarms.byDevice.get(window.id) ?? null}
+              onDismissAlarm={doorAlarms.dismiss}
             />
           ))}
         </div>

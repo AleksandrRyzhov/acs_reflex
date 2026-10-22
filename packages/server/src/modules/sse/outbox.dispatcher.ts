@@ -1,7 +1,15 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { isEventType, visibleEventTypes, type EventType, type Permission } from '@reflex/shared';
+import {
+  isEventType,
+  SSE_FRAME_ID_FIELDS,
+  truncateSummary,
+  visibleEventTypes,
+  type EventType,
+  type Permission,
+  type SseFrameData,
+  type SseFrameIdField,
+} from '@reflex/shared';
 import { BackgroundWork } from '../../common/lifecycle/background-work';
-import { DomainEventsService, type Unsubscribe } from '../../common/events/domain-events.service';
 import { PrismaService } from '../../database/prisma.service';
 import {
   SSE_OUTBOX_BATCH_SIZE,
@@ -25,16 +33,28 @@ export type ReplayResult =
   | { readonly kind: 'ok'; readonly messages: readonly OutboxMessage[] }
   | { readonly kind: 'resyncRequired' };
 
-/** Поля Event, из которых собираются идентификаторы затронутых сущностей сообщения. */
-const ENTITY_ID_FIELDS = [
-  'userId',
-  'personaId',
-  'deviceId',
-  'departmentId',
-  'accessGroupId',
-  'scheduleId',
-  'entityId',
-] as const;
+/**
+ * Колонки строки журнала, нужные кадру (шаги 193–194): ключ для сопоставления,
+ * идентификаторы сущностей (`SSE_FRAME_ID_FIELDS`), оператор и строка журнала.
+ * Остальные три десятка колонок (адрес, user-agent, снимки имён) на каждую
+ * рассылку не читаются, и в кадр не попадает ничего сверх этого списка.
+ */
+const EVENT_FRAME_SELECT = {
+  id: true,
+  userId: true,
+  personaId: true,
+  deviceId: true,
+  departmentId: true,
+  accessGroupId: true,
+  scheduleId: true,
+  entityId: true,
+  actorUserId: true,
+  actorNameSnapshot: true,
+  actorLoginSnapshot: true,
+  summary: true,
+} as const satisfies Record<'id' | SseFrameIdField | 'actorUserId' | 'actorNameSnapshot' | 'actorLoginSnapshot' | 'summary', true>;
+
+type FrameRow = { readonly [K in keyof typeof EVENT_FRAME_SELECT]: K extends 'id' ? bigint : string | null };
 
 /**
  * Довозит записи из `event_outbox` до подключённых SSE-клиентов,
@@ -51,7 +71,6 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OutboxDispatcher.name);
   private timer: ReturnType<typeof setInterval> | undefined;
   private cleanupTimer: ReturnType<typeof setInterval> | undefined;
-  private unsubscribePermissionsChanged: Unsubscribe | undefined;
   /** Batches and cleanups in flight — onModuleDestroy waits for them (see BackgroundWork). */
   private readonly work = new BackgroundWork();
 
@@ -91,7 +110,6 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly hub: SseHub,
-    private readonly domainEvents: DomainEventsService,
     @Inject(SSE_OUTBOX_POLL_INTERVAL_MS) private readonly pollIntervalMs: number,
     @Inject(SSE_OUTBOX_CLEANUP_INTERVAL_MS) private readonly cleanupIntervalMs: number,
   ) {}
@@ -99,28 +117,11 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.timer = setInterval(() => this.poke(), this.pollIntervalMs);
     this.cleanupTimer = setInterval(() => void this.cleanup(), this.cleanupIntervalMs);
-
-    // Права соединения закэшированы с момента подключения (шаг 38) — это
-    // окно, в котором отозванные права ещё действуют для уже открытого
-    // потока. Закрываем соединения этого пользователя, а не обновляем их
-    // права на месте: SseController и так перечитывает права при каждом
-    // новом подключении, а держать в SseHub второй, изменяемый источник
-    // прав означало бы дублировать состояние, которое уже есть в
-    // PermissionsService, и рисковать их рассинхроном.
-    this.unsubscribePermissionsChanged = this.domainEvents.on(
-      'user.permissionsChanged',
-      ({ userId }) => {
-        for (const connection of this.hub.connectionsOf(userId)) {
-          this.hub.disconnect(connection.id);
-        }
-      },
-    );
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
-    this.unsubscribePermissionsChanged?.();
     // Дождаться начатой пачки и очистки: иначе их следующий запрос уйдёт уже
     // после закрытия приложения. Повторный проход по pending после остановки
     // не начнётся — poke() его отклонит.
@@ -192,7 +193,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         {
           id: entry.id.toString(),
           type: entry.type as EventType,
-          entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
+          data: this.toFrameData(events.get(entry.eventId.toString())),
         },
         { late },
       );
@@ -234,10 +235,14 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
    */
   private async loadEvents(
     entries: ReadonlyArray<{ eventId: bigint; occurredAt: Date }>,
-  ): Promise<Map<string, Record<string, unknown>>> {
+  ): Promise<Map<string, FrameRow>> {
     if (entries.length === 0) return new Map();
     const rows = await this.prisma.event.findMany({
       where: { OR: entries.map((entry) => ({ occurredAt: entry.occurredAt, id: entry.eventId })) },
+      // Только то, что уходит в кадр (шаг 193): строка журнала — ещё три
+      // десятка колонок (адрес, user-agent, снимки имён), читать их на каждую
+      // рассылку незачем.
+      select: EVENT_FRAME_SELECT,
     });
     return new Map(rows.map((row) => [row.id.toString(), row]));
   }
@@ -345,25 +350,37 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     }
 
     const events = await this.loadEvents(entries);
-    const visible = visibleEventTypes(permissions);
+    const visible = new Set(visibleEventTypes(permissions));
     const messages = entries
-      .filter((entry) => isEventType(entry.type) && visible.includes(entry.type))
+      .filter((entry) => isEventType(entry.type) && visible.has(entry.type))
       .map((entry) => ({
         id: entry.id.toString(),
         type: entry.type as EventType,
-        entityIds: this.extractEntityIds(events.get(entry.eventId.toString())),
+        data: this.toFrameData(events.get(entry.eventId.toString()), { replayed: true }),
       }));
 
     return { kind: 'ok', messages };
   }
 
-  private extractEntityIds(event: Record<string, unknown> | undefined): Record<string, string> {
-    if (!event) return {};
-    const entityIds: Record<string, string> = {};
-    for (const field of ENTITY_ID_FIELDS) {
-      const value = event[field];
-      if (typeof value === 'string') entityIds[field] = value;
+  /**
+   * Данные кадра из строки журнала (шаг 194). Нет строки (вычищена, гонка) —
+   * кадр без id: клиент перечитает по общему ключу типа.
+   */
+  private toFrameData(row: FrameRow | undefined, options: { readonly replayed?: boolean } = {}): SseFrameData {
+    const ids: Partial<Record<SseFrameIdField, string>> = {};
+    if (row) {
+      for (const field of SSE_FRAME_ID_FIELDS) {
+        const value = row[field];
+        if (value !== null) ids[field] = value;
+      }
     }
-    return entityIds;
+    return {
+      ids,
+      ...(row?.actorUserId
+        ? { actor: { id: row.actorUserId, name: row.actorNameSnapshot ?? row.actorLoginSnapshot ?? '' } }
+        : {}),
+      ...(row?.summary ? { summary: truncateSummary(row.summary) } : {}),
+      ...(options.replayed ? { replayed: true as const } : {}),
+    };
   }
 }

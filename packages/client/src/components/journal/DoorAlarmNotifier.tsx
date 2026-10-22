@@ -11,7 +11,10 @@ import { queryKeys } from '../../lib/query-keys';
 
 /**
  * Нотификация о тревоге двери — взлом, дверь не закрыта (шаг 105).
- * Монтируется в корневом макете под `journal.view`, ничего не рисует.
+ * Монтируется в корневом макете под `journal.view` только на вкладках
+ * «Журнал» и «Устройства» (`DOOR_ALARM_SECTIONS`, ADR-0036): на остальных
+ * тревоги не всплывают; на «Фотоконтроле» — рамка у окна двери (шаг 198).
+ * Ничего не рисует; уход с этих вкладок закрывает показанные тревоги.
  *
  * SSE данные не несёт (только invalidateQueries, CLAUDE.md): сигнал
  * journal.doorAlarm перечитывает список свежих тревог с сервера, а
@@ -21,9 +24,9 @@ import { queryKeys } from '../../lib/query-keys';
  * по времени приёма, JournalService.getDoorAlarms).
  *
  * Первый ответ только запоминается, без нотификаций: иначе каждая
- * перезагрузка страницы и каждая новая вкладка заново показывали бы тревоги
- * последних десяти минут, уже закрытые оператором. Тревога, случившаяся до
- * входа, — в журнале.
+ * перезагрузка страницы, новая вкладка и каждый приход на «Журнал» заново
+ * показывали бы тревоги последних десяти минут, уже закрытые оператором.
+ * Тревога, случившаяся до входа или на другой вкладке, — в журнале.
  */
 export function DoorAlarmNotifier() {
   const canViewDevices = usePermission('devices.view');
@@ -35,6 +38,17 @@ export function DoorAlarmNotifier() {
     refetchOnMount: 'always',
   });
   const seen = useRef<ReadonlySet<string> | null>(null);
+  const shown = useRef(new Set<string>());
+
+  // Ушёл с вкладок тревог — показанные закрываются: тревоги не всплывают на
+  // чужих вкладках и не висят там, оставшись с прошлой (ADR-0036).
+  useEffect(() => {
+    const ids = shown.current;
+    return () => {
+      for (const id of ids) notify.hide(id);
+      ids.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!alarms.data) return;
@@ -49,13 +63,14 @@ export function DoorAlarmNotifier() {
     for (const entry of [...alarms.data].reverse()) {
       if (previous.has(journalEntryKey(entry))) continue;
       fresh = true;
-      notify.alarm({
+      const notificationId = notify.alarm({
         id: journalEntryKey(entry),
         title: entry.title,
         message: UI_MESSAGES.doorAlarm.details(entry.deviceName, formatDateTime(entry.occurredAt)),
         // Страница устройства — под devices.view: без права ссылка вела бы на «Недостаточно прав».
         link: canViewDevices && !entry.deviceDeleted ? { kind: 'device', id: entry.deviceId } : null,
       });
+      shown.current.add(notificationId);
     }
     // Один сигнал на пачку: три тревоги разом — не три сирены подряд.
     if (fresh) playAlarmSound();

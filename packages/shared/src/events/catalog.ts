@@ -501,6 +501,16 @@ export const EVENT_CATALOG = {
     template: 'Новый проход',
     transient: true,
   },
+  // Сигнал «записана тревога двери» для фотоконтроля (шаг 198, ADR-0036): окно
+  // двери обводится красной рамкой. Свой тип рядом с journal.doorAlarm — у
+  // охранника поста может быть photoControl.view без journal.view.
+  'photoControl.doorAlarm': {
+    group: 'devices',
+    title: 'Тревога двери на фотоконтроле',
+    requiredPermission: 'photoControl.view',
+    template: 'Тревога двери',
+    transient: true,
+  },
 
   // --- Сотрудники ---
   'persona.created': {
@@ -926,6 +936,18 @@ export const EVENT_CATALOG = {
     title: 'Требуется полная перезагрузка данных',
     requiredPermission: 'users.view',
     template: 'Пропущено слишком много событий, требуется перезагрузка данных',
+    transient: true,
+  },
+  // Права этого оператора изменились (ADR-0036): кадр адресован только его
+  // потокам — SseHub пишет его напрямую, мимо фильтра прав (как heartbeat).
+  // Соединение не рвётся: фильтр потока сервер меняет на месте, а вкладка по
+  // кадру перечитывает права и данные — меню и кнопки обновляются сразу, а не
+  // после перезагрузки страницы. requiredPermission ни на что не фильтрует.
+  'sse.permissionsChanged': {
+    group: 'system',
+    title: 'Изменились права оператора',
+    requiredPermission: 'users.view',
+    template: 'Изменились права оператора',
     transient: true,
   },
   // Именованный heartbeat (шаг 41, ADR-0007): без него клиентский watchdog

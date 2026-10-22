@@ -5,6 +5,7 @@ import {
   describeAccessEvent,
   personaFullName,
   type PhotoControlDevice,
+  type PhotoControlDoorAlarm,
   type PhotoControlLatest,
   type PhotoControlPassage,
 } from '@reflex/shared';
@@ -13,6 +14,8 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { DeviceConnections } from '../devices/connection/device-connections';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
+import { JournalRepository } from '../journal/journal.repository';
+import { doorAlarmsWindow } from '../journal/journal.service';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { movementTerritoryIds, toTerritoryMovement } from '../territories/territory-movement';
@@ -38,7 +41,29 @@ export class PhotoControlService {
     private readonly departments: DepartmentsRepository,
     private readonly photos: PassagePhotoStorage,
     private readonly territories: TerritoriesRepository,
+    private readonly journal: JournalRepository,
   ) {}
+
+  /**
+   * Fresh door alarms (step 198, ADR-0036) — the red frame of a door's
+   * window. The journal's window of freshness, but no people and no journal
+   * row: `photoControl.view` is enough, a guard may lack `journal.view`.
+   */
+  async doorAlarms(): Promise<PhotoControlDoorAlarm[]> {
+    const rows = await this.journal.findRecentDoorAlarms(this.prisma, doorAlarmsWindow(Date.now()));
+    return rows.flatMap((row) =>
+      row.deviceId !== null && row.major !== null && row.minor !== null
+        ? [
+            {
+              key: row.id.toString(),
+              deviceId: row.deviceId,
+              title: describeAccessEvent(row.major, row.minor).title,
+              occurredAt: row.occurredAt.toISOString(),
+            },
+          ]
+        : [],
+    );
+  }
 
   /** Every device, sorted by name — the picker of windows. */
   async listDevices(): Promise<PhotoControlDevice[]> {

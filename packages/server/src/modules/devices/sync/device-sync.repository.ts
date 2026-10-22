@@ -105,6 +105,9 @@ export interface PersonaFailure {
   readonly errorClass: string;
   readonly errorInputHash: string | null;
   readonly retryAt: Date | null;
+  /** Код ошибки (`AppException.code`) и момент её записи — по ним растёт пауза повтора лица (`previousFaceRetries`). */
+  readonly errorCode: string | null;
+  readonly updatedAt: Date;
 }
 
 /** A person's refusal on a device, for the operator (step 118). */
@@ -410,7 +413,7 @@ export class DeviceSyncRepository {
   async findPersonaFailures(db: PrismaLike, deviceId: string): Promise<PersonaFailure[]> {
     const rows = await db.devicePersona.findMany({
       where: { deviceId, errorClass: { not: null } },
-      select: { personaId: true, errorClass: true, errorInputHash: true, retryAt: true },
+      select: { personaId: true, errorClass: true, errorInputHash: true, retryAt: true, errorCode: true, updatedAt: true },
     });
     return rows.map((row) => ({ ...row, errorClass: row.errorClass! }));
   }

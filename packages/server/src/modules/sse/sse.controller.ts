@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Controller, Get, Headers, Inject, Req, Res } from '@nestjs/common';
+import { Controller, Get, Headers, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { AppException, type Permission } from '@reflex/shared';
+import { SessionCacheService } from '../auth/session-cache.service';
 import { type AuthenticatedRequest } from '../auth/session.guard';
 import { SessionOnly } from '../access/access.decorators';
 import { PermissionsService } from '../permissions/permissions.service';
 import { OutboxDispatcher, type ReplayResult } from './outbox.dispatcher';
-import { DEFAULT_SSE_HEARTBEAT_INTERVAL_MS, SSE_HEARTBEAT_INTERVAL_MS } from './sse.constants';
-import { SseHub } from './sse.hub';
+import { outboxFrame, SseHub } from './sse.hub';
 
 /**
  * Общий поток событий приложения.
@@ -21,7 +22,7 @@ export class SseController {
     private readonly hub: SseHub,
     private readonly dispatcher: OutboxDispatcher,
     private readonly permissionsService: PermissionsService,
-    @Inject(SSE_HEARTBEAT_INTERVAL_MS) private readonly heartbeatIntervalMs: number,
+    private readonly sessions: SessionCacheService,
   ) {}
 
   @Get()
@@ -30,8 +31,14 @@ export class SseController {
     @Req() request: AuthenticatedRequest,
     @Res() response: Response,
     @Headers('last-event-id') lastEventIdHeader: string | undefined,
+    @Query('lastEventId') lastEventIdQuery: unknown,
   ): Promise<void> {
-    const permissions = await this.permissionsService.getEffectivePermissions(request.user);
+    // Тот же id параметром запроса (шаг 199): `EventSource` не даёт задать
+    // заголовок при создании, а вкладка, принявшая поток у закрытой (один
+    // поток на браузер), продолжает с последнего id, который ей переслали.
+    // Заголовок важнее: его ставит сам браузер при авто-переподключении, и он
+    // новее id в адресе. Не строка (`?lastEventId=a&lastEventId=b`) — как мусор.
+    const lastEventIdHeaderOrQuery = lastEventIdHeader ?? queryLastEventId(lastEventIdQuery);
 
     // Догон (шаг 40) — до регистрации в hub: replay() и live-рассылка
     // диспетчера не должны конкурировать за одни и те же записи, пока
@@ -41,13 +48,28 @@ export class SseController {
     // Заголовок есть, но не парсится (клиент из прошлой жизни процесса,
     // подделанное значение) → сразу resyncRequired, без похода в БД —
     // такой Last-Event-ID не мог быть выдан этим сервером.
-    let lastEventId: bigint | undefined;
+    const lastEventId = lastEventIdHeaderOrQuery === undefined ? undefined : parseLastEventId(lastEventIdHeaderOrQuery);
+
+    // Права, догон и сессия читаются с ожиданиями, а регистрация — после них.
+    // Отзыв прав или сессии в эти миллисекунды не нашёл бы соединения в
+    // реестре, и оно прожило бы со старыми правами до переподключения. Поэтому
+    // счётчик отзывов сверяется до и после: изменился — всё перечитывается.
+    // Сессия перепроверяется всегда (обычно — попадание в кэш): отзыв мог
+    // случиться и между SessionGuard и этой строкой. После последней
+    // проверки до регистрации ожиданий нет — щели не остаётся.
+    let permissions: ReadonlySet<Permission>;
     let replay: ReplayResult | undefined;
-    if (lastEventIdHeader !== undefined) {
-      lastEventId = parseLastEventId(lastEventIdHeader);
-      replay = lastEventId === undefined
-        ? { kind: 'resyncRequired' }
-        : await this.dispatcher.replay(lastEventId, permissions);
+    for (;;) {
+      const epoch = this.hub.revocationEpoch();
+      permissions = await this.permissionsService.getEffectivePermissions(request.user);
+      replay = undefined;
+      if (lastEventIdHeaderOrQuery !== undefined) {
+        replay =
+          lastEventId === undefined ? { kind: 'resyncRequired' } : await this.dispatcher.replay(lastEventId, permissions);
+      }
+      const session = await this.sessions.getSession(request.session.tokenHash);
+      if (!session || session.expiresAt.getTime() <= Date.now()) throw new AppException('auth.sessionExpired');
+      if (this.hub.revocationEpoch() === epoch) break;
     }
 
     // Регистрация — до заголовков: при превышении лимита hub бросает
@@ -70,6 +92,8 @@ export class SseController {
       permissions,
       response,
       connectedAt: new Date(),
+      sessionTokenHash: request.session.tokenHash,
+      sessionExpiresAt: request.session.expiresAt,
       minBroadcastId,
     });
 
@@ -87,17 +111,9 @@ export class SseController {
 
     if (replay) this.writeReplay(response, replay);
 
-    const heartbeat = setInterval(() => {
-      // Именованное событие, а не SSE-комментарий (`:\n\n`): комментарии
-      // не порождают в EventSource API никаких колбэков, и клиентский
-      // watchdog (шаг 41) не смог бы отличить их от тишины на мёртвом
-      // соединении. Без `id:` — heartbeat не должен сдвигать Last-Event-ID
-      // и участвовать в догоне (шаг 40). См. ADR-0007.
-      response.write('event: sse.heartbeat\ndata: {}\n\n');
-    }, this.heartbeatIntervalMs);
-
+    // Heartbeat (ADR-0007) и проверку срока сессии пишет один таймер на все
+    // потоки — SseConnectionKeeper (шаг 193), а не таймер на соединение.
     const cleanup = (): void => {
-      clearInterval(heartbeat);
       this.hub.unregister(connectionId);
     };
 
@@ -117,10 +133,15 @@ export class SseController {
       return;
     }
 
-    for (const message of replay.messages) {
-      response.write(`id: ${message.id}\nevent: ${message.type}\ndata: ${JSON.stringify(message.entityIds)}\n\n`);
-    }
+    // Одной записью: до 500 кадров — один системный вызов, а не пятьсот (шаг 193).
+    if (replay.messages.length > 0) response.write(replay.messages.map(outboxFrame).join(''));
   }
+}
+
+/** `?lastEventId=` (шаг 199): нет — `undefined`; не одна строка (повтор параметра) — пустая, то есть мусор. */
+function queryLastEventId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === 'string' ? value : '';
 }
 
 /**

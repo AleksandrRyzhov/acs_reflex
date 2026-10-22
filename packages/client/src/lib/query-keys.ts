@@ -207,5 +207,7 @@ export const queryKeys = {
     devices: ['photoControl', 'devices'] as const,
     // Последний проход окна: photoControl.passage будит только окно своего устройства.
     latest: (deviceId: string) => ['photoControl', 'latest', deviceId] as const,
+    // Свежие тревоги — красная рамка окна двери (шаг 198).
+    doorAlarms: ['photoControl', 'doorAlarms'] as const,
   },
 } as const;

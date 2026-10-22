@@ -72,7 +72,7 @@ describe('отчёты по расписанию (шаг 167)', () => {
 describe('ключи по данным кадра', () => {
   test('проход фотоконтроля будит только окно своего устройства', () => {
     expect(invalidationNeedsData('photoControl.passage')).toBe(true);
-    expect(invalidationKeysFor('photoControl.passage', { deviceId: 'd1' })).toEqual([queryKeys.photoControl.latest('d1')]);
+    expect(invalidationKeysFor('photoControl.passage', { ids: { deviceId: 'd1' } })).toEqual([queryKeys.photoControl.latest('d1')]);
   });
 
   test('без данных кадра (переподключение) — все окна фотоконтроля', () => {

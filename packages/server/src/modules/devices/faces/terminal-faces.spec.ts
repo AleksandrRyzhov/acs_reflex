@@ -52,7 +52,7 @@ describe('TerminalFaces', () => {
   });
 
   /** An original on disk, as PhotoStorage lays it out. */
-  async function original(sha: string, extension: 'jpg' | 'png', bytes: Uint8Array): Promise<TerminalPhoto> {
+  async function original(sha: string, extension: 'jpg' | 'png', bytes: Uint8Array): Promise<Pick<TerminalPhoto, 'sha256' | 'mimeType'>> {
     await mkdir(join(root, sha.slice(0, 2)), { recursive: true });
     await writeFile(join(root, sha.slice(0, 2), `${sha}.${extension}`), bytes);
     return { sha256: sha, mimeType: extension === 'jpg' ? 'image/jpeg' : 'image/png' };

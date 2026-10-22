@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import { DomainEventsService } from '../../common/events/domain-events.service';
 import { OutboxDispatcher } from './outbox.dispatcher';
 import { SseHub } from './sse.hub';
 
@@ -23,7 +22,7 @@ describe('OutboxDispatcher: остановка', () => {
         },
       },
     };
-    const dispatcher = new OutboxDispatcher(prisma as never, new SseHub(), new DomainEventsService(), 3_600_000, 3_600_000);
+    const dispatcher = new OutboxDispatcher(prisma as never, new SseHub(), 3_600_000, 3_600_000);
     dispatcher.onModuleInit();
     return { dispatcher, queries, release: () => release() };
   }

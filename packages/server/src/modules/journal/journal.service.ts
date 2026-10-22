@@ -42,6 +42,19 @@ const RECENT_OUTCOMES_LIMIT = 500;
 /** A door flapping for ten minutes is not twenty notifications worth reading one by one. */
 const DOOR_ALARMS_LIMIT = 20;
 
+/**
+ * Which door alarms are "fresh" — one definition for the journal's
+ * notifications and the photo control's red frame (step 198).
+ */
+export function doorAlarmsWindow(now: number): { occurredSince: Date; receivedSince: Date; limit: number } {
+  return {
+    receivedSince: new Date(now - DOOR_ALARMS_FRESH_MS),
+    // A catch-up older than a day is history, not an alarm to act on.
+    occurredSince: new Date(now - JOURNAL_DEFAULT_RANGE_HOURS * 3_600_000),
+    limit: DOOR_ALARMS_LIMIT,
+  };
+}
+
 /** An event of the terminal's log: `type IS NULL` (ADR-0023, п. 1). */
 type AccessRow = Event & { deviceId: string; serialNo: bigint; major: number; minor: number; receivedAt: Date };
 
@@ -114,13 +127,7 @@ export class JournalService {
    * opening the app does not replay the day. Older alarms are in the journal.
    */
   async getDoorAlarms(): Promise<AccessJournalEntry[]> {
-    const now = Date.now();
-    const rows = await this.repository.findRecentDoorAlarms(this.prisma, {
-      receivedSince: new Date(now - DOOR_ALARMS_FRESH_MS),
-      // A catch-up older than a day is history, not an alarm to act on.
-      occurredSince: new Date(now - JOURNAL_DEFAULT_RANGE_HOURS * 3_600_000),
-      limit: DOOR_ALARMS_LIMIT,
-    });
+    const rows = await this.repository.findRecentDoorAlarms(this.prisma, doorAlarmsWindow(Date.now()));
     const entries = await this.toEntries(rows);
     return entries.filter((entry): entry is AccessJournalEntry => entry.kind === 'access');
   }

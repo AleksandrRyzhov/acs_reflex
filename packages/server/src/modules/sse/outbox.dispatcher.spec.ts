@@ -41,9 +41,8 @@ describe('OutboxDispatcher', () => {
     domainEvents = new DomainEventsService();
     // pollIntervalMs и cleanupIntervalMs огромные и не используются
     // напрямую: тесты вызывают poke()/cleanup() руками, а не ждут тик
-    // таймера, но onModuleInit всё равно должен быть вызван, чтобы
-    // включить подписку на user.permissionsChanged.
-    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000, 3_600_000);
+    // таймера; onModuleInit заводит их, onModuleDestroy снимает.
+    const dispatcher = new OutboxDispatcher(prisma as never, hub, 3_600_000, 3_600_000);
     dispatcher.onModuleInit();
     return dispatcher;
   }
@@ -56,6 +55,8 @@ describe('OutboxDispatcher', () => {
       response: overrides.response ?? ({ write: mock(() => true), end: mock(() => undefined) } as unknown as Response),
       connectedAt: overrides.connectedAt ?? new Date(),
       minBroadcastId: overrides.minBroadcastId ?? 0n,
+      sessionTokenHash: overrides.sessionTokenHash ?? 'session-1',
+      sessionExpiresAt: overrides.sessionExpiresAt ?? new Date(Date.now() + 3_600_000),
     };
   }
 
@@ -121,7 +122,7 @@ describe('OutboxDispatcher', () => {
   it('событие, записанное AuditWriter, доезжает до подключённого клиента', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
-    const write = mock((_chunk: string) => true);
+    const write = mock((_chunk: Buffer) => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
 
     await withDomainEvents(prisma as never, domainEvents, dispatcher, async (tx) => {
@@ -134,7 +135,7 @@ describe('OutboxDispatcher', () => {
     });
 
     await waitUntil(() => write.mock.calls.length > 0);
-    expect(write.mock.calls[0]?.[0]).toContain('event: user.created');
+    expect(String(write.mock.calls[0]?.[0])).toContain('event: user.created');
 
     dispatcher.onModuleDestroy();
   });
@@ -169,7 +170,7 @@ describe('OutboxDispatcher', () => {
     // Интервал таймера намеренно огромный — если бы доставка зависела
     // только от него, тест истёк бы по таймауту раньше первого тика.
     domainEvents = new DomainEventsService();
-    const dispatcher = new OutboxDispatcher(prisma as never, hub, domainEvents, 3_600_000, 3_600_000);
+    const dispatcher = new OutboxDispatcher(prisma as never, hub, 3_600_000, 3_600_000);
     dispatcher.onModuleInit();
     const write = mock(() => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
@@ -295,7 +296,7 @@ describe('OutboxDispatcher', () => {
   it('запись, закоммиченная позже соседней с бо́льшим id, доезжает — курсор её не теряет', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
-    const write = mock((_chunk: string) => true);
+    const write = mock((_chunk: Buffer) => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write } as unknown as Response }));
     // Курсор уже стоит: первый проход процесса пропусков не отмечает.
     await writeCommitted(dispatcher, 'before');
@@ -317,7 +318,7 @@ describe('OutboxDispatcher', () => {
   it('опоздавшая запись обходит порог догона соединения (minBroadcastId)', async () => {
     const hub = new SseHub();
     const dispatcher = createDispatcher(hub);
-    const observer = mock((_chunk: string) => true);
+    const observer = mock((_chunk: Buffer) => true);
     hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write: observer } as unknown as Response }));
     await writeCommitted(dispatcher, 'before');
     await waitUntil(() => observer.mock.calls.length === 1);
@@ -328,7 +329,7 @@ describe('OutboxDispatcher', () => {
     const [, fastId] = sentIds(observer);
 
     // Переподключился после «fast»: догон дошёл до неё, «slow» ещё не было.
-    const reconnected = mock((_chunk: string) => true);
+    const reconnected = mock((_chunk: Buffer) => true);
     hub.register(
       fakeConnection({
         permissions: expandPermissions(['users.view']),
@@ -340,42 +341,6 @@ describe('OutboxDispatcher', () => {
     await slow.commit();
     await waitUntil(() => reconnected.mock.calls.length === 1);
     expect(sentIds(reconnected)[0]!).toBeLessThan(fastId!);
-
-    dispatcher.onModuleDestroy();
-  });
-
-  it('отзыв прав (user.permissionsChanged) разрывает соединения пользователя без переподключения', async () => {
-    const hub = new SseHub();
-    const dispatcher = createDispatcher(hub);
-    const end = mock(() => undefined);
-    const connection = fakeConnection({
-      userId: 'operator-1',
-      permissions: expandPermissions(['users.view']),
-      response: { write: mock(() => true), end } as unknown as Response,
-    });
-    hub.register(connection);
-    expect(hub.count()).toBe(1);
-
-    domainEvents.emit('user.permissionsChanged', { userId: 'operator-1' });
-
-    expect(end).toHaveBeenCalledTimes(1);
-    expect(hub.count()).toBe(0);
-
-    dispatcher.onModuleDestroy();
-  });
-
-  it('отзыв прав другого пользователя не трогает чужие соединения', async () => {
-    const hub = new SseHub();
-    const dispatcher = createDispatcher(hub);
-    const end = mock(() => undefined);
-    hub.register(
-      fakeConnection({ userId: 'operator-2', response: { write: mock(() => true), end } as unknown as Response }),
-    );
-
-    domainEvents.emit('user.permissionsChanged', { userId: 'someone-else' });
-
-    expect(end).not.toHaveBeenCalled();
-    expect(hub.count()).toBe(1);
 
     dispatcher.onModuleDestroy();
   });
@@ -486,7 +451,7 @@ describe('OutboxDispatcher', () => {
     it('догон отдаёт запись, разосланную с опозданием, даже с id меньше Last-Event-ID', async () => {
       const hub = new SseHub();
       const dispatcher = createDispatcher(hub);
-      const observer = mock((_chunk: string) => true);
+      const observer = mock((_chunk: Buffer) => true);
       hub.register(fakeConnection({ permissions: expandPermissions(['users.view']), response: { write: observer } as unknown as Response }));
       await writeCommitted(dispatcher, 'before');
       await waitUntil(() => observer.mock.calls.length === 1);

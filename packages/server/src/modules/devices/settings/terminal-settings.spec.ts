@@ -55,7 +55,7 @@ const CARD_RESOURCES: SettingsResource[] = [
     match: 'cardType',
     value: 'enabled',
     fields: {},
-    optionalFields: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+    optionalFields: { EMCard: true, M1Card: true, CPUCard: true, DesfireCard: false, FelicaCard: false },
     optional: true,
   },
   {
@@ -440,14 +440,14 @@ describe('настройки карт (разведка В20)', () => {
     expect(keys(savedSettingsResources(NOTHING, true))).toEqual([]);
   });
 
-  it('типы карт: включаются EM и M1, остальные выключаются — весь массив одной записью', () => {
+  it('типы карт: включаются EM, M1 и CPU, остальные выключаются — весь массив одной записью', () => {
     const plan = planJsonListResource(JSON.parse(sample('cards/rfCardCfg.json')), cards);
     expect(plan.unsupported).toEqual([]);
     expect(JSON.parse(plan.update!)).toEqual({
       RFCardCfg: [
         { cardType: 'EMCard', enabled: true },
         { cardType: 'M1Card', enabled: true },
-        { cardType: 'CPUCard', enabled: false },
+        { cardType: 'CPUCard', enabled: true },
         { cardType: 'DesfireCard', enabled: false },
         { cardType: 'FelicaCard', enabled: false },
       ],

@@ -378,7 +378,7 @@ describe('Параметры двери и терминала (e2e)', () => {
     await e2e.prisma.device.update({ where: { id: created.id }, data: { adoptionState: 'adopted' } });
     await tick();
     expect(fake.cardSettings).toEqual({
-      cardTypes: { EMCard: true, M1Card: true, CPUCard: false, DesfireCard: false, FelicaCard: false },
+      cardTypes: { EMCard: true, M1Card: true, CPUCard: true, DesfireCard: false, FelicaCard: false },
       nfc: true,
       nfcEncryption: false,
       m1Encrypt: { enable: 'false', sectionID: '13' },
