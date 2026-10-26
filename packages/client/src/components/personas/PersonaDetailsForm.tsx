@@ -13,7 +13,6 @@ import {
   Text,
   TextInput,
   Textarea,
-  ThemeIcon,
   Tooltip,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
@@ -32,11 +31,12 @@ import {
 } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
-import { type ChangeEvent, type ReactNode, useEffect } from 'react';
+import { type ChangeEvent, useEffect } from 'react';
 import { personasApi } from '../../api/personas';
 import { usePermission } from '../../hooks/usePermission';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { departmentOptions, renderDepartmentOption } from '../departments/department-options';
+import { FormSection } from '../common/FormSection';
 import { SectionCard } from '../common/SectionCard';
 import {
   IconBriefcase,
@@ -531,19 +531,3 @@ function ContactLink({ href, label }: { href: string | null; label: string }) {
   );
 }
 
-/** Раздел формы: иконка и заголовок, поля под ними. */
-function FormSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <Stack gap="sm" className="rx-form-section">
-      <Group gap={8} wrap="nowrap">
-        <ThemeIcon variant="light" color="brand" size={26} radius="md">
-          {icon}
-        </ThemeIcon>
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-      </Group>
-      {children}
-    </Stack>
-  );
-}

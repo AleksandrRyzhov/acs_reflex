@@ -33,7 +33,7 @@ describe('Журнал — фильтр по зоне на 1,55 млн стро�
   const now = Date.now();
 
   beforeAll(async () => {
-    database = await createIsolatedPrisma('journal-territory-load');
+    database = await createIsolatedPrisma('journal-territory-load', { durable: true });
     prisma = database.prisma;
 
     const days = Array.from({ length: DAYS + 1 }, (_, day) => new Date(now - day * DAY_MS));

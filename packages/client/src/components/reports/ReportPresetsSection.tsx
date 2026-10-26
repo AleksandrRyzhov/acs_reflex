@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Card, Group, Menu, SimpleGrid, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Card, Group, Menu, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
   REPORT_CATALOG,
   UI_MESSAGES,
@@ -87,9 +87,9 @@ function PresetRow({ preset, onRename, onDelete }: PresetRowProps) {
 
   const body = (
     <Group gap="sm" wrap="nowrap" p="sm" style={{ minWidth: 0 }}>
-      <ThemeIcon variant="light" color="brand" size={36} radius="md">
-        <IconReport size={20} />
-      </ThemeIcon>
+      <span className="rx-section-icon">
+        <IconReport size={18} />
+      </span>
       <Stack gap={2} style={{ minWidth: 0 }}>
         <Text fw={600} truncate>
           {preset.name}

@@ -49,3 +49,6 @@ Thumbs.db
 # Скриншоты живой проверки UI (scripts/ui-check.ts).
 # Артефакты локальной проверки, в репозитории не нужны.
 .ui-check/
+
+# Отчёт покрытия (scripts/test.ts).
+coverage/

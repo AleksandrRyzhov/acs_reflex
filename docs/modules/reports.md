@@ -345,6 +345,11 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
 
 Проходы — только через `effectivePassagesSql` (ниже).
 
+Расчёт или строки по тысячам сотрудников — через `cooperativeMap` (`common/async/cooperative-map.ts`), а не
+`Array.map`: сервер — один процесс, и секунды сплошного JS останавливают приём событий терминалов, SSE и остальные
+запросы. Так считают `AttendanceLoader` и строки табеля (ADR-0037, п. 6); замер — «приём 100 событий во время
+табеля» в `reports.load.spec.ts`.
+
 ## Табель
 
 Шаг 154, [ADR-0031](../adr/0031-work-time-accounting.md). Два отчёта на одном расчёте, право `reports.timesheet`
@@ -501,4 +506,4 @@ Telegram. Чистая функция без DI, возвращает подза
 входит (`TerminalEventCategory`) — проходы только через `effectivePassagesSql`. Колонки — как у проходов без `outcome`,
 плюс `card_no`, `employee_no`, `device_user_name`. Тесты — `terminal-events.integration.spec.ts`.
 
-Тесты — `effective-passages.integration.spec.ts` рядом (своя схема, строки журнала — `prisma.event.createMany`).
+Тесты — `effective-passages.integration.spec.ts` рядом (своя база, строки журнала — `prisma.event.createMany`).

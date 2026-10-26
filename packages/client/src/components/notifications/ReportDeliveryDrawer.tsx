@@ -51,7 +51,7 @@ import {
   WORKING_WEEKDAYS,
   type DeliveryFormValues,
 } from './delivery-form';
-import { FormSection } from './FormSection';
+import { FormSection } from '../common/FormSection';
 import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.deliveries;

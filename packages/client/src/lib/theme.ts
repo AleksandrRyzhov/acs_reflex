@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   AppShell,
   alpha,
   Badge,
@@ -33,23 +34,30 @@ import {
  *    цветом выделяется только то, что требует внимания или действия;
  *  - «холст + поверхности»: фон страницы чуть темнее карточек и таблиц,
  *    поэтому блоки читаются без жирных рамок и теней;
- *  - тёмная тема — полноценная, не инверсия: пост охраны ночью.
+ *  - тёмная тема — полноценная, не инверсия: пост охраны ночью;
+ *  - тихая обвязка, громкое состояние (ревизия 2026-10): рамки без теней,
+ *    таблицы без «зебры», ссылки в таблицах — цветом текста, действия строки
+ *    серые до наведения. Цвет на экране значит «статус» или «главное действие».
  *
  * Правила для новых экранов — docs/ui/DESIGN.md.
  */
 
-/** Акцент: насыщенный синий, контраст шестого оттенка к белому — 5,4:1 (AA для текста). */
+/**
+ * Акцент «Рефлекс» — индиго (ADR-0038). Не синий: синий — цвет статуса «в процессе»,
+ * и акцент, совпадавший с ним, путал кнопку со статусом; ни один статус не фиолетовый.
+ * Шкала построена в OKLCH (тон 277°), шестой оттенок к белому — 5,5:1 (AA для текста).
+ */
 const brand: MantineColorsTuple = [
-  '#eef3ff',
-  '#dce6ff',
-  '#b9ccff',
-  '#91aeff',
-  '#6b8dfb',
-  '#4f72f5',
-  '#3d5ce8',
-  '#2f49cc',
-  '#2a3fa6',
-  '#263a83',
+  '#f5f6fe',
+  '#e6eafe',
+  '#cbd3ff',
+  '#a9b4fe',
+  '#8792ff',
+  '#6b71f6',
+  '#5657dd',
+  '#4747bc',
+  '#3a3b99',
+  '#2d2f77',
 ];
 
 /** Нейтральный холодный серый: рамки, подписи, фон холста. */
@@ -85,7 +93,8 @@ const dark: MantineColorsTuple = [
 
 export const theme = createTheme({
   primaryColor: 'brand',
-  primaryShade: { light: 6, dark: 5 },
+  // В тёмной — тот же шестой: у пятого белый текст кнопки давал 3,9:1, меньше AA.
+  primaryShade: { light: 6, dark: 6 },
   colors: { brand, gray, dark },
   white: '#ffffff',
   black: '#11141a',
@@ -100,15 +109,15 @@ export const theme = createTheme({
   cursorType: 'pointer',
   focusRing: 'auto',
   autoContrast: true,
-  // Шрифты — только системные: сервер стоит в закрытой сети, внешних CDN нет,
-  // а своих файлов шрифтов в бандле не держим (SD-карта, вес бандла).
+  // Golos Text — в бандле (ADR-0038): кириллица рисовалась изначально, а не дорисована к латинице;
+  // узкий — в плотной таблице помещается больше; табличные цифры есть. Системный стек — запасной.
   fontFamily:
-    '"Inter Variable", Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, system-ui, sans-serif',
+    '"Golos Text Variable", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, system-ui, sans-serif',
   fontFamilyMonospace:
     '"JetBrains Mono", "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
   headings: {
     fontFamily:
-      '"Inter Variable", Inter, "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, system-ui, sans-serif',
+      '"Golos Text Variable", "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, system-ui, sans-serif',
     fontWeight: '650',
     sizes: {
       h1: { fontSize: '1.875rem', lineHeight: '1.2' },
@@ -147,8 +156,13 @@ export const theme = createTheme({
       classNames: { root: 'rx-paper' },
     }),
     Table: Table.extend({
-      defaultProps: { verticalSpacing: 'sm', horizontalSpacing: 'md' },
+      defaultProps: { verticalSpacing: 'xs', horizontalSpacing: 'sm' },
       classNames: { table: 'rx-table' },
+    }),
+    // Ссылка внутри таблицы — цветом текста (rx-table .rx-anchor): столбец синих ФИО
+    // и устройств превращал каждую таблицу в пёструю простыню.
+    Anchor: Anchor.extend({
+      classNames: { root: 'rx-anchor' },
     }),
     Alert: Alert.extend({
       defaultProps: { variant: 'light', radius: 'md' },
@@ -218,7 +232,8 @@ export const cssVariablesResolver: CSSVariablesResolver = (t) => ({
     '--rx-border': t.colors.gray[2],
     '--rx-border-strong': t.colors.gray[3],
     '--rx-text-subtle': t.colors.gray[6],
-    '--rx-sidebar': '#fbfbfd',
+    // Меню и шапка — того же цвета, что холст: обвязка — один спокойный план, на нём белые блоки данных.
+    '--rx-sidebar': t.colors.gray[0],
     '--mantine-color-default-border': t.colors.gray[3],
   },
   dark: {
@@ -230,7 +245,7 @@ export const cssVariablesResolver: CSSVariablesResolver = (t) => ({
     '--rx-border': t.colors.dark[5],
     '--rx-border-strong': t.colors.dark[4],
     '--rx-text-subtle': t.colors.dark[2],
-    '--rx-sidebar': t.colors.dark[9],
+    '--rx-sidebar': t.colors.dark[8],
     '--mantine-color-default-border': t.colors.dark[4],
   },
 });

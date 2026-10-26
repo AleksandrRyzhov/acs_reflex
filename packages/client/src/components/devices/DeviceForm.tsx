@@ -17,13 +17,13 @@ import { devicesApi } from '../../api/devices';
 import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../../lib/forms';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
+import { FormSection } from '../common/FormSection';
 import { OptionCards } from '../common/OptionCards';
 import { IconAlertTriangle, IconKey, IconNetwork, IconNote } from '../icons';
 import type { DeviceFormApi, DeviceFormValues } from './device-form-values';
 import { DeviceNetworkChangeButton } from './DeviceNetworkChange';
 import {
   DeviceTerminalParameterFields,
-  FormSection,
   emptyParameterValues,
   missingParameters,
   parametersChanged,

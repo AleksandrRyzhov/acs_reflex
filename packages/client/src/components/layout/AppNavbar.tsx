@@ -1,6 +1,7 @@
 import { AppShell, Group, NavLink, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { Link, useMatchRoute } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { usePermissions } from '../../hooks/usePermission';
 import { BrandMark } from '../icons';
 import { NAV_SECTIONS } from './nav-items';
@@ -8,6 +9,8 @@ import { NAV_SECTIONS } from './nav-items';
 export interface AppNavbarProps {
   /** Закрыть меню после перехода — на узком экране оно перекрывает страницу. */
   onNavigate?: () => void;
+  /** Низ меню на компьютере: пользователь, оформление (ShellControls). На телефоне они в шапке. */
+  footer?: ReactNode;
 }
 
 /**
@@ -17,7 +20,7 @@ export interface AppNavbarProps {
  * без видимых пунктов не рендерит и заголовок группы, иначе в меню
  * оставался бы пустой подзаголовок.
  */
-export function AppNavbar({ onNavigate }: AppNavbarProps) {
+export function AppNavbar({ onNavigate, footer }: AppNavbarProps) {
   const permissions = usePermissions();
   const matchRoute = useMatchRoute();
 
@@ -50,23 +53,32 @@ export function AppNavbar({ onNavigate }: AppNavbarProps) {
           );
         })}
       </AppShell.Section>
+
+      {footer && (
+        <AppShell.Section px="sm" py="sm" visibleFrom="sm" className="rx-navbar-footer-section">
+          {footer}
+        </AppShell.Section>
+      )}
     </AppShell.Navbar>
   );
 }
 
 /** Логотип с названием — ведёт на главную. */
-export function BrandLink({ onNavigate }: AppNavbarProps) {
+export function BrandLink({ onNavigate, compact = false }: Pick<AppNavbarProps, 'onNavigate'> & { compact?: boolean }) {
   return (
     <UnstyledButton component={Link} to="/" onClick={onNavigate}>
       <Group gap={10} wrap="nowrap">
-        <BrandMark size={32} />
+        <BrandMark size={compact ? 28 : 32} />
         <Stack gap={0}>
           <Text fw={700} size="md" lh={1.15} style={{ letterSpacing: '-0.01em' }}>
             {UI_MESSAGES.common.appName}
           </Text>
-          <Text size="xs" c="dimmed" lh={1.2}>
-            {UI_MESSAGES.common.productTagline}
-          </Text>
+          {/* В шапке телефона подпись не помещается рядом с кнопками — только название. */}
+          {!compact && (
+            <Text size="xs" c="dimmed" lh={1.2}>
+              {UI_MESSAGES.common.productTagline}
+            </Text>
+          )}
         </Stack>
       </Group>
     </UnstyledButton>

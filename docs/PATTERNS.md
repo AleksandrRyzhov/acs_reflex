@@ -170,7 +170,7 @@ const user = await withDomainEvents(this.prisma, this.domainEvents, this.outbox,
 `createTestAppConfig` — единственная подделка `AppConfigService` для всех
 e2e: тип выведен из класса, поэтому новый геттер без значения в подделке
 даёт ошибку компиляции, а не `undefined` в рантайме (шаг 44). `createE2eApp`
-поднимает приложение поверх неё одной строкой: своя схема Postgres,
+поднимает приложение поверх неё одной строкой: своя база Postgres,
 активация лицензии, суперадмин, готовые клиенты.
 
 ```ts
@@ -309,15 +309,16 @@ await expectRejects(() => prisma.position.create({ data: { name: duplicate } }))
 
 Каждое правило целостности из плана — отдельный именованный тест.
 
-### Тест с базой — своя схема, а не `public`
+### Тест с базой — своя база, а не общая
 
-`bun run test` запускает файлы в 4 потока. Файл, который чистит за собой
-(`user.deleteMany()` в `afterEach`) в общей схеме, снёс бы данные соседнего —
+`bun run test` запускает файлы в несколько потоков. Файл, который чистит за собой
+(`user.deleteMany()` в `afterEach`) в общей базе, снёс бы данные соседнего —
 а лицензия (`license.id = 1`) и суперадмин в проекте вообще существуют
 в единственном экземпляре и делиться не могут.
 
-Поэтому каждый файл с БД берёт себе отдельную схему Postgres
-([`testing/e2e-database.ts`](../packages/server/src/testing/e2e-database.ts)).
+Поэтому каждый файл с БД берёт себе отдельную базу — копию шаблона с миграциями
+([`testing/e2e-database.ts`](../packages/server/src/testing/e2e-database.ts), ADR-0037).
+Замер скорости (`*.load.spec.ts`) — с `{ durable: true }`: база с записью на диск.
 Интеграционный тест, поднимающий `PrismaClient` сам:
 
 ```ts
@@ -330,7 +331,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await database.close();   // отключает клиент и удаляет схему
+  await database.close();   // отключает клиент и удаляет базу
 });
 ```
 
@@ -338,7 +339,7 @@ e2e-тест, поднимающий Nest, вместо этого подмен�
 в `AppConfigService` на `database.databaseUrl` — образец:
 [`auth.controller.e2e.spec.ts`](../packages/server/src/modules/auth/auth.controller.e2e.spec.ts).
 
-Схема живёт ровно один файл, поэтому активация внутри него всегда проходит
+База живёт ровно один файл, поэтому активация внутри него всегда проходит
 с чистого листа: ветвлений «а вдруг лицензию уже занял сосед» быть не должно.
 
 ## Что запрещено

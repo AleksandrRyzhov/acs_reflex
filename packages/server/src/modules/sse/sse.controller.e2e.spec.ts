@@ -182,14 +182,38 @@ describe('SseController (e2e)', () => {
     count: number,
     timeoutMs = 2000,
   ): Promise<Array<{ id?: string; event?: string; data?: string }>> {
+    return readFramesWhile(reader, (frames) => frames.length < count, timeoutMs, `${count} кадров`);
+  }
+
+  /**
+   * Кадры до первого кадра типа `event` включительно — когда до него допустимы другие.
+   * Один буфер на весь вызов: повторные readEventFrames теряли бы недочитанный хвост
+   * куска — начало следующего кадра, пришедшее вместе с предыдущим.
+   */
+  async function readEventFramesUntil(
+    reader: ReadableStreamDefaultReader,
+    event: string,
+    timeoutMs = 2000,
+  ): Promise<Array<{ id?: string; event?: string; data?: string }>> {
+    const has = (frames: Array<{ event?: string }>) => frames.some((frame) => frame.event === event);
+    const frames = await readFramesWhile(reader, (read) => !has(read), timeoutMs, `кадра ${event}`);
+    return frames.slice(0, frames.findIndex((frame) => frame.event === event) + 1);
+  }
+
+  async function readFramesWhile(
+    reader: ReadableStreamDefaultReader,
+    needMore: (frames: Array<{ id?: string; event?: string; data?: string }>) => boolean,
+    timeoutMs: number,
+    awaited: string,
+  ): Promise<Array<{ id?: string; event?: string; data?: string }>> {
     const decoder = new TextDecoder();
     let buffer = '';
     const frames: Array<{ id?: string; event?: string; data?: string }> = [];
     const deadline = Date.now() + timeoutMs;
 
-    while (frames.length < count) {
+    while (needMore(frames)) {
       if (Date.now() > deadline) {
-        throw new Error(`readEventFrames: не дождались ${count} кадров, получили ${frames.length}`);
+        throw new Error(`readEventFrames: не дождались ${awaited}, получили ${frames.length}`);
       }
       const { value, done } = await reader.read();
       if (done) break;
@@ -384,11 +408,15 @@ describe('SseController (e2e)', () => {
       expect(await readFramesForDuration(reader, 600)).toEqual([]);
 
       await users.update(operator.id, { permissions: ['users.view'] }, admin);
-      const [granted] = await readEventFrames(reader, 1);
-      expect(granted?.event).toBe('sse.permissionsChanged');
+      const granted = await readEventFramesUntil(reader, 'sse.permissionsChanged');
+      expect(granted.map((frame) => frame.event)).toEqual(['sse.permissionsChanged']);
       await writeUserCreatedEvent('visible-after-grant');
-      const [visible] = await readEventFrames(reader, 1);
-      expect(visible?.event).toBe('user.created');
+      // Запись аудита о самой выдаче (`user.permissionsChanged`) приходит после
+      // личного кадра или не приходит вовсе: диспетчер мог разослать её, пока
+      // поток был приостановлен до чтения новых прав (SseHub.suspendUser). Оба
+      // исхода верны; другого между личным кадром и `user.created` быть не должно.
+      const visible = await readEventFramesUntil(reader, 'user.created');
+      expect(visible.slice(0, -1).every((frame) => frame.event === 'user.permissionsChanged')).toBe(true);
 
       // Всё это время — одно и то же соединение.
       expect(hub.connectionsOf(operator.id)).toHaveLength(1);

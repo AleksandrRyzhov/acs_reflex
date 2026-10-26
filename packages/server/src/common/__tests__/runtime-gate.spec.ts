@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 
-import { describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import type { Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { AppModule } from '../../app.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { HealthController } from '../../modules/health/health.controller';
@@ -11,6 +11,7 @@ import { DeviceDiagnosticsService } from '../../modules/devices/diagnostics/devi
 import { DeviceClocks } from '../../modules/devices/runtime/device-clocks';
 import { LicenseService } from '../../modules/license/license.service';
 import { PinKeyCheckService } from '../../modules/personas/pin/pin-key-check.service';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 
 /**
  * Закрепляет результат GATE-шага 3: NestJS работает на Bun.
@@ -21,6 +22,21 @@ import { PinKeyCheckService } from '../../modules/personas/pin/pin-key-check.ser
  * (см. docs/adr/0002-bun-nestjs-decorators.md).
  */
 describe('GATE: NestJS на Bun', () => {
+  let database: E2eDatabase;
+  let AppModule: Type;
+
+  beforeAll(async () => {
+    // Конфигурация — настоящая, из окружения: ConfigModule проверяет его при
+    // импорте AppModule, поэтому адрес базы файла задаётся до импорта.
+    database = await createE2eDatabase('runtime-gate');
+    process.env.DATABASE_URL = database.databaseUrl;
+    ({ AppModule } = await import('../../app.module'));
+  });
+
+  afterAll(async () => {
+    await database?.drop();
+  });
+
   it('собирает корневой модуль и внедряет зависимости', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],

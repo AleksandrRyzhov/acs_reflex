@@ -164,13 +164,18 @@ throw new AppException('persona.cardTaken', { cardNo, fio, personaId });
 
 ## Тесты
 
-- Запуск: `bun run test` (не голый `bun test` — в скрипте флаг параллельности). Шаг не считается сделанным при
-  красных тестах.
-- Замер скорости — только в `*.load.spec.ts` (отдельный этап `test:load`, по одному файлу).
+- Тесты — на своих базах, не в базе разработки ([ADR-0037](docs/adr/0037-fast-isolated-test-databases.md)). Один раз:
+  `docker compose -f docker-compose.test.yml up -d --wait`.
+- **Во время работы** — `bun run test -- packages/server/src/modules/<модуль>` (секунды). **Перед отметкой шага** —
+  `bun run test` (~1–2 мин, всё кроме load, с порогом покрытия). Шаг не считается сделанным при красных тестах или
+  покрытии ниже порога; порог не опускать — дописать тест.
+- Замер скорости — только в `*.load.spec.ts`, запуск `bun run test:load` (база с диском и настройками Pi). В
+  `bun run test` не входит: нужен на шагах [GATE] и шагах, меняющих запросы отчётов, журнала, списков,
+  синхронизацию или приём событий; CI гоняет всегда.
 - Unit — на чистую логику. Integration — на инварианты БД через реальную тестовую БД, **Prisma не мокать**.
 - Каждое правило целостности из плана — отдельный именованный тест.
-- **Тест с БД берёт отдельную схему Postgres** (`createIsolatedPrisma` / `createE2eApp`), а не `public`: файлы идут
-  в 4 потока.
+- **Тест с БД берёт свою базу** — копию шаблона с миграциями (`createIsolatedPrisma` / `createE2eApp` /
+  `createE2eDatabase`); load-спек — с `{ durable: true }`. `DATABASE_URL` в тестах — тестовый сервер, не `.env`.
 - **Ожидаемая ошибка — только `expectRejects(() => …)`** ([testing/expect-rejects.ts](packages/server/src/testing/expect-rejects.ts)).
   `.rejects` не принимает `PrismaPromise`; `expect(async () => …).toThrow()` роняет Bun 1.4.2 (зависание,
   `worker crashed: exit code 3`). Вместо `.not.toThrow()` — просто `await`.
@@ -187,7 +192,9 @@ e2e-тесты: `*.spec.ts` на Playwright не писать; сложный с
 ```bash
 docker compose up -d && bun run dev:setup   # postgres + активация + admin/admin123 (один раз)
 bun run dev                                 # сервер :3000 + клиент :5173
-bun run test                                # тесты
+docker compose -f docker-compose.test.yml up -d --wait   # базы для тестов (один раз)
+bun run test [-- <пути>]                    # тесты без load; с путями — только они
+bun run test:load                           # замеры скорости: [GATE] и шаги о скорости
 bun run typecheck
 cd packages/server && bunx --bun prisma migrate dev --name <имя>   # Prisma — ВСЕГДА --bun и из packages/server
 ```
@@ -203,6 +210,7 @@ cd packages/server && bunx --bun prisma migrate dev --name <имя>   # Prisma �
 - `&` в npm-скриптах не работает — `bun run --parallel a b`.
 - `dev:server` запускается из корня, иначе правки `shared` не перезапускают сервер.
 - `ui:check` на залогиненной странице: никакого `waitUntil: 'networkidle'` — SSE держит сеть открытой.
+- `bun test --version` не печатает версию, а гоняет все тесты, включая load. Версия — `bun --version`.
 
 ## Устройства (этап 2)
 
@@ -218,7 +226,7 @@ cd packages/server && bunx --bun prisma migrate dev --name <имя>   # Prisma �
 5. Лимиты и форматы устройства — из `device_capabilities`, не константами.
 6. Журнал `events` неизменяем: только `INSERT` (события терминала — с `type IS NULL`, ADR-0023).
 7. События пишутся только через курсор `AcsEvent`; поток — только сигнал.
-8. Триггеры и функции БД не используются (тестовая схема их не копирует).
+8. Триггеры и функции БД не используются: логика — в коде сервиса.
 9. Фоновая работа с устройствами в тестах выключена; тест, которому нужно устройство, поднимает своё фейковое
    (`startFakeIsapiDevice`) на порту 0 и останавливает его в `afterAll`.
 10. Спорное поведение терминала не угадывается: проверяется скриптом разведки, образец кладётся в `docs/iflow/recon/`.

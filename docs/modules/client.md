@@ -20,8 +20,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
 | `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport`, `useNow` (текущее время с тиком — обратный отсчёт) |
 | `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения; `OptionCheckCards` — множественный выбор теми же карточками, неактивная — с причиной в подсказке, шаг 165), `QrCode` (QR-код SVG-путём из матрицы `qrcode-generator` 2.0.4, ADR-0030; белая подложка `rx-qr` в любой теме) |
-| `components/layout/` | `AppNavbar`, `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
-| `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`, шаг 146), `LatestPassagesCard`, `QuickActions` |
+| `components/layout/` | `AppNavbar`, `ShellControls` (пользователь `UserMenu`, `SseStatusIndicator`, звук, оформление — внизу меню на компьютере, в шапке на телефоне; ADR-0038), `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
+| `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`, шаг 146), `LatestPassagesCard`; частое действие — «Добавить сотрудника» в заголовке (ряд кнопок, повторявший меню, убран в ревизии 2026-10) |
 | `components/pickers/ScopePickers.tsx` | Поля области — `DepartmentPicker`, `PersonaPicker` (поиск на сервере), `TerritoryPicker`, `DevicePicker` и хуки справочников (`useDeviceOptions`…, `usePersonaNames`): значение — массив id, подписи задаёт экран; без права на справочник поля нет. Общие для фильтра журнала и параметров отчётов (шаг 144) |
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportChart` — раздел-график (шаг 156), `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
@@ -71,10 +71,10 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   `pages/<имя>.tsx`, маршрут — в `routes/<имя>.tsx` с `lazyRouteComponent`.
 - Свой `onError` у `useMutation` отключает общую нотификацию `mutationCache`: без ошибок полей показывай сам —
   `if (!applyServerFieldErrors(form, error)) notify.error(error)`.
-- Узкий экран (≤ 48em, телефон охранника): таблицы журнала — карточками, список сотрудников — две колонки, второстепенные
-  кнопки шапки — в меню «⋯».
+- Узкий экран (≤ 48em, телефон охранника): таблицы журнала — карточками, список сотрудников — две колонки; шапка с
+  бургером есть только здесь. В заголовке экрана на любой ширине — одна главная кнопка, редкое — в меню «⋯».
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
-- Акцент — палитра `brand`; хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
+- Акцент — палитра `brand` (индиго, ADR-0038); хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
 
 ## Раздел «Рассылки» (шаги 161, 165, 171)
@@ -372,8 +372,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 
 `pages/work-time.tsx` (раздел с вкладками), `pages/workScheduleEditor.tsx` (редактор); маршруты — `routes/work-time.tsx`;
 компоненты — `components/work-time/`; API — `api/work-time.ts` (`workSchedulesApi`, `holidaysApi`,
-`workScheduleAssignmentsApi`, `absencesApi`). Меню — секция
-«Учёт времени» между «Доступом» и «Справочниками».
+`workScheduleAssignmentsApi`, `absencesApi`). Меню — пункт
+«Рабочее время» в «Справочниках» (своя группа из одного пункта убрана, ADR-0038).
 
 - **Графики**: `GET /work-schedules` (`WorkScheduleListItem` со счётчиками `usage`) → `queryKeys.workSchedules.list`.
   «Кратко» и «Применяется» — функции словаря `UI_MESSAGES.workTime.scheduleSummary` / `usageLine`. Удаление

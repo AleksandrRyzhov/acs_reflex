@@ -72,8 +72,8 @@ describe('Устойчивость к остановке и падению (се
   const expected: Expected[] = [];
 
   beforeAll(async () => {
-    database = await createE2eDatabase('resilience');
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.databaseUrl }, { schema: database.schema }) });
+    database = await createE2eDatabase('resilience', { durable: true });
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.databaseUrl }) });
     workDir = await mkdtemp(join(tmpdir(), 'reflex-resilience-'));
 
     events = startFakeIsapiDevice({ identity: { serialNumber: 'DS-RESILIENCE-EVENTS' } });

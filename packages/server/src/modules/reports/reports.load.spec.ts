@@ -48,6 +48,7 @@ describe('Отчёты на 3 млн строк журнала, 2000 сотру�
     // Без потока событий: поиск по журналу запускает только тест (`fetchOnce`).
     fake.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
     e2e = await createE2eApp('reports-load', {
+      durable: true,
       override: (builder) =>
         builder
           .overrideProvider(REPORT_TIME_ZONE)

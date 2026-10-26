@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Group, Menu, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Group, Menu, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type DepartmentItem, type DepartmentNode } from '@reflex/shared';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { usePermission } from '../../hooks/usePermission';
@@ -119,9 +119,10 @@ export function DepartmentTreeNode({
           <span className="rx-tree-toggle-spacer" />
         )}
 
-        <ThemeIcon size={28} radius="md" variant="light" color={isRoot ? 'brand' : 'gray'}>
-          <IconFolder size={16} />
-        </ThemeIcon>
+        {/* Папка без плашки (ревизия 2026-10): плашка в каждой строке рябила; корневая — цветом акцента. */}
+        <span className="rx-tree-folder" data-root={isRoot || undefined}>
+          <IconFolder size={18} />
+        </span>
 
         <Text className="rx-tree-name" fw={isRoot ? 600 : 500} size="sm" truncate>
           {item.name}

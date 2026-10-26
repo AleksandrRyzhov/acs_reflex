@@ -10,6 +10,7 @@ import {
   type ReportResult,
   type ReportRow,
 } from '@reflex/shared';
+import { cooperativeMap } from '../../../common/async/cooperative-map';
 import { fromDbDate } from '../../../common/time/date-only';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { DevicesRepository } from '../../devices/devices.repository';
@@ -76,34 +77,39 @@ export class TimesheetReport implements ReportDefinition<'timesheet'> {
       { key: 'absent', title: TEXT.columns.absent, kind: 'number', weight: 2 },
     ];
 
-    const rows = byDepartment(attendance).flatMap((group): ReportRow[] => [
+    const groups = byDepartment(attendance);
+    // Тысяча строк по 35 ячеек — больше секунды JS: по сотруднику, с паузами для
+    // цикла событий (как расчёт дней в AttendanceLoader).
+    const dataRows = await cooperativeMap(groups.flat(), (item): ReportRow => {
+      const { persona, summary } = item;
+      return {
+        kind: 'data',
+        cells: {
+          persona: { text: persona.name, sort: persona.name, link: { kind: 'persona', personaId: persona.id } },
+          ...Object.fromEntries(item.days.map((day, index) => [dayKey(day.date), gridDayCell(item, index, calendar, timeZone)])),
+          workedDays: { text: formatReportCount(summary.workedDays), sort: summary.workedDays },
+          hours: { text: formatHoursMinutes(summary.workedMinutes), sort: summary.workedMinutes },
+          late: {
+            text: formatReportCount(summary.lateCount),
+            sort: summary.lateCount,
+            ...(summary.lateCount > 0 && { tone: 'warning' as const }),
+          },
+          absent: {
+            text: formatReportCount(summary.absentDays),
+            sort: summary.absentDays,
+            ...(summary.absentDays > 0 && { tone: 'danger' as const }),
+          },
+        },
+      };
+    });
+    let next = 0;
+    const rows = groups.flatMap((group): ReportRow[] => [
       {
         kind: 'group',
         title: REPORT_MESSAGES.attendance.departmentGroup(group[0]!.persona.departmentName, group.length),
         cells: {},
       },
-      ...group.map((item): ReportRow => {
-        const { persona, summary } = item;
-        return {
-          kind: 'data',
-          cells: {
-            persona: { text: persona.name, sort: persona.name, link: { kind: 'persona', personaId: persona.id } },
-            ...Object.fromEntries(item.days.map((day, index) => [dayKey(day.date), gridDayCell(item, index, calendar, timeZone)])),
-            workedDays: { text: formatReportCount(summary.workedDays), sort: summary.workedDays },
-            hours: { text: formatHoursMinutes(summary.workedMinutes), sort: summary.workedMinutes },
-            late: {
-              text: formatReportCount(summary.lateCount),
-              sort: summary.lateCount,
-              ...(summary.lateCount > 0 && { tone: 'warning' as const }),
-            },
-            absent: {
-              text: formatReportCount(summary.absentDays),
-              sort: summary.absentDays,
-              ...(summary.absentDays > 0 && { tone: 'danger' as const }),
-            },
-          },
-        };
-      }),
+      ...dataRows.slice(next, (next += group.length)),
     ]);
 
     return {

@@ -91,6 +91,7 @@ describe('Синхронизация под нагрузкой (e2e, load)', () 
     fleet = await FakeIsapiFleet.start(DEVICES);
     photoDir = await mkdtemp(join(tmpdir(), 'reflex-sync-load-'));
     e2e = await createE2eApp('device-sync-load', {
+      durable: true,
       config: { photoStorageDir: photoDir },
       override: (builder) =>
         builder

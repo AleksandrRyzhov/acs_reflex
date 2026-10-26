@@ -1,3 +1,6 @@
 # Тестовые значения обязательных переменных сервера, если их нет (CI без .env).
 [test]
 preload = ["./packages/server/src/testing/test-env.ts"]
+# Покрытие — только код продукта; порог и итог — scripts/test.ts (ADR-0037).
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["**/testing/**", "**/generated/**"]

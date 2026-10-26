@@ -15,6 +15,7 @@ import {
   type ResolvedReportPeriod,
   type WorkCalculation,
 } from '@reflex/shared';
+import { cooperativeMap } from '../../../common/async/cooperative-map';
 import { fromDbDate } from '../../../common/time/date-only';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { PersonasRepository } from '../../personas/personas.repository';
@@ -139,7 +140,9 @@ export class AttendanceLoader {
       ORDER BY p.persona_id, p.occurred_at, p.id`;
     const movesByPersona = groupBy(moveRows, (row) => row.persona_id);
 
-    return personas.map((persona): PersonaAttendance => {
+    // Расчёт дней — секунды JS на тысячу сотрудников: с паузами для цикла событий,
+    // иначе на это время встали бы приём событий, SSE и остальные запросы (хвост шага 157).
+    return cooperativeMap(personas, (persona): PersonaAttendance => {
       const plans = (resolved.get(persona.id) ?? []).map(
         (day): AttendanceDayPlan => ({
           date: day.date,

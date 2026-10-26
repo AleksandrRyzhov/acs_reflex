@@ -16,6 +16,7 @@
 bun install
 cp .env.example .env                 # заполнить PIN_MASTER_KEY: openssl rand -base64 32
 docker compose up -d                 # postgres 18 на 127.0.0.1:5432
+docker compose -f docker-compose.test.yml up -d --wait   # базы для тестов: 5433 (в памяти), 5434 (load)
 cd packages/server && bunx --bun prisma migrate dev && cd ../..
 bun run dev:setup                    # prisma generate + dev-активация + админ admin/admin123
 bun run dev                          # сервер :3000 + клиент :5173 (в отдельном терминале)
@@ -31,7 +32,9 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 | `bun run dev:server` / `dev:client` | По отдельности |
 | Ctrl+C | Аккуратная остановка (как `SIGTERM` от systemd): хуки модулей, очереди устройств, БД; не дольше 20 с. Повторный Ctrl+C — выход сразу |
 | `bun run dev:setup` | `prisma generate` + `license/cli/dev-activate.ts` (только development) |
-| `bun run test` | `test:unit` (4 потока, без `*.load.spec.ts`) → `test:load` (по одному) |
+| `bun run test` | Всё, кроме замеров скорости: потоки по ядрам (не больше 8), покрытие и его порог (`scripts/test.ts`) |
+| `bun run test -- <пути…>` | Только эти файлы или каталоги, без порога покрытия — во время работы над шагом |
+| `bun run test:load` / `test:all` | Замеры скорости (`*.load.spec.ts`, по одному файлу) / оба подряд |
 | `bun run typecheck` | `tsc --noEmit` во всех пакетах |
 | `bun run build` | Сборка клиента + предсжатие gzip (`scripts/precompress-client.ts`; nginx — `gzip_static`) |
 | `bun run ui:check` | Войти в браузере (Playwright) и снять скриншот в `.ui-check/` |
@@ -88,12 +91,13 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 
 ## CI
 
-`.github/workflows/ci.yml` — на каждый PR и пуш в `main`: PostgreSQL 18, Bun 1.4.2, `prisma migrate deploy`,
-`typecheck`, проверка русских строк в клиенте, `shellcheck` скриптов устройства, `test:unit`, `test:load`, сборка,
-`bun audit` (не блокирует: обновление зависимостей — решение человека). Тесты не зависят от `.env` и `.hwid.dev.json`
-рабочей копии: отпечаток — `testing/test-hwid.json`, настройки — `createTestAppConfig`, обязательные переменные для
-проверки `ConfigModule` — preload `testing/test-env.ts` (`bunfig.toml`); из окружения нужен только `DATABASE_URL`
-(база с применёнными миграциями). Проверить локально: `mv .env .env.off`, `DATABASE_URL=… bun run test:unit`.
+`.github/workflows/ci.yml` — на каждый PR и пуш в `main`: Bun 1.4.2, `prisma generate`, тестовые базы
+(`docker-compose.test.yml`, те же, что у разработчика), `typecheck`, проверка русских строк в клиенте, `shellcheck`
+скриптов устройства, `bun run test` (с порогом покрытия), `bun run test:load`, сборка, `bun audit` (не блокирует:
+обновление зависимостей — решение человека). Тесты не зависят от `.env` и `.hwid.dev.json` рабочей копии: отпечаток —
+`testing/test-hwid.json`, настройки — `createTestAppConfig`, обязательные переменные для проверки `ConfigModule` и
+адреса тестовых баз — preload `testing/test-env.ts` (`bunfig.toml`). Проверить локально: `mv .env .env.off`,
+`bun run test`.
 
 ## Prisma
 
@@ -117,18 +121,46 @@ bunx --bun prisma studio
 |---|---|---|
 | Unit | `*.spec.ts` рядом с кодом | Чистая логика, без БД |
 | Integration | `*.spec.ts` / `*.integration.spec.ts` | Реальная БД, Prisma не мокать |
-| e2e | `*.e2e.spec.ts` | `createE2eApp(label)` из `testing/e2e-app.ts`: своя схема, активация, суперадмин |
-| Замер скорости | только `*.load.spec.ts` | Отдельным этапом `test:load`, по одному файлу |
+| e2e | `*.e2e.spec.ts` | `createE2eApp(label)` из `testing/e2e-app.ts`: своя база, активация, суперадмин |
+| Замер скорости | только `*.load.spec.ts` | `bun run test:load`, по одному файлу; база — `{ durable: true }` |
 
-- Каждый файл с БД берёт **свою схему Postgres** (`testing/e2e-database.ts` → `createIsolatedPrisma`). Файлы
-  идут в 4 потока, общая схема дала бы гонки.
+### Тестовые базы ([ADR-0037](adr/0037-fast-isolated-test-databases.md))
+
+Тесты не ходят в базу разработки. Один раз:
+
+```bash
+docker compose -f docker-compose.test.yml up -d --wait
+```
+
+| Сервер | Адрес (переменная) | Для чего |
+|---|---|---|
+| `postgres-test` | `127.0.0.1:5433` (`TEST_DATABASE_URL`) | unit, integration, e2e. В памяти, без `fsync`: после перезапуска Docker пуст, шаблон пересоберётся сам (~2 с) |
+| `postgres-load` | `127.0.0.1:5434` (`TEST_LOAD_DATABASE_URL`) | `*.load.spec.ts`: запись на диск, настройки Postgres устройства (`postgresql.pi.conf`) |
+
+- Каждый файл с БД получает **свою базу** — копию шаблона `reflex_tpl_<отпечаток миграций>`, который строит
+  `prisma migrate deploy` (`testing/e2e-database.ts`): `createIsolatedPrisma` / `createE2eApp` / `createE2eDatabase`.
+  Новая миграция — новый шаблон сам, без команды. Копия — ~0,1 с; файлы идут в несколько потоков и друг друга не видят.
+- `DATABASE_URL` в тестах всегда указывает на тестовый сервер (preload), а не на базу из `.env`.
+- Базы прерванных прогонов (`reflex_t_<время>_…`) удаляет `bun run test` через 6 часов.
+- Load-спек просит базу с диском явно: `createE2eApp(label, { durable: true })`. На базе в памяти замер был бы
+  нечестным.
+
+### Когда что запускать
+
+- Во время работы — `bun run test -- packages/server/src/modules/<модуль>` (секунды).
+- Перед отметкой шага — `bun run test` (~1–2 мин). Красный при упавшем тесте **и** при покрытии ниже порога
+  (`COVERAGE_THRESHOLDS` в `scripts/test.ts`, отчёт — `coverage/lcov.info`). Порог не опускать ради шага —
+  дописать тест.
+- `bun run test:load` — шаги [GATE] и шаги, которые меняют запросы отчётов, журнала, списков, синхронизацию или
+  приём событий. В CI — на каждый пуш.
+- Потоков — `min(8, ядра)`; другое число — `TEST_PARALLEL=4 bun run test`.
 - Ожидаемая ошибка — только `expectRejects(() => …)` (`testing/expect-rejects.ts`). `.rejects` и
   `expect(async…).toThrow()` не работают (см. ловушки).
 - Фон устройств в тестах выключен; нужен терминал — поднимай `startFakeIsapiDevice()` (`testing/fake-isapi-device.ts`)
   на порту 0 и останавливай в `afterAll`. Планировщик тестируется на `InMemoryDriver`.
 - Каждое правило целостности — отдельный именованный тест.
-- Известная проблема: под нагрузкой машины тяжёлые e2e изредка падают по таймауту `beforeAll` (5 с). По
-  отдельности они зелёные.
+- Голый `bun test <файл>` работает (шаблон готовит preload), но без `--timeout` у тестов и хуков 5 с —
+  тяжёлому e2e может не хватить. Надёжнее `bun run test -- <файл>`.
 
 ## Визуальная проверка UI
 
@@ -157,6 +189,8 @@ bun run ui:check -- --headed                       # видимый браузе
 | `NODE_ENV` | `development` \| `test` \| `production`, умолч. `development` | В production подмена HWID запрещена, лимит входов строгий |
 | `HOST` / `PORT` | умолч. `127.0.0.1` / `3000` | Снаружи сервер доступен только через nginx / Vite |
 | `DATABASE_URL` | `postgresql://user:pass@127.0.0.1:5432/reflex?schema=public` — **обязательна** | `127.0.0.1`, не `localhost` |
+| `TEST_DATABASE_URL` / `TEST_LOAD_DATABASE_URL` | умолч. `postgresql://reflex:reflex@127.0.0.1:5433/postgres` / `…:5434/postgres` | Только тесты: серверы `docker-compose.test.yml` (служебная база `postgres`) |
+| `TEST_PARALLEL` | число, умолч. `min(8, ядра)` | Только `bun run test`: потоков `bun test` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` / `POSTGRES_PORT` | строки | Читает только `docker compose`. На устройстве — не в `.env`, а в `/etc/reflex/postgres.env` (root 600): приложение ходит ролью `DB_APP_USER` |
 | `DB_APP_USER` | умолч. пусто; на устройстве `reflex_app` | Роль приложения в базе — для скриптов восстановления (владелец таблиц); сервер не читает |
 | `ALLOWED_ORIGINS` | CSV origin'ов | Origin для CSRF сверх собственного Host |
@@ -197,6 +231,8 @@ bun run ui:check -- --headed                       # видимый браузе
 | `bunx --bun playwright install` уходит в `git clone` | Установщик только под Node: `bun run ui:browser` |
 | `await expect(prisma.x.create()).rejects` не ловит | `PrismaPromise` — не настоящий Promise. `expectRejects` |
 | `bun run test` виснет / `worker crashed: exit code 3` / Segfault | `expect(async () => …).toThrow()` роняет Bun 1.4.2 после нескольких отказов Prisma. `expectRejects` |
+| `bun test --version` гоняет все тесты (включая load) | Это не флаг версии для `bun test`. Версия — `bun --version` |
+| `Test database is not reachable at 127.0.0.1:5433` | Не запущены тестовые базы: `docker compose -f docker-compose.test.yml up -d --wait` |
 | `P1001 Can't reach database server` при `healthy` контейнере | Docker пробросил порт только на IPv6. `127.0.0.1` в `DATABASE_URL` |
 | `TypeError: … 'descriptor.value'` при запуске из корня | Удалены опции декораторов из корневого `tsconfig.json` ([ADR-0002](adr/0002-bun-nestjs-decorators.md)) |
 | Контейнер Postgres перезапускается по кругу | Том PG 18 — `/var/lib/postgresql`, не `/data` ([ADR-0004](adr/0004-postgres-18-volume-layout.md)) |

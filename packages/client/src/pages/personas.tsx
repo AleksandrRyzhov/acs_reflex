@@ -39,7 +39,7 @@ import { PERSONA_COLUMNS } from '../components/personas/columns';
 import { PersonaFilterSummary, countActiveDimensions } from '../components/personas/PersonaFilterSummary';
 import { PersonaSearchBar } from '../components/personas/PersonaSearchBar';
 import { CardSearchModal } from '../components/personas/CardSearchModal';
-import { IconChevronDown, IconChevronUp, IconDots, IconSearch, IconUsers } from '../components/icons';
+import { IconChevronDown, IconChevronUp, IconCreditCard, IconDots, IconPlus, IconSearch, IconTrash, IconUsers } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
 import { usePermission } from '../hooks/usePermission';
 import { useColumnVisibility } from '../hooks/useColumnVisibility';
@@ -222,45 +222,40 @@ function PersonasPage() {
       <PageHeader
         title={UI_MESSAGES.personas.title}
         actions={
-          narrow ? (
-            <Group gap="xs" wrap="nowrap">
-              <GatedButton permission="personas.create" onClick={() => void navigate({ to: '/personas/new', search: { departmentId: presetDepartmentId } })}>
-                {UI_MESSAGES.personas.addItem}
-              </GatedButton>
-              <Menu withinPortal position="bottom-end">
-                <Menu.Target>
-                  <ActionIcon variant="default" size="lg" aria-label={UI_MESSAGES.common.actions}>
-                    <IconDots size={18} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item onClick={() => setCardSearchOpened(true)}>{UI_MESSAGES.cardSearch.openButton}</Menu.Item>
-                  <Menu.Item onClick={() => void navigate({ to: '/personas/deleted' })}>{UI_MESSAGES.personaTrash.openButton}</Menu.Item>
-                  <Menu.Item disabled={!canBulk} onClick={() => void navigate({ to: '/personas/bulk' })}>
-                    {UI_MESSAGES.personaBulk.openButton}
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-            </Group>
-          ) : (
-          <Group gap="sm">
-            {/* Поиск по карте — под правом списка, как и корзина: страница уже за ним. */}
-            <Button variant="default" onClick={() => setCardSearchOpened(true)}>
-              {UI_MESSAGES.cardSearch.openButton}
-            </Button>
-            {/* Корзина (шаг 78) — под тем же правом, что и сам список: страница уже за ним. */}
-            <Button variant="default" onClick={() => void navigate({ to: '/personas/deleted' })}>
-              {UI_MESSAGES.personaTrash.openButton}
-            </Button>
-            <GatedButton permission="personas.bulk" variant="default" onClick={() => void navigate({ to: '/personas/bulk' })}>
-              {UI_MESSAGES.personaBulk.openButton}
-            </GatedButton>
-            <GatedButton permission="personas.create" onClick={() => void navigate({ to: '/personas/new', search: { departmentId: presetDepartmentId } })}
+          // Одна главная кнопка; редкое — в «⋯» (ревизия 2026-10): четыре кнопки в ряд спорили с ней.
+          // Поиск по карте и корзина (шаг 78) — под правом списка: страница уже за ним.
+          <Group gap="xs" wrap="nowrap">
+            <Menu withinPortal position="bottom-end">
+              <Menu.Target>
+                <ActionIcon variant="default" size="lg" aria-label={UI_MESSAGES.common.actions}>
+                  <IconDots size={18} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconCreditCard size={16} />} onClick={() => setCardSearchOpened(true)}>
+                  {UI_MESSAGES.cardSearch.openButton}
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<IconUsers size={16} />}
+                  disabled={!canBulk}
+                  onClick={() => void navigate({ to: '/personas/bulk' })}
+                >
+                  {UI_MESSAGES.personaBulk.openButton}
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item leftSection={<IconTrash size={16} />} onClick={() => void navigate({ to: '/personas/deleted' })}>
+                  {UI_MESSAGES.personaTrash.openButton}
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+            <GatedButton
+              permission="personas.create"
+              leftSection={<IconPlus size={16} />}
+              onClick={() => void navigate({ to: '/personas/new', search: { departmentId: presetDepartmentId } })}
             >
               {UI_MESSAGES.personas.addItem}
             </GatedButton>
           </Group>
-          )
         }
       />
 

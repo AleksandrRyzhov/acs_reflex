@@ -29,7 +29,7 @@ describe('PersonaBulkController — нагрузка на 1000 сотрудни�
   let targetGroupId: string;
 
   beforeAll(async () => {
-    e2e = await createE2eApp('persona-bulk-load');
+    e2e = await createE2eApp('persona-bulk-load', { durable: true });
     const admin = e2e.superadmin();
     operator = await e2e.operator(['personas.bulk', 'personas.delete']);
 

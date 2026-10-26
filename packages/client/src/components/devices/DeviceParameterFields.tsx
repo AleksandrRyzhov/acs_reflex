@@ -1,4 +1,5 @@
-import { Button, Collapse, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Button, Collapse, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { FormSection } from '../common/FormSection';
 import {
   RECOGNITION_FLAGS,
   RECOGNITION_PATHS,
@@ -423,22 +424,6 @@ function withCurrent<V extends string>(offered: readonly V[], current: V | null)
   return current === null || offered.includes(current) ? [...offered] : [...offered, current];
 }
 
-/** Раздел формы: иконка и заголовок; соседние разделы разделены линией (rx-form-section, как у сотрудника). */
-export function FormSection({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <Stack gap="sm" className="rx-form-section">
-      <Group gap={8} wrap="nowrap">
-        <ThemeIcon variant="light" color="brand" size={26} radius="md">
-          {icon}
-        </ThemeIcon>
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-      </Group>
-      {children}
-    </Stack>
-  );
-}
 
 function SecondsInput({
   form,

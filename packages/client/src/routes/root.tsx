@@ -1,43 +1,21 @@
-import {
-  AppShell,
-  Alert,
-  Avatar,
-  Badge,
-  Burger,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Menu,
-  Stack,
-  Text,
-  Tooltip,
-  UnstyledButton,
-} from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { AppShell, Alert, Burger, Button, Center, Group, Loader, Stack, Text } from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { DOOR_ALARM_SECTIONS, PHOTO_REJECTION_SECTIONS, UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { authApi } from '../api/auth';
-import { csrfStorage } from '../api/csrf';
 import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
 import { PermissionGate } from '../components/PermissionGate';
-import { IconDeviceLaptop, IconKey, IconLogout, IconSelector, IconWifiOff } from '../components/icons';
-import { ChangeOwnPasswordModal } from '../components/users/ChangeOwnPasswordModal';
 import { LicenseReplaceModal } from '../components/license/LicenseReplaceModal';
-import { AlarmSoundToggle } from '../components/layout/AlarmSoundToggle';
-import { AppNavbar } from '../components/layout/AppNavbar';
+import { AppNavbar, BrandLink } from '../components/layout/AppNavbar';
 import { LiveNotices } from '../components/layout/LiveNotices';
 import { ClockSkewBanner } from '../components/layout/ClockSkewBanner';
 import { ColorSchemeMenu } from '../components/layout/ColorSchemeMenu';
-import { notify } from '../lib/notify';
+import { ShellControls } from '../components/layout/ShellControls';
 import { useLiveSection } from '../lib/live/current-section';
-import { useSseStatus } from '../lib/sse/SseProvider';
 import { useActivationStatus } from '../hooks/useActivationStatus';
-import { CURRENT_USER_KEY, useCurrentUser } from '../hooks/useCurrentUser';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 /**
  * Экран, соответствующий этапу работы системы.
@@ -76,6 +54,9 @@ function RootLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [navbarOpened, { toggle: toggleNavbar, close: closeNavbar }] = useDisclosure();
+  // Шапка — только на телефоне (меню там за бургером). Читается сразу, а не в эффекте:
+  // иначе на компьютере шапка мелькала бы при каждой загрузке. 48em — брейкпоинт sm, как у navbar.
+  const isDesktop = useMediaQuery('(min-width: 48em)', true, { getInitialValueInEffect: false });
 
   // currentUser.isError означает «сессии нет» (401) — это обычное
   // состояние для незалогиненного посетителя, не сбой (см. useCurrentUser).
@@ -84,6 +65,7 @@ function RootLayout() {
   // звука — только на своих вкладках, а не на любом экране.
   const section = useLiveSection();
   const alarmsHere = section !== null && DOOR_ALARM_SECTIONS.includes(section);
+  const alarmPermission = alarmsHere ? (section === 'photoControl' ? 'photoControl.view' : 'journal.view') : null;
 
   useEffect(() => {
     if (!stage) return;
@@ -159,42 +141,42 @@ function RootLayout() {
     return <Outlet />;
   }
 
+  const user = isAuthenticated ? { displayName: currentUser.data.displayName, login: currentUser.data.login } : null;
+
   return (
     <AppShell
       layout="alt"
-      header={{ height: 60 }}
+      header={{ height: 60, collapsed: isDesktop }}
       navbar={{ width: 260, breakpoint: 'sm', collapsed: { mobile: !navbarOpened } }}
       padding={{ base: 'md', md: 'xl' }}
     >
       <AppShell.Header className="rx-header">
-        <Group h="100%" px={{ base: 'md', md: 'xl' }} justify="space-between" wrap="nowrap">
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
             {isAuthenticated && (
               <Burger
                 opened={navbarOpened}
                 onClick={toggleNavbar}
-                hiddenFrom="sm"
                 size="sm"
                 aria-label={UI_MESSAGES.header.toggleNavigation}
               />
             )}
+            <BrandLink onNavigate={closeNavbar} compact />
           </Group>
-          <Group gap="xs" wrap="nowrap">
-            {isAuthenticated && <SseStatusIndicator />}
-            {isAuthenticated && alarmsHere && (
-              <PermissionGate permission={section === 'photoControl' ? 'photoControl.view' : 'journal.view'}>
-                <AlarmSoundToggle />
-              </PermissionGate>
-            )}
+          {user ? (
+            <ShellControls placement="header" user={user} alarmPermission={alarmPermission} />
+          ) : (
             <ColorSchemeMenu />
-            {isAuthenticated && (
-              <UserMenu displayName={currentUser.data.displayName} login={currentUser.data.login} />
-            )}
-          </Group>
+          )}
         </Group>
       </AppShell.Header>
 
-      {isAuthenticated && <AppNavbar onNavigate={closeNavbar} />}
+      {user && (
+        <AppNavbar
+          onNavigate={closeNavbar}
+          footer={<ShellControls placement="navbar" user={user} alarmPermission={alarmPermission} />}
+        />
+      )}
 
       <AppShell.Main>
         <div className="rx-page">
@@ -219,89 +201,6 @@ function RootLayout() {
         </div>
       </AppShell.Main>
     </AppShell>
-  );
-}
-
-/**
- * Индикатор состояния потока событий (шаг 41).
- *
- * Постоянно видимая зелёная точка была бы шумом — оператору важно
- * заметить именно отклонение от нормы, поэтому в обычном режиме
- * (`open`, а также `connecting` до первого подключения) индикатор
- * не показывается вовсе.
- */
-function SseStatusIndicator() {
-  const status = useSseStatus();
-
-  if (status !== 'reconnecting') return null;
-
-  return (
-    <Tooltip label={UI_MESSAGES.sse.reconnecting}>
-      <Badge color="orange" variant="light" size="lg" leftSection={<IconWifiOff size={14} />}>
-        <Text span size="xs" fw={600} visibleFrom="md">
-          {UI_MESSAGES.sse.reconnecting}
-        </Text>
-      </Badge>
-    </Tooltip>
-  );
-}
-
-/** Меню текущего пользователя в шапке: сессии, смена своего пароля и выход. */
-function UserMenu({ displayName, login }: { displayName: string; login: string }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [passwordOpened, { open: openPassword, close: closePassword }] = useDisclosure();
-
-  const logout = useMutation({
-    mutationFn: () => authApi.logout(),
-    onSuccess: async () => {
-      csrfStorage.clear();
-      // resetQueries, а не invalidateQueries — см. комментарий в LoginForm:
-      // иначе права вышедшего пользователя ненадолго остаются в кэше.
-      await queryClient.resetQueries({ queryKey: CURRENT_USER_KEY });
-      notify.info(UI_MESSAGES.header.loggedOut);
-    },
-  });
-
-  return (
-    <>
-    <ChangeOwnPasswordModal opened={passwordOpened} onClose={closePassword} />
-    <Menu position="bottom-end" width={240}>
-      <Menu.Target>
-        <UnstyledButton className="rx-user-button" aria-label={UI_MESSAGES.header.userMenu}>
-          <Avatar name={displayName} color="initials" size={32} radius="xl" />
-          <Text size="sm" fw={600} visibleFrom="sm" maw={180} truncate>
-            {displayName}
-          </Text>
-          <IconSelector size={14} style={{ color: 'var(--rx-text-subtle)' }} />
-        </UnstyledButton>
-      </Menu.Target>
-
-      <Menu.Dropdown>
-        <Group gap="sm" px="sm" py={8} wrap="nowrap">
-          <Avatar name={displayName} color="initials" size={36} radius="xl" />
-          <div style={{ minWidth: 0 }}>
-            <Text size="sm" fw={600} truncate>
-              {displayName}
-            </Text>
-            <Text size="xs" c="dimmed" truncate>
-              {login}
-            </Text>
-          </div>
-        </Group>
-        <Menu.Divider />
-        <Menu.Item leftSection={<IconDeviceLaptop size={16} />} onClick={() => void navigate({ to: '/sessions' })}>
-          {UI_MESSAGES.header.mySessions}
-        </Menu.Item>
-        <Menu.Item leftSection={<IconKey size={16} />} onClick={openPassword}>
-          {UI_MESSAGES.header.changeOwnPassword}
-        </Menu.Item>
-        <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={() => logout.mutate()}>
-          {UI_MESSAGES.header.logout}
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
-    </>
   );
 }
 

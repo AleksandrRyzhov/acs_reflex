@@ -1,25 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 
 /**
  * Инварианты моделей Event/EventOutbox (шаг 33).
  *
- * Тест требует поднятой БД: docker compose up -d
+ * Тест требует поднятой БД: docker compose -f docker-compose.test.yml up -d --wait
  */
 describe('Модели Event и EventOutbox', () => {
+  let database: E2eDatabase;
   let prisma: PrismaClient;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя база файла, а не DATABASE_URL: тест пишет в неизменяемый журнал.
+    database = await createE2eDatabase('event-models');
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.databaseUrl }) });
   });
 
   afterAll(async () => {
     await prisma?.$disconnect();
+    await database?.drop();
   });
 
   it('вставляет событие с personaId = null и заполненным снапшотом — журнал читаем после удаления персоны', async () => {

@@ -1,4 +1,4 @@
-import { Group, Paper, Stack, ThemeIcon, Title } from '@mantine/core';
+import { Group, Paper, Stack, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 export interface SectionCardProps {
@@ -20,13 +20,10 @@ export function SectionCard({ title, icon, aside, children }: SectionCardProps) 
     <Paper withBorder p="md" className="rx-section-card">
       <Stack gap="sm">
         {/* wrap: на узком экране статус или ссылка уходят под заголовок, а не обрезают его до «Состояние…». */}
-        <Group justify="space-between" gap="xs" mih={30}>
+        <Group justify="space-between" gap="xs" mih={28}>
           <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
-            {icon && (
-              <ThemeIcon variant="light" color="gray" size={30} radius="md">
-                {icon}
-              </ThemeIcon>
-            )}
+            {/* Иконка — без плашки: плашка на каждом блоке плюс плашки разделов внутри давали «суп из иконок». */}
+            {icon && <span className="rx-section-icon">{icon}</span>}
             <Title order={4} lineClamp={1}>
               {title}
             </Title>

@@ -45,8 +45,9 @@ h3 {
   margin-inline: auto;
 }
 
+/* Шапка — продолжение холста, а не отдельная белая полоса: при прокрутке контент уходит под матовое стекло. */
 .rx-header {
-  background: color-mix(in srgb, var(--rx-surface) 82%, transparent);
+  background: color-mix(in srgb, var(--rx-canvas) 80%, transparent);
   backdrop-filter: saturate(1.6) blur(12px);
   border-bottom: 1px solid var(--rx-border);
 }
@@ -56,22 +57,26 @@ h3 {
   border-right: 1px solid var(--rx-border);
 }
 
+/* Заголовок группы меню — обычным регистром: капс в каждой группе читался как крик и тянул взгляд от пунктов. */
 .rx-nav-section {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--rx-text-subtle);
-  padding: 0 12px;
-  margin: 20px 0 6px;
+  padding: 0 10px;
+  margin: 18px 0 4px;
 }
 
+/*
+ * Пункт меню. Выбранный — не синяя плашка (самое яркое пятно на любом
+ * экране), а белая «приподнятая» строка с иконкой акцента: видно, где ты, и не спорит с контентом.
+ */
 .rx-navlink {
   border-radius: var(--mantine-radius-md);
-  padding: 7px 12px;
-  margin-bottom: 2px;
+  padding: 6px 10px;
+  margin-bottom: 1px;
+  font-size: var(--mantine-font-size-sm);
   font-weight: 500;
-  color: var(--mantine-color-text);
+  color: color-mix(in srgb, var(--mantine-color-text) 82%, var(--rx-text-subtle));
   transition:
     background-color 120ms ease,
     color 120ms ease;
@@ -81,13 +86,20 @@ h3 {
     transition: color 120ms ease;
   }
 
+  &:hover {
+    color: var(--mantine-color-text);
+  }
+
   &:where([data-active]) {
-    background: var(--mantine-color-brand-light);
-    color: var(--mantine-color-brand-light-color);
+    background: var(--rx-surface);
+    color: var(--mantine-color-text);
     font-weight: 600;
+    box-shadow:
+      0 0 0 1px var(--rx-border),
+      var(--mantine-shadow-xs);
 
     & .rx-navlink-section {
-      color: var(--mantine-color-brand-light-color);
+      color: var(--mantine-color-brand-filled);
     }
   }
 }
@@ -100,18 +112,31 @@ h3 {
   border-radius: var(--mantine-radius-xl);
   transition: background-color 120ms ease;
 
-  &:hover {
+  &:hover,
+  &[aria-expanded='true'] {
     background: var(--mantine-color-default-hover);
   }
+
+  /* Внизу бокового меню — строка во всю ширину: аватар, имя и логин. */
+  &:where([data-placement='navbar']) {
+    width: 100%;
+    padding: 6px 8px 6px 6px;
+    border-radius: var(--mantine-radius-md);
+  }
+}
+
+/* Низ бокового меню: кто вошёл и служебные кнопки — отделены линией от разделов. */
+.rx-navbar-footer-section {
+  border-top: 1px solid var(--rx-border);
 }
 
 /* ── Поверхности ──────────────────────────────────────────────────────── */
 
+/* Поверхность — рамка без тени: рамка и тень вместе на каждом блоке давали ту самую тяжесть «всё в коробках». */
 .rx-surface,
 .rx-paper:where([data-with-border]) {
   background: var(--rx-surface);
   border: 1px solid var(--rx-border);
-  box-shadow: var(--mantine-shadow-xs);
 }
 
 .rx-popover {
@@ -137,11 +162,16 @@ h3 {
 /* ── Кнопки и бейджи ──────────────────────────────────────────────────── */
 
 .rx-button {
-  font-weight: 600;
+  font-weight: 500;
   transition:
     background-color 120ms ease,
+    border-color 120ms ease,
     box-shadow 120ms ease,
     transform 80ms ease;
+
+  &:where([data-variant='filled']) {
+    font-weight: 600;
+  }
 
   &:where([data-variant='filled']):not(:disabled, [data-disabled]) {
     box-shadow:
@@ -149,15 +179,22 @@ h3 {
       inset 0 1px 0 rgb(255 255 255 / 0.12);
   }
 
-  &:where([data-variant='default']) {
-    box-shadow: var(--mantine-shadow-xs);
+  /*
+   * Недоступная кнопка — пунктир тона холста, а не сплошная серая плашка:
+   * экран с десятком недоступных кнопок (пульт без связи) выглядел стеной серых кирпичей.
+   */
+  &:where(:disabled:not([data-loading]), [data-disabled]) {
+    background: transparent;
+    border: 1px dashed var(--rx-border-strong);
+    color: var(--rx-text-subtle);
+    opacity: 0.75;
   }
 }
 
-/* Mantine по умолчанию пишет бейджи капсом — в 2026 это читается как крик. */
+/* Mantine по умолчанию пишет бейджи капсом — в 2026 это читается как крик. Полужирный мелкий текст — тоже. */
 .rx-badge {
   text-transform: none;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0;
 }
 
@@ -176,10 +213,14 @@ h3 {
 
 /* ── Таблицы: таблица — это карточка ─────────────────────────────────── */
 
+/*
+ * Без «зебры»: строки разделяет тонкая линия, наведение — нейтральный тон.
+ * Полосы и синее наведение вместе с синими ссылками давали рябь в глазах.
+ */
 table.rx-table {
   --table-border-color: var(--rx-border);
-  --table-striped-color: var(--rx-surface-muted);
-  --table-hover-color: color-mix(in srgb, var(--mantine-color-brand-light) 55%, transparent);
+  --table-striped-color: transparent;
+  --table-hover-color: var(--rx-surface-muted);
 
   border-collapse: separate;
   border-spacing: 0;
@@ -193,14 +234,41 @@ table.rx-table {
     background: var(--rx-surface-muted);
     color: var(--rx-text-subtle);
     font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-weight: 500;
     white-space: nowrap;
     border-bottom: 1px solid var(--rx-border);
   }
 
   & tbody tr:last-child td {
     border-bottom: 0;
+  }
+
+  /*
+   * Ссылка в ячейке (ФИО, устройство) — цветом текста; цвет акцента и подчёркивание — под курсором.
+   * Полужирная — только в первом столбце: это имя строки, по нему глаз идёт вниз по списку.
+   */
+  & .rx-anchor {
+    color: var(--mantine-color-text);
+    text-underline-offset: 3px;
+
+    &:hover {
+      color: var(--mantine-color-anchor);
+    }
+  }
+
+  & td:first-child .rx-anchor {
+    font-weight: 500;
+  }
+}
+
+/*
+ * Действия строки («Изменить», «Удалить») серые, пока строка не под курсором:
+ * в покое таблица — данные, а не столбец цветных кнопок. На сенсорном экране
+ * наведения нет — там цвета остаются всегда.
+ */
+@media (hover: hover) {
+  table.rx-table tbody tr:not(:hover, :focus-within) .rx-button:where([data-variant='subtle']):not(:disabled, [data-disabled]) {
+    color: var(--rx-text-subtle);
   }
 }
 
@@ -472,6 +540,16 @@ table.rx-table .rx-col-text {
   }
 }
 
+.rx-tree-folder {
+  display: inline-flex;
+  flex: none;
+  color: var(--rx-text-subtle);
+
+  &:where([data-root]) {
+    color: var(--mantine-color-brand-filled);
+  }
+}
+
 .rx-tree-name {
   flex: 1;
   min-width: 0;
@@ -732,6 +810,31 @@ table.rx-table .rx-col-text {
 
   &:where([data-align='start']) {
     align-items: flex-start;
+  }
+}
+
+/* Иконка заголовка блока или раздела формы — без плашки, тоном подписи. */
+.rx-section-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--rx-text-subtle);
+}
+
+/* Подпись — значение в узком блоке (страница устройства): подпись мелко над значением. */
+.rx-fields {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.rx-field {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+
+  & dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -1183,6 +1286,23 @@ table.rx-table .rx-col-text {
   }
 }
 
+/*
+ * Карточка пульта без связи: одна плашка вместо недоступных кнопок. Высота —
+ * как у кнопок с нижней строкой, чтобы появление связи не сдвигало соседние карточки.
+ */
+.rx-control-offline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 122px;
+  padding: 12px 16px;
+  border: 1px dashed var(--rx-border-strong);
+  border-radius: var(--mantine-radius-md);
+  color: var(--rx-text-subtle);
+}
+
 /* Крупное число мониторинга (ADR-0028): цифры одной ширины — значение не прыгает каждые 2 с. */
 .rx-metric {
   font-variant-numeric: tabular-nums;
@@ -1431,7 +1551,8 @@ table.rx-table.rx-report-sticky-first {
 @media (min-width: 75em) {
   .rx-wt-preview {
     position: sticky;
-    top: calc(var(--rx-header-height) + var(--mantine-spacing-md));
+    /* Шапка есть только на телефоне; на компьютере её смещение — 0. */
+    top: calc(var(--app-shell-header-offset, 0px) + var(--mantine-spacing-md));
   }
 }
 

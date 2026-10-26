@@ -239,8 +239,8 @@ export function BrandMark({ size = 32 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable={false}>
       <defs>
         <linearGradient id="rx-brand-gradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#6b8dfb" />
-          <stop offset="1" stopColor="#2f49cc" />
+          <stop offset="0" stopColor="#8792ff" />
+          <stop offset="1" stopColor="#4747bc" />
         </linearGradient>
       </defs>
       <rect width="32" height="32" rx="9" fill="url(#rx-brand-gradient)" />

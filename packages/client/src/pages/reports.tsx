@@ -1,4 +1,4 @@
-import { Card, Group, SimpleGrid, Stack, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { Card, Group, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
   PERMISSION_CATALOG,
   REPORT_CATALOG,
@@ -51,22 +51,23 @@ function ReportsPage() {
 
         return (
           <Stack key={group} gap="sm">
-            <Title order={4}>{REPORT_MESSAGES.groups[group]}</Title>
+            {/* Иконка — у раздела, а не на каждой карточке: одинаковая плашка в каждой карточке раздела ничего не различала. */}
+            <Group gap={8} wrap="nowrap">
+              <span className="rx-section-icon">
+                <Icon size={18} />
+              </span>
+              <Title order={4}>{REPORT_MESSAGES.groups[group]}</Title>
+            </Group>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
               {types.map((type) => {
                 const permission = REPORT_CATALOG[type].permission;
                 const body = (
-                  <Group gap="md" wrap="nowrap" align="flex-start">
-                    <ThemeIcon variant="light" color="brand" size={40} radius="md">
-                      <Icon size={22} />
-                    </ThemeIcon>
-                    <Stack gap={4} style={{ minWidth: 0 }}>
-                      <Text fw={600}>{REPORT_MESSAGES.types[type].title}</Text>
-                      <Text size="sm" c="dimmed" lineClamp={2}>
-                        {REPORT_MESSAGES.types[type].description}
-                      </Text>
-                    </Stack>
-                  </Group>
+                  <Stack gap={4} style={{ minWidth: 0 }}>
+                    <Text fw={600}>{REPORT_MESSAGES.types[type].title}</Text>
+                    <Text size="sm" c="dimmed" lineClamp={2}>
+                      {REPORT_MESSAGES.types[type].description}
+                    </Text>
+                  </Stack>
                 );
 
                 return permissions.has(permission) ? (

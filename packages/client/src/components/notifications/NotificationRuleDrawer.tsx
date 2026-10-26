@@ -79,7 +79,7 @@ import {
   type TriggerKind,
 } from './rule-form';
 import type { RuleTemplate } from './rule-templates';
-import { FormSection } from './FormSection';
+import { FormSection } from '../common/FormSection';
 import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './RecipientsSelect';
 
 const T = UI_MESSAGES.notifications.rules;

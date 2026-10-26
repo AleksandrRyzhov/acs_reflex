@@ -23,7 +23,8 @@
    - `access_group_zones` — PK `(access_group_id, territory_id)`, `schedule_id` (Restrict), `all_doors`;
    - `access_group_zone_doors` — PK `(access_group_id, territory_id, device_id)`; FK `(access_group_id,
      territory_id)` → `access_group_zones` **на `@@id`** (снимок тестовой схемы, `testing/e2e-database.ts`, создаёт
-     ограничения раньше индексов, и FK на `@@unique`-индекс в тестовых схемах падает); FK `device_id` → Cascade.
+     ограничения раньше индексов, и FK на `@@unique`-индекс в тестовых схемах падает); *причина снята
+     [ADR-0037](0037-fast-isolated-test-databases.md), схема оставлена как есть;* FK `device_id` → Cascade.
 
    Одна строка на зону в группе. Дверь стоит ровно в одной зоне (ADR-0025, п. 4) → у пары «группа, дверь» не больше
    одного расписания. Правил приоритета нет.

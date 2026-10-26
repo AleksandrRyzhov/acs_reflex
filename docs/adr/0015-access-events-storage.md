@@ -112,4 +112,5 @@
   партиции прошлых месяцев по требованию, одновременные вызовы за один месяц;
 - `modules/events/access-events-table.spec.ts` — дедупликация по PK, отсутствие FK, CHECK-и, курсор,
   `TZ=Europe/Minsk`;
-- `testing/e2e-database.spec.ts` — снимок тестовой схемы.
+- `testing/e2e-database.spec.ts` — снимок тестовой схемы. *Снимок заменён копией шаблона —
+  [ADR-0037](0037-fast-isolated-test-databases.md).*

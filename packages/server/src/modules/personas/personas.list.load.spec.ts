@@ -19,7 +19,7 @@ describe('PersonasController — нагрузка на 5000 персон (e2e)',
   let searchDepartmentId: string;
 
   beforeAll(async () => {
-    e2e = await createE2eApp('personas-load');
+    e2e = await createE2eApp('personas-load', { durable: true });
 
     const department = await e2e.superadmin().post<{ id: string }>('/departments', {
       name: 'Нагрузочный отдел',

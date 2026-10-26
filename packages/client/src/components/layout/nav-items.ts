@@ -71,15 +71,13 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    // Графики работы и производственный календарь (шаг 151): учёт времени — не доступ.
-    title: UI_MESSAGES.nav.workTime,
-    items: [{ to: '/work-time', label: UI_MESSAGES.nav.workTimeItem, permission: 'workTime.view', icon: IconClock, section: 'workTime' }],
-  },
-  {
     title: UI_MESSAGES.nav.directories,
     items: [
       { to: '/departments', label: UI_MESSAGES.nav.departments, permission: 'departments.view', icon: IconSitemap, section: 'departments' },
       { to: '/positions', label: UI_MESSAGES.nav.positions, permission: 'positions.view', icon: IconBriefcase, section: 'positions' },
+      // Графики работы и производственный календарь (шаг 151): учёт времени — не доступ. Своей группы
+      // из одного пункта больше нет (ревизия 2026-10): графики — такой же справочник, как должности.
+      { to: '/work-time', label: UI_MESSAGES.nav.workTimeItem, permission: 'workTime.view', icon: IconClock, section: 'workTime' },
     ],
   },
   {

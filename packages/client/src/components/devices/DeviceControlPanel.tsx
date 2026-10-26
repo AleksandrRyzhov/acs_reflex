@@ -9,7 +9,7 @@ import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { GatedButton } from '../common/GatedButton';
 import { SectionCard } from '../common/SectionCard';
-import { IconDoor } from '../icons';
+import { IconDoor, IconWifiOff } from '../icons';
 import { DeviceStatusBadge } from './DeviceStatusBadge';
 
 const T = UI_MESSAGES.devices;
@@ -24,7 +24,10 @@ const isHold = (command: DoorCommand): command is HoldCommand => command === 'ho
  * devices.control); перезагрузка (devices.manage).
  *
  * Только на связи: команда идёт на терминал сразу, и оператор ждёт его ответа —
- * сервер не повторяет её за спиной. Удержание двери меняет, кого она пускает,
+ * сервер не повторяет её за спиной. Без связи вместо пяти недоступных кнопок —
+ * одна плашка той же высоты (ревизия 2026-10): на пульте с десятком дверей
+ * недоступные кнопки складывались в серую стену, а одинаковая высота не
+ * сдвигает соседние карточки, когда связь появится. Удержание двери меняет, кого она пускает,
  * до отмены — поэтому с подтверждением; «открыть» и «обычный режим» — сразу.
  * Текущий режим двери не показывается: терминал его здесь не сообщает.
  *
@@ -69,54 +72,50 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
       icon={<IconDoor size={16} />}
       aside={status && <DeviceStatusBadge status={status} />}
     >
-      <Stack gap="sm">
-        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
-          {DOOR_COMMANDS.map((command) => (
-            <Tooltip key={command} label={T.doorCommandHints[command]} multiline w={320} openDelay={400}>
-              <span>
-                <GatedButton
-                  permission="devices.control"
-                  variant={command === 'open' ? 'light' : 'default'}
-                  fullWidth
-                  disabled={!online}
-                  loading={door.isPending && door.variables === command && !isHold(command)}
-                  onClick={() => run(command)}
-                >
-                  {T.doorCommands[command]}
-                </GatedButton>
-              </span>
-            </Tooltip>
-          ))}
-        </SimpleGrid>
+      {online ? (
+        <Stack gap="sm">
+          <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
+            {DOOR_COMMANDS.map((command) => (
+              <Tooltip key={command} label={T.doorCommandHints[command]} multiline w={320} openDelay={400}>
+                <span>
+                  <GatedButton
+                    permission="devices.control"
+                    variant={command === 'open' ? 'light' : 'default'}
+                    fullWidth
+                    loading={door.isPending && door.variables === command && !isHold(command)}
+                    onClick={() => run(command)}
+                  >
+                    {T.doorCommands[command]}
+                  </GatedButton>
+                </span>
+              </Tooltip>
+            ))}
+          </SimpleGrid>
 
-        <Group justify="space-between" gap="xs" wrap="nowrap">
-          {online ? (
-            <Anchor
-              size="sm"
-              // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
-              renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId: device.id }} />}
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <DeviceLink deviceId={device.id} />
+            <GatedButton
+              permission="devices.manage"
+              variant="subtle"
+              color="red"
+              size="compact-sm"
+              // max-content: рядом ссылка, и кнопка не должна сжиматься до «Перезагру…».
+              miw="max-content"
+              onClick={() => setConfirmingReboot(true)}
             >
-              {T.remoteOpenDevice}
-            </Anchor>
-          ) : (
-            <Text size="sm" c="dimmed">
-              {T.controlNeedsOnline}
-            </Text>
-          )}
-          <GatedButton
-            permission="devices.manage"
-            variant="subtle"
-            color="red"
-            size="compact-sm"
-            // max-content: рядом длинная подсказка, и кнопка сжималась до «Перезагру…».
-            miw="max-content"
-            disabled={!online}
-            onClick={() => setConfirmingReboot(true)}
-          >
-            {T.reboot}
-          </GatedButton>
-        </Group>
-      </Stack>
+              {T.reboot}
+            </GatedButton>
+          </Group>
+        </Stack>
+      ) : (
+        <div className="rx-control-offline">
+          <IconWifiOff size={18} />
+          <Text size="sm" c="dimmed" ta="center">
+            {T.controlNeedsOnline}
+          </Text>
+          <DeviceLink deviceId={device.id} />
+        </div>
+      )}
 
       <ConfirmModal
         opened={confirmingHold !== null}
@@ -142,3 +141,16 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
     </SectionCard>
   );
 });
+
+/** Ссылка на страницу устройства: на связи — посмотреть подробности, без связи — разобраться, что с ним. */
+function DeviceLink({ deviceId }: { deviceId: string }) {
+  return (
+    <Anchor
+      size="sm"
+      // renderRoot, а не component={Link}: полиморфный component теряет типы params маршрута.
+      renderRoot={(props) => <Link {...props} to="/devices/$deviceId" params={{ deviceId }} />}
+    >
+      {T.remoteOpenDevice}
+    </Anchor>
+  );
+}

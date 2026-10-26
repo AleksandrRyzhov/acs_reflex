@@ -1,26 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { expectRejects } from '../../testing/expect-rejects';
 
 /**
  * Закрепляет результат GATE-шага 4: Prisma работает на Bun с PostgreSQL 18.
  *
- * Тест требует поднятой БД: docker compose up -d
+ * Тест требует поднятой БД: docker compose -f docker-compose.test.yml up -d --wait
  */
 describe('GATE: Prisma на Bun + PostgreSQL 18', () => {
+  let database: E2eDatabase;
   let prisma: PrismaClient;
 
-  beforeAll(() => {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL не задан — скопируйте .env.example в .env');
-    }
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  beforeAll(async () => {
+    // Своя база файла, а не DATABASE_URL: тест пишет строки, им не место в базе разработки.
+    database = await createE2eDatabase('prisma-gate');
+    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.databaseUrl }) });
   });
 
   afterAll(async () => {
     await prisma?.$disconnect();
+    await database?.drop();
   });
 
   it('подключается и выполняет запрос', async () => {

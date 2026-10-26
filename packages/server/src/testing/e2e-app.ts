@@ -9,7 +9,7 @@ import { configureApp } from '../app.setup';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../database/prisma.service';
 import { signLicense, type LicensePayload } from '../modules/license/license.format';
-import { createE2eDatabase, type E2eDatabase } from './e2e-database';
+import { createE2eDatabase, type E2eDatabase, type TestDatabaseOptions } from './e2e-database';
 import { createTestAppConfig, type TestAppConfig } from './test-app-config';
 import { testPasswordHash } from './test-password';
 
@@ -50,17 +50,17 @@ export interface E2eApp {
    * строка или символ — провайдер под DI-токеном (`OUTBOX_POKER`), тип тогда указывает тест.
    */
   get<T>(type: Type<T> | string | symbol): T;
-  /** Закрывает приложение и удаляет схему БД. Вызывать в afterAll. */
+  /** Закрывает приложение и удаляет базу файла. Вызывать в afterAll. */
   close(): Promise<void>;
 }
 
-export interface CreateE2eAppOptions {
+export interface CreateE2eAppOptions extends TestDatabaseOptions {
   readonly config?: Partial<TestAppConfig>;
   readonly override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
 }
 
 /**
- * Поднимает приложение для e2e-теста модуля одной строкой: своя схема
+ * Поднимает приложение для e2e-теста модуля одной строкой: своя база
  * Postgres, активация лицензии, суперадмин, готовые клиенты.
  *
  * ```ts
@@ -75,9 +75,9 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
   // fieldErrors в e2e будут английскими, а в боевом сервере русскими.
   setupZodLocale();
 
-  // Своя схема Postgres: лицензия (id: 1) и суперадмин в проекте
+  // Своя база Postgres: лицензия (id: 1) и суперадмин в проекте
   // существуют в единственном экземпляре и не могут делиться между файлами.
-  const database: E2eDatabase = await createE2eDatabase(label);
+  const database: E2eDatabase = await createE2eDatabase(label, { durable: options.durable });
 
   const vendor = generateKeyPairSync('ed25519');
   const vendorPublicBase64 = (vendor.publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString(

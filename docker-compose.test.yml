@@ -1,0 +1,76 @@
+# Базы Postgres для тестов — только разработка и CI, на устройство не попадает (ADR-0037).
+#
+#   docker compose -f docker-compose.test.yml up -d --wait
+#
+# Тесты не ходят в базу разработки (docker-compose.yml): каждый файл получает свою
+# базу — копию шаблона с миграциями (packages/server/src/testing/e2e-database.ts).
+# Пароль — не секрет: базы слушают только loopback, данных в них нет.
+
+# Свой проект Compose: без имени им стал бы каталог, как у docker-compose.yml, и
+# Compose считал бы контейнер разработки «сиротой» этого файла.
+name: reflex-test
+
+services:
+  # unit, integration, e2e. В памяти и без fsync: тесты проверяют ограничения,
+  # транзакции и права, а не то, что база переживёт отключение питания, — а
+  # синхронная запись сотен файлов на каждое создание базы была главной ценой
+  # прогона. После перезапуска Docker база пуста — шаблон пересоберётся сам.
+  postgres-test:
+    image: postgres:18-alpine
+    container_name: reflex-postgres-test
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reflex
+      POSTGRES_PASSWORD: reflex
+      POSTGRES_DB: reflex
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C.UTF-8'
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      # До 8 потоков тестов, у каждого — пул приложения и служебные клиенты.
+      - -c
+      - max_connections=300
+      - -c
+      - jit=off
+    ports:
+      - '127.0.0.1:${TEST_POSTGRES_PORT:-5433}:5432'
+    tmpfs:
+      # Том PG 18 — /var/lib/postgresql, не /data (ADR-0004).
+      - /var/lib/postgresql:rw,size=4g
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U reflex -d reflex']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # *.load.spec.ts — замеры скорости. Запись на диск и настройки Postgres
+  # устройства: на базе в памяти цифры были бы нечестными.
+  postgres-load:
+    image: postgres:18-alpine
+    container_name: reflex-postgres-load
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reflex
+      POSTGRES_PASSWORD: reflex
+      POSTGRES_DB: reflex
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C.UTF-8'
+    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
+    shm_size: 256mb
+    ports:
+      - '127.0.0.1:${TEST_LOAD_POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - ./deploy/postgres/postgresql.pi.conf:/etc/postgresql/postgresql.conf:ro
+      - reflex-test-load:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U reflex -d reflex']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  reflex-test-load:

@@ -17,29 +17,11 @@ permissions:
 
 env:
   BUN_VERSION: 1.4.2
-  # 127.0.0.1, а не localhost (DEV_GUIDE, «Известные ловушки»).
-  DATABASE_URL: postgresql://reflex:reflex@127.0.0.1:5432/reflex?schema=public
 
 jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: reflex
-          POSTGRES_PASSWORD: reflex
-          POSTGRES_DB: reflex
-          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U reflex -d reflex"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
 
     steps:
       - uses: actions/checkout@v4
@@ -54,12 +36,14 @@ jobs:
       - name: Зависимости
         run: bun install --frozen-lockfile
 
-      - name: Prisma — клиент и миграции
-        # Тесты снимают структуру с мигрированной схемы public (testing/e2e-database.ts).
+      - name: Prisma — клиент
         working-directory: packages/server
-        run: |
-          bunx --bun prisma generate
-          bunx --bun prisma migrate deploy
+        run: bunx --bun prisma generate
+
+      - name: Тестовые базы
+        # Те же, что у разработчика (ADR-0037): в памяти для тестов, с диском и
+        # настройками Pi для замеров. Миграции накатывает сборка шаблона тестов.
+        run: docker compose -f docker-compose.test.yml up -d --wait
 
       - name: Типы
         run: bun run typecheck
@@ -74,8 +58,8 @@ jobs:
       - name: Скрипты устройства
         run: shellcheck -S warning deploy/*/*.sh deploy/lib/common.sh
 
-      - name: Тесты
-        run: bun run test:unit
+      - name: Тесты и покрытие
+        run: bun run test
 
       - name: Замеры скорости
         run: bun run test:load

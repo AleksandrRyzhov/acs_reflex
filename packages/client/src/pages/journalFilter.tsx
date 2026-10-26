@@ -1,9 +1,10 @@
-import { Button, Card, Group, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Button, Card, Group, SimpleGrid, Stack } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useNavigate } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { PermissionGate } from '../components/PermissionGate';
 import { BackButton } from '../components/common/BackButton';
+import { FormSection } from '../components/common/FormSection';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { IconCalendar, IconDoor, IconHistory, IconUsers } from '../components/icons';
@@ -56,31 +57,31 @@ function JournalFilterPage() {
           }}
         >
           <Stack gap="lg">
-            <Section icon={<IconCalendar size={16} />} title={T.sectionPeriod}>
+            <FormSection icon={<IconCalendar size={16} />} title={T.sectionPeriod}>
               <PeriodFilter search={draft} onChange={change} />
-            </Section>
+            </FormSection>
 
-            <Section icon={<IconUsers size={16} />} title={T.sectionWho}>
+            <FormSection icon={<IconUsers size={16} />} title={T.sectionWho}>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <PersonaFilter value={draft.persona} onChange={(persona) => change({ persona })} />
                 <DepartmentFilter value={draft.dep} onChange={(dep) => change({ dep })} />
                 <ActorFilter value={draft.actor} onChange={(actor) => change({ actor })} />
               </SimpleGrid>
-            </Section>
+            </FormSection>
 
-            <Section icon={<IconDoor size={16} />} title={T.sectionWhere}>
+            <FormSection icon={<IconDoor size={16} />} title={T.sectionWhere}>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <DeviceFilter value={draft.device} onChange={(device) => change({ device })} />
                 <TerritoryFilter value={draft.territories} onChange={(territories) => change({ territories })} />
               </SimpleGrid>
-            </Section>
+            </FormSection>
 
-            <Section icon={<IconHistory size={16} />} title={T.sectionWhat}>
+            <FormSection icon={<IconHistory size={16} />} title={T.sectionWhat}>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <TypeFilter value={draft.types} onChange={(types) => change({ types })} />
                 <SearchFilter value={draft.q} onChange={(q) => change({ q })} />
               </SimpleGrid>
-            </Section>
+            </FormSection>
           </Stack>
 
           {/* Прилипает к низу экрана: применить можно, не прокручивая форму. */}
@@ -96,22 +97,6 @@ function JournalFilterPage() {
   );
 }
 
-/** Раздел формы: иконка и заголовок, поля под ними (как в карточке сотрудника). */
-function Section({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <Stack gap="sm" className="rx-form-section">
-      <Group gap={8} wrap="nowrap">
-        <ThemeIcon variant="light" color="brand" size={26} radius="md">
-          {icon}
-        </ThemeIcon>
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-      </Group>
-      {children}
-    </Stack>
-  );
-}
 
 /** Компонент маршрута — грузится лениво (разбиение бандла, аудит 2026-10). */
 export function JournalFilterRouteComponent() {

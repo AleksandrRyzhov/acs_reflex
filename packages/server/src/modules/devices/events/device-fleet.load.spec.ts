@@ -35,6 +35,7 @@ describe('40 устройств с потоками событий (e2e, load)',
     fleet = await FakeIsapiFleet.start(DEVICES);
     await fleet.allowStreams();
     e2e = await createE2eApp('device-fleet-load', {
+      durable: true,
       override: (builder) =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
