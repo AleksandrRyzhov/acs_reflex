@@ -198,7 +198,32 @@ sudo REFLEX_VENDOR_TOKEN=<токен участка> ./deploy/factory/provision.
 
 Таймауты: запросы к API ждут сервер до 300 с — снятие карты терминалом и принятие устройства (очистка терминала) длятся до минуты-двух, и обрыв по таймауту nginx показал бы ошибку при идущей операции. SSE — без буферизации.
 
-Нагрузка на Pi: журнал запросов nginx не ведётся (запись на SD), статика сжата заранее при сборке (`scripts/precompress-client.ts`) и сжатие на лету выключено, ответы сервера не уходят во временные файлы. Postgres работает с `deploy/postgres/postgresql.pi.conf` (память на 2 ГБ, реже контрольные точки, сжатие WAL), journald ограничен 200 МБ (`deploy/journald/reflex.conf`).
+Нагрузка на Pi: журнал запросов nginx не ведётся (запись на SD), статика сжата заранее при сборке (`scripts/precompress-client.ts`) и сжатие на лету выключено, ответы сервера не уходят во временные файлы. Postgres работает с `deploy/postgres/postgresql.pi.conf` (реже контрольные точки, сжатие WAL; память — по профилю платы, см. ниже), journald ограничен 200 МБ (`deploy/journald/reflex.conf`).
+
+### Платы с 1, 2 и 4 ГБ памяти
+
+Один образ и один пакет подходят платам любого объёма: перед каждым запуском сервера `reflex-prestart.sh` смотрит
+объём памяти и выбирает профиль ([ADR-0039](adr/0039-memory-profile-by-board.md)) — настройки базы, предел памяти
+сервера, число соединений и сколько работы с терминалами идёт одновременно. Карту переставили в другую плату — профиль
+сменится при следующем запуске сам, база перезапустится с новыми настройками.
+
+| Плата | Профиль | Чего ждать |
+|---|---|---|
+| 1 ГБ | `small` | небольшой объект — единицы терминалов; тяжёлые отчёты и массовая заливка фото медленнее; сервер выше 576 МБ перезапускается, база не страдает |
+| 2 ГБ | `medium` | прежние настройки |
+| 4 ГБ и больше | `large` | целевое железо, до 40 терминалов |
+
+Требования к плате: **64-битная** (`uname -m` → `aarch64`): Bun не работает на 32-битном ARM — старые платы на H3
+(Orange Pi PC, One, Zero первой версии) не подходят. ОС — 64-битная Armbian или Debian 12 без рабочего стола.
+Подкачку `build-image.sh` делает сжатой в памяти (zram), файл подкачки на SD выключает.
+
+```bash
+journalctl -u reflex-server -b | grep 'Профиль памяти'          # какой выбран
+systemctl show reflex-server -p MemoryHigh -p MemoryMax         # пределы сервера
+cat /etc/reflex/postgres-memory/memory.conf                     # настройки базы
+```
+
+На плате с 1 ГБ собрать код на месте не хватит памяти — `build-image.sh` попросит пакет выпуска (`REFLEX_PACKAGE`).
 
 ## Эксплуатация
 
@@ -245,6 +270,13 @@ sudo /opt/reflex/deploy/backup/reflex-restore.sh /mnt/backup/reflex/reflex-refle
 ```bash
 ./deploy/release/build-release.sh 1.2.0 --key ~/reflex-keys/release-private.pem
 # → dist-release/reflex-1.2.0.tar.gz, .sha256, .sig
+```
+
+Нет машины arm64 — `--docker`: сборка в контейнере `oven/bun` под `linux/arm64` на любом ПК с Docker (Windows —
+Docker Desktop, в Git Bash), около 3–5 минут под эмуляцией. Ключ подписи остаётся на ПК.
+
+```bash
+./deploy/release/build-release.sh 1.2.0 --key ~/reflex-keys/release-private.pem --docker
 ```
 
 В пакете собранный клиент, клиент Prisma и зависимости без dev — интернет на объекте не нужен. Пакет — `git archive

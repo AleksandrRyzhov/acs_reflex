@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_MEMORY_PROFILE, MEMORY_PROFILE_NAMES } from '../common/memory-profile/memory-profile';
 import { parseCidr } from '../common/net/cidr';
 
 /**
@@ -135,6 +136,14 @@ export const envSchema = z.object({
     .refine((networks) => networks.every((network) => parseCidr(network) !== null), {
       message: 'DEVICE_ALLOWED_NETWORKS: сети в виде CIDR через запятую, например 192.168.10.0/24',
     }),
+
+  /**
+   * Профиль памяти устройства (ADR-0039): пул соединений с базой и параллельность
+   * работы с устройствами. На устройстве его выбирает по объёму памяти
+   * `reflex-prestart.sh` (EnvironmentFile юнита); без переменной — `large`,
+   * прежние значения.
+   */
+  MEMORY_PROFILE: z.enum(MEMORY_PROFILE_NAMES).default(DEFAULT_MEMORY_PROFILE),
 
   // Срока хранения журнала нет: он бессрочный (ADR-0023, п. 7). Прежние
   // EVENTS_RETENTION_DAYS и ACCESS_EVENTS_RETENTION_DAYS в старом .env схема

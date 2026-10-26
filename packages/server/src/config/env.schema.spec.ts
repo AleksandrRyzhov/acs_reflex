@@ -155,6 +155,12 @@ describe('parseEnv', () => {
     });
   });
 
+  it('MEMORY_PROFILE: без переменной — large (прежние пул и лимиты), чужое имя — падает (ADR-0039)', () => {
+    expect(parseEnv(valid).MEMORY_PROFILE).toBe('large');
+    expect(parseEnv({ ...valid, MEMORY_PROFILE: 'small' }).MEMORY_PROFILE).toBe('small');
+    expect(() => parseEnv({ ...valid, MEMORY_PROFILE: 'tiny' })).toThrow(/MEMORY_PROFILE/);
+  });
+
   it('подсказывает про .env.example', () => {
     expect(() => parseEnv({})).toThrow(/\.env\.example/);
   });

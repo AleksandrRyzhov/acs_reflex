@@ -9,6 +9,11 @@ services:
     command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
     volumes:
       - ./deploy/postgres/postgresql.pi.conf:/etc/postgresql/postgresql.conf:ro
-    # Память под shared_buffers (128 МБ) плюс процессы соединений; предел не
+      # Профиль памяти платы (ADR-0039): memory.conf пишет apply_memory_profile
+      # (deploy/lib/common.sh). Каталог, а не файл: файл заменяется через rename,
+      # и смонтированный файл остался бы прежним; а если каталога ещё нет (старый
+      # скрипт обновления), Docker создаст пустой — include_if_exists его пропустит.
+      - /etc/reflex/postgres-memory:/etc/postgresql/memory:ro
+    # Память под shared_buffers (64–256 МБ по профилю) плюс процессы соединений; предел не
     # даёт базе отнять память у сервера приложения при тяжёлом запросе.
     shm_size: 256mb

@@ -29,7 +29,6 @@ import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, ISAPI_TRANSPORT_SETTINGS } from './is
 import { DeviceLanes } from './runtime/device-lanes';
 import {
   DEFAULT_DEVICE_LANE_AGING_STEP_MS,
-  DEFAULT_DEVICE_RUNTIME_LIMITS,
   DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS,
   DEFAULT_DEVICE_SUPERVISOR_TICK_MS,
   DEVICE_LANE_AGING_STEP_MS,
@@ -37,6 +36,7 @@ import {
   DEVICE_SHUTDOWN_DEADLINE_MS,
   DEVICE_SUPERVISOR_TICK_MS,
   type DeviceRuntimeLimits,
+  deviceRuntimeLimitsFor,
 } from './runtime/device-runtime.constants';
 import { CLOCK_TRUST_PROBE, ClockTrust, SYSTEM_CLOCK_TRUST_PROBE } from './runtime/clock-trust';
 import {
@@ -272,7 +272,11 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     { provide: DEVICE_SUPERVISOR_TICK_MS, useValue: DEFAULT_DEVICE_SUPERVISOR_TICK_MS },
     { provide: DEVICE_LANE_AGING_STEP_MS, useValue: DEFAULT_DEVICE_LANE_AGING_STEP_MS },
     { provide: DEVICE_SHUTDOWN_DEADLINE_MS, useValue: DEFAULT_DEVICE_SHUTDOWN_DEADLINE_MS },
-    { provide: DEVICE_RUNTIME_LIMITS, useValue: DEFAULT_DEVICE_RUNTIME_LIMITS },
+    {
+      provide: DEVICE_RUNTIME_LIMITS,
+      useFactory: (config: AppConfigService) => deviceRuntimeLimitsFor(config.memoryProfile.name),
+      inject: [AppConfigService],
+    },
     {
       provide: DeviceSemaphores,
       useFactory: (limits: DeviceRuntimeLimits) => new DeviceSemaphores(limits),

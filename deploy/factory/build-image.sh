@@ -62,6 +62,13 @@ if [[ -z "$PACKAGE" && -z "$REPO_URL" && ! -f "$APP_DIR/packages/server/src/main
   echo "Задайте REFLEX_PACKAGE (пакет выпуска) или REFLEX_REPO, либо положите код в $APP_DIR" >&2
   exit 1
 fi
+# Сборка на месте (bun install + vite) требует ~1,5 ГБ: на плате с 1 ГБ она
+# упадёт по памяти посреди установки (ADR-0039) — только пакет выпуска.
+if [[ -z "$PACKAGE" && ! -f "$APP_DIR/REVISION" ]] && (( $(mem_total_mb) < 1536 )); then
+  echo "На плате $(mem_total_mb) МиБ памяти — сборки на месте не хватит. Соберите пакет выпуска" >&2
+  echo "(deploy/release/build-release.sh, на ПК — с --docker) и задайте REFLEX_PACKAGE" >&2
+  exit 1
+fi
 
 echo "== 1. Система =="
 export DEBIAN_FRONTEND=noninteractive
@@ -80,6 +87,28 @@ apt-get install -y curl git unzip ca-certificates ufw nginx openssl gnupg \
 # начинается с последнего сохранённого, а не с 1970 года. Есть не во всех
 # дистрибутивах.
 apt-get install -y fake-hwclock || echo "  fake-hwclock недоступен — пропущен"
+
+# Подкачка — сжатая в памяти (zram), а не файлом на SD: на платах с 1–2 ГБ она
+# переживает пики (PDF большого отчёта, разбор фото), не изнашивая карту
+# (ADR-0039). Armbian настраивает zram сам; файл подкачки Raspberry Pi OS
+# (dphys-swapfile) выключается — это запись на SD.
+if systemctl list-unit-files dphys-swapfile.service &>/dev/null; then
+  dphys-swapfile swapoff 2>/dev/null || true
+  systemctl disable --now dphys-swapfile.service 2>/dev/null || true
+fi
+if [[ -f /etc/default/armbian-zram-config ]]; then
+  echo "  zram — настроен Armbian"
+else
+  apt-get install -y zram-tools
+  cat > /etc/default/zramswap <<'CONF'
+# СКУД «Рефлекс» (build-image.sh, ADR-0039): подкачка сжатием в памяти.
+ALGO=zstd
+PERCENT=50
+PRIORITY=100
+CONF
+  systemctl enable zramswap.service
+  systemctl restart zramswap.service || echo "  zramswap не запустился — проверьте ядро (модуль zram)"
+fi
 
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
 APT::Periodic::Update-Package-Lists "1";

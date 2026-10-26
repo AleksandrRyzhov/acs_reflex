@@ -1352,3 +1352,25 @@
   строк / 97,4 % функций, shared 99,1 % / 96,6 %. `bun run test:load` — 376 с, 28 из 28 (приём при табеле ×1,86).
   Плавающие раньше `device-network` и `passage-confirmations` за 7 полных прогонов не упали ни разу; таймаутов
   `beforeAll` нет — хвосты сняты, 79 и 122 отмечены (ждали только зелёного полного прогона).
+
+### Вне плана (2026-10-26). Платы с 1 ГБ — шаги 205–207, [ADR-0039](../adr/0039-memory-profile-by-board.md)
+
+- **Было:** всё под 2–4 ГБ — на 1 ГБ `MemoryMax=1536M` больше всей памяти (OOM-killer снимает базу), Postgres с
+  `effective_cache_size` 768 МБ, пул 10, без подкачки; `build-image.sh` из git падает на сборке клиента;
+  `build-release.sh` — только на arm64.
+- **205.** `common/memory-profile`: профили `small`/`medium`/`large` по `MemTotal` (1536/3072 МиБ), CLI
+  `apply-memory-profile.ts` (файлы — только при изменении и через `rename`, юнит — `set-property --runtime`).
+  `MEMORY_PROFILE` (по умолчанию `large` — разработка и тесты как были) → `max` пула `pg` и
+  `deviceRuntimeLimitsFor` (`small`: БД 2 из пула 5, сверка 1, загрузки 2).
+- **206.** `include_if_exists` в конце `postgresql.pi.conf`, монтирование **каталога** `/etc/reflex/postgres-memory`
+  (файл после `rename` не обновился бы в контейнере; отсутствующий файл Docker сделал бы каталогом — первое
+  обновление старым `reflex-update.sh` уронило бы базу). `reflex-prestart.sh` (ExecStartPre, root): профиль →
+  перезапуск работающей базы, если настройки изменились → `compose up --wait`. `provision.sh` пишет профиль до
+  запуска базы — иначе клон поднял бы базу с профилем платы, на которой собран образ. zram в `build-image.sh`,
+  `dphys-swapfile` выключается; на плате < 1536 МиБ сборка на месте запрещена.
+- **207.** `build-release.sh --docker`: сборка в `oven/bun:1.4.2` под `linux/arm64` во временном каталоге
+  контейнера, подпись — на ПК. Документация: production.md, CLAUDE.md, ARCHITECTURE, README плана, `.env.example`.
+- **Проверено:** тесты профиля и конфигурации; `apply_memory_profile` с заглушкой `compose` в Git Bash;
+  `postgres:18-alpine` — с профилем `small` `shared_buffers` 64 МБ и 20 соединений, с пустым каталогом — 128 МБ и 30;
+  сборка `--build-only` в arm64-контейнере на Windows. **Не проверено** (нет платы): юнит под systemd, zram — хвост.
+

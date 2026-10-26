@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MEMORY_PROFILES, type MemoryProfile } from '../common/memory-profile/memory-profile';
 import type { Env } from './env.schema';
 
 /**
@@ -80,6 +81,10 @@ export class AppConfigService {
   /** CIDR-строки, уже проверенные схемой. */
   get deviceAllowedNetworks(): string[] {
     return this.config.get('DEVICE_ALLOWED_NETWORKS', { infer: true });
+  }
+
+  get memoryProfile(): MemoryProfile {
+    return MEMORY_PROFILES[this.config.get('MEMORY_PROFILE', { infer: true })];
   }
 
   /** Абсолютный путь — по той же причине, что у photoStorageDir. */

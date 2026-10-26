@@ -1,3 +1,5 @@
+import type { MemoryProfileName } from '../../../common/memory-profile/memory-profile';
+
 /**
  * Intervals, limits and concurrency of the device runtime (stage2 plan,
  * «Архитектура», «Эксплуатация»: "интервалы, пороги, параллельность —
@@ -52,3 +54,19 @@ export const DEFAULT_DEVICE_RUNTIME_LIMITS: DeviceRuntimeLimits = {
   image: 1,
   photoUploads: 4,
 };
+
+/**
+ * A ~1 GB board (memory profile `small`, ADR-0039): its pool has 5 connections
+ * instead of 10, so devices take 2 and leave 3 to the UI; one reconciliation and
+ * two photo uploads at a time keep the request bodies in memory small.
+ */
+export const SMALL_DEVICE_RUNTIME_LIMITS: DeviceRuntimeLimits = {
+  database: 2,
+  reconcile: 1,
+  image: 1,
+  photoUploads: 2,
+};
+
+export function deviceRuntimeLimitsFor(profile: MemoryProfileName): DeviceRuntimeLimits {
+  return profile === 'small' ? SMALL_DEVICE_RUNTIME_LIMITS : DEFAULT_DEVICE_RUNTIME_LIMITS;
+}

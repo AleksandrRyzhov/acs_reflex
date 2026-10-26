@@ -45,7 +45,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       // и без этой опции Prisma подставляет в запросы public.
       // В обычном запуске это тот же public, а e2e-спеки так получают
       // приватную схему на файл (src/testing/e2e-database.ts).
-      adapter: new SerialPrismaPg({ connectionString: url }, { schema: schemaFromUrl(url) }),
+      // Размер пула — по профилю памяти (ADR-0039): каждое соединение — процесс Postgres.
+      adapter: new SerialPrismaPg(
+        { connectionString: url, max: config.memoryProfile.databasePoolSize },
+        { schema: schemaFromUrl(url) },
+      ),
     });
   }
 

@@ -49,12 +49,37 @@ pg_env() {
   printf '%s' "$value"
 }
 
+# Профиль памяти платы (ADR-0039): настройки базы для docker-compose.pi.yml;
+# с --server ещё переменные сервера (EnvironmentFile юнита) и его MemoryHigh/Max.
+PG_MEMORY_CONF="${REFLEX_PG_MEMORY_CONF:-/etc/reflex/postgres-memory/memory.conf}"
+SERVER_MEMORY_ENV="${REFLEX_SERVER_MEMORY_ENV:-/run/reflex/memory.env}"
+BUN="${REFLEX_BUN:-/usr/local/bin/bun}"
+
+apply_memory_profile() {
+  local before after
+  local args=(--postgres-conf "$PG_MEMORY_CONF")
+  [[ "${1:-}" == --server ]] && args+=(--server-env "$SERVER_MEMORY_ENV" --systemd-unit reflex-server.service)
+  [[ -n "${REFLEX_MEMTOTAL_MB:-}" ]] && args+=(--total-mb "$REFLEX_MEMTOTAL_MB")
+  before=$(cat "$PG_MEMORY_CONF" 2>/dev/null || true)
+  (cd "$APP_DIR" && "$BUN" packages/server/src/common/memory-profile/cli/apply-memory-profile.ts "${args[@]}")
+  after=$(cat "$PG_MEMORY_CONF")
+  # Карту переставили в плату с другим объёмом памяти или файла ещё не было
+  # (первый запуск после обновления): база, поднятая Docker, работает со старыми
+  # shared_buffers — они меняются только перезапуском.
+  if [[ "$before" != "$after" ]] && [[ -n "$(compose ps -q --status running postgres)" ]]; then
+    echo "  профиль памяти сменился — перезапуск базы"
+    compose restart postgres
+  fi
+}
+
 # docker compose устройства: база с настройками Pi, переменные — из postgres.env.
 compose() {
   if [[ -n "${REFLEX_COMPOSE:-}" ]]; then
     "$REFLEX_COMPOSE" "$@"
     return
   fi
+  # Без файла профиля база поднялась бы с настройками для 2 ГБ.
+  [[ -f "$PG_MEMORY_CONF" ]] || apply_memory_profile
   (cd "$APP_DIR" && docker compose --env-file "$POSTGRES_ENV" \
     -f docker-compose.yml -f deploy/postgres/docker-compose.pi.yml "$@")
 }
@@ -62,6 +87,15 @@ compose() {
 # systemctl; в проверке скриптов вне устройства — заглушка.
 sysctl_() {
   "${REFLEX_SYSTEMCTL:-systemctl}" "$@"
+}
+
+# Объём памяти платы, МиБ (MemTotal); REFLEX_MEMTOTAL_MB — для проверки вне устройства.
+mem_total_mb() {
+  if [[ -n "${REFLEX_MEMTOTAL_MB:-}" ]]; then
+    echo "$REFLEX_MEMTOTAL_MB"
+    return
+  fi
+  awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo
 }
 
 # Версия из каталога приложения (packages/server/package.json).

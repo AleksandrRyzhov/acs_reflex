@@ -5,6 +5,12 @@
 # требует интернета у заказчика.
 #
 #   ./deploy/release/build-release.sh 1.2.0 --key ~/reflex-keys/release-private.pem
+#   ./deploy/release/build-release.sh 1.2.0 --key release-private.pem --docker
+#
+# --docker — на ПК любой архитектуры (Windows с Docker Desktop, Linux x86): сборка
+# идёт в контейнере oven/bun той же версии под linux/arm64 (эмуляция QEMU, на ПК
+# разработки — 3 минуты). Нужна и для плат с 1 ГБ: собрать клиент на них не хватит памяти
+# (ADR-0039). Подпись и сумма — на ПК: закрытый ключ в контейнер не попадает.
 #
 # Ключ выпусков — Ed25519, свой, не лицензионный (разные задачи — разные ключи):
 #
@@ -24,12 +30,44 @@
 # в CHANGELOG.md: что изменилось и нужна ли полная перезаливка терминалов.
 set -euo pipefail
 
+BUN_VERSION=1.4.2
+
+# Зависимости и клиент в каталоге $1 → пакет $2. Во временном каталоге, а не в
+# смонтированном: в режиме --docker тысячи файлов node_modules через монтирование
+# Windows — это минуты.
+build_package() {
+  local source="$1" out="$2" build
+  build=$(mktemp -d)
+  cp -a "$source" "$build/reflex"
+  cd "$build/reflex"
+  echo "== Зависимости и сборка клиента =="
+  bun install --frozen-lockfile
+  bun run build
+  (cd packages/server && bunx --bun prisma generate)
+
+  echo "== Только зависимости для работы =="
+  rm -rf node_modules packages/*/node_modules
+  bun install --frozen-lockfile --production
+
+  tar -C "$build" -czf "$out" reflex
+  cd /
+  rm -rf "$build"
+}
+
+# Внутренний режим: так скрипт вызывает сам себя в контейнере (--docker).
+if [[ "${1:-}" == --build-only ]]; then
+  build_package "$2" "$3"
+  exit 0
+fi
+
 VERSION="${1:-}"
 KEY=""
+DOCKER=false
 shift || true
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key) KEY="$2"; shift 2 ;;
+    --docker) DOCKER=true; shift ;;
     *) echo "Неизвестный аргумент: $1" >&2; exit 2 ;;
   esac
 done
@@ -63,20 +101,24 @@ cd "$app"
 sed -i -E "0,/\"version\": *\"[^\"]*\"/s//\"version\": \"$VERSION\"/" packages/server/package.json
 grep -q "\"version\": \"$VERSION\"" packages/server/package.json || { echo "Не удалось вписать версию" >&2; exit 1; }
 echo "$(git -C "$ROOT" rev-parse HEAD)" > REVISION
-
-echo "== Зависимости и сборка клиента =="
-bun install --frozen-lockfile
-bun run build
-(cd packages/server && bunx --bun prisma generate)
-
-echo "== Только зависимости для работы =="
-rm -rf node_modules packages/*/node_modules
-bun install --frozen-lockfile --production
+cd "$ROOT"
 
 out="$ROOT/dist-release"
 mkdir -p "$out"
 name="reflex-$VERSION.tar.gz"
-tar -C "$work" -czf "$out/$name" reflex
+if [[ "$DOCKER" == true ]]; then
+  # Git Bash подменяет пути вида /work в аргументах — MSYS_NO_PATHCONV; путь
+  # для -v — виндовый (cygpath). На Linux — свой uid, иначе файлы будут root.
+  host_path() { if command -v cygpath &>/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+  user=()
+  command -v cygpath &>/dev/null || user=(--user "$(id -u):$(id -g)")
+  MSYS_NO_PATHCONV=1 docker run --rm --platform linux/arm64 "${user[@]}" -e HOME=/tmp \
+    -v "$(host_path "$work"):/work" -v "$(host_path "$ROOT/deploy/release"):/release:ro" \
+    "oven/bun:$BUN_VERSION" bash /release/build-release.sh --build-only /work/reflex /work/package.tar.gz
+  mv "$work/package.tar.gz" "$out/$name"
+else
+  build_package "$app" "$out/$name"
+fi
 (cd "$out" && sha256sum "$name" > "$name.sha256")
 openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$out/$name.sha256" -out "$out/$name.sig"
 

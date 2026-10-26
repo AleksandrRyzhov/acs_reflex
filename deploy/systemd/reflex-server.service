@@ -13,14 +13,20 @@ User=reflex
 Group=reflex
 WorkingDirectory=/opt/reflex
 EnvironmentFile=/opt/reflex/.env
+# Профиль памяти платы (ADR-0039): MEMORY_PROFILE и REFLEX_BUN_FLAGS. Файл пишет
+# ExecStartPre — systemd читает EnvironmentFile перед каждой командой, так что
+# ExecStart его уже видит. «-»: без файла — прежние значения (large, без флагов).
+EnvironmentFile=-/run/reflex/memory.env
+RuntimeDirectory=reflex
 
-ExecStart=/usr/local/bin/bun packages/server/src/main.ts
+# $REFLEX_BUN_FLAGS отдельным словом: пусто — ни одного аргумента, «--smol» — один.
+ExecStart=/usr/local/bin/bun $REFLEX_BUN_FLAGS packages/server/src/main.ts
 
-# База — до сервера и с ожиданием её проверки готовности (pg_isready в
-# docker-compose.yml), а не «sleep 5» наугад. «+» — команда от root: пользователь
-# reflex не состоит в группе docker (она равна root), Docker ему недоступен.
-# Суперпользователь базы — в /etc/reflex/postgres.env (root 600), не в .env приложения.
-ExecStartPre=+/bin/sh -c 'cd /opt/reflex && docker compose --env-file /etc/reflex/postgres.env -f docker-compose.yml -f deploy/postgres/docker-compose.pi.yml up -d --wait --wait-timeout 120'
+# Профиль памяти и база — до сервера (deploy/systemd/reflex-prestart.sh). «+» —
+# от root: пользователь reflex не состоит в группе docker (она равна root),
+# Docker ему недоступен. Суперпользователь базы — в /etc/reflex/postgres.env
+# (root 600), не в .env приложения.
+ExecStartPre=+/opt/reflex/deploy/systemd/reflex-prestart.sh
 
 Restart=always
 RestartSec=5
@@ -32,7 +38,9 @@ SyslogIdentifier=reflex
 
 # Память: обычно ~300 МБ на 40 терминалов (нагрузочный тест). Выше MemoryHigh —
 # ядро отбирает кэш у процесса, выше MemoryMax — перезапуск (Restart=always), а не
-# вытеснение базы и nginx на Pi с 4 ГБ.
+# вытеснение базы и nginx. Здесь — значения для 4 ГБ; reflex-prestart.sh ставит
+# их по профилю памяти платы (systemctl set-property --runtime, ADR-0039):
+# 1 ГБ — 448M/576M, 2 ГБ — 768M/1G.
 MemoryHigh=1G
 MemoryMax=1536M
 

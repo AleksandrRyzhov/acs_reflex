@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_MEMORY_PROFILE, MEMORY_PROFILES } from '../common/memory-profile/memory-profile';
 import type { AppConfigService } from '../config/app-config.service';
 
 /**
@@ -60,6 +61,8 @@ export function createTestAppConfig(
     // Значения по умолчанию из env.schema.ts; loopback фейкового устройства
     // разрешён тем, что nodeEnv здесь не production.
     deviceAllowedNetworks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+    // Как без MEMORY_PROFILE: пул 10, прежние лимиты устройств.
+    memoryProfile: MEMORY_PROFILES[DEFAULT_MEMORY_PROFILE],
     passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
     passagePhotosRetentionDays: 90,
     // Бэкап в тестах не ведётся; тест health задаёт файл сам.

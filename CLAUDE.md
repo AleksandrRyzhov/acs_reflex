@@ -239,7 +239,9 @@ cd packages/server && bunx --bun prisma migrate dev --name <имя>   # Prisma �
 
 ## Целевое железо
 
-Orange/Raspberry Pi, 4 GB RAM, SD-карта. **SD изнашивается от записи** — это причина решений:
+Orange/Raspberry Pi, 4 GB RAM (поддерживаются и 1–2 GB: профиль памяти выбирается по объёму платы при запуске —
+[ADR-0039](docs/adr/0039-memory-profile-by-board.md); числа — только в `common/memory-profile/memory-profile.ts`),
+SD-карта. **SD изнашивается от записи** — это причина решений:
 
 - Не логируй в файл на каждый запрос (логи — stdout → journald).
 - Не пиши в БД то, что можно не писать (состояние связи, троттлинг, журнал обмена — в памяти).
