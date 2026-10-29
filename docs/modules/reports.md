@@ -37,7 +37,9 @@ modules/reports/
   documents/report-documents.service.ts     выгрузка: номер, QR, PDF, SHA-256, подпись, INSERT + аудит; проверка
   documents/report-documents.repository.ts  report_documents: только create и чтение
   documents/report-signer.ts   Ed25519, ключ HKDF из PIN_MASTER_KEY; REPORT_SIGNER экспортируется (раздел «Система»)
-  documents/verify.controller.ts  публичные GET /verify/:number, POST /verify; лимит частоты по IP
+  documents/report-original-cipher.ts  ключ оригинала, AES-256-GCM: sealOriginal / openOriginal (ADR-0041)
+  documents/report-original-store.ts   файлы оригиналов по дням, срок хранения, уборка раз в час (ADR-0041)
+  documents/verify.controller.ts  публичные GET /verify/:number, POST /verify, POST /verify/:number/original; лимит частоты по IP
   presets/report-presets.controller.ts   «Мои отчёты» (шаг 147): /report-presets
   presets/report-presets.service.ts      свои наборы, право на тип (из REPORT_CATALOG), аудит
   presets/report-presets.repository.ts   report_presets и четыре таблицы области
@@ -70,6 +72,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `GET/POST /api/report-presets`, `GET/PUT/DELETE /api/report-presets/:id` | `reports.view` | «Мои отчёты» (шаг 147, ниже «Сохранённые отчёты») |
 | `GET /api/verify/:number` | `@Public` | `ReportDocumentPublic` — метаданные документа |
 | `POST /api/verify` | `@Public`, `@AllowInRestrictedMode` | `{ match: true, document }` или `{ match: false }` |
+| `POST /api/verify/:number/original` | `@Public`, `@AllowInRestrictedMode` | PDF-оригинал по ключу из QR (ADR-0041) |
 
 Маршрут на отчёт, а не `GET /reports/:type`: у каждого свой `@RequirePermissions(REPORT_CATALOG.x.permission)`, и
 матричный тест прав видит каждый отчёт. `GET` — отчёт открывается в ограниченном режиме лицензии
@@ -186,8 +189,9 @@ ADR-0030, шаги 142–143. `ReportsService.document(type, query, render)` —
 
 ## Документы и проверка
 
-ADR-0030, шаг 143. Каждый выгруженный PDF — документ: номер, QR-код, строка в `report_documents`. Файл не хранится —
-только SHA-256 и подпись; повторное скачивание — новый документ.
+ADR-0030, шаг 143. Каждый выгруженный PDF — документ: номер, QR-код, строка в `report_documents` (SHA-256 и подпись);
+повторное скачивание — новый документ. Сам файл хранится только зашифрованным ключом из QR — «Оригинал по QR» ниже
+(ADR-0041, шаг 208).
 
 **Выгрузка** — `POST /api/reports/<тип>/pdf` (свой метод контроллера на отчёт, право — как у отчёта, параметры — те же
 query, тело пустое). `POST`, а не `GET`: каждая выгрузка пишет документ и запись журнала. `@AllowInRestrictedMode` —
@@ -196,13 +200,16 @@ query, тело пустое). `POST`, а не `GET`: каждая выгруз�
 1. отчёт — `ReportsService.document` (лимит строк PDF, под лимитером);
 2. номер — `generateDocumentNumber(randomBytes(8))`: 60 бит в 12 символах base32 Крокфорда, показывается
    `XXXX-XXXX-XXXX` (`shared/src/reports/document-number.ts`);
-3. QR (`QR_FACTORY`, уровень `M`) ведёт на `<адрес>/verify/<номер без дефисов>` — страницу клиента (шаг 144). Адрес —
-   `PUBLIC_BASE_URL`, иначе Origin запроса, если он прошёл проверку CSRF (`trustedOriginOf` из `csrf.guard.ts`: из
-   `ALLOWED_ORIGINS` или свой хост), иначе в QR — текст `reflex:doc:<номер>`;
+3. QR (`QR_FACTORY`, уровень `M`) ведёт на `<адрес>/verify/<номер без дефисов>#<ключ оригинала>` — страницу клиента
+   (шаг 144, ADR-0041). Адрес — `PUBLIC_BASE_URL`, иначе Origin запроса, если он прошёл проверку CSRF
+   (`trustedOriginOf` из `csrf.guard.ts`: из `ALLOWED_ORIGINS` или свой хост), иначе в QR — текст
+   `reflex:doc:<номер>#<ключ>`;
 4. PDF с номером в подвале и QR → SHA-256 → подпись → **одна транзакция** `withDomainEvents`: `INSERT
    report_documents` + аудит `report.exported` (`entity_type = 'reportDocument'`, `entity_id` — номер; в `params`
    название, период, номер — без списков сотрудников). Совпадение номера (P2002 по `report_documents_pkey`) — один
-   повтор с новым номером и заново собранным PDF (номер стоит в QR и подвале), вокруг всей транзакции.
+   повтор с новым номером и заново собранным PDF (номер стоит в QR и подвале), вокруг всей транзакции;
+5. **после коммита** — оригинал, зашифрованный ключом из QR, в `REPORT_ORIGINALS_DIR` (сбой — предупреждение в лог,
+   выгрузка не падает). `ExportedDocument.originalKey` — для ссылки письма рассылки (`verificationUrl(number, key)`).
 
 Рассылка по расписанию (шаг 166, [notifications](notifications.md#отчёты-по-расписанию)) зовёт `export` с
 `source = 'schedule'`, автором-владельцем набора, `trustedOrigin: null` и `ExportOptions`: `now` — «сейчас» отчёта
@@ -228,12 +235,33 @@ filename*=UTF-8''<«Проходы за период 01.10.2026-13.10.2026.pdf»
 | `POST /api/verify` | сырое тело ≤ 25 МБ (`REPORT_VERIFY_MAX_BYTES`; nginx на устройстве пускает к `/api/` ≤ 6 МБ — свои PDF меньше), `application/pdf` или `application/octet-stream` | `{ match: true, document }` или `{ match: false }`; 415 `reports.verifyUnsupportedType`; 413 `photo.tooLarge` |
 
 `ReportDocumentPublic` — номер, тип, название, период, когда, кто (снимок имени), источник, страниц, строк, `sha256`,
-`signatureValid`, `publicKey`. **Ничего из содержимого отчёта.** `POST` открыт и в ограниченном режиме лицензии —
-это чтение.
+`signatureValid`, `publicKey`, `original` (`available` | `expired` | `missing`) и `originalKeptUntil`. **Ничего из
+содержимого отчёта.** `POST` открыт и в ограниченном режиме лицензии — это чтение.
 
 Частота — `FixedWindowLimiter` (`common/rate-limit/`, память, окно 60 с с первого запроса, устаревшие ключи
 вычищаются не чаще раза в минуту): по IP (`request.ip`; за nginx — из `X-Forwarded-For`, которому верим только от
-loopback) `GET` — 30, `POST` — 10 в минуту; сверх — 429 `common.tooManyRequests`. После перезапуска счёт с нуля.
+loopback) `GET` — 30, `POST` — 10 в минуту, оригинал — 10; сверх — 429 `common.tooManyRequests`. После перезапуска
+счёт с нуля.
+
+### Оригинал по QR
+
+ADR-0041, шаг 208. Проверка по номеру говорит только «номер выдавался»: бумагу или отредактированный PDF с настоящим
+QR так не поймать. QR несёт ещё и **ключ оригинала** — 16 случайных байт (base64url, 22 знака) во фрагменте адреса.
+Сервер ключ не хранит: ни в базе, ни в журнале, ни в логах.
+
+- **Шифр** (`report-original-cipher.ts`): ключ шифрования — HKDF-SHA256(ключ оригинала, info
+  `reflex/reports/original/v1:<номер>`), AES-256-GCM, AAD — номер. Файл: `RXO1` · IV 12 байт · тег 16 байт ·
+  шифротекст. Чужой ключ, чужой номер, испорченный байт — `openOriginal` даёт `null`.
+- **Хранилище** (`ReportOriginalStore`): `REPORT_ORIGINALS_DIR/ГГГГ/ММ/ДД/<номер>.rxo`, день — UTC от `generatedAt`;
+  запись через временный файл и `rename`. Срок — `REPORT_ORIGINALS_RETENTION_DAYS` (умолч. 365, `0` — не хранить):
+  старше срока — `expired`, даже если файл ещё на месте; папки дней удаляются раз в час (`REPORT_ORIGINAL_SETTINGS`).
+  Меньше 1 ГБ свободно — не пишет (строка в лог при смене состояния). Таблицы нет: `report_documents` неизменяема,
+  файл находится по номеру и дате из неё.
+- **`POST /api/verify/:number/original`**, тело `{ key }` (`reportOriginalRequestSchema`): расшифровка → SHA-256
+  сверяется с `file_sha256` → PDF с заголовками как у выгрузки (`attachment`, `no-store`, `nosniff`). Ключ — в теле:
+  адреса пишутся в журнал nginx. Ошибки: 400 `reports.originalKeyInvalid`, 404 `reports.originalExpired`,
+  `reports.originalMissing` (нет файла или хэш не сошёлся), `reports.documentNotFound`.
+- `parseVerifyLink` (`shared/src/reports/document-original.ts`) разбирает адрес из QR, `reflex:doc:…` и номер с бумаги.
 
 ## «Проходы за период» — `passages`
 

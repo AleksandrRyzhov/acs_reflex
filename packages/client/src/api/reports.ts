@@ -43,6 +43,15 @@ export const verifyApi = {
    */
   byFile: (file: Blob) =>
     api.post<ReportVerifyResult>('/verify', new Blob([file], { type: 'application/octet-stream' })),
+
+  /** Оригинал по ключу из QR (шаг 209, ADR-0041): ключ — в теле, не в адресе. */
+  async original(number: string, key: string): Promise<{ blob: Blob; fileName: string }> {
+    const { blob, headers } = await apiRequestBlob(`/verify/${encodeURIComponent(number)}/original`, {
+      method: 'POST',
+      body: { key },
+    });
+    return { blob, fileName: fileNameOf(headers.get('content-disposition')) ?? `report-${number}.pdf` };
+  },
 };
 
 /** Имя из `Content-Disposition`: `filename*` (UTF-8, по-русски), иначе `filename`. */

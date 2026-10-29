@@ -867,6 +867,19 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unsupportedMediaType,
     template: 'Для проверки загрузите файл PDF',
   },
+  // Оригинал документа по QR (шаг 208, ADR-0041): ключ не подошёл, срок хранения вышел, файла нет.
+  'reports.originalKeyInvalid': {
+    status: ErrorStatus.badRequest,
+    template: 'Ключ оригинала не подходит к документу — отсканируйте QR-код ещё раз',
+  },
+  'reports.originalExpired': {
+    status: ErrorStatus.notFound,
+    template: 'Оригинал документа удалён по сроку хранения — сверьте файл документа',
+  },
+  'reports.originalMissing': {
+    status: ErrorStatus.notFound,
+    template: 'Оригинал этого документа не сохранился — сверьте файл документа',
+  },
   // Сохранённые отчёты (шаг 147): имя уникально у владельца. Поле — fieldErrors.name.
   'reportPreset.nameTaken': {
     status: ErrorStatus.conflict,

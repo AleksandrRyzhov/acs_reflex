@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   REPORT_MESSAGES,
   formatDocumentNumber,
+  parseVerifyLink,
   type ErrorResponse,
   type ReportDocumentPublic,
   type ReportVerifyResult,
@@ -18,6 +22,7 @@ import { ReportSigner } from './report-signer';
 const TZ = 'Europe/Moscow';
 const PUBLIC_BASE_URL = 'https://skud.example.ru';
 const PDF_PATH = '/reports/passages/pdf?period=today';
+const KEY_PATTERN = '[A-Za-z0-9_-]{22}';
 
 /** Фабрика QR, которая запоминает текст: декодировать картинку не нужно. */
 function recordingQr(): { factory: QrFactory; texts: string[] } {
@@ -42,10 +47,13 @@ function sha256(bytes: Uint8Array): string {
 describe('Документы отчётов и проверка подлинности (e2e)', () => {
   let e2e: E2eApp;
   let viewer: E2eClient;
+  let originalsDir: string;
   const qr = recordingQr();
 
   beforeAll(async () => {
+    originalsDir = await mkdtemp(join(tmpdir(), 'reflex-report-originals-'));
     e2e = await createE2eApp('report-documents', {
+      config: { reportOriginalsDir: originalsDir, reportOriginalsRetentionDays: 365 },
       override: (builder) =>
         builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
     });
@@ -54,6 +62,7 @@ describe('Документы отчётов и проверка подлинно
 
   afterAll(async () => {
     await e2e?.close();
+    await rm(originalsDir, { recursive: true, force: true });
   });
 
   async function exportPdf(client: E2eClient = viewer): Promise<{ res: Response; bytes: Uint8Array; number: string }> {
@@ -100,8 +109,13 @@ describe('Документы отчётов и проверка подлинно
     expect(event.summary).toContain(formatDocumentNumber(number));
     expect(event.summary).toContain(REPORT_MESSAGES.types.passages.title);
 
-    // Без PUBLIC_BASE_URL QR ведёт на проверенный Origin запроса (клиент e2e шлёт http://localhost:5173).
-    expect(qr.texts.at(-1)).toBe(`http://localhost:5173/verify/${number}`);
+    // Без PUBLIC_BASE_URL QR ведёт на проверенный Origin запроса (клиент e2e шлёт http://localhost:5173);
+    // ключ оригинала — во фрагменте (ADR-0041, п. 5).
+    expect(qr.texts.at(-1)).toMatch(new RegExp(`^http://localhost:5173/verify/${number}#${KEY_PATTERN}$`));
+    // Ключа нет ни в записи журнала, ни в документе.
+    const key = parseVerifyLink(qr.texts.at(-1)!)!.key!;
+    expect(JSON.stringify(event, (_, value) => (typeof value === 'bigint' ? String(value) : value))).not.toContain(key);
+    expect(JSON.stringify({ ...document, signature: null })).not.toContain(key);
   });
 
   it('выгрузка в ограниченном режиме лицензии разрешена', async () => {
@@ -142,13 +156,20 @@ describe('Документы отчётов и проверка подлинно
       sha256: sha256(bytes),
       signatureValid: true,
       publicKey: new ReportSigner(TEST_PIN_MASTER_KEY).publicKey,
+      original: 'available',
+      originalKeptUntil: expect.any(String),
     });
+    // Срок хранения — год от выгрузки (REPORT_ORIGINALS_RETENTION_DAYS = 365 у этого приложения).
+    const keptFor = Date.parse(res.body.originalKeptUntil!) - Date.parse(res.body.generatedAt);
+    expect(keptFor).toBe(365 * 24 * 60 * 60_000);
     // Ничего из содержимого отчёта: ни строк, ни показателей, ни подзаголовка.
     expect(Object.keys(res.body).sort()).toEqual(
       [
         'generatedAt',
         'generatedByName',
         'number',
+        'original',
+        'originalKeptUntil',
         'pageCount',
         'period',
         'publicKey',
@@ -201,6 +222,86 @@ describe('Документы отчётов и проверка подлинно
     expect((await verifyFile(bytes, '10.2.0.2')).status).toBe(200);
   });
 
+  /** Оригинал по ключу из QR (ADR-0041): свой адрес на сценарий — лимит считается по IP. */
+  function requestOriginal(number: string, key: string, ip: string): Promise<Response> {
+    return e2e.anonymous().raw(`/verify/${number}/original`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      body: JSON.stringify({ key }),
+    });
+  }
+
+  /** Номер и ключ из QR последней выгрузки. */
+  function lastQr(): { number: string; key: string } {
+    const link = parseVerifyLink(qr.texts.at(-1)!)!;
+    return { number: link.number, key: link.key! };
+  }
+
+  it('оригинал по ключу из QR — те же байты, что у выгрузки; на диске — только шифротекст', async () => {
+    const { bytes, number } = await exportPdf();
+    const { key } = lastQr();
+
+    const res = await requestOriginal(number, key, '10.3.0.1');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/pdf');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-disposition')).toContain(`report-${formatDocumentNumber(number)}.pdf`);
+    expect(sha256(new Uint8Array(await res.arrayBuffer()))).toBe(sha256(bytes));
+
+    // Файл на диске — не PDF и не содержит его байтов в открытом виде.
+    const files = await readdir(originalsDir, { recursive: true });
+    const name = files.find((file) => file.endsWith(`${number}.rxo`));
+    expect(name).toBeDefined();
+    const stored = new Uint8Array(await Bun.file(join(originalsDir, name!)).arrayBuffer());
+    expect(new TextDecoder().decode(stored.subarray(0, 4))).toBe('RXO1');
+    expect(Buffer.from(stored).includes(Buffer.from(bytes.subarray(0, 64)))).toBe(false);
+  });
+
+  it('чужой ключ — 400 originalKeyInvalid; ключ не своего формата — 400 валидации; неизвестный номер — 404', async () => {
+    const { number } = await exportPdf();
+    const first = lastQr();
+    await exportPdf();
+    const second = lastQr();
+
+    // Ключ другого документа к этому номеру не подходит.
+    const wrong = await requestOriginal(number, second.key, '10.4.0.1');
+    expect(wrong.status).toBe(400);
+    expect(((await wrong.json()) as ErrorResponse).code).toBe('reports.originalKeyInvalid');
+
+    const malformed = await requestOriginal(number, 'short', '10.4.0.1');
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as ErrorResponse).code).toBe('common.validation');
+
+    const unknown = await requestOriginal('ZZZZZZZZZZZZ', first.key, '10.4.0.1');
+    expect(unknown.status).toBe(404);
+    expect(((await unknown.json()) as ErrorResponse).code).toBe('reports.documentNotFound');
+  });
+
+  it('файл оригинала пропал — состояние missing, запрос — 404 originalMissing', async () => {
+    const { number } = await exportPdf();
+    const { key } = lastQr();
+    const files = await readdir(originalsDir, { recursive: true });
+    await rm(join(originalsDir, files.find((file) => file.endsWith(`${number}.rxo`))!));
+
+    const meta = await e2e.anonymous().get<ReportDocumentPublic>(`/verify/${number}`);
+    expect(meta.body.original).toBe('missing');
+
+    const res = await requestOriginal(number, key, '10.5.0.1');
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as ErrorResponse).code).toBe('reports.originalMissing');
+  });
+
+  it('одиннадцатый запрос оригинала за минуту — 429', async () => {
+    const { number } = await exportPdf();
+    const { key } = lastQr();
+    for (let index = 0; index < 10; index++) {
+      expect((await requestOriginal(number, key, '10.6.0.1')).status).toBe(200);
+    }
+    const eleventh = await requestOriginal(number, key, '10.6.0.1');
+    expect(eleventh.status).toBe(429);
+    expect(((await eleventh.json()) as ErrorResponse).code).toBe('common.tooManyRequests');
+  });
+
   it('GET /system отдаёт публичный ключ подписи', async () => {
     const res = await e2e.superadmin().get<SystemInfo>('/system');
     expect(res.status).toBe(200);
@@ -214,7 +315,8 @@ describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
 
   beforeAll(async () => {
     e2e = await createE2eApp('report-documents-url', {
-      config: { publicBaseUrl: PUBLIC_BASE_URL },
+      // Заодно — оригиналы выключены (срок 0, как во всех e2e по умолчанию): одно приложение на два сценария.
+      config: { publicBaseUrl: PUBLIC_BASE_URL, reportOriginalsRetentionDays: 0 },
       override: (builder) =>
         builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
     });
@@ -230,6 +332,26 @@ describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
     expect(res.status).toBe(200);
     const number = (res.headers.get('x-document-number') ?? '').replaceAll('-', '');
 
-    expect(qr.texts).toEqual([`${PUBLIC_BASE_URL}/verify/${number}`]);
+    expect(qr.texts).toHaveLength(1);
+    expect(qr.texts[0]).toMatch(new RegExp(`^${PUBLIC_BASE_URL}/verify/${number}#${KEY_PATTERN}$`));
+  });
+
+  it('REPORT_ORIGINALS_RETENTION_DAYS = 0 — оригинал не хранится: missing, срока нет, запрос — 404', async () => {
+    const viewer = await e2e.operator(['reports.view']);
+    const res = await viewer.raw(PDF_PATH, { method: 'POST' });
+    expect(res.status).toBe(200);
+    const { number, key } = parseVerifyLink(qr.texts.at(-1)!)!;
+
+    const meta = await e2e.anonymous().get<ReportDocumentPublic>(`/verify/${number}`);
+    expect(meta.body.original).toBe('missing');
+    expect(meta.body.originalKeptUntil).toBeNull();
+
+    const original = await e2e.anonymous().raw(`/verify/${number}/original`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key }),
+    });
+    expect(original.status).toBe(404);
+    expect(((await original.json()) as ErrorResponse).code).toBe('reports.originalMissing');
   });
 });

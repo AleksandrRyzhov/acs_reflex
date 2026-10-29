@@ -25,6 +25,7 @@ export * from './reports/catalog';
 export * from './reports/chart';
 export * from './reports/document';
 export * from './reports/document-number';
+export * from './reports/document-original';
 export * from './reports/params';
 export * from './reports/period';
 export * from './reports/presence';

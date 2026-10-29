@@ -36,6 +36,8 @@ const PUBLIC_ROUTES = [
   // ADR-0030, п. 7: проверка подлинности документа — без учётки.
   'GET /verify/:number',
   'POST /verify',
+  // ADR-0041: оригинал по ключу из QR — ключ и есть право.
+  'POST /verify/:number/original',
 ];
 
 const SESSION_ONLY_ROUTES = [
@@ -77,6 +79,7 @@ const RESTRICTED_MODE_MUTATIONS = [
   'POST /reports/violations/pdf',
   'POST /reports/departmentAttendance/pdf',
   'POST /verify',
+  'POST /verify/:number/original',
   // Шаг 188: «Отправить сейчас» — досылка накопленного (в том числе тревог) не зависит от лицензии.
   'POST /notifications/channels/:channel/retry',
 ];

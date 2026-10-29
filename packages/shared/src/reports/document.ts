@@ -3,6 +3,8 @@
  * странице проверки. Только метаданные — ничего из содержимого отчёта.
  */
 
+import type { ReportOriginalState } from './document-original';
+
 export type ReportDocumentSource = 'manual' | 'schedule';
 
 export interface ReportDocumentPublic {
@@ -26,6 +28,10 @@ export interface ReportDocumentPublic {
   readonly signatureValid: boolean;
   /** Публичный ключ Ed25519 (32 байта, base64url) — проверить подпись и без сервера. */
   readonly publicKey: string;
+  /** Можно ли открыть оригинал по ключу из QR (ADR-0041). */
+  readonly original: ReportOriginalState;
+  /** ISO: до какого момента хранится оригинал; `null` — оригиналы не хранятся. */
+  readonly originalKeptUntil: string | null;
 }
 
 /** Ответ `POST /verify` — файл совпал с выданным документом или нет. */

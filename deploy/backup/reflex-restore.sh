@@ -139,6 +139,7 @@ restore_dir() {
 }
 restore_dir photos.tar.gpg photos
 restore_dir passage-photos.tar.gpg passage-photos
+restore_dir report-originals.tar.gpg report-originals
 
 echo "== Ключ пин-кодов =="
 if [[ "$(env_get PIN_MASTER_KEY)" != "$backup_pin_key" ]]; then
@@ -169,7 +170,7 @@ if [[ "$healthy" != yes ]]; then
 fi
 
 psql_admin -c "DROP DATABASE IF EXISTS \"$previous_db\""
-rm -rf data/photos.before-restore data/passage-photos.before-restore
+rm -rf data/photos.before-restore data/passage-photos.before-restore data/report-originals.before-restore
 
 echo
 echo "Восстановлено из $(basename "$BACKUP")."

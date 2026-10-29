@@ -13,6 +13,10 @@
 #                            (*.terminal.v*.jpg) — их пересоберёт синхронизация;
 #   passage-photos.tar.gpg   кадры проходов — только при BACKUP_PASSAGE_PHOTOS=yes
 #                            (до 90 дней, тяжелее всего остального вместе);
+#   report-originals.tar.gpg оригиналы документов отчётов (ADR-0041) — при
+#                            BACKUP_REPORT_ORIGINALS=yes (по умолчанию): уже
+#                            зашифрованы ключами из QR, без них QR старых
+#                            документов после восстановления не откроет оригинал;
 #   env.gpg                  .env: без PIN_MASTER_KEY пин-коды и пароли
 #                            устройств СКУД не расшифровать;
 #   MANIFEST                 версия, хост, время и SHA-256 частей — открытым
@@ -46,6 +50,7 @@ STATUS_FILE="$APP_DIR/data/backup-status.json"
 BACKUP_DIR=""
 BACKUP_KEEP=14
 BACKUP_PASSAGE_PHOTOS=no
+BACKUP_REPORT_ORIGINALS=yes
 # shellcheck source=/dev/null
 [[ -f "$CONF_FILE" ]] && source "$CONF_FILE"
 
@@ -133,8 +138,12 @@ POSTGRES_DB=$(pg_env POSTGRES_DB)
 # Места — с запасом под фото и базу: копия, оборвавшаяся на полпути, хуже, чем
 # отказ до начала.
 photos_bytes=$(du -sb "$APP_DIR/data/photos" 2>/dev/null | cut -f1 || echo 0)
+originals_bytes=0
+if [[ "$BACKUP_REPORT_ORIGINALS" == yes ]]; then
+  originals_bytes=$(du -sb "$APP_DIR/data/report-originals" 2>/dev/null | cut -f1 || echo 0)
+fi
 available_bytes=$(df --output=avail -B1 "$DEST" | tail -n 1 | tr -d ' ')
-needed_bytes=$(( ${photos_bytes:-0} + 512 * 1024 * 1024 ))
+needed_bytes=$(( ${photos_bytes:-0} + ${originals_bytes:-0} + 512 * 1024 * 1024 ))
 if (( available_bytes < needed_bytes )); then
   fail "на носителе $(( available_bytes / 1024 / 1024 )) МБ свободно, нужно не меньше $(( needed_bytes / 1024 / 1024 )) МБ"
 fi
@@ -172,6 +181,11 @@ tar -C "$APP_DIR/data" --exclude='*.terminal.v*.jpg' -cf - photos | encrypt "$st
 if [[ "$BACKUP_PASSAGE_PHOTOS" == yes && -d "$APP_DIR/data/passage-photos" ]]; then
   echo "== Кадры проходов =="
   tar -C "$APP_DIR/data" -cf - passage-photos | encrypt "$stage/passage-photos.tar.gpg" || fail "не удалось сохранить кадры проходов"
+fi
+
+if [[ "$BACKUP_REPORT_ORIGINALS" == yes && -d "$APP_DIR/data/report-originals" ]]; then
+  echo "== Оригиналы документов =="
+  tar -C "$APP_DIR/data" --exclude='*.tmp' -cf - report-originals | encrypt "$stage/report-originals.tar.gpg" || fail "не удалось сохранить оригиналы документов"
 fi
 
 echo "== Секреты (.env) =="

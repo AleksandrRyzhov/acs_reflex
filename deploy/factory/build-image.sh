@@ -221,6 +221,7 @@ chmod 640 .env
 # data/ обязан существовать: это ReadWritePaths юнита (иначе systemd не
 # запустит сервис). Фото отдаёт nginx — каталогу нужен проход для www-data.
 install -d -o "$APP_USER" -g "$APP_USER" -m 755 data data/photos data/passage-photos
+install -d -o "$APP_USER" -g "$APP_USER" -m 700 data/report-originals
 
 echo
 echo "== 10. База данных =="

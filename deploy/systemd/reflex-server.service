@@ -58,7 +58,9 @@ ProtectHome=true
 # Единственный каталог, куда приложению нужно писать, — data/:
 #   data/photos          — фото сотрудников (PHOTO_STORAGE_DIR) и рядом с
 #                          ними производные JPEG для терминалов (шаг 114);
-#   data/passage-photos  — кадры проходов (PASSAGE_PHOTOS_DIR, шаг 102).
+#   data/passage-photos  — кадры проходов (PASSAGE_PHOTOS_DIR, шаг 102);
+#   data/report-originals — зашифрованные оригиналы документов отчётов
+#                          (REPORT_ORIGINALS_DIR, ADR-0041).
 # Каталог в ReadWritePaths обязан существовать, иначе systemd не запустит
 # сервис (status=226/NAMESPACE): data/ создаёт build-image.sh.
 ReadWritePaths=/opt/reflex/data

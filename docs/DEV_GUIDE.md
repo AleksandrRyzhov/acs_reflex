@@ -206,6 +206,8 @@ bun run ui:check -- --headed                       # видимый браузе
 | `DEVICE_ALLOWED_NETWORKS` | CSV CIDR, умолч. частные сети | Куда серверу можно подключаться как к устройству |
 | `PASSAGE_PHOTOS_DIR` | путь, умолч. `data/passage-photos` | Кадры проходов |
 | `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
+| `REPORT_ORIGINALS_DIR` | путь, умолч. `data/report-originals` | Зашифрованные оригиналы документов отчётов (ADR-0041) |
+| `REPORT_ORIGINALS_RETENTION_DAYS` | целое ≥ 0, умолч. `365` | Срок хранения оригиналов; `0` — не хранить |
 | `BACKUP_STATUS_FILE` | путь, умолч. пусто; на устройстве `data/backup-status.json` | Итог резервного копирования для health и раздела «Система»; пусто — копии не ведутся (разработка) |
 | `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` | строки; порт — стандартный для схемы | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
 

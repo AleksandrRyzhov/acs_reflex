@@ -96,6 +96,16 @@ export class AppConfigService {
     return this.config.get('PASSAGE_PHOTOS_RETENTION_DAYS', { infer: true });
   }
 
+  /** Абсолютный путь — по той же причине, что у photoStorageDir. */
+  get reportOriginalsDir(): string {
+    return resolve(this.config.get('REPORT_ORIGINALS_DIR', { infer: true }));
+  }
+
+  /** `0` — оригиналы документов не хранятся (ADR-0041, п. 3). */
+  get reportOriginalsRetentionDays(): number {
+    return this.config.get('REPORT_ORIGINALS_RETENTION_DAYS', { infer: true });
+  }
+
   /** Абсолютный путь файла состояния бэкапа; `null` — бэкап здесь не ведётся. */
   get backupStatusFile(): string | null {
     const file = this.config.get('BACKUP_STATUS_FILE', { infer: true });

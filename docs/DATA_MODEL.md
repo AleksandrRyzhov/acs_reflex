@@ -188,7 +188,8 @@ erDiagram
   сейчас» её не трогает). `updated_at` — момент, с которого действует расписание: плановый момент до него не выполняется.
 - Связи с PK пары, `Cascade`: `report_delivery_weekdays(delivery_id, weekday)` (1 — понедельник … 7 — воскресенье),
   `report_delivery_recipients(delivery_id, recipient_id)` (удаление получателя убирает его из рассылок).
-- PDF не хранится: каждый запуск — новый документ в `report_documents` с `source = schedule`.
+- Каждый запуск — новый документ в `report_documents` с `source = schedule`; PDF хранится только зашифрованным
+  оригиналом в файлах (ADR-0041), как у ручной выгрузки.
 
 **`notification_outbox`** — неотправленное сообщение рассылки (шаг 183, [ADR-0035](adr/0035-durable-notification-delivery.md),
 п. 1, 2, 4): копия сообщения очереди получателю из таблицы, пока оно не получило итог. `id uuid` задаёт код (UUID v7),
@@ -231,7 +232,8 @@ erDiagram
 | Токен сессии | хэш значения cookie | — |
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
-| Подпись документа отчёта | Ed25519 (`report_documents.signature`), ключ HKDF из мастер-ключа (`reflex/reports/sign/v1`); файл не хранится — только SHA-256 | `PIN_MASTER_KEY` |
+| Подпись документа отчёта | Ed25519 (`report_documents.signature`), ключ HKDF из мастер-ключа (`reflex/reports/sign/v1`); в базе — только SHA-256 файла | `PIN_MASTER_KEY` |
+| Оригинал документа отчёта | AES-256-GCM, файл `REPORT_ORIGINALS_DIR/ГГГГ/ММ/ДД/<номер>.rxo`, срок `REPORT_ORIGINALS_RETENTION_DAYS` (ADR-0041) | ключ оригинала — **только в QR-коде** документа, сервер его не хранит |
 | Токен Telegram-бота и адрес прокси | AES-256-GCM (`telegram_bot.token_*`, `proxy_*`), `MasterKeyCipher` с назначением `telegram` (HKDF `reflex/telegram/v1`), AAD = `telegram-bot`; все четыре колонки или ни одной (CHECK). Наружу — только «задан» и имя бота | `PIN_MASTER_KEY` |
 | Пароль почтового ящика (SMTP) | AES-256-GCM (`mail_settings.password_*`), `MasterKeyCipher` с назначением `mail` (HKDF `reflex/mail/v1`), AAD = `mail-settings`; все четыре колонки или ни одной (CHECK). Наружу — только `passwordSet`; в аудите — «пароль заменён» или «прежний» | `PIN_MASTER_KEY` |
 | Код подключения Telegram | SHA-256 hex (`notification_recipients.link_code_hash`, CHECK на 64 hex), 15 минут, стирается при подключении. Открытый код — только в ответе выпуска | — |

@@ -65,6 +65,10 @@ export function createTestAppConfig(
     memoryProfile: MEMORY_PROFILES[DEFAULT_MEMORY_PROFILE],
     passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
     passagePhotosRetentionDays: 90,
+    // Оригиналы документов (ADR-0041) выключены: тест документов включает их
+    // со своим каталогом через mkdtemp, остальные e2e ничего не пишут на диск.
+    reportOriginalsDir: join(tmpdir(), 'reflex-test-report-originals'),
+    reportOriginalsRetentionDays: 0,
     // Бэкап в тестах не ведётся; тест health задаёт файл сам.
     backupStatusFile: null,
     databaseUrl: required.databaseUrl,

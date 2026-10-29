@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { ReportOriginalState } from '@reflex/shared';
+import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { AppConfigService } from '../../../config/app-config.service';
+import { FREE_DISK_SPACE, type FreeDiskSpace } from '../../devices/events/passage-photo-storage';
+
+/** DI-токен настроек хранилища оригиналов (тест подменяет порог места и интервал уборки). */
+export const REPORT_ORIGINAL_SETTINGS = Symbol('REPORT_ORIGINAL_SETTINGS');
+
+export type ReportOriginalSettings = {
+  /** Меньше свободного места — оригинал не пишется: база на той же SD-карте (ADR-0041, п. 3). */
+  minFreeBytes: number;
+  /** Свободное место спрашивается у ОС не чаще, а не на каждую выгрузку. */
+  freeSpaceCheckMs: number;
+  /** Дни старше срока удаляются так часто; `0` — без таймера (тесты зовут `sweep` сами). */
+  sweepIntervalMs: number;
+};
+
+export const DEFAULT_REPORT_ORIGINAL_SETTINGS: ReportOriginalSettings = {
+  minFreeBytes: 1024 * 1024 * 1024,
+  freeSpaceCheckMs: 60_000,
+  sweepIntervalMs: 60 * 60_000,
+};
+
+const DAY_MS = 24 * 60 * 60_000;
+const EXTENSION = '.rxo';
+
+/**
+ * Зашифрованные оригиналы документов отчётов (шаг 208, ADR-0041):
+ * `REPORT_ORIGINALS_DIR/ГГГГ/ММ/ДД/<номер>.rxo`, день — UTC от `generatedAt`
+ * документа. Без БД: строка `report_documents` неизменяема, файл находится по
+ * номеру и дате из неё. Старые дни удаляются папками, как кадры проходов
+ * (`PassagePhotoStorage`). Хранилище не знает ключей — только шифротекст.
+ */
+@Injectable()
+export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ReportOriginalStore.name);
+  private readonly root: string;
+  private readonly retentionDays: number;
+  private readonly work = new BackgroundWork();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private free: { bytes: number; at: number } | null = null;
+  private lowSpace = false;
+
+  constructor(
+    config: AppConfigService,
+    @Inject(REPORT_ORIGINAL_SETTINGS) private readonly settings: ReportOriginalSettings,
+    @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
+  ) {
+    this.root = config.reportOriginalsDir;
+    this.retentionDays = config.reportOriginalsRetentionDays;
+  }
+
+  /** Оригиналы хранятся вообще (`REPORT_ORIGINALS_RETENTION_DAYS > 0`). */
+  get enabled(): boolean {
+    return this.retentionDays > 0;
+  }
+
+  onModuleInit(): void {
+    if (!this.enabled || this.settings.sweepIntervalMs <= 0) return;
+    this.timer = setInterval(() => void this.work.run(() => this.sweepLogged()), this.settings.sweepIntervalMs);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    await this.work.stop();
+  }
+
+  /** Срок хранения документа; `null` — оригиналы не хранятся. */
+  keptUntil(generatedAt: Date): Date | null {
+    return this.enabled ? new Date(generatedAt.getTime() + this.retentionDays * DAY_MS) : null;
+  }
+
+  async state(number: string, generatedAt: Date, now: number = Date.now()): Promise<ReportOriginalState> {
+    const until = this.keptUntil(generatedAt);
+    if (until === null) return 'missing';
+    // Старше срока — «удалён», даже если уборка ещё не дошла до его дня.
+    if (until.getTime() <= now) return 'expired';
+    try {
+      await access(this.path(number, generatedAt));
+      return 'available';
+    } catch {
+      return 'missing';
+    }
+  }
+
+  /** Шифротекст или `null` — нет файла (вызывающий уже знает, что срок не вышел). */
+  async read(number: string, generatedAt: Date): Promise<Buffer | null> {
+    try {
+      return await readFile(this.path(number, generatedAt));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Пишет через временный файл и `rename`: оборванная запись не оставит
+   * половину файла под настоящим именем. `false` — не записан: оригиналы
+   * выключены или мало места.
+   */
+  async save(number: string, generatedAt: Date, sealed: Uint8Array, now: number = Date.now()): Promise<boolean> {
+    if (!this.enabled || !(await this.hasSpace(now))) return false;
+    const target = this.path(number, generatedAt);
+    await mkdir(join(target, '..'), { recursive: true });
+    const temp = `${target}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temp, sealed);
+      await rename(temp, target);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    return true;
+  }
+
+  /** Удаляет папки дней старше срока целиком; пустые месяцы и годы — тоже. Возвращает число дней. */
+  async sweep(now: number = Date.now()): Promise<number> {
+    if (!this.enabled) return 0;
+    const cutoff = now - this.retentionDays * DAY_MS;
+    let removed = 0;
+    for (const year of await folders(this.root)) {
+      const yearPath = join(this.root, year);
+      for (const month of await folders(yearPath)) {
+        const monthPath = join(yearPath, month);
+        for (const day of await folders(monthPath)) {
+          const start = Date.UTC(Number(year), Number(month) - 1, Number(day));
+          // Весь день старше границы: его последняя секунда раньше неё.
+          if (start + DAY_MS > cutoff) continue;
+          await rm(join(monthPath, day), { recursive: true, force: true });
+          removed += 1;
+        }
+        await removeIfEmpty(monthPath);
+      }
+      await removeIfEmpty(yearPath);
+    }
+    return removed;
+  }
+
+  private path(number: string, generatedAt: Date): string {
+    const year = String(generatedAt.getUTCFullYear());
+    const month = String(generatedAt.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(generatedAt.getUTCDate()).padStart(2, '0');
+    return join(this.root, year, month, day, `${number}${EXTENSION}`);
+  }
+
+  private async sweepLogged(): Promise<void> {
+    try {
+      const removed = await this.sweep();
+      if (removed > 0) this.logger.log(`Report originals: removed ${removed} day(s) past the retention`);
+    } catch (error) {
+      this.logger.error('Report originals sweep failed', error instanceof Error ? error.stack : String(error));
+    }
+  }
+
+  private async hasSpace(now: number): Promise<boolean> {
+    if (this.free === null || now - this.free.at >= this.settings.freeSpaceCheckMs) {
+      await mkdir(this.root, { recursive: true });
+      this.free = { bytes: await this.freeDiskSpace(this.root), at: now };
+    }
+    const enough = this.free.bytes >= this.settings.minFreeBytes;
+    // Смена состояния — одна строка, а не строка на каждую выгрузку.
+    if (!enough && !this.lowSpace) {
+      this.logger.warn(`Report originals are not kept: less than ${this.settings.minFreeBytes} bytes free in ${this.root}`);
+    } else if (enough && this.lowSpace) {
+      this.logger.log('Report originals are kept again: free space is back');
+    }
+    this.lowSpace = !enough;
+    return enough;
+  }
+}
+
+/** Папки только из цифр: остальное в каталоге — не наше, не удаляем. */
+async function folders(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory() && /^\d{1,4}$/.test(entry.name)).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+async function removeIfEmpty(dir: string): Promise<void> {
+  try {
+    if ((await readdir(dir)).length === 0) await rm(dir, { recursive: true, force: true });
+  } catch {
+    // Уже нет или не читается — убирать нечего.
+  }
+}

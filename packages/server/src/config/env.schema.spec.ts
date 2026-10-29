@@ -147,6 +147,14 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' })).toThrow();
     });
 
+    it('оригиналы документов: по умолчанию год, 0 — не хранить, отрицательный срок — падает (ADR-0041)', () => {
+      const env = parseEnv(valid);
+      expect(env.REPORT_ORIGINALS_DIR).toBe('data/report-originals');
+      expect(env.REPORT_ORIGINALS_RETENTION_DAYS).toBe(365);
+      expect(parseEnv({ ...valid, REPORT_ORIGINALS_RETENTION_DAYS: '0' }).REPORT_ORIGINALS_RETENTION_DAYS).toBe(0);
+      expect(() => parseEnv({ ...valid, REPORT_ORIGINALS_RETENTION_DAYS: '-1' })).toThrow(/REPORT_ORIGINALS_RETENTION_DAYS/);
+    });
+
     it('прежние сроки хранения журнала из старого .env не мешают запуску (ADR-0023, п. 7)', () => {
       const env = parseEnv({ ...valid, EVENTS_RETENTION_DAYS: '365', ACCESS_EVENTS_RETENTION_DAYS: '0' });
 

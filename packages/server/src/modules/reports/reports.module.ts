@@ -4,6 +4,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { AuditModule } from '../audit/audit.module';
 import { DepartmentsModule } from '../departments/departments.module';
 import { DevicesModule } from '../devices/devices.module';
+import { FREE_DISK_SPACE, SYSTEM_FREE_DISK_SPACE } from '../devices/events/passage-photo-storage';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesModule } from '../territories/territories.module';
@@ -20,6 +21,11 @@ import { TimesheetReport } from './definitions/timesheet.report';
 import { ViolationsReport } from './definitions/violations.report';
 import { ReportDocumentsRepository } from './documents/report-documents.repository';
 import { ReportDocumentsService } from './documents/report-documents.service';
+import {
+  DEFAULT_REPORT_ORIGINAL_SETTINGS,
+  REPORT_ORIGINAL_SETTINGS,
+  ReportOriginalStore,
+} from './documents/report-original-store';
 import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
 import { VerifyController } from './documents/verify.controller';
 import { QR_FACTORY, createQrMatrix } from './pdf/qr';
@@ -48,6 +54,11 @@ import { ReportsService } from './reports.service';
     ReportPdfRenderer,
     ReportDocumentsService,
     ReportDocumentsRepository,
+    // Оригиналы документов по QR (шаг 208, ADR-0041); место на диске — своим токеном,
+    // тест «заполняет диск» подменой, как у кадров проходов.
+    ReportOriginalStore,
+    { provide: REPORT_ORIGINAL_SETTINGS, useValue: DEFAULT_REPORT_ORIGINAL_SETTINGS },
+    { provide: FREE_DISK_SPACE, useValue: SYSTEM_FREE_DISK_SPACE },
     PassagesReport,
     PresenceReport,
     EvacuationReport,

@@ -305,10 +305,10 @@ export class ReportDeliveryScheduler implements OnModuleInit, OnModuleDestroy {
         name: REPORT_MESSAGES.pdf.fileName(result.title, result.period),
         mime: 'application/pdf',
         bytes: exported.bytes,
-        // Письмо (шаг 170): «Проверить подлинность: …» — номер и адрес, как у QR.
+        // Письмо (шаг 170): «Проверить подлинность: …» — номер и адрес с ключом оригинала, как у QR (ADR-0041).
         verification: {
           number: formatDocumentNumber(exported.number),
-          url: this.documents.verificationUrl(exported.number),
+          url: this.documents.verificationUrl(exported.number, exported.originalKey),
         },
       };
     }

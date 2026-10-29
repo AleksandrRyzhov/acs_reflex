@@ -5,17 +5,20 @@ import {
   UI_MESSAGES,
   formatDocumentNumber,
   parseDocumentNumber,
+  parseOriginalKey,
+  parseVerifyLink,
   type ReportDocumentPublic,
 } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { verifyApi } from '../api/reports';
 import { AuthLayout } from '../components/layout/AuthLayout';
-import { IconFileCheck, IconUpload } from '../components/icons';
-import { formatDateTime } from '../lib/format';
+import { IconAlertTriangle, IconDownload, IconFileCheck, IconInfoCircle, IconUpload } from '../components/icons';
+import { formatDate, formatDateTime } from '../lib/format';
 import { queryKeys } from '../lib/query-keys';
+import { saveBlob } from '../lib/save-blob';
 import { verifyDocumentRoute } from '../routes/verify';
 
 const T = UI_MESSAGES.verify;
@@ -35,13 +38,17 @@ export function VerifyRouteComponent() {
   );
 }
 
-/** `/verify/<номер>` — сюда ведёт QR-код документа. */
+/**
+ * `/verify/<номер>#<ключ>` — сюда ведёт QR-код документа. Ключ оригинала —
+ * во фрагменте адреса (ADR-0041): браузер не шлёт его на сервер при открытии.
+ */
 export function VerifyDocumentRouteComponent() {
   const { documentNumber } = verifyDocumentRoute.useParams();
+  const originalKey = parseOriginalKey(useLocation({ select: (location) => location.hash }));
 
   return (
     <AuthLayout title={T.title} subtitle={T.subtitle} width={LAYOUT_WIDTH}>
-      <DocumentCard input={documentNumber} />
+      <DocumentCard input={documentNumber} originalKey={originalKey} />
       <Anchor component={Link} to="/verify" size="sm">
         {T.otherNumber}
       </Anchor>
@@ -60,9 +67,14 @@ function NumberForm() {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        const number = parseDocumentNumber(value);
-        if (!number) return setError(T.numberInvalid);
-        void navigate({ to: '/verify/$documentNumber', params: { documentNumber: formatDocumentNumber(number) } });
+        // Номер с бумаги, адрес из QR или `reflex:doc:…` (QR без адреса сервера).
+        const link = parseVerifyLink(value);
+        if (!link) return setError(T.numberInvalid);
+        void navigate({
+          to: '/verify/$documentNumber',
+          params: { documentNumber: formatDocumentNumber(link.number) },
+          hash: link.key ?? undefined,
+        });
       }}
     >
       <Group gap="sm" align="flex-start" wrap="nowrap">
@@ -72,7 +84,7 @@ function NumberForm() {
           description={T.numberHint}
           inputWrapperOrder={['label', 'input', 'description', 'error']}
           autoComplete="off"
-          maxLength={20}
+          maxLength={300}
           style={{ flex: 1 }}
           value={value}
           error={error}
@@ -90,8 +102,8 @@ function NumberForm() {
   );
 }
 
-/** Карточка документа по номеру: что, за какой период, кем и когда выдан; подпись. */
-function DocumentCard({ input }: { input: string }) {
+/** Карточка документа по номеру: что, за какой период, кем и когда выдан; оригинал для сверки. */
+function DocumentCard({ input, originalKey }: { input: string; originalKey: string | null }) {
   const number = parseDocumentNumber(input);
   const document = useQuery({
     queryKey: queryKeys.verifyDocument(number ?? input),
@@ -113,48 +125,105 @@ function DocumentCard({ input }: { input: string }) {
     return <Alert color="red" title={notFound ? T.notFound : document.error.message} />;
   }
 
-  return <DocumentDetails document={document.data} />;
+  return (
+    <Stack gap="sm">
+      <OriginalBlock document={document.data} originalKey={originalKey} />
+      <DocumentDetails document={document.data} />
+    </Stack>
+  );
+}
+
+/**
+ * Что можно сделать с документом (ADR-0041, п. 7). По одному номеру
+ * подлинность текста не доказать — зелёной плашки «выдан» нет: с ключом из QR
+ * предлагается оригинал, без него — QR-код или сверка файла.
+ */
+function OriginalBlock({ document, originalKey }: { document: ReportDocumentPublic; originalKey: string | null }) {
+  const download = useMutation({
+    mutationFn: (key: string) => verifyApi.original(document.number, key),
+    onSuccess: ({ blob, fileName }) => saveBlob(blob, fileName),
+    // Ошибка — плашкой под кнопкой, а не всплывающей нотификацией: её нужно прочитать.
+    onError: () => undefined,
+  });
+
+  if (!originalKey) {
+    return (
+      <Alert color="gray" icon={<IconInfoCircle size={18} />} title={T.numberOnlyTitle}>
+        <Text size="sm">{T.numberOnlyText(document.original === 'available')}</Text>
+      </Alert>
+    );
+  }
+
+  if (document.original !== 'available') {
+    return (
+      <Alert
+        color="orange"
+        icon={<IconAlertTriangle size={18} />}
+        title={document.original === 'expired' ? T.originalExpired : T.originalMissing}
+      >
+        <Text size="sm">{T.fileOnlyText}</Text>
+      </Alert>
+    );
+  }
+
+  return (
+    <Stack gap="sm">
+      <Alert color="brand" icon={<IconFileCheck size={18} />} title={T.compareTitle}>
+        <Stack gap="sm" align="flex-start">
+          <Text size="sm">{T.compareText}</Text>
+          <Button
+            leftSection={<IconDownload size={16} />}
+            loading={download.isPending}
+            onClick={() => download.mutate(originalKey)}
+          >
+            {T.originalDownload}
+          </Button>
+          {document.originalKeptUntil && (
+            <Text size="xs" c="dimmed">
+              {T.originalKeptUntil(formatDate(document.originalKeptUntil))}
+            </Text>
+          )}
+        </Stack>
+      </Alert>
+      {download.isError && <Alert color="red" title={download.error.message} />}
+    </Stack>
+  );
 }
 
 function DocumentDetails({ document }: { document: ReportDocumentPublic }) {
   const rows: [string, ReactNode][] = [
+    [T.number, <span className="rx-hash">{formatDocumentNumber(document.number)}</span>],
     [T.report, document.title],
     [T.period, REPORT_MESSAGES.periodShort(document.period)],
     [T.generated, T.generatedValue(formatDateTime(document.generatedAt), document.generatedByName)],
     [T.pages, document.pageCount],
+    [T.rows, document.rowCount],
     [T.sha256, <span className="rx-hash">{document.sha256}</span>],
     [
-      T.signature,
+      T.record,
       document.signatureValid ? (
-        T.signatureValid
+        T.recordValid
       ) : (
         <Text span size="sm" c="red" fw={600}>
-          {T.signatureInvalid}
+          {T.recordInvalid}
         </Text>
       ),
     ],
   ];
 
   return (
-    <Stack gap="sm">
-      <Alert color="green" icon={<IconFileCheck size={18} />} title={T.issued}>
-        <Text size="sm" ff="monospace">
-          {formatDocumentNumber(document.number)}
-        </Text>
-      </Alert>
-      <Table>
-        <Table.Tbody>
-          {rows.map(([label, value]) => (
-            <Table.Tr key={label}>
-              <Table.Td c="dimmed" w="38%" style={{ verticalAlign: 'top' }}>
-                {label}
-              </Table.Td>
-              <Table.Td>{value}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Stack>
+    <Table>
+      <Table.Tbody>
+        {rows.map(([label, value]) => (
+          <Table.Tr key={label}>
+            <Table.Td c="dimmed" w="38%" style={{ verticalAlign: 'top' }}>
+              {label}
+            </Table.Td>
+            <Table.Td>{value}</Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
   );
 }
 

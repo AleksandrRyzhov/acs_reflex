@@ -158,6 +158,12 @@ export const envSchema = z.object({
   /** Срок хранения кадров проходов в днях: фото в сотни раз тяжелее строки события, SD не выдержит бессрочно. */
   PASSAGE_PHOTOS_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
 
+  /** Каталог зашифрованных оригиналов документов отчётов (ADR-0041); путь — как у PASSAGE_PHOTOS_DIR. */
+  REPORT_ORIGINALS_DIR: z.string().trim().min(1).default('data/report-originals'),
+
+  /** Срок хранения оригиналов в днях (ADR-0041, п. 3); `0` — оригиналы не хранятся. */
+  REPORT_ORIGINALS_RETENTION_DAYS: z.coerce.number().int().min(0).default(365),
+
   /**
    * Файл состояния резервного копирования (шаг 83): его пишет
    * deploy/backup/reflex-backup.sh, читают health и раздел «Система». Пусто —

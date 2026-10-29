@@ -794,8 +794,8 @@ health раз в 60 с, повтор проблемы без сообщения 
    настоящее время сборки.
 3. Формат с PDF — `ReportDocumentsService.export(…, 'schedule', { now, generatedAt, extraSubtitle })`: документ в
    `report_documents` с `source = schedule`, автор — владелец (снимок имени), запись журнала `report.exported` от его
-   имени; QR — `PUBLIC_BASE_URL/verify/<номер>` или `reflex:doc:<номер>` (ADR-0030, п. 6). PDF не хранится: повтор —
-   новый документ. Формат `summary` — `ReportsService.run` без документа.
+   имени; QR — `PUBLIC_BASE_URL/verify/<номер>#<ключ>` или `reflex:doc:<номер>#<ключ>` (ADR-0030, п. 6; ADR-0041);
+   «Адрес проверки» в письме — тот же, с ключом оригинала. Повтор — новый документ. Формат `summary` — `ReportsService.run` без документа.
 4. Сводка — `summarizeReport(result)` (`shared/src/notifications/report-summary.ts`): значок 📊, заголовок отчёта,
    подзаголовок (период, область, пометка об опоздании), показатели «Метка: значение», до 10 первых строк первого
    табличного раздела («• ячейки через « · »», группа — её заголовок) и «и ещё N» или «Нет данных»; не длиннее 1000
