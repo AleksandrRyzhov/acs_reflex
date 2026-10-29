@@ -1902,10 +1902,11 @@ export const UI_MESSAGES = {
     sectionTitle: 'Идентификаторы',
     counter: (count: number, max: number) => `${count} из ${max}`,
     assign: 'Выдать',
+    /** Незанятый слот карты или автономера: строк в блоке всегда столько, сколько лимит. */
+    slotFree: 'Свободно',
 
     cardsTitle: 'Карты доступа',
     cardPlaceholder: 'Номер карты',
-    cardsEmpty: 'Карт нет',
     cardIssuedAt: (date: string) => `выдана ${date}`,
     cardsLimitHint: (max: number) => `Выдано ${max} карт — больше нельзя. Чтобы выдать новую, отзовите одну из выданных`,
     revokeCard: 'Отозвать',
@@ -1916,7 +1917,6 @@ export const UI_MESSAGES = {
 
     platesTitle: 'Автономера',
     platePlaceholder: 'Номер автомобиля',
-    platesEmpty: 'Автономеров нет',
     plateAddedAt: (date: string) => `закреплён ${date}`,
     /** Нормализованная форма, если отличается от введённой: по ней идёт поиск. */
     plateInSystem: (number: string) => `в системе: ${number}`,

@@ -10,7 +10,7 @@ import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { ConfirmModal } from '../../common/ConfirmModal';
 import { GatedButton } from '../../common/GatedButton';
-import { SectionCard } from '../../common/SectionCard';
+import { FormSection } from '../../common/FormSection';
 import { IconKey } from '../../icons';
 
 const T = UI_MESSAGES.personaIdentifiers;
@@ -34,8 +34,8 @@ const PIN_INPUT_PROPS = {
 } satisfies Partial<PasswordInputProps>;
 
 /**
- * Пин-код сотрудника (шаг 69). О пине известно только `hasPin`: сервер
- * значение не отдаёт, а клиент его не хранит — см. PinForm.
+ * Пин-код сотрудника (шаг 69) — раздел блока «Идентификаторы». О пине известно
+ * только `hasPin`: сервер значение не отдаёт, а клиент его не хранит — см. PinForm.
  */
 export function PinBlock({ persona }: { persona: PersonaDetail }) {
   const queryClient = useQueryClient();
@@ -52,11 +52,12 @@ export function PinBlock({ persona }: { persona: PersonaDetail }) {
   });
 
   return (
-    <SectionCard
+    <FormSection
       title={T.pinTitle}
       icon={<IconKey size={16} />}
       aside={
-        <Badge color={persona.hasPin ? 'green' : 'gray'} variant={persona.hasPin ? 'light' : 'outline'}>
+        // Тот же вид, что у счётчиков карт и автономеров ниже: три бейджа раздела — одной формы.
+        <Badge color={persona.hasPin ? 'green' : 'gray'} variant="light" style={{ flex: 'none' }}>
           {persona.hasPin ? T.pinIsSet : T.pinNotSet}
         </Badge>
       }
@@ -90,7 +91,7 @@ export function PinBlock({ persona }: { persona: PersonaDetail }) {
         onConfirm={() => clear.mutate()}
         onClose={() => setClearing(false)}
       />
-    </SectionCard>
+    </FormSection>
   );
 }
 

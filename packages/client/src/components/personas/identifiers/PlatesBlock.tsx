@@ -28,7 +28,6 @@ export function PlatesBlock({ persona }: { persona: PersonaDetail }) {
       }))}
       texts={{
         placeholder: T.platePlaceholder,
-        empty: T.platesEmpty,
         limitHint: T.platesLimitHint(PERSONA_PLATE_LIMIT),
         revoke: T.revokePlate,
         confirmRevokeTitle: T.confirmRevokePlateTitle,

@@ -852,6 +852,97 @@ table.rx-table .rx-col-text {
   }
 }
 
+/* Блок «Идентификаторы» тянется до высоты формы слева: низы колонок совпадают. */
+.rx-profile-side > .rx-section-card {
+  height: 100%;
+}
+
+/*
+ * Слоты карт и автономеров (AssignableList): строк всегда по лимиту — выданные,
+ * строка ввода, свободные. Высота строки одна на все виды, поэтому выдача и
+ * отзыв меняют содержимое строки, а не высоту блока.
+ */
+.rx-slots {
+  border: 1px solid var(--rx-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.rx-slot {
+  --rx-slot-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--rx-slot-height);
+  margin: 0;
+  padding: 0 6px 0 10px;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+
+  & + & {
+    border-top: 1px solid var(--rx-border);
+  }
+
+  &:where([data-filled]):hover {
+    background: var(--mantine-color-default-hover);
+  }
+
+  /* Свободный слот — тише остальных: место есть, но оно пустое. */
+  &:where([data-free]) {
+    color: var(--rx-text-subtle);
+    background: var(--rx-surface-muted);
+  }
+
+  /* Строка ввода выглядит полем: фокус — рамкой акцента по контуру строки. */
+  &:where([data-input]):focus-within {
+    box-shadow: inset 0 0 0 1px var(--mantine-color-brand-filled);
+  }
+
+  &:where([data-input][data-error]) {
+    box-shadow: inset 0 0 0 1px var(--mantine-color-error);
+  }
+}
+
+/* Номер слота кружком: у выданного — акцентом, у строки ввода — «+». */
+.rx-slot-index {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rx-text-subtle);
+  border: 1px dashed var(--rx-border-strong);
+
+  .rx-slot:where([data-filled]) & {
+    border: none;
+    color: var(--mantine-color-brand-light-color);
+    background: var(--mantine-color-brand-light);
+  }
+
+  .rx-slot:where([data-input]) & {
+    border-style: solid;
+    color: var(--mantine-color-brand-filled);
+  }
+}
+
+/* Номер и пометки под ним (дата выдачи) — на всю ширину строки до кнопки отзыва. */
+.rx-slot-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+/* Отзыв — тихая иконка; краснеет под курсором, чтобы десять крестиков не кричали. */
+.rx-slot-revoke:hover {
+  color: var(--mantine-color-red-filled);
+}
+
 /* Иконка заголовка блока или раздела формы — без плашки, тоном подписи. */
 .rx-section-icon {
   display: inline-flex;

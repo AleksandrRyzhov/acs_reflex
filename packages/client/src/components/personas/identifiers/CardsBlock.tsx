@@ -1,15 +1,15 @@
+import { ActionIcon, Tooltip } from '@mantine/core';
 import { PERSONA_CARD_LIMIT, UI_MESSAGES, assignCardSchema, type PersonaDetail } from '@reflex/shared';
 import { useState } from 'react';
 import { personasApi } from '../../../api/personas';
 import { formatDate } from '../../../lib/format';
-import { GatedButton } from '../../common/GatedButton';
-import { IconCreditCard } from '../../icons';
+import { IconCreditCard, IconDeviceTablet } from '../../icons';
 import { AssignableList } from './AssignableList';
 import { CaptureCardModal } from './TerminalCapture';
 
 const T = UI_MESSAGES.personaIdentifiers;
 
-/** Карты доступа сотрудника (шаг 69): выдача, отзыв, лимит 5; номер можно считать терминалом (шаг 124). */
+/** Карты доступа сотрудника (шаг 69) — раздел блока «Идентификаторы»: выдача, отзыв, лимит 5; номер можно считать терминалом (шаг 124). */
 export function CardsBlock({ persona }: { persona: PersonaDetail }) {
   return (
     <AssignableList
@@ -24,7 +24,6 @@ export function CardsBlock({ persona }: { persona: PersonaDetail }) {
       }))}
       texts={{
         placeholder: T.cardPlaceholder,
-        empty: T.cardsEmpty,
         limitHint: T.cardsLimitHint(PERSONA_CARD_LIMIT),
         revoke: T.revokeCard,
         confirmRevokeTitle: T.confirmRevokeCardTitle,
@@ -39,13 +38,22 @@ export function CardsBlock({ persona }: { persona: PersonaDetail }) {
   );
 }
 
+/** «Считать терминалом» — иконкой в строке ввода: строка не растёт, номер подставляется в поле. */
 function CaptureCardAction({ fill }: { fill: (cardNo: string) => void }) {
   const [opened, setOpened] = useState(false);
   return (
     <>
-      <GatedButton permission="personas.update" variant="subtle" size="compact-sm" mt="xs" onClick={() => setOpened(true)}>
-        {UI_MESSAGES.terminalCapture.cardAction}
-      </GatedButton>
+      <Tooltip label={UI_MESSAGES.terminalCapture.cardAction} withArrow openDelay={300}>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="md"
+          aria-label={UI_MESSAGES.terminalCapture.cardAction}
+          onClick={() => setOpened(true)}
+        >
+          <IconDeviceTablet size={16} />
+        </ActionIcon>
+      </Tooltip>
       <CaptureCardModal opened={opened} onClose={() => setOpened(false)} onPick={fill} />
     </>
   );

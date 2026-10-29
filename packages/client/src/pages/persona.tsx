@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Center, Grid, Loader, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Center, Grid, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
 import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
@@ -7,7 +7,7 @@ import { personasApi } from '../api/personas';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { SectionCard } from '../components/common/SectionCard';
-import { IconIdBadge } from '../components/icons';
+import { IconFaceId } from '../components/icons';
 import { BackToList } from '../components/personas/BackToList';
 import { PersonaHeader } from '../components/personas/card/PersonaHeader';
 import { PersonaDetailsForm } from '../components/personas/PersonaDetailsForm';
@@ -18,15 +18,19 @@ import { PermissionGate } from '../components/PermissionGate';
 import { PersonaWorkTimeBlocks } from '../components/work-time/PersonaWorkTimeBlocks';
 import { queryKeys } from '../lib/query-keys';
 
-/** Колонки профиля: слева данные и проходы, справа идентификаторы и устройства. */
+/** Колонки профиля: слева данные сотрудника, справа идентификаторы. */
 const MAIN_SPAN = { base: 12, md: 7, xl: 8 };
 const SIDE_SPAN = { base: 12, md: 5, xl: 4 };
 
 /**
  * Профиль сотрудника (шаги 69–70): шапка с фото и действиями, под ней две
- * колонки — слева данные сотрудника (редактируются на месте) и проходы,
- * справа пин-код, карты, автономера, рабочее время и отсутствия (шаг 152).
- * Фото — в шапке.
+ * колонки — слева данные сотрудника (редактируются на месте), справа один блок
+ * «Идентификаторы» (пин-код, карты, автономера). Ниже рядом — рабочее время и
+ * отсутствия (шаг 152). Фото — в шапке.
+ *
+ * Ничего не прыгает от данных: у карт и автономеров строк всегда по лимиту
+ * (AssignableList), а блок идентификаторов тянется до высоты формы — низы
+ * колонок совпадают при любом числе выданных.
  *
  * История изменений (шаг 74) — по кнопке в шапке, в шторке. Разделы под
  * своими правами (устройства, проходы) без права скрыты целиком.
@@ -79,26 +83,29 @@ function PersonaPage() {
         <>
           <PersonaHeader persona={persona.data} />
 
-          <Grid gap="md" align="flex-start">
+          <Grid gap="md">
             <Grid.Col span={MAIN_SPAN}>
-              <Stack gap="md">
-                {/* key — другой сотрудник в том же маршруте получает свежую форму. */}
-                <PersonaDetailsForm key={persona.data.id} persona={persona.data} />
-              </Stack>
+              {/* key — другой сотрудник в том же маршруте получает свежую форму. */}
+              <PersonaDetailsForm key={persona.data.id} persona={persona.data} />
             </Grid.Col>
 
-            <Grid.Col span={SIDE_SPAN}>
-              <Stack gap="md">
-                <PinBlock persona={persona.data} />
-                <CardsBlock persona={persona.data} />
-                <PlatesBlock persona={persona.data} />
-                {/* Рабочее время и отсутствия (шаг 152) — без права workTime.view блоков нет. */}
-                <PermissionGate permission="workTime.view">
-                  <PersonaWorkTimeBlocks persona={persona.data} />
-                </PermissionGate>
-              </Stack>
+            <Grid.Col span={SIDE_SPAN} className="rx-profile-side">
+              <SectionCard title={UI_MESSAGES.personaIdentifiers.sectionTitle} icon={<IconFaceId size={16} />}>
+                <Stack gap={20}>
+                  <PinBlock persona={persona.data} />
+                  <CardsBlock persona={persona.data} />
+                  <PlatesBlock persona={persona.data} />
+                </Stack>
+              </SectionCard>
             </Grid.Col>
           </Grid>
+
+          {/* Рабочее время и отсутствия (шаг 152) — рядом, одной высоты; без права workTime.view ряда нет. */}
+          <PermissionGate permission="workTime.view">
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+              <PersonaWorkTimeBlocks persona={persona.data} />
+            </SimpleGrid>
+          </PermissionGate>
         </>
       )}
     </Stack>
@@ -123,7 +130,7 @@ function NewPersonaPage() {
         </Grid.Col>
 
         <Grid.Col span={SIDE_SPAN}>
-          <SectionCard title={UI_MESSAGES.personaForm.identifiersTitle} icon={<IconIdBadge size={16} />}>
+          <SectionCard title={UI_MESSAGES.personaForm.identifiersTitle} icon={<IconFaceId size={16} />}>
             <Text size="sm" c="dimmed">
               {UI_MESSAGES.personaForm.identifiersAfterSave}
             </Text>

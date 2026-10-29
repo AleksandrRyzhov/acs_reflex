@@ -175,7 +175,7 @@ function CaptureCardForm({ onCancel, onPick }: { onCancel: () => void; onPick: (
         {unknown.isPending ? (
           <Loader size="sm" />
         ) : (unknown.data ?? []).length === 0 ? (
-          // Как пустые списки в блоках идентификаторов (AssignableList): строка, не EmptyBlock.
+          // Пустой список в модалке — строка, не EmptyBlock.
           <Text size="sm" c="dimmed">
             {T.unknownCardsEmpty}
           </Text>
