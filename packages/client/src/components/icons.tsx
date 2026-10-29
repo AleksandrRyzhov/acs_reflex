@@ -232,22 +232,18 @@ export const IconChevronDown = createIcon(<path d="M6 9l6 6l6 -6" />);
 
 /**
  * Знак продукта: импульс в скруглённом квадрате — «рефлекс», мгновенная
- * реакция системы на событие у двери. Тот же рисунок — в public/favicon.svg.
+ * реакция системы на событие у двери. Плоский, цветом акцента темы (ADR-0040):
+ * в тёмной — светлый барвинок с тёмным импульсом, в светлой — глубокий с белым.
+ * Тот же рисунок — в public/favicon.svg (там цвет тёмной темы).
  */
 export function BrandMark({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable={false}>
-      <defs>
-        <linearGradient id="rx-brand-gradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#8792ff" />
-          <stop offset="1" stopColor="#4747bc" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#rx-brand-gradient)" />
+      <rect width="32" height="32" rx="9" fill="var(--mantine-color-brand-filled)" />
       <path
         d="M6.5 16.5h4.25l2.25-6 4.5 11.5 2.5-7h5.5"
         fill="none"
-        stroke="#fff"
+        stroke="var(--mantine-color-brand-contrast)"
         strokeWidth="2.25"
         strokeLinecap="round"
         strokeLinejoin="round"

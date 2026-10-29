@@ -9,11 +9,11 @@ import { MovementBadge, recordedMovement } from '../territories/MovementBadge';
 
 const T = UI_MESSAGES.journal;
 
-/** `undefined` — цвет текста по умолчанию: обычное событие не выделяется. */
+/** `undefined` — цвет текста по умолчанию: обычное событие не выделяется. Без номера оттенка — свой у каждой темы. */
 const SEVERITY_COLORS: Record<EventSeverity, string | undefined> = {
   info: undefined,
-  warning: 'orange.8',
-  alarm: 'red.8',
+  warning: 'orange',
+  alarm: 'red',
 };
 
 const SEVERITY_LABELS: Record<EventSeverity, string | null> = {
@@ -103,7 +103,7 @@ export function EventCell({ entry }: { entry: JournalEntry }) {
 function PassageOutcomeLine({ outcome }: { outcome: PassageOutcome }) {
   const confirmed = outcome === 'confirmed';
   return (
-    <Group gap={4} wrap="nowrap" c={confirmed ? 'teal.7' : 'orange.8'}>
+    <Group gap={4} wrap="nowrap" c={confirmed ? 'green' : 'orange'}>
       {confirmed ? <IconCheck size={14} /> : <IconX size={14} />}
       <Text size="xs" fw={500} c="inherit">
         {confirmed ? T.passageConfirmed : T.passageAbandoned}

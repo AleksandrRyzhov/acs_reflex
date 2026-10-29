@@ -70,7 +70,7 @@ export function BrandLink({ onNavigate, compact = false }: Pick<AppNavbarProps, 
       <Group gap={10} wrap="nowrap">
         <BrandMark size={compact ? 28 : 32} />
         <Stack gap={0}>
-          <Text fw={700} size="md" lh={1.15} style={{ letterSpacing: '-0.01em' }}>
+          <Text className="rx-wordmark" size="md" lh={1.15}>
             {UI_MESSAGES.common.appName}
           </Text>
           {/* В шапке телефона подпись не помещается рядом с кнопками — только название. */}

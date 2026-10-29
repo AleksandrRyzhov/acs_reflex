@@ -14,7 +14,8 @@
       "name": "@reflex/client",
       "version": "0.0.0",
       "dependencies": {
-        "@fontsource-variable/golos-text": "5.3.0",
+        "@fontsource-variable/wix-madefor-display": "5.3.0",
+        "@fontsource-variable/wix-madefor-text": "5.3.0",
         "@mantine/core": "9.6.1",
         "@mantine/dates": "9.6.1",
         "@mantine/form": "9.6.1",
@@ -93,7 +94,9 @@
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
 
-    "@fontsource-variable/golos-text": ["@fontsource-variable/golos-text@5.3.0", "", {}, "sha512-D+Evz5yqXYh6tsalc537FS+cPDWn2FTdO8j/K1ZZuFAvA7ib6WnusTiihciq7mMnm6GBo6XTlh0JXPrhBsam2g=="],
+    "@fontsource-variable/wix-madefor-display": ["@fontsource-variable/wix-madefor-display@5.3.0", "", {}, "sha512-Qjo4/iJ7cIhm2cb6X4x5vgv5w5KxXrer2yVwEV6nEARm3roRYQ+AcYgf9S91nX/d52wLbjjv58jlBGzR0a8D0A=="],
+
+    "@fontsource-variable/wix-madefor-text": ["@fontsource-variable/wix-madefor-text@5.3.0", "", {}, "sha512-p5zs3NakLybEkOyWMXROb6P9kAyIzsRJXgommBy0QC5RaFTb+Te2OdWikitQ+6KGBPMvACLUEIXgPOBQMK5NUg=="],
 
     "@lukeed/csprng": ["@lukeed/csprng@1.1.0", "", {}, "sha512-Z7C/xXCiGWsg0KuKsHTKJxbWhpI3Vs5GwLfOean7MGyVFGqdRgBbAjOCh6u4bbjPc/8MJ2pZmK/0DLdCbivLDA=="],
 

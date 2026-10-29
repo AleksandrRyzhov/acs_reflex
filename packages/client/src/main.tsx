@@ -17,8 +17,9 @@ import '@mantine/dates/styles.css';
 import '@mantine/notifications/styles.css';
 // Названия месяцев и дней календаря (@mantine/dates берёт их из dayjs).
 import 'dayjs/locale/ru';
-// Шрифт интерфейса — в бандле (ADR-0038): сервер в закрытой сети, CDN нет; браузер берёт только нужные подмножества.
-import '@fontsource-variable/golos-text';
+// Шрифты интерфейса — в бандле (ADR-0040): сервер в закрытой сети, CDN нет; браузер берёт только нужные подмножества.
+import '@fontsource-variable/wix-madefor-display';
+import '@fontsource-variable/wix-madefor-text';
 // После стилей Mantine: дополнение темы ссылается на их переменные (см. lib/theme.ts).
 import './styles/theme.css';
 
@@ -52,7 +53,7 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
+    <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="dark">
       <DatesProvider settings={{ locale: 'ru', firstDayOfWeek: 1 }}>
         <Notifications position="bottom-center" />
         <QueryClientProvider client={queryClient}>

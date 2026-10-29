@@ -175,7 +175,7 @@ function JournalPage() {
 
       {query.isFetchNextPageError && (
         <Group justify="center" gap="sm">
-          <Text size="sm" c="red.8">
+          <Text size="sm" c="red">
             {T.loadError}
           </Text>
           <Button variant="default" size="xs" onClick={() => void query.fetchNextPage()}>

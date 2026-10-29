@@ -332,7 +332,7 @@ function PassageInfo({ passage, personaLinks }: { passage: PhotoControlPassage; 
       <Text size="xs" c="dimmed">
         {secondary || UI_MESSAGES.common.emptyValue}
       </Text>
-      <Text size="sm" c={passage.category === 'denied' ? 'red.7' : undefined} title={passage.title}>
+      <Text size="sm" c={passage.category === 'denied' ? 'red' : undefined} title={passage.title}>
         {formatEventTime(passage.occurredAt)} · {passage.title}
       </Text>
     </>

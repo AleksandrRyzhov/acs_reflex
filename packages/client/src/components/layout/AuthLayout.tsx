@@ -29,7 +29,7 @@ export function AuthLayout({ title, subtitle, width = 420, children }: AuthLayou
         <Group gap={12} justify="center" wrap="nowrap">
           <BrandMark size={40} />
           <Stack gap={0}>
-            <Text fw={700} size="xl" lh={1.1} style={{ letterSpacing: '-0.02em' }}>
+            <Text className="rx-wordmark" size="xl" lh={1.1}>
               {UI_MESSAGES.common.appName}
             </Text>
             <Text size="sm" c="dimmed" lh={1.3}>

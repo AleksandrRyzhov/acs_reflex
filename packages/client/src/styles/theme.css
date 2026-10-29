@@ -1,5 +1,5 @@
 /*
- * Дополнение к теме Mantine (lib/theme.ts) — «Рефлекс 2026».
+ * Дополнение к теме Mantine (lib/theme.ts) — «Рефлекс 2026 · Сумерки» (ADR-0040).
  *
  * Правило файла: только классы rx-*, которые тема сама вешает на компоненты
  * через Styles API (`classNames` в createTheme), и CSS-переменные Mantine.
@@ -22,10 +22,12 @@ body {
   background: var(--mantine-color-brand-light);
 }
 
+/* Заголовки Wix Madefor Display 500 — плотнее по трекингу, как в Dusk; длинное слово переносится, а не вылезает. */
 h1,
 h2,
 h3 {
-  letter-spacing: -0.018em;
+  letter-spacing: -0.022em;
+  overflow-wrap: break-word;
 }
 
 * {
@@ -47,8 +49,9 @@ h3 {
 
 /* Шапка — продолжение холста, а не отдельная белая полоса: при прокрутке контент уходит под матовое стекло. */
 .rx-header {
-  background: color-mix(in srgb, var(--rx-canvas) 80%, transparent);
-  backdrop-filter: saturate(1.6) blur(12px);
+  background: color-mix(in srgb, var(--rx-canvas) 78%, transparent);
+  -webkit-backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
+  backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
   border-bottom: 1px solid var(--rx-border);
 }
 
@@ -67,15 +70,17 @@ h3 {
 }
 
 /*
- * Пункт меню. Выбранный — не синяя плашка (самое яркое пятно на любом
- * экране), а белая «приподнятая» строка с иконкой акцента: видно, где ты, и не спорит с контентом.
+ * Пункт меню. Выбранный — не цветная плашка (самое яркое пятно на любом
+ * экране), а «приподнятая» строка с иконкой акцента: в светлой — белая, в тёмной —
+ * дымка со светлой кромкой (--rx-nav-active). Видно, где ты, и не спорит с контентом.
  */
 .rx-navlink {
   border-radius: var(--mantine-radius-md);
   padding: 6px 10px;
   margin-bottom: 1px;
   font-size: var(--mantine-font-size-sm);
-  font-weight: 500;
+  /* 450, а не 500: Wix Madefor плотнее Golos, на 500 весь столбец меню читался полужирным. */
+  font-weight: 450;
   color: color-mix(in srgb, var(--mantine-color-text) 82%, var(--rx-text-subtle));
   transition:
     background-color 120ms ease,
@@ -91,11 +96,11 @@ h3 {
   }
 
   &:where([data-active]) {
-    background: var(--rx-surface);
+    background: var(--rx-nav-active);
     color: var(--mantine-color-text);
-    font-weight: 600;
+    font-weight: 550;
     box-shadow:
-      0 0 0 1px var(--rx-border),
+      var(--rx-glass-edge),
       var(--mantine-shadow-xs);
 
     & .rx-navlink-section {
@@ -144,15 +149,34 @@ h3 {
   background: var(--rx-surface);
 }
 
-.rx-overlay-title {
-  font-size: var(--mantine-font-size-lg);
-  font-weight: 650;
-  letter-spacing: -0.01em;
+/*
+ * Дымчатое стекло Dusk — только у того, что парит над данными (меню, уведомления,
+ * плавающая панель). Всегда со светлой кромкой: стекло без неё читается как дыра.
+ * Стекло на стекло не кладём, свечения за стеклом нет.
+ */
+.rx-glass {
+  background: var(--rx-glass);
+  -webkit-backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
+  backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
+  border-color: transparent;
+  box-shadow:
+    var(--rx-glass-edge),
+    var(--mantine-shadow-lg);
 }
 
-.rx-notification {
-  border-color: var(--rx-border);
-  box-shadow: var(--mantine-shadow-lg);
+/* Модалка и шторка — сплошная поверхность (формы читаются лучше), но с той же светлой кромкой. */
+.rx-overlay {
+  background: var(--rx-surface);
+  box-shadow:
+    var(--rx-glass-edge),
+    var(--mantine-shadow-xl);
+}
+
+.rx-overlay-title {
+  font-family: var(--mantine-font-family-headings);
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }
 
 .rx-alert {
@@ -173,10 +197,17 @@ h3 {
     font-weight: 600;
   }
 
+  /* Главная кнопка Dusk: светлая верхняя кромка, под курсором — мягкое кольцо своего цвета, без градиента. */
   &:where([data-variant='filled']):not(:disabled, [data-disabled]) {
     box-shadow:
       var(--mantine-shadow-xs),
-      inset 0 1px 0 rgb(255 255 255 / 0.12);
+      inset 0 1px 0 color-mix(in srgb, var(--mantine-color-white) 30%, transparent);
+
+    &:hover {
+      box-shadow:
+        inset 0 1px 0 color-mix(in srgb, var(--mantine-color-white) 35%, transparent),
+        0 0 0 4px color-mix(in srgb, var(--button-bg) 22%, transparent);
+    }
   }
 
   /*
@@ -230,8 +261,9 @@ table.rx-table {
   overflow: hidden;
   font-variant-numeric: tabular-nums;
 
+  /* Шапка таблицы — без заливки, только линия под ней (Dusk: таблица — разлинованный список). */
   & thead th {
-    background: var(--rx-surface-muted);
+    background: transparent;
     color: var(--rx-text-subtle);
     font-size: 12px;
     font-weight: 500;
@@ -404,18 +436,24 @@ table.rx-table .rx-col-text {
   display: grid;
   place-items: center;
   padding: 24px 16px;
-  background:
-    radial-gradient(1200px 600px at 12% -10%, color-mix(in srgb, var(--mantine-color-brand-5) 16%, transparent), transparent 60%),
-    radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, var(--mantine-color-brand-7) 12%, transparent), transparent 60%),
-    var(--rx-canvas);
+  /* Спокойный холст без нарисованного «неба»: в Dusk небо — только настоящая фотография, а её здесь нет. */
+  background: var(--rx-canvas);
 }
 
 .rx-auth-card {
   width: 100%;
   background: var(--rx-surface);
-  border: 1px solid var(--rx-border);
   border-radius: var(--mantine-radius-xl);
-  box-shadow: var(--mantine-shadow-xl);
+  box-shadow:
+    var(--rx-glass-edge),
+    var(--mantine-shadow-xl);
+}
+
+/* Название продукта над карточкой входа — шрифтом заголовков, тихой жирностью. */
+.rx-wordmark {
+  font-family: var(--mantine-font-family-headings);
+  font-weight: 500;
+  letter-spacing: -0.022em;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -660,11 +698,14 @@ table.rx-table .rx-col-text {
   width: 100%;
   max-width: 880px;
   padding: 10px 10px 10px 12px;
-  border-radius: var(--mantine-radius-lg);
-  background: color-mix(in srgb, var(--rx-surface) 92%, transparent);
-  backdrop-filter: saturate(1.4) blur(10px);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--rx-glass);
+  -webkit-backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
+  backdrop-filter: saturate(1.35) blur(var(--rx-glass-blur));
   border: 1px solid color-mix(in srgb, var(--mantine-color-brand-filled) 35%, var(--rx-border));
-  box-shadow: var(--mantine-shadow-xl);
+  box-shadow:
+    var(--rx-glass-edge),
+    var(--mantine-shadow-xl);
 
   &:where([data-stale]) {
     border-color: color-mix(in srgb, var(--mantine-color-orange-filled) 55%, var(--rx-border));
@@ -715,9 +756,7 @@ table.rx-table .rx-col-text {
   align-items: start;
   gap: 20px;
   padding: 20px;
-  background:
-    radial-gradient(600px 160px at 0% 0%, color-mix(in srgb, var(--mantine-color-brand-5) 9%, transparent), transparent 70%),
-    var(--rx-surface);
+  background: var(--rx-surface);
 }
 
 .rx-profile-photo {
