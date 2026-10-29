@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Ehome version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<enabled>false</enabled>
+<addressingFormatType>ipaddress</addressingFormatType>
+<ipAddress>0.0.0.0</ipAddress>
+<portNo>7660</portNo>
+<deviceID></deviceID>
+<registerStatus>false</registerStatus>
+<protocolVersion>v5.0</protocolVersion>
+</Ehome>

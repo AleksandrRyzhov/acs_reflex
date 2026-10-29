@@ -1,0 +1,31 @@
+{
+  "CallSignal": {
+    "cmdType": {
+      "@opt": [
+        "cancel",
+        "answer",
+        "reject",
+        "bellTimeout",
+        "hangUp",
+        "deviceOnCall"
+      ]
+    },
+    "industryType": {
+      "@opt": [
+        "builidings",
+        "prison",
+        "medicalTreatment",
+        "broadcasting"
+      ]
+    },
+    "unitType": {
+      "@opt": [
+        "manage",
+        "indoor",
+        "ezviz",
+        "doorbell",
+        "sip"
+      ]
+    }
+  }
+}

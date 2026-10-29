@@ -37,6 +37,8 @@ const PERSONAL_KEYS = new Set([
   'cardno',
   'fpid',
   'personname',
+  // Streaming/channels: the terminal names the channel after its serial number (step 173).
+  'channelname',
 ]);
 
 const LATIN_LOWER = 'abcdefghijklmnopqrstuvwxyz';

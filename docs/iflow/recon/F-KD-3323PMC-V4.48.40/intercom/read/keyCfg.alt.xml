@@ -1,0 +1,12 @@
+<KeyCfgList version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<KeyCfg>
+<id>1</id>
+<callMethod>manualCallNumber</callMethod>
+<keyType>call</keyType>
+</KeyCfg>
+<KeyCfg>
+<id>2</id>
+<callMethod>manageCenter</callMethod>
+<keyType>callCenter</keyType>
+</KeyCfg>
+</KeyCfgList>

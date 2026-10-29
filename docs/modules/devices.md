@@ -215,6 +215,18 @@ bun packages/server/src/modules/devices/cli/isapi-recon.ts behavior   # digest, 
 
 Остальные команды (запись, очистка, смена IP) меняют терминал — см. шапку скрипта.
 
+Домофония (шаг 173, `cli/recon-intercom.ts`, опции — в шапке файла; медиа не сохраняются — только счётчики):
+
+```bash
+bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-read   # VideoIntercom, SIP, TwoWayAudio, Streaming — только чтение
+bun packages/server/src/modules/devices/cli/isapi-recon.ts rtsp-probe      # RTSP: SDP, счётчики RTP, --sessions N; не меняет терминал
+bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-call   # таймлайн вызова; --answer-after/--reject-after/--hangup-after меняют состояние вызова
+bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-talk   # сеанс звука с синтетическим тоном
+```
+
+`intercom-call` слушает `subscribeEvent` — с сервером разработки, который держит свою подписку, не запускать (одна
+подписка с одного IP). Помощники потока событий — `cli/recon-stream.ts`.
+
 ## Не сделано / открыто
 
 - Политика «терминалы по NTP объекта» (ADR-0014) — нет.

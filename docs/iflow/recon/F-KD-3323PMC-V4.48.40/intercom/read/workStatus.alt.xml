@@ -1,0 +1,8 @@
+<WorkStatus version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<lockStatusList>
+<node>
+<lockID>0</lockID>
+<lockStatus>online</lockStatus>
+</node>
+</lockStatusList>
+</WorkStatus>

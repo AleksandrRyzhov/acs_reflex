@@ -1,0 +1,7 @@
+{
+  "statusCode": 6,
+  "statusString": "Invalid Content",
+  "subStatusCode": "badXmlContent",
+  "errorCode": 1610612739,
+  "errorMsg": "badXmlContent"
+}

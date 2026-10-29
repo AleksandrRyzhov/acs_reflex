@@ -1,0 +1,34 @@
+{
+  "DeviceCommunicationCap": {
+    "regNumber": {
+      "@min": 11,
+      "@max": 11
+    },
+    "regPassword": {
+      "@min": 8,
+      "@max": 16
+    },
+    "ServerAddressList": {
+      "maxSize": 2,
+      "id": {
+        "@min": 1,
+        "@max": 2
+      },
+      "unitType": {
+        "@opt": [
+          "manage",
+          "sip"
+        ]
+      },
+      "addressingFormatType": {
+        "@opt": [
+          "ipaddress"
+        ]
+      },
+      "ipAddress": {
+        "@min": 7,
+        "@max": 15
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StreamingChannel version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<id>101</id>
+<channelName min="0" max="32"></channelName>
+<enabled opt="true">true</enabled>
+<Transport>
+<ControlProtocolList>
+<ControlProtocol>
+<streamingTransport opt="RTSP"></streamingTransport>
+</ControlProtocol>
+</ControlProtocolList>
+</Transport>
+<Video>
+<enabled opt="true">true</enabled>
+<videoInputChannelID opt="1"></videoInputChannelID>
+<videoCodecType opt="H.264"></videoCodecType>
+<videoResolutionWidth opt="1920,1280">1280</videoResolutionWidth>
+<videoResolutionHeight opt="1080,720">720</videoResolutionHeight>
+<videoQualityControlType opt="CBR,VBR"></videoQualityControlType>
+<constantBitRate min="1024" max="4096">1024</constantBitRate>
+<fixedQuality opt="45">45</fixedQuality>
+<vbrUpperCap min="1024" max="4096">1024</vbrUpperCap>
+<vbrLowerCap opt="32">32</vbrLowerCap>
+<maxFrameRate opt="2500">2500</maxFrameRate>
+<keyFrameInterval min="1000" max="2000">2000</keyFrameInterval>
+<GovLength min="25" max="50">50</GovLength>
+</Video>
+<Audio>
+<enabled opt="true,false">true</enabled>
+<audioInputChannelID opt="1"></audioInputChannelID>
+<audioCompressionType opt="G.711ulaw"></audioCompressionType>
+</Audio>
+</StreamingChannel>

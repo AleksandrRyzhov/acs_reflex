@@ -1,0 +1,19 @@
+{
+  "DeviceCommunication": {
+    "regNumber": "10010100000",
+    "ServerAddressList": [
+      {
+        "id": 1,
+        "unitType": "manage",
+        "addressingFormatType": "ipaddress",
+        "ipAddress": "0.0.0.0"
+      },
+      {
+        "id": 2,
+        "unitType": "sip",
+        "addressingFormatType": "ipaddress",
+        "ipAddress": "0.0.0.0"
+      }
+    ]
+  }
+}

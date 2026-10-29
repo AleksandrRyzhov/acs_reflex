@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>4</statusCode>
+<statusString>Invalid Operation</statusString>
+<subStatusCode>invalidID</subStatusCode>
+<errorCode>1073745928</errorCode>
+<errorMsg>invalidID</errorMsg>
+</ResponseStatus>

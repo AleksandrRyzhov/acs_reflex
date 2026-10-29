@@ -1,0 +1,11 @@
+{
+  "CallStatus": {
+    "status": {
+      "@opt": [
+        "idle",
+        "ring",
+        "onCall"
+      ]
+    }
+  }
+}

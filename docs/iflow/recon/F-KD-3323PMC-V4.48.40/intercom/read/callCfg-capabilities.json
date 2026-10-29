@@ -1,0 +1,43 @@
+{
+  "callCfg": {
+    "callEZVIZType": {
+      "@opt": [
+        0,
+        1,
+        2
+      ]
+    },
+    "enableAuthLinkageCall": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "authFailedLinkageCallEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "authFailedLinkageCallTimes": {
+      "@min": 1,
+      "@max": 5
+    },
+    "autoCallEnabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    },
+    "userTypeLinkageCall": {
+      "@size": 4,
+      "@minSize": 0,
+      "@opt": [
+        "normal",
+        "visitor",
+        "blackList",
+        "admin"
+      ]
+    }
+  }
+}

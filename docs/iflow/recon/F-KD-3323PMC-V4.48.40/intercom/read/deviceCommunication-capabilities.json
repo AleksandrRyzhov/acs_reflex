@@ -1,0 +1,7 @@
+{
+  "statusCode": 5,
+  "statusString": "Invalid Format",
+  "subStatusCode": "badURLFormat",
+  "errorCode": 1342177283,
+  "errorMsg": "badURLFormat"
+}

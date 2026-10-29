@@ -1,0 +1,32 @@
+{
+  "CallPriority": {
+    "Priorities": [
+      {
+        "targets": {
+          "unitType": [
+            "platform",
+            "indoor"
+          ]
+        },
+        "priority": 0,
+        "timeout": 60
+      },
+      {
+        "targets": {
+          "unitType": [
+            "VoIP"
+          ]
+        },
+        "priority": 1,
+        "timeout": 60
+      },
+      {
+        "targets": {
+          "unitType": []
+        },
+        "priority": 2,
+        "timeout": 60
+      }
+    ]
+  }
+}

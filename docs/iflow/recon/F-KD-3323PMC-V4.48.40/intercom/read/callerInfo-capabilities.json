@@ -1,0 +1,34 @@
+{
+  "CallerInfo": {
+    "buildingNo": {
+      "@min": 1,
+      "@max": 999
+    },
+    "floorNo": {
+      "@min": -10,
+      "@max": 10
+    },
+    "zoneNo": {
+      "@min": 1,
+      "@max": 9
+    },
+    "unitNo": {
+      "@min": 1,
+      "@max": 99
+    },
+    "devNo": {
+      "@min": 0,
+      "@max": 65535
+    },
+    "devType": {
+      "@opt": "13"
+    },
+    "lockNum": {
+      "@min": 0,
+      "@max": 1
+    },
+    "status": {
+      "@opt": "idle,ring,onCall"
+    }
+  }
+}

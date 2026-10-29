@@ -1,0 +1,25 @@
+{
+  "CallPriority": {
+    "Priorities": {
+      "targets": {
+        "unitType": {
+          "maxSize": 3,
+          "@opt": [
+            "platform",
+            "indoor",
+            "VoIP"
+          ]
+        }
+      },
+      "priority": {
+        "@min": 0,
+        "@max": 2
+      },
+      "maxSize": 3,
+      "timeout": {
+        "@min": 30,
+        "@max": 120
+      }
+    }
+  }
+}

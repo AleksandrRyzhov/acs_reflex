@@ -1,0 +1,9 @@
+<DeviceId version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<unitType opt="outdoor,fence">outdoor</unitType>
+<periodNumber min="1" max="9">1</periodNumber>
+<buildingNumber min="1" max="999">1</buildingNumber>
+<unitNumber min="1" max="99">1</unitNumber>
+<floorNumber min="-10" max="10">1</floorNumber>
+<deviceIndex min="0" max="99">0</deviceIndex>
+<isSupportZeroFloorNumber>false</isSupportZeroFloorNumber>
+</DeviceId>

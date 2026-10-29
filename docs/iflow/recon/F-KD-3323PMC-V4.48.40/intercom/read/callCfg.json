@@ -1,0 +1,15 @@
+{
+  "callCfg": {
+    "callEZVIZType": 0,
+    "enableAuthLinkageCall": false,
+    "authFailedLinkageCallEnabled": false,
+    "authFailedLinkageCallTimes": 3,
+    "autoCallEnabled": true,
+    "userTypeLinkageCall": [
+      "normal",
+      "visitor",
+      "blackList",
+      "admin"
+    ]
+  }
+}
