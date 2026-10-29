@@ -66,6 +66,25 @@
 16:01, 16:03–16:04 трижды, 16:48, 16:49, 16:58), кабель никто не трогал; однажды (16:49:20, через 10 с после
 вызова) терминал сам закрыл подписку. Причина не установлена.
 
+### Д13. Набор номера на клавиатуре (2026-10-29, после шага 173)
+
+Вопрос заказчика: «набрали 5 — звонит начальнику производства в веб-интерфейс, 1 — монитору охраны». Команды
+`intercom-call --samples call-room` и `sip-probe` ([recon-sip.ts](../../../../packages/server/src/modules/devices/cli/recon-sip.ts)):
+компьютер разведки — SIP-станция терминала (регистратор и приёмник вызовов на UDP 5060).
+
+| Что | Ответ | Где видно |
+|---|---|---|
+| Набор «5» + трубка, станции нет | Сразу «ошибка вызова, попробуйте позже»; **серверу ничего** (ни `voiceTalkEvent`, ни строки журнала) | [intercom-call-room.log.md](intercom/intercom-call-room.log.md) |
+| Где номера | **Справочник терминала** `PhoneNumberRecords` (адреса найдены в его веб-интерфейсе): до **20 000** записей «номер комнаты (1–4 символа) → до **4** телефонов (SIP-номеров, до 32 символов)». Добавить — `POST /ISAPI/VideoIntercom/PhoneNumberRecords?format=json` `{"PhoneNumberRecord":{"roomNo":"5","PhoneNumbers":[{"phoneNumber":"5005"}]}}`; поиск — `POST …/PhoneNumberRecords/phoneSearch?format=json` `{"PhoneSearchDescription":{"searchID","maxResults"≤30,"searchResultPosition"}}` (в ответе `phoneNumbers` — со строчной); изменить — `PUT …/PhoneNumberRecords/<id>?format=json`; удалить — `DELETE …/<id>?format=json`. `id` терминал строит сам из адреса и номера (`10010110005` для «5»). `PhoneCfg`, `SIPP2PCallInfo` (прямые SIP-вызовы без станции), `callForwarding`, `DialUpInfo` — `notSupport` | [phoneNumberRecords-capabilities.json](intercom/read/phoneNumberRecords-capabilities.json), [phoneNumberRecords-searchProfile.json](intercom/read/phoneNumberRecords-searchProfile.json), `intercom/sip/` |
+| SIP-станция | `System/Network/SIP/1` (один сервер): `enabled`, `registrar`/`proxy` + порт, `userName`, `authID`, `password` (8–16 по возможностям), `expires`. Терминал регистрируется сразу: `User-Agent: YATE/5.5.0`, digest MD5 `qop=auth`, `Expires: 3600`; при смене настроек сначала снимает старую регистрацию (`Expires: 0`). `registerStatus` в `SIP/1` — `true` через ~6 с. Запись пустых значений терминал игнорирует (поля разведки остались в выключенном `SIP/1`) | [sip-probe-room-1-no-rtp-after-beeps.log.md](intercom/sip-probe-room-1-no-rtp-after-beeps.log.md) |
+| Набор «5» при записи «5 → 5005» и станции | **Стандартный SIP-вызов на станцию:** `INVITE sip:5005@<станция>`, `From: <sip:1001@…>` (учётная запись терминала). SDP: звук `sendrecv` — G.722.1/16k, Opus/16k, **PCMU**, PCMA, G.726, AAC-LD, G.729, `telephone-event`; **видео H.264 `sendonly`** (`profile-level-id=42801F`, `packetization-mode=1`). При ответе с видео `recvonly` — видео идёт сразу: 1170 пакетов за 12 с, SPS/PPS в потоке | [sip/invite-sdp-room.txt](intercom/sip/invite-sdp-room.txt), [sip-probe-room-2-video.log.md](intercom/sip-probe-room-2-video.log.md) |
+| Ответ станции | **Не работает как разговор:** на `200 OK` (PCMU) терминал присылает `ACK` и видео, но **звук не шлёт** (один пакет 4 байта), на экране «нет ответа», через ~15 с после `INVITE` — `BYE` от терминала. Так при приоритете вызова по умолчанию (`platform, indoor` — 0, `VoIP` — 1). Гудки по RTP во время разговора слышны ли — не установлено. С `VoIP` первым — вызов не застали (нажатие пришлось после окна опыта) | те же логи |
+
+**Вывод:** сервер может быть станцией терминала — регистрация, справочник номеров и вызов на станцию работают.
+**Не решено:** как ответить, чтобы терминал считал вызов принятым и включил звук; что он показывает на `480/486/603`;
+звонит ли он на 2–4 номера записи сразу или по очереди; уходит ли кнопка «Центр» на станцию по SIP; нужен ли
+`VoIP` первым в приоритете. Это — разведка шага 210.
+
 ## Коды ответов, которые встретились
 
 | HTTP | `subStatusCode` | Когда | Класс (план, «Транспорт») |

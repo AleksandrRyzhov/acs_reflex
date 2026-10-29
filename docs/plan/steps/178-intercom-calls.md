@@ -1,122 +1,76 @@
-# Шаг 178. Входящий вызов (сервер)
+# Шаг 178. Кнопка «Центр»: вызов на номер «Центра»
 
-**Этап:** 6, фаза T · **Зависит от:** [176] · **Тип:** серверный
+**Этап:** 6, фаза T · **Зависит от:** [215], [176], [175] · **Тип:** серверный
 
 ## Цель
 
-Посетитель нажал кнопку вызова — сервер за ≤ 1 с знает, что терминал «звонит», сообщает операторам с правом;
-первый ответивший берёт вызов, остальные видят, кто ответил; пропущенный вызов остаётся в журнале.
+Посетитель нажал «Центр» — звонит адресатам номера, выбранного для «Центра» (общая настройка или своя у терминала,
+шаг 211), через движок вызовов шага 215: те же адресаты, «первый ответивший», «абонент недоступен», пропущенный со
+снимком. Отличие от вызова по номеру — только транспорт: «Центр» приходит не по SIP, а событием потока ISAPI.
 
-Прочитай: **итоги разведки шага 173** — [stage6, «Итоги разведки»](../stage6-intercom.md#итоги-разведки-шаг-173) и
-[README разведки, «Домофония»](../../iflow/recon/F-KD-3323PMC-V4.48.40/README.md#домофония-шаг-173), Д2, Д3, Д11;
-образцы `docs/iflow/recon/F-KD-3323PMC-V4.48.40/intercom/call*/`; [ADR-0033](../../adr/0033-intercom-operator-media.md),
-п. 9; `devices/events/event-stream.ts` (поток событий), `DeviceEventStreams`.
+> Задание переписано 2026-10-29 дважды: по итогам разведки 173 (вызов виден только по `voiceTalkEvent`,
+> `callStatus` всегда `idle`) и по решению заказчика о номерах ([ADR-0042](../../adr/0042-intercom-numbers-sip-station.md),
+> п. 3): «Центр» звонит не всем операторам с правом, а адресатам номера «Центра».
 
-> Задание переписано 2026-10-29 по итогам разведки (вариант А подтверждён). Главное отличие от первой редакции:
-> **`callStatus` терминала во время вызова центра всегда `idle`** — подтверждать и опрашивать вызов по нему нельзя.
-> Состояние вызова видно только по событиям потока и по нашим собственным командам.
+Прочитай: [ADR-0042](../../adr/0042-intercom-numbers-sip-station.md), п. 3–5; итоги разведки 173 —
+[stage6, «Итоги разведки»](../stage6-intercom.md#итоги-разведки-шаг-173) и
+[README разведки](../../iflow/recon/F-KD-3323PMC-V4.48.40/README.md#домофония-шаг-173) (Д2, Д3, Д11), образцы
+`intercom/call*/`; **итоги разведки 210, С4** (если «Центр» при станции приходит по SIP — этот шаг сводится к
+настройке номера «Центра» на терминале, исполнитель записывает это и согласует); `devices/events/event-stream.ts`,
+`DeviceEventStreams`.
 
 ## Как ведёт себя терминал (шаг 173)
 
 | Что | Как |
 |---|---|
-| Звонок | Часть потока `subscribeEvent` — JSON `eventType: "voiceTalkEvent"`, `VoiceTalkEvent.cmdType: "request"`, `target.unitType: "center"`; **без `serialNo`**. Одновременно в журнале — `5/0x33` «Call Center» |
-| Никто не ответил | Гудок ~`callPriority.timeout` (60 с на тестовом терминале), затем `voiceTalkEvent` `cmdType: "cancel"` (через ~64 с после `request`); в журнал не пишется |
-| Ответ, сброс, отбой | `PUT /ISAPI/VideoIntercom/callSignal?format=json`, тело `{"CallSignal":{"cmdType":"answer"\|"reject"\|"hangUp"}}`, 200 `ok`. После них событий в потоке **нет** |
-| Разговор после ответа | Тот же `TwoWayAudio` шага 176 (проверено: гудки после `answer` услышаны) |
-| Без открытой подписки | Терминал пишет «ошибка вызова», никакого события — вызов работает, только пока `DeviceEventStreams` держит поток |
-| Кадр при вызове | Не приходит (Д11) |
+| Звонок | Часть потока `subscribeEvent` — `eventType: "voiceTalkEvent"`, `VoiceTalkEvent.cmdType: "request"`, `target.unitType: "center"`; **без `serialNo`**. В журнале — `5/0x33` «Call Center» |
+| Никто не ответил | ~60 с (`callPriority.timeout`), затем `voiceTalkEvent` `cmdType: "cancel"`; в журнал не пишется |
+| Ответ, сброс, отбой | `PUT /ISAPI/VideoIntercom/callSignal?format=json` `{"CallSignal":{"cmdType":"answer"\|"reject"\|"hangUp"}}`, 200; после них событий нет. `reject` — у посетителя «линия занята, попробуйте позже» |
+| Разговор | `TwoWayAudio` (шаг 176); видео — RTSP (шаг 175) |
+| Без подписки | «ошибка вызова»: работает, только пока `DeviceEventStreams` держит поток |
 
-## 1. Распознавание вызова
+## 1. Распознавание
 
-- Разбор потока `DeviceEventStreams`: часть `voiceTalkEvent` — **не событие журнала** (у неё нет `serialNo`; курсор
-  `AcsEvent` и запись в `events` её не касаются — CLAUDE.md, «Устройства», п. 7). Проверь, что такая часть сейчас не
-  роняет разбор и не будит выборку журнала зря; добавь сигнал `onCallSignal(deviceId, cmdType)` — как поток сейчас
-  будит приём журнала.
-- `request` → `IntercomCalls.ringing(deviceId)`; `cancel` → `IntercomCalls.cancelled(deviceId)`. Остальные `cmdType`
-  — в лог разбора (тип, без тела) и игнор.
-- **Досланные части** (при переподключении терминал досылает недоставленное): `request` с `currentEvent: false` звонок
-  не начинает, `cancel` с `currentEvent: false` — применяется (закрывает висящий `ringing`). Поле `currentEvent` у
-  досланного `voiceTalkEvent` разведкой не видено — в тесте оба случая, в «Открытые хвосты» — проверить на приёмке 181.
-- `callStatus` и `callerInfo` **не используются** (всегда `idle`).
-- Код события вызова в журнале `5/0x33` — в каталог кодов (`access-catalog.ts`): новая категория `intercom` «Домофон»
-  (название «Вызов центра», `severity: 'info'`, `storedByDefault: true`) — вызов виден в журнале строкой терминала.
+- Разбор потока: часть `voiceTalkEvent` — **не событие журнала** (нет `serialNo`; курсор `AcsEvent` не трогать, в
+  `events` не писать — CLAUDE.md, «Устройства», п. 7); сигнал `onCallSignal(deviceId, cmdType)`. Проверь, что такая
+  часть сейчас не роняет разбор.
+- `request` → `CenterCallTransport.ringing(deviceId)`; `cancel` → `cancelled`. Досланные при переподключении:
+  `request` с `currentEvent: false` звонок не начинает, `cancel` — закрывает висящий (поле у досланного не видено —
+  тест на оба случая, хвост на приёмку 181).
+- `callStatus`/`callerInfo` не использовать (всегда `idle`).
+- Код `5/0x33` — в каталог кодов (`access-catalog.ts`), категория `intercom` «Домофон» («Вызов центра», `info`,
+  `storedByDefault: true`).
 
-## 2. `IntercomCalls` — состояние в памяти
+## 2. Транспорт «Центра» для движка 215 — `intercom/calls/center-call-transport.ts`
 
-```
-idle → ringing(startedAt) → answering(byUserId) → answered(byUserId, byName, talkId) → ended(reason)
-answering → ringing   (терминал не принял answer)
-ringing → missed      (voiceTalkEvent cancel / страховочный таймер)
-ringing → rejected(byUserId)
-```
-
-- **Первый ответивший** — проверка и смена состояния синхронно в одном тике (без `await` между проверкой и записью):
-  второй получает `intercom.callAlreadyAnswered` с именем.
-- `answer`: состояние `answering` (синхронно) → `callSignal answer` (`DeviceLane`, приоритет `door`) → `answered` →
-  `IntercomTalks.start` для ответившего (разговор шага 176). Отказ терминала или сеть — обратно в `ringing`, оператору
-  — `intercom.deviceUnavailable`; другие операторы снова могут ответить.
-- `reject`: `callSignal reject` → `rejected` (терминал показывает «линия занята»).
-- `hangUp`: `callSignal hangUp` + `IntercomTalks.stop` → `ended`. Кнопка «Завершить» в окне (шаг 177) во время вызова —
-  тоже `hangUp`.
-- **Разговор кончился сам** (автозавершение шага 176: тишина 10 с, `talkTime`, закрытый поток оператора, отзыв права,
-  устройство отключилось) — сервер сам шлёт `hangUp` и переводит вызов в `ended`: терминал о конце отвеченного вызова
-  не сообщает, а кладёт ли трубку сам по `talkTime` — не проверено.
-- **Страховочный таймер** `ringing`: 130 с (больше максимума `callPriority.timeout` из возможностей терминала — 120 с) —
-  если `cancel` потерялся (обрыв потока), вызов становится `missed`.
-- **Повторный `request` при `ringing`** того же устройства — тот же вызов (не новый); при `answered` — в лог и игнор.
-- Поток событий устройства оборвался во время `ringing` — состояние держится до `cancel` (досланного) или таймера.
-- Перезапуск сервера во время вызова — состояние теряется; терминал сам сбросит вызов по таймауту (записать в
-  `docs/modules/intercom.md`).
-
-## 3. API
-
-| Метод и путь | Право | Ответ |
-|---|---|---|
-| `GET /intercom/calls/active` | `intercom.use` | `IntercomCallView[]` — звонящие и идущие разговоры: устройство, имя, размещение, состояние, начало, кто ответил |
-| `POST /intercom/calls/:deviceId/answer` | `intercom.use` | `{ talkId }` |
-| `POST /intercom/calls/:deviceId/reject` | `intercom.use` | 204 |
-| `POST /intercom/calls/:deviceId/hangup` | `intercom.use` | 204 |
-| `GET /intercom/calls/missed?since=` | `intercom.use` | пропущенные за ≤ 7 дней — из журнала (`type = 'intercom.callMissed'`) |
-
-## 4. Журнал и SSE
-
-- Аудит: `intercom.callAnswered` (оператор, устройство, сколько звонил), `intercom.callRejected`,
-  `intercom.callMissed` (`actor: null`, сколько звонил), `intercom.callEnded` (длительность разговора, причина).
-  Шаблоны — с именем устройства; `requiredPermission: 'intercom.use'`.
-- Транзитный SSE `intercom.call { deviceId }` на каждое изменение состояния — **без троттлинга до 1 с** для `ringing`
-  (звонок не ждёт), остальные — общий троттлинг. В каталоге транзитных — `requiredPermission: 'intercom.use'`.
-  Клиент перечитывает `GET /intercom/calls/active` (`SSE_INVALIDATION_MAP`).
+- `ringing(deviceId)`: номер = `intercom_device_settings.center_number_id` ?? `intercom_settings.center_number_id`;
+  нет номера или нет адресатов в сети → `callSignal reject` + пропущенный (`unavailable`); иначе — вызов движка
+  `origin: 'center'` (снимок 217 — так же в начале звонка).
+- Методы транспорта для движка: `answer()` → `callSignal answer` (`DeviceLane`, `door`) → разговор 176 через
+  `TwoWayAudio`; `reject(code)` → `callSignal reject`; `hangUp()` → `callSignal hangUp` + `IntercomTalks.stop`.
+- Медиа вызова для адресатов — RTSP-источник хаба 175 (тот же `GET /intercom/calls/:callId/media`).
+- Повторный `request` при `ringing` того же терминала — тот же вызов; при разговоре — в лог и игнор.
+- Перезапуск сервера во время вызова — состояние теряется, терминал сбросит вызов сам (`docs/modules/intercom.md`).
 
 ## Фейковый терминал
 
-`startFakeIsapiDevice` учится «звонить» по образцам разведки: `ring()` — часть `voiceTalkEvent` `request` в поток +
-строка `5/0x33` в журнал; `cancelCall()` — часть `cancel`; досланные части с `currentEvent: false` при
-переподключении; `PUT callSignal` — 200 и запись команды (`callSignals`); `callStatus` всегда `idle`.
+`startFakeIsapiDevice`: `ring()` — часть `voiceTalkEvent request` + строка `5/0x33` в журнал; `cancelCall()`;
+досланные части с `currentEvent: false`; `PUT callSignal` — 200 и запись команды (`callSignals`); `callStatus` всегда
+`idle`.
 
 ## Тесты
 
-`intercom-calls.e2e.spec.ts` (фейковый ISAPI-терминал):
+`intercom-center-call.e2e.spec.ts`:
 
-- «voiceTalkEvent request → ringing ≤ 1 с, SSE-кадр только операторам с intercom.use»;
+- «request → звонит адресатам номера «Центра», не другим»; «у терминала свой номер «Центра» — его адресатам»;
+- «номера «Центра» нет — callSignal reject и пропущенный»; «адресатов нет в сети — reject и пропущенный»;
+- «answer → callSignal answer на терминале, разговор TwoWayAudio»; «второй — 409 с именем»;
+- «cancel без ответа → пропущенный»; «hangup → callSignal hangUp»;
 - «часть voiceTalkEvent не пишется в events и не сдвигает курсор журнала»;
-- «первый answer — talkId и callSignal answer на терминале, второй — 409 с именем ответившего»;
-- «answer отклонён терминалом — снова ringing, другой оператор может ответить»;
-- «reject → callSignal reject на терминале, rejected»;
-- «cancel без ответа → missed и запись журнала со временем звонка»;
-- «cancel потерян — missed по страховочному таймеру»;
-- «досланный request (currentEvent: false) не звонит; досланный cancel закрывает ringing»;
-- «hangup завершает разговор и вызов»; «разговор завершился сам (тишина) — callSignal hangUp на терминале»;
-- «строка терминала 5/0x33 появляется в журнале с категорией «Домофон»»;
-- «missed — список за период».
-
-## Ограничения
-
-- Звонок «терминал → монитор» не делается (шаг 182, отложен).
-- Состояние вызова — только в памяти.
-- `callStatus` не опрашивается (бесполезен и лишняя нагрузка на терминал).
+- «досланный request не звонит; досланный cancel закрывает вызов»;
+- «строка 5/0x33 — в журнале с категорией «Домофон»».
 
 ## После
 
-- `docs/modules/intercom.md` — вызов: схема состояний (`mermaid`), признаки вызова у терминала, API.
+- `docs/modules/intercom.md` — «Центр»: транспорт, признаки у терминала.
 - `[x]` в PROGRESS, заметка, коммит.

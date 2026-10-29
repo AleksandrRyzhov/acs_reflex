@@ -1,0 +1,43 @@
+{
+  "PhoneNumberRecords": {
+    "maxRecordNum": 20000,
+    "id": {
+      "@min": 3,
+      "@max": 11
+    },
+    "supportFunction": {
+      "@opt": "post,delete,get,search"
+    },
+    "method": {
+      "@opt": "create"
+    },
+    "maxSize": 30,
+    "periodNumber": {
+      "@min": 1,
+      "@max": 9
+    },
+    "buildingNumber": {
+      "@min": 1,
+      "@max": 999
+    },
+    "unitNumber": {
+      "@min": 1,
+      "@max": 99
+    },
+    "roomNo": {
+      "@min": 1,
+      "@max": 4
+    },
+    "PhoneNumbers": {
+      "maxSize": 4,
+      "tag": {
+        "@min": 1,
+        "@max": 32
+      },
+      "phoneNumber": {
+        "@min": 1,
+        "@max": 32
+      }
+    }
+  }
+}

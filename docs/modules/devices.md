@@ -222,7 +222,13 @@ bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-read   # Vid
 bun packages/server/src/modules/devices/cli/isapi-recon.ts rtsp-probe      # RTSP: SDP, счётчики RTP, --sessions N; не меняет терминал
 bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-call   # таймлайн вызова; --answer-after/--reject-after/--hangup-after меняют состояние вызова
 bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-talk   # сеанс звука с синтетическим тоном
+bun packages/server/src/modules/devices/cli/isapi-recon.ts sip-probe       # компьютер разведки — SIP-станция терминала (Д13)
 ```
+
+`sip-probe` (`cli/recon-sip.ts`) временно направляет `SIP/1` терминала на компьютер разведки, `--room 5 --phone 5005`
+добавляет запись справочника `PhoneNumberRecords`, `--voip-first` меняет `callPriority`; всё возвращается в `finally`.
+**Не снимать процесс принудительно** — настройки останутся; остановить можно, дождавшись конца звонка (выходит сам
+через 10 с после него) или окна `--seconds`.
 
 `intercom-call` слушает `subscribeEvent` — с сервером разработки, который держит свою подписку, не запускать (одна
 подписка с одного IP). Помощники потока событий — `cli/recon-stream.ts`.

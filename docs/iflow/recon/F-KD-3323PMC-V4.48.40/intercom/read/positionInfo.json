@@ -1,0 +1,8 @@
+{
+  "installationPosition": "elevatorOutside",
+  "isThroughElevator": false,
+  "elevatorDoorType": "frontDoor",
+  "elevatorID": 0,
+  "floorNumber": 1,
+  "callElevatorMode": "callAndAuth"
+}

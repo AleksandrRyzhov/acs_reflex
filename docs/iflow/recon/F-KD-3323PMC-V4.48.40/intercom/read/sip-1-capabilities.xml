@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SIPServer version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<id>1</id>
+<Standard>
+<registerStatus opt="true,false">false</registerStatus>
+<enabled opt="true,false">false</enabled>
+<proxy min="1" max="64"></proxy>
+<proxyPort min="1" max="65535">5060</proxyPort>
+<userName min="1" max="32"></userName>
+<password min="1" max="16"></password>
+<displayName min="1" max="32"></displayName>
+<authID min="1" max="32"></authID>
+<expires min="15" max="99">60</expires>
+</Standard>
+</SIPServer>

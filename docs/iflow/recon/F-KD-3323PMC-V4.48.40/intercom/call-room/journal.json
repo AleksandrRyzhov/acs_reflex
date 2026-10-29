@@ -1,0 +1,36 @@
+{
+  "AcsEvent": {
+    "searchID": "recon-1793300950036",
+    "totalMatches": 4,
+    "responseStatusStrg": "OK",
+    "numOfMatches": 4,
+    "InfoList": [
+      {
+        "major": 3,
+        "minor": 121,
+        "time": "2026-10-29T22:06:39+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 5845
+      },
+      {
+        "major": 3,
+        "minor": 122,
+        "time": "2026-10-29T22:07:41+03:00",
+        "remoteHostAddr": "192.168.0.5",
+        "serialNo": 5846
+      },
+      {
+        "major": 2,
+        "minor": 39,
+        "time": "2026-10-29T22:07:43+03:00",
+        "serialNo": 5847
+      },
+      {
+        "major": 2,
+        "minor": 1031,
+        "time": "2026-10-29T22:07:45+03:00",
+        "serialNo": 5848
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "PhoneSearchProfile": {
+    "maxMatchResults": 30,
+    "maxSearchTimeout": 120,
+    "maxConcurrentSearches": 1,
+    "maxPhoneNumbersNum": 4,
+    "maxFloorNumbersNum": 1,
+    "maxRoomNumbersNum": 1,
+    "isSupportRoomNoList": true
+  }
+}

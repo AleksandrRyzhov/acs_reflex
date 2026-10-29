@@ -181,11 +181,11 @@ CSRF нужен даже при `SameSite=Strict` (defence in depth по OWASP) 
 | Q | 140–147 | Этап 4: отчёты, PDF и подлинность, «кто на объекте» |
 | R | 148–158 | Этап 4: графики работы, праздники, отсутствия, табель, опоздания, нарушения |
 | S | 159–172 | Этап 5: рассылки — Telegram и почта |
-| T | 173–182 | Этап 6: домофония (разговор оператора с терминалом) |
+| T | 173–182, 210–217 | Этап 6: домофония (номера и SIP-станция, звонок адресатам, разговор с терминалом) |
 
 Этап 2 расписан в [stage2-devices.md](stage2-devices.md#шаги), этап 3 — в [stage3-territories.md](stage3-territories.md#шаги)
 и файлах `steps/130…139`, этапы 4–6 — в [stage4-reports.md](stage4-reports.md#шаги),
-[stage5-notifications.md](stage5-notifications.md#шаги), [stage6-intercom.md](stage6-intercom.md#шаги) и файлах `steps/140…182`.
+[stage5-notifications.md](stage5-notifications.md#шаги), [stage6-intercom.md](stage6-intercom.md#шаги) и файлах `steps/140…182`, `steps/210…217`.
 
 ## Сквозные сценарии приёмки
 

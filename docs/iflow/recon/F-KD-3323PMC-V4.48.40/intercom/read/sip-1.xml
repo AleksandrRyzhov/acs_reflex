@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SIPServer>
+<id>1</id>
+<Standard>
+<enabled>false</enabled>
+<registrar></registrar>
+<registrarPort></registrarPort>
+<registerStatus>false</registerStatus>
+<proxy></proxy>
+<proxyPort>5060</proxyPort>
+<userName></userName>
+<displayName></displayName>
+<authID></authID>
+<expires>60</expires>
+</Standard>
+</SIPServer>

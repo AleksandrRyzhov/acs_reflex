@@ -36,6 +36,7 @@
  *   intercom-call            call timeline; changes only the call state (answer/reject/hangUp)
  *   intercom-talk            two-way audio session with a generated tone
  *   rtsp-probe               RTSP session(s): SDP, counters of RTP — no media kept
+ *   sip-probe                this PC as the terminal's SIP station (recon-sip.ts); SIP settings restored
  *
  * Pictures of people (faces, pass frames) are never written to the samples.
  * Every command stops at the first refused login (AuthRefusedError): on
@@ -55,6 +56,7 @@ import { connect } from 'node:tls';
 import { client, json, kind, option, type Recorder, recorder, sleep, status } from './recon-common';
 import { AuthRefusedError, DigestContext, ReconClient, type ReconResponse } from './recon-http';
 import { commandIntercomCall, commandIntercomRead, commandIntercomTalk, commandRtspProbe } from './recon-intercom';
+import { commandSipProbe } from './recon-sip';
 import { consumeStream, describePart, openEventStream } from './recon-stream';
 import {
   commandCapture,
@@ -768,6 +770,7 @@ const commands: Record<string, () => Promise<void>> = {
   'intercom-call': commandIntercomCall,
   'intercom-talk': commandIntercomTalk,
   'rtsp-probe': commandRtspProbe,
+  'sip-probe': commandSipProbe,
 };
 
 const name = process.argv[2] ?? '';

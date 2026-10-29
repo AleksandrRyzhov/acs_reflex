@@ -8,6 +8,7 @@
  *                                       (s after the call starts: voiceTalkEvent `request` or callStatus `ring`)
  *                 [--cap-pic on|off]    AcsCfg.uploadCapPicWhenCallEnabled for the run, restored after
  *                 [--talk]              after `answer`: 4 beeps through TwoWayAudio
+ *                 [--samples call]      sample folder under intercom/ (one per experiment)
  *   intercom-talk [--seconds 10]        TwoWayAudio open → PUT audioData (1 kHz µ-law tone) ‖ GET audioData → close
  *                 [--mode length|chunked|pieces] [--chunk 160] [--prebuffer-ms 0] [--declare-seconds N] [--beeps] [--parallel] [--open-door-at N]
  *   rtsp-probe    [--channel 101] [--seconds 10] [--sessions N] [--door-every N] [--audio-track on|off]
@@ -69,6 +70,35 @@ const INTERCOM_READS: ReadItem[] = [
   { name: 'streaming-status', path: '/ISAPI/Streaming/status' },
   { name: 'adminAccesses', path: '/ISAPI/Security/adminAccesses' },
   { name: 'acsCfg', path: '/ISAPI/AccessControl/AcsCfg?format=json' },
+  // Dialing a room number (step 173, Д13): where the terminal keeps numbers and SIP phones.
+  { name: 'phoneCfg', path: '/ISAPI/VideoIntercom/PhoneCfg', both: true },
+  { name: 'phoneCfg-capabilities', path: '/ISAPI/VideoIntercom/PhoneCfg/capabilities', both: true },
+  { name: 'autoAcceptCfg', path: '/ISAPI/VideoIntercom/AutoAcceptCfg', both: true },
+  { name: 'autoAcceptCfg-capabilities', path: '/ISAPI/VideoIntercom/AutoAcceptCfg/capabilities', both: true },
+  { name: 'audioVideoParams', path: '/ISAPI/VideoIntercom/AudioVideoParams', both: true },
+  { name: 'positionInfo', path: '/ISAPI/VideoIntercom/positionInfo', both: true },
+  { name: 'sip-triggerSipPhoneList', path: '/ISAPI/System/Network/SIP/TriggerSipPhoneList', both: true },
+  { name: 'sip-triggerSipPhoneList-capabilities', path: '/ISAPI/System/Network/SIP/TriggerSipPhoneList/capabilities', both: true },
+  { name: 'sip-1-triggerSipPhoneList', path: '/ISAPI/System/Network/SIP/1/TriggerSipPhoneList', both: true },
+  { name: 'triggerSipPhoneList', path: '/ISAPI/VideoIntercom/TriggerSipPhoneList', both: true },
+  { name: 'sipPhoneList', path: '/ISAPI/VideoIntercom/SIPPhoneList', both: true },
+  { name: 'sip-1', path: '/ISAPI/System/Network/SIP/1' },
+  { name: 'sip-1-capabilities', path: '/ISAPI/System/Network/SIP/1/capabilities' },
+  // Paths found in the terminal's own web UI (step 173, Д13): number → direct SIP address, phone book.
+  { name: 'sip-p2pCallInfo-capabilities', path: '/ISAPI/System/Network/SIP/SIPMgr/SIPP2PCallInfo/capabilities?format=json' },
+  { name: 'sip-p2pParams', path: '/ISAPI/System/Network/SIP/SIPMgr/SIPP2PParams?format=json' },
+  { name: 'sip-p2pParams-capabilities', path: '/ISAPI/System/Network/SIP/SIPMgr/SIPP2PParams/capabilities?format=json' },
+  { name: 'phoneNumberRecords-capabilities', path: '/ISAPI/VideoIntercom/PhoneNumberRecords/capabilities?format=json' },
+  { name: 'phoneNumberRecords-searchProfile', path: '/ISAPI/VideoIntercom/PhoneNumberRecords/phoneSearch/profile?format=json' },
+  { name: 'dialUpInfo', path: '/ISAPI/VideoIntercom/CallObjectMgr/DialUpInfo?format=json' },
+  { name: 'callForwarding', path: '/ISAPI/VideoIntercom/callForwarding?format=json' },
+  { name: 'callForwarding-capabilities', path: '/ISAPI/VideoIntercom/callForwarding/capabilities?format=json' },
+  { name: 'intercomProtocolType', path: '/ISAPI/VideoIntercom/IntercomProtocolType' },
+  { name: 'intercomProtocolType-capabilities', path: '/ISAPI/VideoIntercom/IntercomProtocolType/capabilities' },
+  { name: 'deviceId-newCallNumber', path: '/ISAPI/VideoIntercom/deviceId?type=newCallNumber' },
+  { name: 'relatedDeviceInfo-capabilities', path: '/ISAPI/VideoIntercom/RelatedDeviceMgr/SearchRelatedDeviceInfo/capabilities?format=json' },
+  { name: 'systemSwitchCfg', path: '/ISAPI/VideoIntercom/SystemSwitchCfg' },
+  { name: 'systemSwitchCfg-capabilities', path: '/ISAPI/VideoIntercom/SystemSwitchCfg/capabilities' },
 ];
 
 function otherRepresentation(path: string): string {
@@ -139,6 +169,8 @@ export async function commandIntercomCall(): Promise<void> {
     .map((cmd) => ({ cmd, after: Number(option(`${cmd === 'hangUp' ? 'hangup' : cmd}-after`, '-1')) }))
     .filter((a) => a.after >= 0);
   const capPic = option('cap-pic', '');
+  // --samples <dir>: a separate folder per experiment, so committed samples are not overwritten.
+  const samples = option('samples', 'call');
   rec.log(`# intercom-call (${seconds} s; ${actions.map((a) => `${a.cmd} +${a.after}s after ring`).join(', ') || 'no signals'}${capPic ? `; cap-pic ${capPic}` : ''})`);
   rec.log('');
   const restore = capPic ? await setCallCapPic(rec, capPic === 'on') : undefined;
@@ -163,10 +195,12 @@ export async function commandIntercomCall(): Promise<void> {
         if (/heartbeat/i.test(part.text ?? '')) return;
         const talkCmd = /"eventType"\s*:\s*"voiceTalkEvent"[\s\S]*?"cmdType"\s*:\s*"([^"]+)"/.exec(part.text ?? '')?.[1];
         if (talkCmd === 'request' && ringAt < 0) ringAt = at();
-        mark(`stream: ${describePart(part)}${talkCmd ? ` cmdType=${talkCmd}` : ''}${part.text === undefined ? ` — ${part.headers.replace(/\r?\n/g, '; ')}` : ''}`);
+        // Whom the visitor called: center or a dialed number (room) — no personal data in it.
+        const target = /"target"\s*:\s*(\{[^}]*\})/.exec(part.text ?? '')?.[1]?.replace(/\s+/g, '');
+        mark(`stream: ${describePart(part)}${talkCmd ? ` cmdType=${talkCmd}` : ''}${target ? ` target=${target}` : ''}${part.text === undefined ? ` — ${part.headers.replace(/\r?\n/g, '; ')}` : ''}`);
         if (part.text !== undefined) {
           partIndex += 1;
-          rec.save(`intercom/call/stream-part-${String(partIndex).padStart(3, '0')}`, {
+          rec.save(`intercom/${samples}/stream-part-${String(partIndex).padStart(3, '0')}`, {
             text: part.text,
             contentType: /xml/i.test(part.headers) ? 'application/xml' : 'application/json',
           });
@@ -186,22 +220,22 @@ export async function commandIntercomCall(): Promise<void> {
     const state = callState(res);
     if (state !== last) {
       mark(`callStatus: ${last || '(start)'} → ${state}`);
-      if (polls === 1) rec.save('intercom/call/callStatus-first', res);
-      else rec.save(`intercom/call/callStatus-${state}`, res);
+      if (polls === 1) rec.save(`intercom/${samples}/callStatus-first`, res);
+      else rec.save(`intercom/${samples}/callStatus-${state}`, res);
       last = state;
       if (state === 'ring' && ringAt < 0) ringAt = at();
     }
     if (ringAt >= 0 && !callerSaved) {
       callerSaved = true;
       const caller = await client.request('GET', '/ISAPI/VideoIntercom/callerInfo?format=json', { context: signals });
-      rec.save('intercom/call/callerInfo-during-ring', caller);
+      rec.save(`intercom/${samples}/callerInfo-during-ring`, caller);
       mark(`callerInfo: ${kind(caller)} ${status(caller)}`);
     }
     for (const action of actions) {
       if (ringAt < 0 || fired.has(action.cmd) || at() - ringAt < action.after) continue;
       fired.add(action.cmd);
       const r = await callSignal(action.cmd, signals);
-      rec.save(`intercom/call/callSignal-${action.cmd}`, r);
+      rec.save(`intercom/${samples}/callSignal-${action.cmd}`, r);
       mark(`callSignal ${action.cmd} (in state ${last}) → ${kind(r)} ${status(r)}, ${r.elapsedMs} ms`);
       // --talk: is the answered call's audio the same TwoWayAudio session (step 178)?
       if (action.cmd === 'answer' && flag('talk')) void beepsInCall(rec, mark);
@@ -216,8 +250,8 @@ export async function commandIntercomCall(): Promise<void> {
   rec.log('|---|---|');
   for (const line of timeline) rec.log(line);
   if (restore) await restore();
-  await journalSince(rec, startedAt, 'intercom/call/journal');
-  rec.flush(`intercom/intercom-call${capPic ? `-cap-pic-${capPic}` : ''}`);
+  await journalSince(rec, startedAt, `intercom/${samples}/journal`);
+  rec.flush(`intercom/intercom-call${capPic ? `-cap-pic-${capPic}` : ''}${samples === 'call' ? '' : `-${samples}`}`);
 }
 
 type AcsEventItem = { serialNo?: number; major?: number; minor?: number; time?: string; currentVerifyMode?: string };
@@ -321,7 +355,7 @@ function tone(seconds: number): Uint8Array {
 }
 
 /** `count` beeps of 0.5 s with 0.5 s of silence: a listener counts them and times them (speed, repeats). */
-function beeps(count: number): Uint8Array {
+export function beeps(count: number): Uint8Array {
   const out = tone(count);
   for (let n = 0; n < out.length; n++) if (n % 8000 >= 4000) out[n] = linearToMulaw(0);
   return out;
@@ -592,7 +626,8 @@ export function maskSdp(sdp: string, host: string): string {
     .split(host)
     .join('<device>')
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (ip) => (ip === '0.0.0.0' ? ip : '<ip>'))
-    .replace(/^(o=\S+\s+)\d+\s+\d+/m, '$1<session> <version>')
+    // The SIP offer puts the channel name (serial number tail) into the o= username.
+    .replace(/^o=\S+\s+\d+\s+\d+/m, (line) => (line.startsWith('o=- ') ? 'o=- <session> <version>' : 'o=<user> <session> <version>'))
     .replace(/^([eu]=).*$/gm, '$1<masked>');
 }
 

@@ -1,0 +1,10 @@
+{
+  "AutoAcceptCfg": {
+    "enabled": {
+      "@opt": [
+        true,
+        false
+      ]
+    }
+  }
+}

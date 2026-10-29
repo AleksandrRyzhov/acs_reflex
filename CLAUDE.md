@@ -19,12 +19,12 @@
 | Этап 3: зоны, направления, доступ по зонам | [docs/plan/stage3-territories.md](docs/plan/stage3-territories.md), ADR-0025, ADR-0026 |
 | Этап 4: отчёты, PDF, рабочее время | [docs/plan/stage4-reports.md](docs/plan/stage4-reports.md), ADR-0029, ADR-0030, ADR-0031 |
 | Этап 5: рассылки (Telegram и почта) | [docs/plan/stage5-notifications.md](docs/plan/stage5-notifications.md), ADR-0032, ADR-0034, ADR-0035 (надёжная доставка) |
-| Этап 6: домофония | [docs/plan/stage6-intercom.md](docs/plan/stage6-intercom.md), ADR-0033 |
+| Этап 6: домофония, номера, SIP-станция | [docs/plan/stage6-intercom.md](docs/plan/stage6-intercom.md), ADR-0033, ADR-0042 |
 | SSE, уведомления по вкладке, тревоги | [docs/modules/journal-sse.md](docs/modules/journal-sse.md), ADR-0036 (шаги 192–199) |
 
 ## Работа по шагам
 
-Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–199) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
+Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–217) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
 **ровно один шаг** за раз и ровно то, что в нём написано.
 
 - Не забегай вперёд: не создавай файлы будущих шагов, даже если «логично сразу».
