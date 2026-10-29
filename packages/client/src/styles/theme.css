@@ -354,6 +354,30 @@ table.rx-table-oneline.rx-table-narrow td {
 }
 
 /*
+ * Кнопки действий строки — по ширине содержимого, без обрезки многоточием, и прижаты
+ * к правому краю: таблица шире окна прокручивается вбок, а «Изменить»/«Удалить» видны всегда.
+ * Фон непрозрачный — под ним проезжают остальные колонки. `clip` вместо `hidden` у таблицы:
+ * углы режутся так же, но таблица не становится контейнером прокрутки, и sticky
+ * держится за прокрутку обёртки (Table.ScrollContainer), а не за саму таблицу.
+ */
+table.rx-table.rx-table-oneline {
+  overflow: clip;
+}
+
+table.rx-table-oneline .rx-row-actions {
+  width: 1%;
+  max-width: none;
+  overflow: visible;
+  position: sticky;
+  right: 0;
+  background: var(--rx-surface);
+}
+
+table.rx-table-oneline tbody tr:hover td.rx-row-actions {
+  background: var(--rx-surface-muted);
+}
+
+/*
  * Колонка по ширине содержимого (журнал): время и кадр не забирают лишнего,
  * свободное место делят остальные колонки. Значение без переноса — `nowrap`;
  * текстовая колонка переносится, но не уже `min-width`, иначе сжалась бы до слова.
