@@ -5,15 +5,16 @@
  *
  *   sip-probe [--seconds N] [--samples <name>]
  *     call plan — the N-th call gets the N-th item; the person at the terminal just dials again:
- *       [--variants a,b,c,d,e,f,n]          answers (VARIANTS below)
- *       [--reject 480,486,404,603]          refusals, after the variants
+ *       [--variants a,b,c,d,e,f,n,r]        answers (VARIANTS below)
+ *       [--reject 480,486,404,603,408,487,503]   refusals, after the variants
  *       [--answer-after 3]                  s after INVITE to 200 OK
  *       [--hangup-after N]                  our BYE N s after 200 OK (default: the terminal hangs up)
  *     [--room 5 --phones 5005,5006]         temporary phone book record (deleted in `finally`)
  *     [--voip-first]                        VoIP first in callPriority for the whole run
  *     [--with-events]                       subscribeEvent alongside (С4: «Center» as voiceTalkEvent or INVITE)
  *     [--call-status]                       poll callStatus during a call (read only)
- *     [--dtmf 1# --dtmf-at 5 --dtmf-mode rtp|info]   digits to the terminal N s after ACK (С7)
+ *     [--dtmf 1# --dtmf-at 5 --dtmf-mode rtp|info|tone]   digits to the terminal N s after ACK (С7);
+ *                                           tone — in the audio itself, no telephone-event offered
  *     [--expires 60]                        SIP/1 `expires` for the run (С8)
  *     [--outage-at N --outage-seconds M]    station silent for M s, then a fresh nonce (С8)
  *     [--register-reply 403 --register-reply-at N]   refuse REGISTER from second N (С8)
@@ -137,6 +138,26 @@ export function alawToLinear(byte: number): number {
   t += seg === 0 ? 8 : 0x108;
   if (seg > 1) t <<= seg - 1;
   return a & 0x80 ? t : -t;
+}
+
+// ---------------------------------------------------------------- in-band DTMF (--dtmf-mode tone)
+
+const DTMF_KEYS = ['123A', '456B', '789C', '*0#D'];
+const DTMF_ROWS = [697, 770, 852, 941];
+const DTMF_COLS = [1209, 1336, 1477, 1633];
+
+/** Two tones per digit at −10 dBFS each, 200 ms, then 100 ms silence; 8 kHz linear samples. */
+export function dtmfTones(digits: string): Float64Array {
+  const out: number[] = [];
+  for (const digit of digits.toUpperCase()) {
+    const row = DTMF_KEYS.findIndex((r) => r.includes(digit));
+    if (row < 0) continue;
+    const low = DTMF_ROWS[row]!;
+    const high = DTMF_COLS[DTMF_KEYS[row]!.indexOf(digit)]!;
+    for (let n = 0; n < 1600; n++) out.push(10362 * (Math.sin((2 * Math.PI * low * n) / 8000) + Math.sin((2 * Math.PI * high * n) / 8000)));
+    for (let n = 0; n < 800; n++) out.push(0);
+  }
+  return Float64Array.from(out);
 }
 
 // ---------------------------------------------------------------- RTP
@@ -263,14 +284,18 @@ const VARIANTS = {
   e: '200 OK at once, no 180',
   f: 'a with VoIP first in callPriority for this call',
   n: '180, no answer (until CANCEL)',
+  r: '180, then 480 after --answer-after (ringing, then refused)',
   '480': '480 Temporarily Unavailable at once',
   '486': '486 Busy Here at once',
   '404': '404 Not Found at once',
   '603': '603 Decline at once',
+  '408': '408 Request Timeout at once',
+  '487': '487 Request Terminated at once',
+  '503': '503 Service Unavailable at once',
 } as const;
 type Variant = keyof typeof VARIANTS;
 
-const REASONS: Record<string, string> = { '480': 'Temporarily Unavailable', '486': 'Busy Here', '404': 'Not Found', '603': 'Decline' };
+const REASONS: Record<string, string> = { '480': 'Temporarily Unavailable', '486': 'Busy Here', '404': 'Not Found', '603': 'Decline', '408': 'Request Timeout', '487': 'Request Terminated', '503': 'Service Unavailable' };
 
 /** Answer SDP: same m-lines in the same order; audio on our port, video received, the rest declined (port 0). */
 function answerSdp(offer: string, ip: string, audioPort: number, videoPort: number, codec: 0 | 8, extras: { ptime: boolean; eventPt: number | null }): string {
@@ -294,6 +319,9 @@ function answerSdp(offer: string, ip: string, audioPort: number, videoPort: numb
   return `${lines.join('\r\n')}\r\n`;
 }
 
+/** Our RTP stream; `inband` — samples of a pending DTMF tone, sent instead of silence. */
+type Media = { seq: number; ts: number; ssrc: number; paused: boolean; inband: Uint8Array | null };
+
 type Leg = {
   callId: string;
   invite: SipMessage;
@@ -311,7 +339,7 @@ type Leg = {
   codec: 0 | 8;
   eventPt: number | null;
   localCseq: number;
-  media?: { seq: number; ts: number; ssrc: number; paused: boolean };
+  media?: Media;
 };
 
 type Attempt = {
@@ -471,7 +499,7 @@ export async function commandSipProbe(): Promise<void> {
   // ---- our media: 4 beeps, then silence until the call ends (a talk without our RTP may time out)
   const startMedia = (leg: Leg, attempt: Attempt) => {
     if (leg.media || !leg.remoteRtp) return;
-    const media = { seq: 0, ts: 0, ssrc: randomBytes(4).readUInt32BE(), paused: false };
+    const media: Media = { seq: 0, ts: 0, ssrc: randomBytes(4).readUInt32BE(), paused: false, inband: null };
     leg.media = media;
     const tone = leg.codec === 0 ? beeps(4) : Uint8Array.from(beeps(4), (b) => linearToAlaw(mulawToLinear(b)));
     const silence = leg.codec === 0 ? 0xff : 0xd5;
@@ -484,6 +512,10 @@ export async function commandSipProbe(): Promise<void> {
         if (!media.paused) {
           const chunk = new Uint8Array(160).fill(silence);
           if (offset < tone.length) chunk.set(tone.subarray(offset, offset + 160));
+          else if (media.inband) {
+            chunk.set(media.inband.subarray(0, 160));
+            media.inband = media.inband.length > 160 ? media.inband.subarray(160) : null;
+          }
           rtp.send(rtpPacket(leg.codec, media.seq === 0, media.seq, media.ts, media.ssrc, chunk), target.port, target.ip);
           media.seq += 1;
         }
@@ -502,6 +534,14 @@ export async function commandSipProbe(): Promise<void> {
         mark(attempt, `→ INFO dtmf-relay Signal=${digit}`);
         await sleep(400);
       }
+      return;
+    }
+    if (dtmfMode === 'tone') {
+      // Тон в самом звуке, без telephone-event: как «#» с телефона у микрофона оператора.
+      if (!leg.media) return mark(attempt, 'DTMF tone skipped: no media');
+      const linear = dtmfTones(dtmf);
+      leg.media.inband = leg.codec === 0 ? Uint8Array.from(linear, linearToMulaw) : Uint8Array.from(linear, linearToAlaw);
+      mark(attempt, `RTP: in-band DTMF tone «${dtmf}» sent (${leg.codec === 0 ? 'PCMU' : 'PCMA'}, 200 ms per digit)`);
       return;
     }
     const media = leg.media;
@@ -686,7 +726,13 @@ export async function commandSipProbe(): Promise<void> {
       leg.lastResponse = respond(m, from, 180, 'Ringing', [contactFor(leg, v), ...variantHeaders(v)]);
       mark(attempt, '→ 100, 180 Ringing');
     }
-    if (v !== 'n') setTimeout(() => answer(leg, attempt), answerAfter * 1000);
+    if (v === 'r')
+      setTimeout(() => {
+        if (leg.ended) return;
+        respondUntilAck(leg, attempt, response(m, from, 480, REASONS['480']!));
+        mark(attempt, '→ 480 Temporarily Unavailable after ringing');
+      }, answerAfter * 1000);
+    else if (v !== 'n') setTimeout(() => answer(leg, attempt), answerAfter * 1000);
   };
 
   const onSip = (buf: Buffer, from: RemoteInfo) => {
