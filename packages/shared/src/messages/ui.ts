@@ -24,6 +24,7 @@ import type { DoorCommand } from '../schemas/device';
 import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
 import type { HealthProblem, HealthStatus } from '../schemas/health';
 import type { IntercomTalkEndReason } from '../intercom/talk';
+import type { MediaEndReason } from '../intercom/media-frame';
 import { formatTimeOfDay } from '../schedules/intervals';
 import type { WorkCalculation, WorkDayDefinition, WorkScheduleDefinition, WorkScheduleKind } from '../work-time/schedule';
 import type { HolidayKind } from '../work-time/holidays';
@@ -2966,6 +2967,46 @@ export const UI_MESSAGES = {
       const rest = whole % 60;
       return minutes === 0 ? `${rest} с` : `${minutes} мин ${String(rest).padStart(2, '0')} с`;
     },
+
+    // Окно разговора (шаг 177).
+    sectionTitle: 'Видео и разговор',
+    sectionText: 'Видео с терминала, звук и разговор с человеком у двери.',
+    sectionNeedsOnline: 'Доступно, когда устройство на связи.',
+    open: 'Открыть',
+    openVideo: 'Видео и разговор',
+    /** Размещение двери в шапке окна: «Цех ↔ Снаружи». */
+    placement: (zone: string, outer: string | null): string => `${zone} ↔ ${outer ?? OUTSIDE}`,
+    fullscreen: 'На весь экран',
+    exitFullscreen: 'Выйти из полноэкранного режима',
+    talk: 'Говорить',
+    onAir: 'В эфире',
+    pushToTalkHint: 'Удерживайте пробел, чтобы говорить, пока окно в фокусе.',
+    talkBusy: (userName: string): string => `Сейчас говорит ${userName}`,
+    talkEnded: 'Разговор завершён',
+    soundOn: 'Включить звук терминала',
+    soundOff: 'Выключить звук терминала',
+    enableSound: 'Включить звук',
+    openDoor: 'Открыть дверь',
+    close: 'Закрыть',
+    retry: 'Подключиться снова',
+    connecting: 'Подключаемся к терминалу…',
+    reconnecting: 'Восстанавливаем связь…',
+    level: 'Уровень микрофона',
+    videoUnsupported: 'Браузер не умеет показывать видео — обновите Chrome, Edge, Firefox или Safari. Звук и разговор работают.',
+    /** Почему сервер закрыл поток видео (кадр `end`). */
+    mediaEndReasons: {
+      authFailed: 'Видео остановлено: неверный пароль устройства.',
+      unavailable: 'Видео остановлено: терминал недоступен.',
+      slow: 'Видео остановлено: сеть не успевала передавать кадры.',
+      deviceChanged: 'Видео остановлено: устройство выключено или изменены его настройки подключения.',
+      forbidden: 'Видео остановлено: изменились права доступа.',
+      shutdown: 'Видео остановлено: сервер перезапускается.',
+    } satisfies Record<MediaEndReason, string>,
+    micInsecure: 'Микрофон доступен только по HTTPS.',
+    micDenied: 'Разрешите микрофон для этого сайта в настройках браузера.',
+    micDeniedHow: 'Нажмите значок замка слева в адресной строке → «Микрофон» → «Разрешить» и снова нажмите «Говорить».',
+    micNotFound: 'Микрофон не найден. Подключите микрофон или гарнитуру.',
+    micFailed: 'Не удалось включить микрофон: он занят другой программой или недоступен.',
   },
 } as const;
 

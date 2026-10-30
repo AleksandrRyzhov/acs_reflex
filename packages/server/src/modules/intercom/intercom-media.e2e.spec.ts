@@ -198,7 +198,7 @@ describe('Видео терминала: поток GET /intercom/:deviceId/medi
     expect(res.status).toBe(409);
     const body = (await res.json()) as ErrorResponse;
     expect(body.code).toBe('intercom.deviceUnavailable');
-    expect(body.message).toBe('Видео устройства «Без адреса» недоступно. Состояние: Не принято');
+    expect(body.message).toBe('Видео и разговор через устройство «Без адреса» недоступны. Состояние: Не принято');
   });
 
   it('порт RTSP — из возможностей терминала (Security/adminAccesses)', async () => {
@@ -360,7 +360,7 @@ describe('Видео терминала: поток GET /intercom/:deviceId/medi
 
     const again = await watcher.raw(`/intercom/${slow.deviceId}/media`);
     expect(again.status).toBe(409);
-    expect(((await again.json()) as ErrorResponse).message).toBe('Видео устройства «Цех» недоступно. Состояние: Выключено');
+    expect(((await again.json()) as ErrorResponse).message).toBe('Видео и разговор через устройство «Цех» недоступны. Состояние: Выключено');
   });
 
   it('остановка сервера — end(shutdown) зрителям и TEARDOWN', async () => {

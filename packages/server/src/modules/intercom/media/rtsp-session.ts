@@ -114,6 +114,9 @@ export class RtspAuthError extends RtspError {
  * блокирует IP (devices.md, «Ловушки терминала»). Медиа не пишется ни на диск,
  * ни в лог; в лог — метод, статус и id устройства.
  */
+/** «Метод не поддерживается» на keep-alive — не отказ: терминал ответил, соединение живо. */
+const KEEP_ALIVE_UNSUPPORTED = [405, 501];
+
 export class RtspSession {
   private readonly logger = new Logger(RtspSession.name);
   private readonly url: string;
@@ -232,8 +235,16 @@ export class RtspSession {
     this.tracks.set(assigned === undefined ? channel : Number(assigned), kind);
   }
 
-  /** Запрос с `Session` и digest; 401 — один повтор с новым вызовом, второй — `RtspAuthError`. */
-  private async send(method: string, url: string, extra: Readonly<Record<string, string>> = {}): Promise<RtspResponse> {
+  /**
+   * Запрос с `Session` и digest; 401 — один повтор с новым вызовом, второй — `RtspAuthError`.
+   * Не 2xx — `RtspError(status)`, кроме статусов из `tolerated`.
+   */
+  private async send(
+    method: string,
+    url: string,
+    extra: Readonly<Record<string, string>> = {},
+    tolerated: readonly number[] = [],
+  ): Promise<RtspResponse> {
     const connection = this.connection!;
     const { deviceId } = this.endpoint;
     let response = await connection.request(method, url, this.headers(method, url, extra), this.timeouts.requestMs);
@@ -249,7 +260,7 @@ export class RtspSession {
       if (response.status === 401) throw new RtspAuthError(deviceId);
     }
     this.logger.debug(`RTSP device ${deviceId}: ${method} ${response.status}`);
-    if (response.status < 200 || response.status >= 300) {
+    if ((response.status < 200 || response.status >= 300) && !tolerated.includes(response.status)) {
       throw new RtspError('status', `RTSP ${method}: status ${response.status} (device ${deviceId})`);
     }
     return response;
@@ -281,7 +292,9 @@ export class RtspSession {
 
   private async keepAlive(): Promise<void> {
     try {
-      await this.send('GET_PARAMETER', this.controlUrl);
+      // F-KD-3323PMC отвечает на GET_PARAMETER 405 (его нет в `Public`), но сессию держит
+      // (разведка 173 — 120 с; живой терминал, шаг 177): ответ — значит, соединение живо.
+      await this.send('GET_PARAMETER', this.controlUrl, {}, KEEP_ALIVE_UNSUPPORTED);
     } catch (error) {
       this.connection!.close(error instanceof RtspError && error.kind === 'timeout' ? 'stalled' : 'protocol');
     }

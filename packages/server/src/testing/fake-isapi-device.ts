@@ -436,7 +436,7 @@ type Subscriber = {
   heartbeat: ReturnType<typeof setInterval> | null;
 };
 
-const DEFAULT_CREDENTIALS: DigestCredentials = { login: 'admin', password: 'Fake-Passw0rd-89' };
+export const DEFAULT_CREDENTIALS: DigestCredentials = { login: 'admin', password: 'Fake-Passw0rd-89' };
 
 /**
  * Resets the connection without an answer, at once: a body stream that fails

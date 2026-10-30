@@ -88,6 +88,12 @@ export const queryKeys = {
     placementPreview: (id: string, territoryId: number | null) =>
       ['devices', 'placementPreview', id, territoryId] as const,
   },
+  // Не под 'devices' (шаг 177): кто говорит через терминал — будит только
+  // транзитный intercom.talkChanged своего устройства, а не каждый статус связи.
+  intercom: {
+    all: ['intercom'] as const,
+    status: (deviceId: string) => ['intercom', 'status', deviceId] as const,
+  },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.
   deviceNetwork: (id: string) => ['deviceNetwork', id] as const,

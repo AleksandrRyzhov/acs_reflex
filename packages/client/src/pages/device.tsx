@@ -35,6 +35,9 @@ import { notify } from '../lib/notify';
 import { queryKeys } from '../lib/query-keys';
 import { BackButton } from '../components/common/BackButton';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
+import { SectionCard } from '../components/common/SectionCard';
+import { IconVideo } from '../components/icons';
+import { IntercomModal } from '../components/intercom/IntercomModal';
 
 /**
  * Страница устройства (шаг 96): состояние связи и его причина, что терминал
@@ -243,6 +246,10 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <DevicePlacementSection device={device} />
       </SimpleGrid>
 
+      <PermissionGate permission="intercom.use">
+        <DeviceIntercomSection device={device} status={status} />
+      </PermissionGate>
+
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
       <DeviceSettingsPanel device={device} status={status} />
 
@@ -375,6 +382,29 @@ function DevicePlacementSection({ device }: { device: DeviceItem }) {
         </Modal>
       )}
     </Section>
+  );
+}
+
+/**
+ * Видео и разговор (шаг 177): окно `IntercomModal`. Только на связи: сервер
+ * откроет поток лишь включённому, принятому устройству на связи — без связи
+ * вместо недоступной кнопки причина.
+ */
+function DeviceIntercomSection({ device, status }: { device: DeviceItem; status: DeviceStatus | null }) {
+  const [opened, setOpened] = useState(false);
+  const available = device.enabled && device.adoptionState !== 'new' && status?.state === 'online';
+  return (
+    <SectionCard title={UI_MESSAGES.intercom.sectionTitle} icon={<IconVideo size={16} />}>
+      <Group justify="space-between" gap="sm">
+        <Text size="sm" c="dimmed">
+          {available ? UI_MESSAGES.intercom.sectionText : UI_MESSAGES.intercom.sectionNeedsOnline}
+        </Text>
+        <Button variant="default" leftSection={<IconVideo size={18} />} disabled={!available} onClick={() => setOpened(true)}>
+          {UI_MESSAGES.intercom.open}
+        </Button>
+      </Group>
+      <IntercomModal device={device} opened={opened} onClose={() => setOpened(false)} />
+    </SectionCard>
   );
 }
 

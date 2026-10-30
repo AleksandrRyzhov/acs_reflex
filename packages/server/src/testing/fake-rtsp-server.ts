@@ -7,19 +7,25 @@
  *   общим digest.ts — ошибка там себя не спрячет;
  * - SDP без `sprop-parameter-sets`, с неправдивыми `packetization-mode=0` и
  *   `profile-level-id=4D0014`; `Content-Base`, `RTP-Info` и `timeout` у `Session`
- *   не шлёт (`timeout` — опцией);
+ *   не шлёт (`timeout` — опцией); на `GET_PARAMETER` — 405 (его нет в `Public`), сессия
+ *   при этом живёт (шаг 177);
  * - после `PLAY` — синтетика 25 к/с: перед каждым IDR SPS и PPS одиночными NAL,
  *   IDR разбит на FU-A, P-кадры — одиночные NAL; звук PCMU 50 пакетов/с. Первый
- *   кадр сессии — IDR.
+ *   кадр сессии — IDR. Перед каждым следующим IDR — два пустых пакета с marker и
+ *   своей нумерацией seq (живой терминал, шаг 177).
  *
  * SPS — не из разведки (в SDP терминала его нет): собран по ISO 14496-10, §7.3.2.1
  * для Main 3.1, 1280×720 — `avc1.4d001f`. Содержимое IDR и P-кадров — случайные
  * байты без нулей (декодировать не нужно, а стартовых кодов внутри не будет).
  *
+ * Режим `video` (шаг 177) вместо синтетики проигрывает по кругу настоящий
+ * файл H.264 — тестовую таблицу для окна разговора на dev-сервере.
+ *
  * Тест поднимает свой сервер и останавливает его в `afterAll` (CLAUDE.md,
  * «Устройства», п. 9).
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import type { Socket, TCPSocketListener } from 'bun';
 
 export const FAKE_RTSP_SPS = Uint8Array.of(0x67, 0x4d, 0x00, 0x1f, 0xf4, 0x02, 0x80, 0x2d, 0xc8);
@@ -65,6 +71,15 @@ export interface FakeRtspServerOptions {
    * сокета зрителя, не читающего ответ (шаг 175).
    */
   readonly pFrameBytes?: number;
+  /**
+   * Вместо случайных байтов — настоящее видео, по кругу (шаг 177): H.264 Annex B,
+   * один слайс на кадр, без B-кадров (`loadTestPattern()`). Браузер его
+   * декодирует — окно разговора на dev-сервере показывает картинку.
+   * `gopLength` и `pFrameBytes` тогда не действуют.
+   */
+  readonly video?: Uint8Array;
+  /** Ответ на `GET_PARAMETER`; у терминала — `405 Method Not Allowed`. */
+  readonly getParameterStatus?: string;
 }
 
 export interface FakeRtspRequest {
@@ -84,6 +99,8 @@ interface ConnectionState {
   videoSeq: number;
   audioSeq: number;
   audioTimestamp: number;
+  /** Своя нумерация пустых пакетов перед IDR (у терминала — отдельный счётчик). */
+  emptySeq: number;
 }
 
 function md5(value: string): string {
@@ -95,6 +112,56 @@ function noise(size: number): Uint8Array {
   const bytes = new Uint8Array(randomBytes(size));
   for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0) bytes[i] = 1;
   return bytes;
+}
+
+/** Тестовая таблица 640×360, 4 с (`testing/assets/README.md`). */
+export function loadTestPattern(): Promise<Uint8Array> {
+  return Bun.file(fileURLToPath(new URL('./assets/test-pattern.h264', import.meta.url))).bytes();
+}
+
+/**
+ * Annex B → кадры: NAL до слайса (SPS, PPS, SEI) идут в кадр этого слайса,
+ * каждый слайс (тип 1 или 5) закрывает кадр. Нули в конце NAL — часть
+ * 4-байтового стартового кода следующего.
+ */
+export function annexBAccessUnits(data: Uint8Array): Uint8Array[][] {
+  const starts: number[] = [];
+  for (let i = 0; i + 2 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
+      starts.push(i + 3);
+      i += 2;
+    }
+  }
+  const units: Uint8Array[][] = [];
+  let current: Uint8Array[] = [];
+  starts.forEach((start, index) => {
+    let end = index + 1 < starts.length ? starts[index + 1]! - 3 : data.length;
+    while (end > start && data[end - 1] === 0) end--;
+    const nal = data.subarray(start, end);
+    current.push(nal);
+    const type = nal[0]! & 0x1f;
+    if (type === 1 || type === 5) {
+      units.push(current);
+      current = [];
+    }
+  });
+  return units;
+}
+
+/** NAL → нагрузки RTP: короткий — как есть, длинный — FU-A (RFC 6184, §5.8) с NRI и типом исходного. */
+function packetize(nal: Uint8Array): Uint8Array[] {
+  if (nal.length <= FU_A_FRAGMENT_BYTES) return [nal];
+  const body = nal.subarray(1);
+  const fragments: Uint8Array[] = [];
+  for (let offset = 0; offset < body.length; offset += FU_A_FRAGMENT_BYTES) {
+    const chunk = body.subarray(offset, offset + FU_A_FRAGMENT_BYTES);
+    const fragment = new Uint8Array(2 + chunk.length);
+    fragment[0] = (nal[0]! & 0xe0) | 28;
+    fragment[1] = (offset === 0 ? 0x80 : 0) | (offset + FU_A_FRAGMENT_BYTES >= body.length ? 0x40 : 0) | (nal[0]! & 0x1f);
+    fragment.set(chunk, 2);
+    fragments.push(fragment);
+  }
+  return fragments;
 }
 
 function rtpPacket(payloadType: number, seq: number, timestamp: number, ssrc: number, marker: boolean, payload: Uint8Array): Uint8Array {
@@ -140,6 +207,8 @@ export class FakeRtspServer {
   private readonly pFrame: Uint8Array;
   private readonly audio = new Uint8Array(AUDIO_PACKET_BYTES).fill(0xff);
   private readonly gopLength: number;
+  /** Кадры видеофайла (`options.video`); `null` — синтетика. */
+  private readonly fileUnits: Uint8Array[][] | null;
   private stalled = false;
   private nextSession = 0x1000;
   private listener: TCPSocketListener<ConnectionState> | null = null;
@@ -147,6 +216,7 @@ export class FakeRtspServer {
   constructor(private readonly options: FakeRtspServerOptions) {
     this.gopLength = options.gopLength ?? 50;
     this.pFrame = noise(options.pFrameBytes ?? P_FRAME_BYTES);
+    this.fileUnits = options.video ? annexBAccessUnits(options.video) : null;
   }
 
   get port(): number {
@@ -205,6 +275,7 @@ export class FakeRtspServer {
             videoSeq: 1000,
             audioSeq: 5000,
             audioTimestamp: 0,
+            emptySeq: 17_000,
           };
         },
         data: (socket, chunk) => this.onData(socket, chunk.toString('latin1')),
@@ -281,7 +352,7 @@ export class FakeRtspServer {
         state.timer ??= setInterval(() => this.tick(socket), TICK_MS);
         return this.tick(socket);
       case 'GET_PARAMETER':
-        return reply('200 OK', [session()]);
+        return reply(this.options.getParameterStatus ?? '405 Method Not Allowed', [session()]);
       case 'TEARDOWN':
         if (state.timer) clearInterval(state.timer);
         state.timer = null;
@@ -316,7 +387,9 @@ export class FakeRtspServer {
   private sendFrame(socket: Socket<ConnectionState>, frame: number): void {
     const timestamp = frame * 3600;
     const payloads: Uint8Array[] = [];
-    if (frame % this.gopLength === 0) {
+    if (this.fileUnits) {
+      for (const nal of this.fileUnits[frame % this.fileUnits.length]!) payloads.push(...packetize(nal));
+    } else if (frame % this.gopLength === 0) {
       payloads.push(FAKE_RTSP_SPS, FAKE_RTSP_PPS);
       // FU-A (RFC 6184, §5.8): индикатор с NRI исходного NAL, заголовок с S/E и типом 5.
       for (let offset = 0; offset < this.idr.length; offset += FU_A_FRAGMENT_BYTES) {
@@ -336,6 +409,12 @@ export class FakeRtspServer {
       payloads.push(nal);
     }
     const state = socket.data;
+    const keyframe = payloads.some((payload) => (payload[0]! & 0x1f) === 5 || ((payload[0]! & 0x1f) === 28 && (payload[1]! & 0x1f) === 5));
+    if (keyframe && frame > 0) {
+      for (let i = 0; i < 2; i++) {
+        socket.write(interleaved(state.videoChannel!, rtpPacket(VIDEO_PAYLOAD_TYPE, state.emptySeq++ & 0xffff, timestamp, 0x7a2f52e3, true, new Uint8Array(0))));
+      }
+    }
     payloads.forEach((payload, index) => {
       const seq = state.videoSeq++ & 0xffff;
       if (this.dropped.has(seq)) return;

@@ -16,8 +16,13 @@
  * сотрудника, уже записанного в этот терминал синхронизацией, или — если
  * таких нет — отказ «лицо не распознано». Состояние — только в памяти:
  * после перезапуска скрипта терминалы пустые, сервер перезальёт их сам.
+ *
+ * Видео (шаг 177): у каждого терминала свой фейковый RTSP-сервер с тестовой
+ * таблицей по кругу (`testing/assets/test-pattern.h264`) — окно «Видео и
+ * разговор» показывает картинку. Голос оператора фейк принимает и выбрасывает.
  */
-import { startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
+import { DEFAULT_CREDENTIALS, startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
+import { loadTestPattern, startFakeRtspServer, type FakeRtspServer } from '../packages/server/src/testing/fake-rtsp-server';
 
 const FIRST_PORT = 18101;
 
@@ -27,12 +32,18 @@ const intervalSeconds = Number(argument('--interval') ?? 20);
 if (!Number.isInteger(count) || count < 1 || count > 20) fail('--count: от 1 до 20');
 if (!Number.isFinite(intervalSeconds) || intervalSeconds < 0) fail('--interval: секунды, 0 — без событий');
 
+const video = await loadTestPattern();
 const devices: FakeIsapiDevice[] = [];
+const cameras: FakeRtspServer[] = [];
 for (let index = 0; index < count; index += 1) {
   const suffix = String(index + 1).padStart(2, '0');
+  const camera = await startFakeRtspServer({ username: DEFAULT_CREDENTIALS.login, password: DEFAULT_CREDENTIALS.password, video });
+  cameras.push(camera);
   devices.push(
     startFakeIsapiDevice({
       port: FIRST_PORT + index,
+      // Порт RTSP терминал сообщает в Security/adminAccesses — сервер читает его оттуда.
+      rtsp: { port: camera.port },
       // Свой серийный номер и MAC у каждого: сервер узнаёт терминал по ним.
       identity: { serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}` },
     }),
@@ -65,7 +76,7 @@ if (intervalSeconds > 0) {
 }
 
 const stop = async (): Promise<void> => {
-  await Promise.all(devices.map((device) => device.stop()));
+  await Promise.all([...devices.map((device) => device.stop()), ...cameras.map((camera) => camera.stop())]);
   process.exit(0);
 };
 process.on('SIGINT', () => void stop());

@@ -209,6 +209,9 @@ const SSE_DATA_INVALIDATION: Partial<Record<EventType, (data: SseFrameData | nul
   // Окно устройства, а не все окна: проходы идут на всех дверях сразу.
   'photoControl.passage': (data) =>
     data?.ids.deviceId ? [queryKeys.photoControl.latest(data.ids.deviceId)] : [queryKeys.photoControl.all],
+  // Шаг 177: окно разговора своего устройства — «Сейчас говорит …».
+  'intercom.talkChanged': (data) =>
+    data?.ids.deviceId ? [queryKeys.intercom.status(data.ids.deviceId)] : [queryKeys.intercom.all],
 };
 
 /** Нужны ли листенеру данные кадра — чтобы не разбирать JSON каждого кадра впустую. */

@@ -1858,3 +1858,103 @@ table.rx-table.rx-report-sticky-first {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/*
+ * Окно разговора с терминалом (шаг 177). Сцена — 16:9, кадр вписан целиком;
+ * подписи поверх видео — тёмная плашка, как у кадров «Фотоконтроля»
+ * (`rx-pc-pane-label`): видео тёмное и светлое в любой теме.
+ */
+.rx-intercom-panel {
+  outline: none;
+
+  &:fullscreen {
+    height: 100%;
+    padding: 16px;
+    background: var(--rx-surface);
+
+    & .rx-intercom-stage {
+      flex: 1;
+      min-height: 0;
+      aspect-ratio: auto;
+    }
+  }
+}
+
+.rx-intercom-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  background: var(--rx-surface-muted);
+
+  &[data-hidden] {
+    display: none;
+  }
+}
+
+.rx-intercom-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rx-intercom-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  color: var(--rx-text-subtle);
+  text-align: center;
+
+  &[data-dim] {
+    background: rgb(0 0 0 / 60%);
+    color: var(--mantine-color-gray-0);
+  }
+}
+
+.rx-intercom-on-air {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--mantine-radius-xl);
+  background: rgb(0 0 0 / 60%);
+  color: var(--mantine-color-gray-0);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 20px;
+}
+
+.rx-intercom-unmute {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Точка «в эфире»: красная на видео, цветом текста — на красной кнопке «Говорить». */
+.rx-intercom-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-red-filled);
+  animation: rx-intercom-pulse 1.2s ease-in-out infinite;
+
+  &[data-on-button] {
+    background: currentColor;
+  }
+}
+
+@keyframes rx-intercom-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

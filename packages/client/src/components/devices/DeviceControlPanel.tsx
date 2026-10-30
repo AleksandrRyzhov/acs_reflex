@@ -1,4 +1,4 @@
-import { Anchor, Group, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Group, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
 import { DOOR_COMMANDS, UI_MESSAGES, type DeviceItem, type DeviceStatus, type DoorCommand } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -9,7 +9,9 @@ import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { GatedButton } from '../common/GatedButton';
 import { SectionCard } from '../common/SectionCard';
-import { IconDoor, IconWifiOff } from '../icons';
+import { IconDoor, IconVideo, IconWifiOff } from '../icons';
+import { IntercomModal } from '../intercom/IntercomModal';
+import { PermissionGate } from '../PermissionGate';
 import { DeviceStatusBadge } from './DeviceStatusBadge';
 
 const T = UI_MESSAGES.devices;
@@ -44,6 +46,7 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
   const queryClient = useQueryClient();
   const [confirmingHold, setConfirmingHold] = useState<HoldCommand | null>(null);
   const [confirmingReboot, setConfirmingReboot] = useState(false);
+  const [intercomOpened, setIntercomOpened] = useState(false);
   const online = status?.state === 'online';
 
   const door = useMutation({
@@ -93,7 +96,17 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
           </SimpleGrid>
 
           <Group justify="space-between" gap="xs" wrap="nowrap">
-            <DeviceLink deviceId={device.id} />
+            <Group gap="xs" wrap="nowrap" miw={0}>
+              {/* Шаг 177: окно видео и разговора — рядом с дверью, а не только в карточке устройства. */}
+              <PermissionGate permission="intercom.use">
+                <Tooltip label={UI_MESSAGES.intercom.openVideo} openDelay={400}>
+                  <ActionIcon variant="default" aria-label={UI_MESSAGES.intercom.openVideo} onClick={() => setIntercomOpened(true)}>
+                    <IconVideo size={16} />
+                  </ActionIcon>
+                </Tooltip>
+              </PermissionGate>
+              <DeviceLink deviceId={device.id} />
+            </Group>
             <GatedButton
               permission="devices.manage"
               variant="subtle"
@@ -127,6 +140,8 @@ export const DeviceControlPanel = memo(function DeviceControlPanel({
         onConfirm={() => confirmingHold !== null && door.mutate(confirmingHold)}
         onClose={() => setConfirmingHold(null)}
       />
+
+      {intercomOpened && <IntercomModal device={device} opened onClose={() => setIntercomOpened(false)} />}
 
       <ConfirmModal
         opened={confirmingReboot}

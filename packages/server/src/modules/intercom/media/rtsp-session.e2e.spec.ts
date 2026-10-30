@@ -6,11 +6,14 @@ import {
   FAKE_RTSP_CODEC,
   FAKE_RTSP_PPS,
   FAKE_RTSP_SPS,
+  annexBAccessUnits,
+  loadTestPattern,
   startFakeRtspServer,
   type FakeRtspServer,
   type FakeRtspServerOptions,
 } from '../../../testing/fake-rtsp-server';
 import { DeviceSecretCipher } from '../../devices/credentials/device-secret-cipher';
+import { avcCodecStringOfFrame } from './avc-codec-string';
 import type { AccessUnit } from './h264-depacketizer';
 import { RtspError, type RtspCloseReason } from './rtsp-connection';
 import {
@@ -154,14 +157,22 @@ describe('RtspSession (фейковый RTSP-сервер)', () => {
     expect(media.closed).toEqual([]);
   });
 
-  it('keep-alive идёт', async () => {
-    // timeout=1 в Session → GET_PARAMETER раз в 0,5 с (min(timeout/2, 30)).
+  it('keep-alive идёт; 405 на GET_PARAMETER, как у терминала, — не отказ', async () => {
+    // timeout=1 в Session → GET_PARAMETER раз в 0,5 с (min(timeout/2, 30)). Фейк отвечает 405, как F-KD-3323PMC.
     const server = await fake({ sessionTimeoutSeconds: 1 });
     const media = recorder();
     await open(server, media.handlers, { ...FAST, silenceMs: 5_000 });
     await until(() => server.count('GET_PARAMETER') >= 2);
     expect(server.requests.filter((r) => r.method === 'GET_PARAMETER').every((r) => r.authorized)).toBe(true);
     expect(media.closed).toEqual([]);
+  });
+
+  it('keep-alive отвергнут (454 — сессии нет) — protocol', async () => {
+    const server = await fake({ sessionTimeoutSeconds: 1, getParameterStatus: '454 Session Not Found' });
+    const media = recorder();
+    await open(server, media.handlers, { ...FAST, silenceMs: 5_000 });
+    await until(() => media.closed.length > 0);
+    expect(media.closed).toEqual(['protocol']);
   });
 
   it('тишина 5 с — stalled', async () => {
@@ -242,6 +253,21 @@ describe('RtspSession (фейковый RTSP-сервер)', () => {
       { frame: 1, key: false },
       { frame: 10, key: true },
     ]);
+  });
+
+  it('тестовая таблица (шаг 177): кадры файла доходят целиком и по порядку, кодек — из SPS файла', async () => {
+    const file = await loadTestPattern();
+    const units = annexBAccessUnits(file);
+    // 4 с по 25 к/с, IDR — кадры 0 и 50 (команда генерации — testing/assets/README.md).
+    expect(units).toHaveLength(100);
+    const server = await fake({ video: file });
+    const media = recorder();
+    await open(server, media.handlers);
+    await until(() => media.video.length >= 55);
+    const sizes = (unit: Uint8Array[]) => unit.reduce((total, nal) => total + 4 + nal.length, 0);
+    expect(media.video.slice(0, 55).map((unit) => unit.data.length)).toEqual(units.slice(0, 55).map(sizes));
+    expect(media.video.filter((unit) => unit.keyframe).map((unit) => unit.timestamp90k / 3600)).toEqual([0, 50]);
+    expect(avcCodecStringOfFrame(media.video[0]!.data)).toBe('avc1.4d401e');
   });
 
   it('нет ответа на запрос — RtspError timeout, соединение закрыто', async () => {

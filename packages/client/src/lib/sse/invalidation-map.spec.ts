@@ -80,6 +80,12 @@ describe('ключи по данным кадра', () => {
     expect(TRANSIENT_INVALIDATION_KEYS).toContainEqual(queryKeys.photoControl.all);
   });
 
+  test('сменился разговор через терминал — статус окна своего устройства; после переподключения — все', () => {
+    expect(invalidationNeedsData('intercom.talkChanged')).toBe(true);
+    expect(invalidationKeysFor('intercom.talkChanged', { ids: { deviceId: 'd1' } })).toEqual([queryKeys.intercom.status('d1')]);
+    expect(TRANSIENT_INVALIDATION_KEYS).toContainEqual(queryKeys.intercom.all);
+  });
+
   test('остальным типам данные кадра не нужны', () => {
     expect(invalidationNeedsData('user.created')).toBe(false);
     expect(invalidationNeedsData('journal.appended')).toBe(false);

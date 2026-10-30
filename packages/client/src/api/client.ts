@@ -92,6 +92,17 @@ export async function apiRequestBlob(path: string, options: Omit<RequestOptions,
 }
 
 /**
+ * Потоковый ответ (видео домофона, шаг 177): тело читает вызывающий по
+ * кускам. Отказ до начала потока — `ApiError` из JSON нашего формата, как у
+ * остальных запросов.
+ */
+export async function apiStream(path: string, options: Omit<RequestOptions, 'responseType'> = {}): Promise<ReadableStream<Uint8Array>> {
+  const response = await send(path, options);
+  if (!response.body) throw new Error('Streaming response without body');
+  return response.body;
+}
+
+/**
  * Общая часть запросов: cookie сессии, CSRF, тело; ответ не 2xx (и не из
  * `answerStatuses`) — `ApiError` из тела ошибки.
  */

@@ -11,7 +11,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `router.ts` | Дерево маршрутов (типизированное); `defaultNotFoundComponent`/`defaultErrorComponent` — русские 404 и сбой экрана |
 | `routes/*.tsx` | Маршруты: `createRoute` (путь, `validateSearch`) и `lazyRouteComponent` — экран грузится отдельным файлом. Вход, активация, настройка и корень — без ленивой загрузки |
 | `pages/*.tsx` | Экраны маршрутов (аудит 2026-10: разбиение бандла); экспорт `<Name>RouteComponent` — гейт права + экран. Хуки маршрута (`xRoute.useSearch()`) — импортом из `routes/` |
-| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `apiRequestBlob` (файл + заголовки: имя из `Content-Disposition`, шаг 144), `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
+| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `apiRequestBlob` (файл + заголовки: имя из `Content-Disposition`, шаг 144), `apiStream` (тело-поток: видео домофона, шаг 177), `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
 | `lib/query-keys.ts` | **Все** ключи TanStack Query |
 | `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
 | `lib/sse/SseProvider.tsx` | `EventSource('/api/sse')` после входа, watchdog тишины, переподключение с backoff |
@@ -26,6 +26,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportChart` — раздел-график (шаг 156), `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
 | `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника; ссылка «Табель за месяц» → `/reports/timesheetDays?personas=<id>&period=thisMonth` под `reports.timesheet`, шаг 154) |
+| `components/intercom/`, `lib/intercom/` | Окно разговора с терминалом (шаг 177) — [ниже](#окно-разговора-шаг-177) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |
@@ -62,6 +63,9 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 ## Правила
 
 - Серверные данные — только `useQuery`/`useMutation`; никаких `useEffect` + `fetch`.
+- **Исключение — медиапоток домофона** (шаг 177): видео и звук терминала — не сущность с GET, а бесконечный поток,
+  поэтому не TanStack Query, а свой хук `useIntercomMedia` (`fetch` с `AbortController`, чтение `ReadableStream`), как
+  `EventSource` в `SseProvider`. Статус разговора (`GET /intercom/:id/status`) — обычный `useQuery`.
 - SSE → только `invalidateQueries`, никогда `setQueryData`. Исключение по смыслу — ленты журнала: хвост грузится
   отдельным запросом (`after`), слияние по первичному ключу (`lib/journal-feed.ts`).
 - Русских строк в компонентах нет: всё в `UI_MESSAGES` (`shared/src/messages/ui.ts`); ошибки — готовый `message` с
@@ -76,6 +80,35 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
 - Акцент — палитра `brand` (индиго, ADR-0038); хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../DEV_GUIDE.md#визуальная-проверка-ui)).
+
+## Окно разговора (шаг 177)
+
+`IntercomModal` (`Modal size="xl"`, на узком экране — во весь экран) → `IntercomPanel`: шапка (имя, размещение
+«Зона ↔ Снаружи», бейдж связи, «На весь экран» — `useFullscreenElement` на всю панель), видео 16:9, под ним
+«Говорить» (единственная `filled`; в эфире — `red`, точка, полоска уровня), «Открыть дверь» (`GatedButton`
+`devices.control`, `POST /devices/:id/door` `open` — нотификация и журнал как с «Пульта»), «Звук», «Закрыть».
+Открывается из карточки устройства (`SectionCard` «Видео и разговор» под `intercom.use`; только на связи) и с
+«Пульта» (`ActionIcon` у двери); шаг 179 откроет его же при вызове. Панель живёт, только пока окно открыто:
+закрыли — поток рвётся, `track.stop()`, `DELETE` разговора.
+
+| Файл | Что делает |
+|---|---|
+| `lib/intercom/use-intercom-media.ts` | Поток `GET /intercom/:id/media` → `MediaFrameReader` → видео и звук. Обрыв сети (поток кончился без `end`, тишина 15 с — три heartbeat) — переподключение через 1, 2, 5 с; отказ сервера (`ApiError`) и кадр `end` — плашка с причиной (`UI_MESSAGES.intercom.mediaEndReasons`) и «Подключиться снова» |
+| `lib/intercom/video-renderer.ts` | WebCodecs: `isConfigSupported` — сначала `prefer-hardware`, затем `no-preference` (без аппаратного декодера `prefer-hardware` даёт «не поддерживается»); `optimizeForLatency`; кадры, пришедшие за время настройки, копятся (ключевой идёт сразу за `init`); рисуется только последний кадр (`requestAnimationFrame`, `frame.close()` всегда); `decodeQueueSize > 3` — дельты до ключевого пропускаются; ошибка декодера закрывает его — новый на следующем ключевом. Нет WebCodecs — `Alert`, звук и разговор работают |
+| `lib/intercom/intercom-audio.ts` | Один `AudioContext` на окно (создаётся при открытии; `suspended` — кнопка «Включить звук»); ворклеты подключаются `?worker&url` — отдельные файлы сборки (CSP `script-src 'self'`, не blob:) |
+| `lib/intercom/worklets/pcmu-player.worklet.ts` | Звук терминала: `PlaybackBuffer` — µ-law → float таблицей, линейная передискретизация 8 кГц → частота контекста, буфер: цель 120 мс, больше 400 мс — старое до цели, пусто — тишина и снова копить |
+| `lib/intercom/worklets/pcmu-encoder.worklet.ts` | Микрофон: `MicEncoder` — усреднение до 8 кГц, µ-law, кадры 20 мс с RMS → основной поток |
+| `lib/intercom/audio-dsp.ts`, `mulaw.ts` | Чистая логика ворклетов (unit-тесты рядом) |
+| `lib/intercom/talk-uploader.ts` | Кадры 20 мс → пачки 100 мс → `POST …/audio` с `X-Seq`; в полёте ≤ 2; ждут больше 500 мс — старое выбрасывается; ответ сервера с ошибкой (разговор закончился) или 20 сетевых неудач подряд — конец |
+| `lib/intercom/use-intercom-talk.ts` | «Говорить» — переключатель **или** пробел (при фокусе в окне); микрофон (`echoCancellation`, `noiseSuppression`, `autoGainControl`, моно) спрашивается **до** `POST …/talk` — отказ не пишет пустой разговор в журнал; начало и конец идут по очереди. Ошибки: нет защищённого контекста — «только по HTTPS», `NotAllowedError` — как разрешить, `NotFoundError` — «не найден». `pagehide` — `DELETE` с `keepalive` |
+
+- «Сейчас говорит Петров» — `status.talking`, когда свой разговор не идёт; кнопка неактивна. Перечитывается по
+  транзитному `intercom.talkChanged` (ключ `intercom.status(deviceId)` по данным кадра) и сразу после отказа
+  `talkBusy`.
+- Скрытая вкладка дольше 60 с без разговора — поток закрывается (место зрителя на сервере не держится), вернулись —
+  подключается снова.
+- Звук и картинка не сводятся по меткам (RTCP терминал не шлёт, часы разные): оба идут с минимальной задержкой.
+- Проверка без железа — `bun run dev:devices` (тестовая таблица по кругу, [DEV_GUIDE](../DEV_GUIDE.md#терминалы-без-железа)).
 
 ## Раздел «Рассылки» (шаги 161, 165, 171)
 

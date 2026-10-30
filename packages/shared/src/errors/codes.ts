@@ -896,7 +896,7 @@ export const ERROR_CATALOG = {
   // {state} — состояние устройства словами (UI_MESSAGES.devices.states или «не принято»).
   'intercom.deviceUnavailable': {
     status: ErrorStatus.conflict,
-    template: 'Видео устройства «{name}» недоступно. Состояние: {state}',
+    template: 'Видео и разговор через устройство «{name}» недоступны. Состояние: {state}',
   },
   // Шаг 176: один разговор на терминал (ADR-0033, п. 6). {userName} — в конце, именительный падеж.
   'intercom.talkBusy': {

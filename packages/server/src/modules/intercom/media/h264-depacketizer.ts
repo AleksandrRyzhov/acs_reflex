@@ -83,6 +83,13 @@ export class H264Depacketizer {
   }
 
   push(packet: RtpPacket): void {
+    // Терминал перед каждым IDR, кроме первого, шлёт два пустых пакета (marker, своя
+    // нумерация seq — живой терминал, шаг 177): данных в них нет, в счёт разрывов не идут.
+    // Пустой пакет следующим номером основной нумерации — просто сдвигает её.
+    if (packet.payload.length === 0) {
+      if (this.lastSequence !== null && packet.sequence === ((this.lastSequence + 1) & 0xffff)) this.lastSequence = packet.sequence;
+      return;
+    }
     const lost = this.lastSequence !== null && packet.sequence !== ((this.lastSequence + 1) & 0xffff);
     this.lastSequence = packet.sequence;
     if (lost) this.markBroken();

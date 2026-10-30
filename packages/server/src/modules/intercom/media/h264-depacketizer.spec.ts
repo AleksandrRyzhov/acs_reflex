@@ -203,6 +203,28 @@ describe('H264Depacketizer', () => {
     expect(s.units.map((unit) => unit.timestamp90k)).toEqual([10800]);
   });
 
+  it('пустые пакеты со своей нумерацией перед IDR (живой терминал, шаг 177) — не разрыв, IDR отдаётся', () => {
+    const s = stream();
+    s.keyframe(0);
+    s.push(P, 3600, true);
+    // Как у F-KD-3323PMC: два пустых пакета с marker и seq из другого счётчика, затем SPS, PPS, IDR по порядку.
+    for (const sequence of [17_083, 17_084]) {
+      s.depacketizer.push({ marker: true, payloadType: 96, sequence, timestamp: 7200, ssrc: 1, payload: new Uint8Array(0) });
+    }
+    s.keyframe(7200);
+    s.push(P, 10800, true);
+    // Пустой пакет в основной нумерации — тоже не разрыв.
+    s.push([], 14400, true);
+    s.push(P_2, 14400, true);
+    expect(s.units.map((unit) => [unit.timestamp90k, unit.keyframe])).toEqual([
+      [0, true],
+      [3600, false],
+      [7200, true],
+      [10800, false],
+      [14400, false],
+    ]);
+  });
+
   it('P-кадры до первого IDR, пустые и неподдерживаемые пакеты не отдаются', () => {
     const s = stream([SPS, PPS]);
     s.push(P, 0, true);
