@@ -39,8 +39,13 @@ export const DOOR_ALARM_SECTIONS: readonly LiveSection[] = ['journal', 'devices'
 /** Где всплывает «фото не подошло терминалу». Появятся гости со своими фото — их раздел сюда же. */
 export const PHOTO_REJECTION_SECTIONS: readonly LiveSection[] = ['personas'];
 
-/** Действия без изменений — уведомлять не о чем (выгрузка отчёта, просмотр видео с терминала). */
-export const LIVE_NOTICE_EXCLUDED: ReadonlySet<EventType> = new Set<EventType>(['report.exported', 'intercom.videoOpened']);
+/** Действия без изменений — уведомлять не о чем (выгрузка отчёта, видео и разговор через терминал). */
+export const LIVE_NOTICE_EXCLUDED: ReadonlySet<EventType> = new Set<EventType>([
+  'report.exported',
+  'intercom.videoOpened',
+  'intercom.talkStarted',
+  'intercom.talkEnded',
+]);
 
 /**
  * Тип → разделы, посчитано один раз при загрузке модуля: на каждый кадр —

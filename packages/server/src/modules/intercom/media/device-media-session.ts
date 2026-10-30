@@ -62,6 +62,12 @@ export class DeviceMediaSession {
     return this.viewers.size;
   }
 
+  /** Смотрит ли пользователь это устройство ещё в одном потоке. */
+  hasViewerOf(userId: string): boolean {
+    for (const viewer of this.viewers.values()) if (viewer.userId === userId) return true;
+    return false;
+  }
+
   /** Идёт ли сейчас сессия RTSP — для тестов. */
   get playing(): boolean {
     return this.rtsp !== null;

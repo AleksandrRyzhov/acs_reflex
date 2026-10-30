@@ -99,6 +99,9 @@ const CALLS = {
   listUsers: (driver) => driver.listUsers(SEARCH_ID, 0),
   deleteAllUsers: (driver) => driver.deleteAllUsers(),
   clearAll: (driver) => driver.clearAll(),
+  // Шаг 176: sessionId — в запросе адреса, в ошибку он не попадает (путь без запроса).
+  openTalk: (driver) => driver.openTalk(),
+  closeTalk: (driver) => driver.closeTalk(SEARCH_ID.replace(/W/g, '')),
 } satisfies Record<keyof AccessDeviceDriver, (driver: AccessDeviceDriver) => Promise<unknown>>;
 
 type Mode = 'jsonStatus' | 'xmlStatus' | 'httpError' | 'foreignBody' | 'brokenJson' | 'tooLarge' | 'cutBody' | 'noAnswer';

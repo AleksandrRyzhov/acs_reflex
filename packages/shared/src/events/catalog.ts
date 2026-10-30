@@ -462,6 +462,30 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Открыто видео устройства {name}',
   },
+  // Разговор оператора с терминалом (шаг 176): начало и конец — после того, как
+  // терминал открыл и закрыл канал звука. Сам звук не пишется нигде (ADR-0033, п. 7).
+  'intercom.talkStarted': {
+    group: 'intercom',
+    title: 'Начало разговора через терминал',
+    requiredPermission: 'devices.view',
+    template: 'Начат разговор через устройство {name}',
+  },
+  // {reason} — UI_MESSAGES.intercom.talkEndReasons, {duration} — talkDuration.
+  'intercom.talkEnded': {
+    group: 'intercom',
+    title: 'Конец разговора через терминал',
+    requiredPermission: 'devices.view',
+    template: 'Окончен разговор через устройство {name}: {reason}, длительность {duration}',
+  },
+  // Транзитный (шаг 176), данные кадра — {deviceId}: кто говорит, живёт в памяти
+  // сервера; окно видео перечитывает GET /intercom/:deviceId/status.
+  'intercom.talkChanged': {
+    group: 'intercom',
+    title: 'Изменился разговор через терминал',
+    requiredPermission: 'intercom.use',
+    template: 'Изменился разговор через терминал',
+    transient: true,
+  },
 
   // --- Журнал ---
   // Сигнал «в журнал записаны события терминала» (шаги 100, 103; ADR-0023):

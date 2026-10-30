@@ -175,6 +175,16 @@ export class InMemoryDriver implements AccessDeviceDriver {
     this.done('clearAll');
   }
 
+  /** Заглушка (шаг 176): разговор проверяется на фейковом ISAPI-терминале, не здесь. */
+  async openTalk(_options?: DriverCallOptions): Promise<{ sessionId: string | null }> {
+    this.done('openTalk');
+    return { sessionId: 'in-memory' };
+  }
+
+  async closeTalk(sessionId: string | null, _options?: DriverCallOptions): Promise<void> {
+    this.done(`closeTalk ${sessionId ?? '-'}`);
+  }
+
   /** Enabled template N whose week plan was written — what `RightPlan` N lets through by. */
   hasUsableTemplate(templateNo: number): boolean {
     return this.templates.get(templateNo)?.enable === true && this.weekPlans.has(templateNo);

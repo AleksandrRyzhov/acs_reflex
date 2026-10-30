@@ -31,6 +31,7 @@ function recon(): CapabilityResources {
     cardReader: json('door/cardReaderCfg-capabilities.json'),
     language: xml('system/deviceLanguage-capabilities.xml'),
     adminAccesses: xml('intercom/read/adminAccesses.xml'),
+    operationTime: xml('intercom/read/operationTime.xml'),
   };
 }
 
@@ -87,6 +88,8 @@ describe('parseDeviceCapabilities', () => {
       supportsShowName: true,
       // RTSP без `enabled` в списке протоколов (разведка 173).
       rtspPort: 554,
+      // talkTime 90 из образца разведки 173.
+      talkTimeSeconds: 90,
       // Of the ~80 verify modes the terminal lists, only the shared ones (step 121).
       options: [
         ...(['face', 'card', 'Pw', 'cardOrFace', 'cardOrPw', 'faceOrPw', 'cardOrfaceOrPw', 'faceAndCard', 'faceAndPw', 'cardAndPw', 'faceAndCardAndPw'] as const).map(
@@ -191,6 +194,17 @@ describe('parseDeviceCapabilities', () => {
     expect(port(list(entry('RTSP', '0')))).toBeNull();
     expect(port(list(entry('RTSP', '70000')))).toBeNull();
     expect(port(list(entry('RTSP', 'x')))).toBeNull();
+  });
+
+  it('предел разговора: значение talkTime, не границы; нет его или вне 1…3600 — NULL (шаг 176)', () => {
+    const talkTime = (inner: string) =>
+      parseDeviceCapabilities('', { ...NOTHING, operationTime: parseXml(`<OperationTime>${inner}</OperationTime>`) }).talkTimeSeconds;
+    expect(talkTime('<talkTime min="30" max="300">120</talkTime>')).toBe(120);
+    expect(talkTime('<messageTime>30</messageTime>')).toBeNull();
+    expect(talkTime('<talkTime>0</talkTime>')).toBeNull();
+    expect(talkTime('<talkTime>4000</talkTime>')).toBeNull();
+    expect(talkTime('<talkTime>x</talkTime>')).toBeNull();
+    expect(parseDeviceCapabilities('', NOTHING).talkTimeSeconds).toBeNull();
   });
 
   it('поиск по номеру — только когда есть и beginSerialNo, и endSerialNo (ADR-0011, п. 7)', () => {

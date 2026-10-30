@@ -29,7 +29,9 @@ export type TransientSignal =
    */
   | { readonly type: 'photoControl.passage'; readonly deviceId: string }
   /** Плановый запуск отчёта записал итог (шаг 166): список рассылок перечитывается целиком. */
-  | { readonly type: 'reportDelivery.ran' };
+  | { readonly type: 'reportDelivery.ran' }
+  /** Начался или кончился разговор через терминал (шаг 176): ключ — устройство, окно видео перечитывает статус. */
+  | { readonly type: 'intercom.talkChanged'; readonly deviceId: string };
 
 // Компиляция падает, если в TransientSignal попадёт нетранзитный тип.
 type AssertTransient<T extends TransientEventType> = T;

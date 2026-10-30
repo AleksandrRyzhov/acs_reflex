@@ -169,6 +169,9 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'reportDelivery.runRequested': 'none',
   // Видео терминала (шаг 175) терминал не меняет.
   'intercom.videoOpened': 'none',
+  // Разговор (шаг 176) — тоже: канал звука открывается и закрывается мимо сверки.
+  'intercom.talkStarted': 'none',
+  'intercom.talkEnded': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

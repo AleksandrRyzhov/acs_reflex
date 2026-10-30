@@ -95,3 +95,13 @@ describe('раздел «Рассылки» (шаг 161)', () => {
     expect(UI_MESSAGES.notifications.linkExpiresIn(-3)).toBe('0:00');
   });
 });
+
+describe('UI_MESSAGES.intercom.talkDuration (шаг 176)', () => {
+  it('секунды, а с минуты — минуты и секунды двумя цифрами', () => {
+    expect(UI_MESSAGES.intercom.talkDuration(0)).toBe('0 с');
+    expect(UI_MESSAGES.intercom.talkDuration(45.4)).toBe('45 с');
+    expect(UI_MESSAGES.intercom.talkDuration(65)).toBe('1 мин 05 с');
+    expect(UI_MESSAGES.intercom.talkDuration(300)).toBe('5 мин 00 с');
+    expect(UI_MESSAGES.intercom.talkDuration(-1)).toBe('0 с');
+  });
+});

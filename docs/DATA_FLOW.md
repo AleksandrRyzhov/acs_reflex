@@ -230,3 +230,19 @@ flowchart LR
   D --> B2[Браузер 2…4]
   A[audit.committed device.*<br/>отзыв прав] -. "end" .-> H
 ```
+
+## 9. Голос оператора → терминал (домофония)
+
+Управление каналом — через `DeviceLane` с приоритетом `door`, звук — мимо очереди и мимо БД: дверь открывается во
+время разговора без ожидания, звук нигде не хранится (ADR-0033, п. 3–5; [intercom](modules/intercom.md#разговор--intercomtalks-шаг-176)).
+
+```mermaid
+flowchart LR
+  B[Браузер<br/>µ-law по ~100 мс] -- "POST /api/intercom/:id/talk" --> T[IntercomTalks<br/>один разговор на устройство]
+  T -- "DeviceLane door:<br/>TwoWayAudio/open → sessionId" --> D[Терминал]
+  T --> K[TalkAudioSink<br/>свой digest, свой сокет]
+  B -- "POST /api/intercom/talk/:talkId/audio<br/>X-Seq, ≤ 1600 байт" --> T
+  K -- "один PUT audioData, Content-Length с запасом,<br/>запас 300 мс, затор ≤ 1 с" --> D
+  E[тишина 10 с · talkTime · видео закрыто<br/>выход · права · связь · устройство изменено] -. "конец" .-> T
+  T -- "close · журнал talkStarted/talkEnded · SSE intercom.talkChanged" --> J[(events)]
+```

@@ -23,6 +23,7 @@ import type { ReportPeriodKind } from '../reports/params';
 import type { DoorCommand } from '../schemas/device';
 import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
 import type { HealthProblem, HealthStatus } from '../schemas/health';
+import type { IntercomTalkEndReason } from '../intercom/talk';
 import { formatTimeOfDay } from '../schedules/intervals';
 import type { WorkCalculation, WorkDayDefinition, WorkScheduleDefinition, WorkScheduleKind } from '../work-time/schedule';
 import type { HolidayKind } from '../work-time/holidays';
@@ -2946,6 +2947,25 @@ export const UI_MESSAGES = {
   intercom: {
     /** {state} ошибки `intercom.deviceUnavailable` у непринятого устройства (шаг 175); остальные — `devices.states`. */
     stateNotAdopted: 'Не принято',
+    /** {reason} записи `intercom.talkEnded` (шаг 176). */
+    talkEndReasons: {
+      operator: 'завершил оператор',
+      silence: 'нет звука от оператора',
+      timeLimit: 'истёк предел времени разговора',
+      mediaClosed: 'оператор закрыл видео',
+      loggedOut: 'сессия оператора закрыта',
+      permissions: 'изменились права оператора',
+      deviceOffline: 'устройство недоступно',
+      deviceDropped: 'устройство прервало звук',
+      shutdown: 'остановка сервера',
+    } satisfies Record<IntercomTalkEndReason, string>,
+    /** {duration} записи `intercom.talkEnded`: «45 с», «1 мин 05 с». */
+    talkDuration: (seconds: number): string => {
+      const whole = Math.max(0, Math.round(seconds));
+      const minutes = Math.floor(whole / 60);
+      const rest = whole % 60;
+      return minutes === 0 ? `${rest} с` : `${minutes} мин ${String(rest).padStart(2, '0')} с`;
+    },
   },
 } as const;
 

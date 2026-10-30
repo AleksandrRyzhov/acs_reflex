@@ -172,6 +172,12 @@ const OK_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </ResponseStatus>
 `;
 
+// Второй `TwoWayAudio/open` при открытом канале (разведка 173, Д12, intercom/talk/open-second.xml).
+const TALK_BUSY_XML = sample('intercom/talk/open-second.xml');
+
+/** Звук оператора (шаг 176): тело читается потоком, мимо общего разбора запроса. */
+const TALK_AUDIO_PATH = '/ISAPI/System/TwoWayAudio/channels/1/audioData';
+
 // «Reboot Required» — a success that takes effect after a restart (ADR-0012, п. 7).
 const REBOOT_REQUIRED_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
@@ -414,6 +420,11 @@ export type FakeIsapiDeviceOptions = {
    * из образца разведки.
    */
   rtsp?: { readonly port: number };
+  /**
+   * `talkTime` в `VideoIntercom/operationTime` (шаг 176): у терминала 90 (30–300);
+   * тесты ставят 1–2 с, чтобы не ждать предела разговора.
+   */
+  talkTimeSeconds?: number;
 };
 
 /** The boundary F-KD-3323PMC uses for its streams (recon В5). */
@@ -495,6 +506,14 @@ export class FakeIsapiDevice {
   private readonly subscribers = new Set<Subscriber>();
   private readonly streamHeartbeatMs: number | undefined;
   private streamsSilent = false;
+  /** Открытый сеанс `TwoWayAudio` (шаг 176); `null` — канал звука свободен. */
+  private talkSessionId: string | null = null;
+  /** Принятый звук по порядку прихода — тесты сверяют порядок кусков; в `journal` не попадает. */
+  private readonly talkAudioChunks: Uint8Array[] = [];
+  /** Открытые `PUT audioData`: оборвать — `cutTalkAudio`. */
+  private readonly talkAudioCuts = new Set<() => void>();
+  /** `open`, `open busy`, `close <sessionId|->` — по порядку. */
+  readonly talkCalls: string[] = [];
   private doorModeState: FakeDoorMode = 'normal';
   private reboots = 0;
   /**
@@ -559,6 +578,13 @@ export class FakeIsapiDevice {
     this.route('POST', '/ISAPI/Event/notification/subscribeEvent', (request) => this.subscribe(request.text()));
     this.route('PUT', '/ISAPI/AccessControl/RemoteControl/door/1', (request) => this.controlDoor(request.text()));
     this.route('PUT', '/ISAPI/System/reboot', () => this.reboot());
+    this.route('PUT', '/ISAPI/System/TwoWayAudio/channels/1/open', () => this.openTalk());
+    this.route('PUT', '/ISAPI/System/TwoWayAudio/channels/1/close', ({ url }) => this.closeTalk(url));
+    this.route('GET', '/ISAPI/VideoIntercom/operationTime', () => {
+      const body = sample('intercom/read/operationTime.xml');
+      const seconds = options.talkTimeSeconds;
+      return xmlResponse(seconds === undefined ? body : body.replace(/<talkTime>\d+<\/talkTime>/, `<talkTime>${seconds}</talkTime>`));
+    });
     this.route('GET', '/ISAPI/System/Network/interfaces/1/ipAddress', () => xmlResponse(serializeXml(this.ipAddressXml)));
     this.route('PUT', '/ISAPI/System/Network/interfaces/1/ipAddress', (request) => this.putIpAddress(request.text()));
     this.route('GET', '/ISAPI/AccessControl/Door/param/1', () => xmlResponse(serializeXml(this.doorParamXml)));
@@ -952,6 +978,7 @@ export class FakeIsapiDevice {
   async stop(): Promise<void> {
     for (const subscriber of [...this.subscribers]) this.dropSubscriber(subscriber);
     for (const release of [...this.heldCaptures]) release();
+    this.cutTalkAudio();
     await this.server.stop(true);
   }
 
@@ -1372,6 +1399,105 @@ export class FakeIsapiDevice {
     return xmlResponse(rebootRequired ? REBOOT_REQUIRED_XML : OK_XML);
   }
 
+  /** Открытый сеанс `TwoWayAudio` (шаг 176); `null` — канал свободен. */
+  get talkSession(): string | null {
+    return this.talkSessionId;
+  }
+
+  /** Канал занят чужим сеансом — как застрявший после потерянного `close` (разведка 173, Д5). */
+  holdTalkChannel(): void {
+    this.talkSessionId = randomBytes(16).toString('hex');
+  }
+
+  /** Весь принятый звук подряд. */
+  get talkAudio(): Uint8Array {
+    return concatBytes(this.talkAudioChunks);
+  }
+
+  /** Сколько `PUT audioData` открыто сейчас. */
+  get talkAudioConnections(): number {
+    return this.talkAudioCuts.size;
+  }
+
+  /** Терминал обрывает приём звука: соединение `audioData` закрывается без ответа. */
+  cutTalkAudio(): void {
+    for (const cut of [...this.talkAudioCuts]) cut();
+  }
+
+  /**
+   * `PUT TwoWayAudio/channels/1/open`: `TwoWayAudioSession` с `sessionId` из 32
+   * символов `[a-z0-9]` (intercom/talk/open.xml); канал занят — 400
+   * `invalidOperation` (Д12).
+   */
+  private openTalk(): Response {
+    if (this.talkSessionId !== null) {
+      this.talkCalls.push('open busy');
+      return xmlResponse(TALK_BUSY_XML, 400);
+    }
+    this.talkSessionId = randomBytes(16).toString('hex');
+    this.talkCalls.push('open');
+    return xmlResponse(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<TwoWayAudioSession version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">\n<sessionId>${this.talkSessionId}</sessionId>\n</TwoWayAudioSession>\n`,
+    );
+  }
+
+  /**
+   * `…/close`: без `sessionId` освобождает любой сеанс (Д5); с чужим —
+   * `invalidOperation` (ответ терминала на чужой не снимался — так у фейка).
+   * Закрытый канал обрывает и приём звука.
+   */
+  private closeTalk(url: URL): Response {
+    const sessionId = url.searchParams.get('sessionId');
+    this.talkCalls.push(`close ${sessionId ?? '-'}`);
+    if (sessionId !== null && sessionId !== this.talkSessionId) return xmlResponse(TALK_BUSY_XML, 400);
+    this.talkSessionId = null;
+    this.cutTalkAudio();
+    return xmlResponse(OK_XML);
+  }
+
+  /**
+   * `PUT audioData?sessionId=…` (Д5): один долгий запрос с `Content-Length` с
+   * запасом, тело — µ-law потоком, клиент обрывает соединение раньше. Подпись —
+   * по заголовкам, до тела. Фейк отвечает в конце (ответ раньше тела Bun
+   * закрывает вместе с соединением), терминал — сразу: сервер не ждёт ответа.
+   */
+  private async receiveTalkAudio(request: Request, url: URL): Promise<Response> {
+    const target = url.pathname + url.search;
+    const record: FakeIsapiRequestRecord = { method: request.method, path: target, auth: 'none', status: 0, body: new Uint8Array() };
+    this.journal.push(record);
+    const auth = this.authenticate(request.method, target, request.headers.get('authorization'));
+    record.auth = auth;
+    if (auth !== 'ok') {
+      record.status = 401;
+      return new Response(null, { status: 401, headers: auth === 'expiredNonce' ? {} : { 'WWW-Authenticate': this.challenge() } });
+    }
+    if (this.talkSessionId === null || url.searchParams.get('sessionId') !== this.talkSessionId || request.body === null) {
+      record.status = 400;
+      return xmlResponse(TALK_BUSY_XML, 400);
+    }
+    const reader = request.body.getReader();
+    let cut = (): void => undefined;
+    const cutting = new Promise<'cut'>((resolve) => (cut = () => resolve('cut')));
+    this.talkAudioCuts.add(cut);
+    try {
+      for (;;) {
+        const next = await Promise.race([reader.read(), cutting]);
+        if (next === 'cut') {
+          record.status = 'dropped';
+          return dropConnection();
+        }
+        if (next.done) break;
+        this.talkAudioChunks.push(next.value);
+      }
+    } catch {
+      // Клиент оборвал соединение — так разговор и кончается.
+    } finally {
+      this.talkAudioCuts.delete(cut);
+    }
+    record.status = 200;
+    return new Response(null, { status: 200 });
+  }
+
   private reboot(): Response {
     this.reboots += 1;
     return xmlResponse(OK_XML);
@@ -1481,6 +1607,7 @@ export class FakeIsapiDevice {
 
   private async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === 'PUT' && url.pathname === TALK_AUDIO_PATH) return this.receiveTalkAudio(request, url);
     const target = url.pathname + url.search;
     const body = new Uint8Array(await request.arrayBuffer());
     const record: FakeIsapiRequestRecord = { method: request.method, path: target, auth: 'none', status: 0, body };

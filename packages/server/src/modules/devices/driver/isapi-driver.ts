@@ -39,6 +39,10 @@ const FACE_SET_UP_PATH = '/ISAPI/Intelligent/FDLib/FDSetUp?format=json';
 const FACE_DELETE_PATH = (fdid: string) => `/ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=${fdid}&faceLibType=blackFD`;
 /** The name of a library the system makes: `FDNameMaxLen` is 48 (faces/fdlib-capabilities.json). */
 const FACE_LIBRARY_NAME = 'reflex';
+// Канал 1 — единственный у F-KD-3323PMC, `G.711ulaw` (разведка 173, Д1, Д5).
+const TALK_OPEN_PATH = '/ISAPI/System/TwoWayAudio/channels/1/open';
+const TALK_CLOSE_PATH = (sessionId: string | null) =>
+  `/ISAPI/System/TwoWayAudio/channels/1/close${sessionId === null ? '' : `?sessionId=${encodeURIComponent(sessionId)}`}`;
 
 export type IsapiDriverSettings = {
   /** Between `DeleteProcess` polls. Recon В11: two people took ~540 ms, two polls at 500 ms. */
@@ -61,12 +65,22 @@ export class IsapiDriver implements AccessDeviceDriver {
   /** The visible-light library, once found or made: a driver lives one round, faces of a round share it. */
   private faceLibraryId: string | null = null;
 
+  /**
+   * @param limits `null` — драйвер только для разговора (`openTalk`/`closeTalk`,
+   *   шаг 176): лимиты сверки ему не нужны, и разговор не ждёт, пока терминал
+   *   сообщит размеры страниц и пачек.
+   */
   constructor(
     private readonly client: IsapiClient,
-    private readonly limits: DriverLimits,
+    private readonly limits: DriverLimits | null,
     settings: Partial<IsapiDriverSettings> = {},
   ) {
     this.settings = { ...DEFAULT_ISAPI_DRIVER_SETTINGS, ...settings };
+  }
+
+  private get syncLimits(): DriverLimits {
+    if (this.limits === null) throw new Error('IsapiDriver built without device limits cannot sync');
+    return this.limits;
   }
 
   async writeWeekPlan(planNo: number, plan: TerminalWeekPlan, options: DriverCallOptions = {}): Promise<void> {
@@ -119,8 +133,8 @@ export class IsapiDriver implements AccessDeviceDriver {
 
     const total = unique.length;
     let done = 0;
-    for (let start = 0; start < total; start += this.limits.userDeleteBatchSize) {
-      const batch = unique.slice(start, start + this.limits.userDeleteBatchSize);
+    for (let start = 0; start < total; start += this.syncLimits.userDeleteBatchSize) {
+      const batch = unique.slice(start, start + this.syncLimits.userDeleteBatchSize);
       const body = { UserInfoDelCond: { EmployeeNoList: batch.map((employeeNo) => ({ employeeNo })) } };
       await this.send('PUT', USER_DELETE_LIST_PATH, JSON.stringify(body), options);
       done += batch.length;
@@ -262,7 +276,7 @@ export class IsapiDriver implements AccessDeviceDriver {
   async listUsers(searchId: string, position: number, options: DriverCallOptions = {}): Promise<TerminalUserPage> {
     if (!Number.isSafeInteger(position) || position < 0) throw new RangeError('position must be a non-negative integer');
     const body = {
-      UserInfoSearchCond: { searchID: searchId, searchResultPosition: position, maxResults: this.limits.userSearchPageSize },
+      UserInfoSearchCond: { searchID: searchId, searchResultPosition: position, maxResults: this.syncLimits.userSearchPageSize },
     };
     const response = await this.send('POST', USER_SEARCH_PATH, JSON.stringify(body), options);
     // The parsed answer holds every pin of the page (ADR-0011, п. 13): only
@@ -307,6 +321,24 @@ export class IsapiDriver implements AccessDeviceDriver {
     }
   }
 
+  /**
+   * Ответ — `<TwoWayAudioSession><sessionId>…</sessionId>` (разведка 173,
+   * `intercom/talk/open.xml`: 32 символа `[a-z0-9]`). Без `sessionId` —
+   * `null`: `audioData` и `close` уйдут без него. Не `sessionId` вида
+   * терминала — `badResponse`: он попал бы в адрес запроса.
+   */
+  async openTalk(options: DriverCallOptions = {}): Promise<{ sessionId: string | null }> {
+    const response = await this.send('PUT', TALK_OPEN_PATH, undefined, options);
+    const sessionId = response.xml().childText('sessionId')?.trim() ?? '';
+    if (sessionId === '') return { sessionId: null };
+    if (!/^[A-Za-z0-9]{1,64}$/.test(sessionId)) throw this.badResponse('PUT', TALK_OPEN_PATH);
+    return { sessionId };
+  }
+
+  async closeTalk(sessionId: string | null, options: DriverCallOptions = {}): Promise<void> {
+    await this.send('PUT', TALK_CLOSE_PATH(sessionId), undefined, options);
+  }
+
   private send(method: IsapiMethod, path: string, body: string | undefined, options: DriverCallOptions) {
     return this.client.request({
       method,
@@ -322,13 +354,13 @@ export class IsapiDriver implements AccessDeviceDriver {
    * could turn "access never" into "access always" on a live terminal.
    */
   private assertTemplateNo(templateNo: number): void {
-    if (!Number.isSafeInteger(templateNo) || templateNo < this.limits.templateNoFirst || templateNo > this.limits.templateNoLast) {
+    if (!Number.isSafeInteger(templateNo) || templateNo < this.syncLimits.templateNoFirst || templateNo > this.syncLimits.templateNoLast) {
       throw new RangeError('template number is outside the range the device gives the system');
     }
   }
 
   private assertEmployeeNo(employeeNo: string): void {
-    if (!/^[A-Za-z0-9]+$/.test(employeeNo) || employeeNo.length > this.limits.employeeNoMaxLength) {
+    if (!/^[A-Za-z0-9]+$/.test(employeeNo) || employeeNo.length > this.syncLimits.employeeNoMaxLength) {
       throw new RangeError('employeeNo is not a terminal number');
     }
   }

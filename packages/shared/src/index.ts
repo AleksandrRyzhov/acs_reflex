@@ -19,6 +19,7 @@ export * from './events/sse-timing';
 export * from './events/sse-frame';
 export * from './events/live-sections';
 export * from './intercom/media-frame';
+export * from './intercom/talk';
 export * from './messages/ui';
 export * from './messages/reports';
 export * from './messages/work-time';

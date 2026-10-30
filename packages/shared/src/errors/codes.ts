@@ -898,6 +898,25 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Видео устройства «{name}» недоступно. Состояние: {state}',
   },
+  // Шаг 176: один разговор на терминал (ADR-0033, п. 6). {userName} — в конце, именительный падеж.
+  'intercom.talkBusy': {
+    status: ErrorStatus.conflict,
+    template: 'Через устройство «{name}» уже говорит другой оператор: {userName}',
+  },
+  // Разговора нет: завершился сам (тишина, предел времени) или он чужой — без подробностей.
+  'intercom.talkNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Разговор уже завершён',
+  },
+  'intercom.talkChunkTooLarge': {
+    status: ErrorStatus.payloadTooLarge,
+    template: 'Кусок звука больше {max} байт',
+  },
+  // Канал звука терминала занят чужим сеансом и после освобождения (разведка 173, Д12).
+  'intercom.talkRefused': {
+    status: ErrorStatus.conflict,
+    template: 'Устройство «{name}» не открыло разговор: канал звука занят. Попробуйте позже',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

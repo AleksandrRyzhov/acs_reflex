@@ -90,7 +90,8 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 | `TransientEventsPublisher` | Транзитные кадры без БД, троттлинг по ключу (последний сигнал в окне обязательно доходит) |
 
 Транзитные типы: `device.statusChanged`, `device.syncProgress`, `journal.appended`, `journal.doorAlarm`, `photoControl.doorAlarm`,
-`journal.passageDecided`, `photoControl.passage`. Служебные (одному соединению): `sse.heartbeat` (25 с),
+`journal.passageDecided`, `photoControl.passage`, `intercom.talkChanged` (шаг 176, ключ — устройство, право
+`intercom.use`). Служебные (одному соединению): `sse.heartbeat` (25 с),
 `sse.resyncRequired`.
 
 Кадр — тип и `SseFrameData` (`shared/src/events/sse-frame.ts`, шаг 194, ADR-0036): `ids` сущностей, у записи аудита

@@ -24,8 +24,9 @@ import { DEFAULT_RTSP_PORT, rtspEndpointOf, type RtspEndpoint } from './rtsp-ses
  * или по адресу отвечает другой терминал. Пароль RTSP — пароль устройства
  * (ADR-0033, «Последствия»). Открытие двери (`device.doorControlled`) и прочие
  * настройки видео не трогают: дверь открывают и во время разговора (Д3).
+ * Те же записи закрывают разговор через устройство (шаг 176).
  */
-const CLOSING_ENTRIES: ReadonlySet<JournalEventType> = new Set<JournalEventType>([
+export const CLOSING_ENTRIES: ReadonlySet<JournalEventType> = new Set<JournalEventType>([
   'device.disabled',
   'device.deleted',
   'device.connectionChanged',
@@ -44,6 +45,9 @@ export interface MediaReservation {
 }
 
 type Unsubscribe = () => void;
+
+/** Пользователь больше не смотрит видео устройства: закрыл последний поток или поток закрыт сервером. */
+export type ViewerLeftListener = (deviceId: string, userId: string) => void;
 
 /**
  * Видео терминалов в браузер (ADR-0033, п. 2, 5, 6; шаг 175): реестр сессий по
@@ -68,6 +72,7 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
   private readonly sessions = new Map<string, DeviceMediaSession>();
   private readonly reserved = new Map<string, number>();
   private readonly unsubscribes: Unsubscribe[] = [];
+  private readonly viewerLeftListeners = new Set<ViewerLeftListener>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -142,9 +147,28 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
     return viewer.id;
   }
 
-  /** Клиент закрыл соединение. */
-  detach(deviceId: string, viewerId: string): void {
-    this.sessions.get(deviceId)?.remove(viewerId);
+  /**
+   * Соединение зрителя закрылось — клиентом или сервером (`end` закрывает
+   * ответ, и его `close` приходит сюда же). Последний поток пользователя на
+   * устройстве — слушателям `onViewerLeft` (разговор закрывается, шаг 176).
+   */
+  detach(deviceId: string, viewerId: string, userId: string): void {
+    const session = this.sessions.get(deviceId);
+    session?.remove(viewerId);
+    if (session?.hasViewerOf(userId)) return;
+    for (const listener of this.viewerLeftListeners) listener(deviceId, userId);
+  }
+
+  onViewerLeft(listener: ViewerLeftListener): Unsubscribe {
+    this.viewerLeftListeners.add(listener);
+    return () => {
+      this.viewerLeftListeners.delete(listener);
+    };
+  }
+
+  /** Открытых потоков видео устройства — `GET /intercom/:deviceId/status`. */
+  viewersOf(deviceId: string): number {
+    return this.sessions.get(deviceId)?.viewerCount ?? 0;
   }
 
   /** Сессии и зрители — для тестов. */

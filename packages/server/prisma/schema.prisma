@@ -459,6 +459,10 @@ model DeviceCapabilities {
   /// видео для домофонии. NULL — не сообщил, берётся 554.
   rtspPort Int? @map("rtsp_port")
 
+  /// Предел разговора терминала, секунды — `VideoIntercom/operationTime`, `talkTime`
+  /// (шаг 176; у F-KD-3323PMC 90, допустимо 30–300). NULL — не сообщил.
+  talkTimeSeconds Int? @map("talk_time_seconds")
+
   /// Версия набора того, что читается (CAPABILITIES_READ_VERSION): меньше текущей —
   /// перечитать при подключении, хотя прошивка та же. Строки, прочитанные до
   /// шага 121, получили 0 и перечитываются вместе с вариантами настроек.

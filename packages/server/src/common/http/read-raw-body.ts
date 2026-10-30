@@ -19,10 +19,15 @@ const BYTES_IN_MB = 1024 * 1024;
  *
  * При превышении поток ставится на паузу, а не уничтожается: уничтоженный
  * запрос закрыл бы сокет раньше, чем клиент получит ответ 413.
+ *
+ * @param tooLarge отказ сверх предела; по умолчанию — `photo.tooLarge` в мегабайтах
+ *   (кусок звука в 1600 байт — свой код, шаг 176).
  */
-export function readRawBody(request: RawBodyRequest, maxBytes: number): Promise<Uint8Array> {
-  const tooLarge = () => new AppException('photo.tooLarge', { maxMb: Math.floor(maxBytes / BYTES_IN_MB) });
-
+export function readRawBody(
+  request: RawBodyRequest,
+  maxBytes: number,
+  tooLarge: () => AppException = () => new AppException('photo.tooLarge', { maxMb: Math.floor(maxBytes / BYTES_IN_MB) }),
+): Promise<Uint8Array> {
   const declared = Number(request.headers['content-length']);
   if (Number.isFinite(declared) && declared > maxBytes) return Promise.reject(tooLarge());
 

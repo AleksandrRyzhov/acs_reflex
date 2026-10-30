@@ -312,6 +312,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceDiagnosticsService,
     // Фотоконтроль: состояние связи в заголовке окна устройства.
     DeviceConnections,
+    // Домофония (шаг 176): `TwoWayAudio/open|close` — в очереди устройства с приоритетом двери, клиенты — те же.
+    DeviceClients,
+    DeviceLanes,
     // Health-check (шаг 81): место на диске тем же способом, что у кадров проходов.
     FREE_DISK_SPACE,
   ],

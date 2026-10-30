@@ -115,6 +115,7 @@ describe('транзитные события', () => {
       new Set([
         'device.statusChanged',
         'device.syncProgress',
+        'intercom.talkChanged',
         'journal.appended',
         'journal.doorAlarm',
         'journal.passageDecided',

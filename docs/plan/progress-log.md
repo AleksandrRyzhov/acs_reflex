@@ -1553,3 +1553,54 @@
   (хвост 208–209): отдельно — 1 из 6, как до шага.
 - **Открыто:** хвосты в PROGRESS — `Permissions-Policy: microphone=()` в nginx (шаг 177), хаб с живым терминалом не
   запускался (размер IDR, задержка, `end(slow)` через nginx).
+
+### Шаг 176. Разговор: голос оператора на терминал (2026-10-30)
+
+- **Сделано:** `talk/intercom-talks.ts` (`IntercomTalks` — один разговор на устройство, куски по `seq`,
+  автозавершение, журнал, SSE), `talk/talk-audio-sink.ts` (`TalkAudioSink` — долгий `PUT audioData` своим сокетом),
+  `talk/intercom-talk.settings.ts`; маршруты `POST /intercom/:deviceId/talk`, `POST /intercom/talk/:talkId/audio`,
+  `DELETE /intercom/talk/:talkId`, `GET /intercom/:deviceId/status` (все — `intercom.use`). Драйвер — `openTalk` /
+  `closeTalk` (`IsapiDriver`, заглушки `InMemoryDriver`, таблица маскирования ошибок). `device_capabilities.talk_time_seconds`
+  (миграция, CHECK 1…3600) из `VideoIntercom/operationTime`, `CAPABILITIES_READ_VERSION` = 7. Коды `intercom.talkBusy`,
+  `.talkNotFound`, `.talkChunkTooLarge`, `.talkRefused`; записи `intercom.talkStarted` / `.talkEnded`, транзитный
+  `intercom.talkChanged`; `UI_MESSAGES.intercom.talkEndReasons`, `talkDuration`; `shared/src/intercom/talk.ts`.
+  Фейк ISAPI — `TwoWayAudio` `open`/`close`/`audioData`, `operationTime`, `talkTimeSeconds`. Проверка «устройство
+  доступно» вынесена из `IntercomMediaService` в `IntercomDevices` (видео и разговор); хаб видео — `onViewerLeft`,
+  `viewersOf`. `DevicesModule` экспортирует `DeviceClients` и `DeviceLanes`; `readRawBody` принимает свой отказ.
+- **Решения по ходу:**
+  1. Сокет — `node:net` / `node:tls`, а не `Bun.connect`: закреплённый сертификат без SAN `Bun.connect` не пускает
+     (`ERR_TLS_CERT_ALTNAME_INVALID` и с `checkServerIdentity`, замер на Bun 1.4.2), а `node:tls` с
+     `rejectUnauthorized: false` и побайтовой сверкой DER — приём `peer-certificate.ts`. Подпись уходит только после сверки.
+  2. Вызов digest — `GET /ISAPI/System/deviceInfo` без подписи тем же сокетным кодом (не `fetch`): одна реализация
+     TLS на оба соединения. 401 с вызовом на свежую подпись — `IsapiAuthGuard.refuse` и `recordAuthFailure`.
+  3. Ответ терминала на `PUT` не ждётся (разведка: `200` сразу, тело читается дальше), а проверяется, когда придёт: не
+     `200`, `ResponseStatus` с `statusCode` не 1 — разговор закрыт (`deviceDropped`). Ждать ответа до первой отправки
+     нельзя: не проверено, ответит ли терминал до первого байта тела (хвост).
+  4. Запас 300 мс — копить первые 2400 байт и отдать разом: голос приходит в реальном времени, так у терминала
+     держится запас разведки. `Content-Length` — предел разговора + 30 с; сверх него звук выбрасывается.
+  5. Предел разговора — `talkTime` терминала из `device_capabilities` (у тестового 90 с), не больше 300 с; не сообщил —
+     300 с. Колонка — по правилу «лимиты устройства — из `device_capabilities`»; фейк ставит 1 с в тесте предела.
+  6. Канал занят (`invalidOperation`), а своего разговора нет — сеанс, чей `close` не дошёл (сервер перезапускался):
+     `close` без `sessionId` (разведка Д5) и `open` ещё раз; снова занят — `intercom.talkRefused`. Заранее `close` без
+     `sessionId` не шлётся: ответ терминала на него при свободном канале не снимался. Сервер — единственный хозяин
+     терминала, поэтому чужой сеанс тоже снимается.
+  7. Тот же оператор жмёт «Говорить» снова — прежний разговор заканчивается (`operator`), а не `talkBusy` с его же
+     именем: перезагрузка страницы иначе заперла бы его на 10 с тишины.
+  8. Чужой `talkId` — 404 `intercom.talkNotFound`, как завершённый: не подтверждать, что разговор есть.
+  9. «Выход» — отзыв сессии, из которой начат разговор (`SessionCacheService.onRevoked`: выход, «закрыть сессию»,
+     смена пароля), а не любая сессия пользователя; причина словами — «сессия оператора закрыта». Смена прав — при
+     любой смене, как у видео (поток видео всё равно рвётся, `ADR-0028`).
+  10. «Закрыт медиапоток» — у оператора не осталось ни одного потока видео этого устройства (`onViewerLeft` хаба из
+      `detach`; `close` ответа приходит и при закрытии сервером). Разговор без открытого видео этим не закрывается: в
+      задании нет условия «говорить только с видео».
+  11. Разговор не начат, пока открывался канал, а пришла причина конца (выход, права, устройство пропало, обрыв звука)
+      — канал закрывается, ответ — `intercom.talkNotFound`.
+  12. `IsapiDriver` без лимитов (`null`) — для разговора: лимиты сверки ему не нужны, а их нехватка у терминала не
+      должна запрещать разговор; вызов метода сверки на таком драйвере — ошибка разработчика.
+  13. Ответ фейка на `audioData` — в конце тела: `Bun.serve`, отдав ответ раньше, закрывает соединение (замер).
+- **Проверено:** `bun run typecheck`; `bun run test` — 3122 из 3122, покрытие server 98,4 % / 97,3 %, shared 99,1 % /
+  96,4 %; `intercom-talks.ts` — 258 из 265 строк, `talk-audio-sink.ts` — 164 из 168; модуль intercom — 3 прогона
+  подряд без падений; `bun run test:load` — 28 из 28 (шаг добавляет нагрузку на терминал — канал звука); grep
+  кириллицы — пусто.
+- **Открыто:** хвосты 176 в PROGRESS — живой терминал (ответ до тела, `talkTime`, 401), текст `deviceUnavailable` про
+  видео, видео не закрывается при выходе, ограниченный режим лицензии, темп кусков, список транзитных в journal-sse.md.

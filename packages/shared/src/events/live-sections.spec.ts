@@ -26,7 +26,9 @@ describe('разделы уведомлений (шаг 196)', () => {
     expect(liveSectionsOf('report.exported')).toEqual([]);
   });
 
-  it('просмотр видео с терминала — тоже без уведомления (шаг 175)', () => {
+  it('видео и разговор через терминал — тоже без уведомления (шаги 175, 176)', () => {
     expect(liveSectionsOf('intercom.videoOpened')).toEqual([]);
+    expect(liveSectionsOf('intercom.talkStarted')).toEqual([]);
+    expect(liveSectionsOf('intercom.talkEnded')).toEqual([]);
   });
 });

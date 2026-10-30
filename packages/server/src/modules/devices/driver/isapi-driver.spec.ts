@@ -656,3 +656,39 @@ describe('лица', () => {
     expect(parseFaceLibraries('<xml/>')).toBeNull();
   });
 });
+
+describe('IsapiDriver — канал звука TwoWayAudio (шаг 176)', () => {
+  const OPEN = '/ISAPI/System/TwoWayAudio/channels/1/open';
+  const session = (body: string) => () => new Response(body, { headers: { 'content-type': 'application/xml' } });
+
+  test('open → sessionId из TwoWayAudioSession; второй open — invalidOperation; close с ним и без него', async () => {
+    const { fake, driver, sent } = setup();
+    const { sessionId } = await driver.openTalk();
+    expect(sessionId).toBe(fake.talkSession);
+    const busy = await expectIsapiError(() => driver.openTalk());
+    expect(busy.subStatusCode).toBe('invalidOperation');
+    await driver.closeTalk(sessionId);
+    expect(fake.talkSession).toBeNull();
+    fake.holdTalkChannel();
+    await driver.closeTalk(null);
+    expect(fake.talkCalls).toEqual(['open', 'open busy', `close ${sessionId}`, 'close -']);
+    expect(sent().filter((line) => line.includes('TwoWayAudio'))).toHaveLength(4);
+  });
+
+  test('без sessionId — null; sessionId не вида терминала — badResponse (он ушёл бы в адрес запроса)', async () => {
+    const { fake, driver } = setup();
+    fake.route('PUT', OPEN, session('<TwoWayAudioSession><sessionId> </sessionId></TwoWayAudioSession>'));
+    expect(await driver.openTalk()).toEqual({ sessionId: null });
+    fake.route('PUT', OPEN, session('<TwoWayAudioSession><sessionId>a&amp;b=c</sessionId></TwoWayAudioSession>'));
+    expect((await expectIsapiError(() => driver.openTalk())).kind).toBe('badResponse');
+  });
+
+  test('драйвер без лимитов — только разговор: сверка с ним — ошибка разработчика', async () => {
+    const fake = startFakeIsapiDevice();
+    devices.push(fake);
+    const driver = new IsapiDriver(new IsapiClient(fake.endpoint, fake.credentials, { label: 'talk' }), null);
+    expect((await driver.openTalk()).sessionId).toBe(fake.talkSession);
+    const error = await expectRejects(() => driver.deleteUsers(['1']));
+    expect((error as Error).message).toBe('IsapiDriver built without device limits cannot sync');
+  });
+});

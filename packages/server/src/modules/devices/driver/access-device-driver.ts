@@ -110,6 +110,21 @@ export interface AccessDeviceDriver {
    * scratch. Idempotent: an empty terminal stays empty.
    */
   clearAll(options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * Канал звука к терминалу (шаг 176, ADR-0033, п. 3): `PUT
+   * TwoWayAudio/channels/1/open` → `sessionId` (разведка 173, Д5). Короткая
+   * управляющая операция — через `DeviceLane` с приоритетом `door`; сам звук
+   * идёт мимо очереди (`TalkAudioSink`). Канал уже открыт — `IsapiError`
+   * `invalidOperation` (Д12).
+   */
+  openTalk(options?: DriverCallOptions): Promise<{ sessionId: string | null }>;
+
+  /**
+   * `…/close`. `sessionId` `null` — без него: так терминал освобождает
+   * застрявший сеанс, чей `close` не дошёл (Д5).
+   */
+  closeTalk(sessionId: string | null, options?: DriverCallOptions): Promise<void>;
 }
 
 export type DriverCallOptions = {
