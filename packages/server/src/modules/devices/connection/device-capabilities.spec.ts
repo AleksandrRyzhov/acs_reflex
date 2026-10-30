@@ -30,6 +30,7 @@ function recon(): CapabilityResources {
     acsCfg: json('acs/acsCfg-capabilities.json'),
     cardReader: json('door/cardReaderCfg-capabilities.json'),
     language: xml('system/deviceLanguage-capabilities.xml'),
+    adminAccesses: xml('intercom/read/adminAccesses.xml'),
   };
 }
 
@@ -84,6 +85,8 @@ describe('parseDeviceCapabilities', () => {
       doorAlarmTimeoutMin: 0,
       doorAlarmTimeoutMax: 255,
       supportsShowName: true,
+      // RTSP без `enabled` в списке протоколов (разведка 173).
+      rtspPort: 554,
       // Of the ~80 verify modes the terminal lists, only the shared ones (step 121).
       options: [
         ...(['face', 'card', 'Pw', 'cardOrFace', 'cardOrPw', 'faceOrPw', 'cardOrfaceOrPw', 'faceAndCard', 'faceAndPw', 'cardAndPw', 'faceAndCardAndPw'] as const).map(
@@ -177,6 +180,17 @@ describe('parseDeviceCapabilities', () => {
   it('показ ФИО: есть showName в AcsCfg — управляем, нет — нет', () => {
     expect(parseDeviceCapabilities('', { ...NOTHING, acsCfg: { AcsCfg: { showName: 'true,false' } } }).supportsShowName).toBe(true);
     expect(parseDeviceCapabilities('', { ...NOTHING, acsCfg: { AcsCfg: { voicePrompt: 'true,false' } } }).supportsShowName).toBe(false);
+  });
+
+  it('порт RTSP: строка протокола RTSP, регистр не важен; нет строки или чужое число — NULL (шаг 175)', () => {
+    const list = (entries: string) => parseXml(`<AdminAccessProtocolList>${entries}</AdminAccessProtocolList>`);
+    const entry = (protocol: string, port: string) => `<AdminAccessProtocol><protocol>${protocol}</protocol><portNo>${port}</portNo></AdminAccessProtocol>`;
+    const port = (adminAccesses: ReturnType<typeof parseXml>) => parseDeviceCapabilities('', { ...NOTHING, adminAccesses }).rtspPort;
+    expect(port(list(entry('HTTP', '80') + entry('rtsp', '8554')))).toBe(8554);
+    expect(port(list(entry('HTTP', '80')))).toBeNull();
+    expect(port(list(entry('RTSP', '0')))).toBeNull();
+    expect(port(list(entry('RTSP', '70000')))).toBeNull();
+    expect(port(list(entry('RTSP', 'x')))).toBeNull();
   });
 
   it('поиск по номеру — только когда есть и beginSerialNo, и endSerialNo (ADR-0011, п. 7)', () => {

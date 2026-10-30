@@ -56,11 +56,15 @@ function recorder() {
   const video: AccessUnit[] = [];
   const audio: AudioChunk[] = [];
   const closed: RtspCloseReason[] = [];
+  /** `described` — с числом кадров видео на тот момент: должен прийти до первого. */
+  const described: Array<{ audioClockRate: number | null; videoBefore: number }> = [];
   return {
     video,
     audio,
     closed,
+    described,
     handlers: {
+      described: ({ audioClockRate }: { audioClockRate: number | null }) => described.push({ audioClockRate, videoBefore: video.length }),
       video: (unit: AccessUnit) => video.push(unit),
       audio: (chunk: AudioChunk) => audio.push(chunk),
       closed: (reason: RtspCloseReason) => closed.push(reason),
@@ -129,6 +133,8 @@ describe('RtspSession (фейковый RTSP-сервер)', () => {
     expect(second!.keyframe).toBe(false);
     expect(second!.timestamp90k - first!.timestamp90k).toBe(3600);
     expect(session.videoCodec).toBe(FAKE_RTSP_CODEC);
+    // Частота звука — до PLAY и до первого кадра (шаг 175: хаб строит по ней init).
+    expect(media.described).toEqual([{ audioClockRate: 8000, videoBefore: 0 }]);
 
     expect(media.audio[0]!.data).toHaveLength(160);
     expect(media.audio[1]!.timestamp8k - media.audio[0]!.timestamp8k).toBe(160);

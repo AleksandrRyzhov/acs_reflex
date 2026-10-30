@@ -455,6 +455,10 @@ model DeviceCapabilities {
   /// `AcsCfg.showName` есть у терминала — показ ФИО управляем (шаг 121).
   supportsShowName Boolean? @map("supports_show_name")
 
+  /// Порт RTSP терминала — `Security/adminAccesses`, протокол `RTSP` (шаг 175):
+  /// видео для домофонии. NULL — не сообщил, берётся 554.
+  rtspPort Int? @map("rtsp_port")
+
   /// Версия набора того, что читается (CAPABILITIES_READ_VERSION): меньше текущей —
   /// перечитать при подключении, хотя прошивка та же. Строки, прочитанные до
   /// шага 121, получили 0 и перечитываются вместе с вариантами настроек.

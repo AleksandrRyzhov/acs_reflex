@@ -16,3 +16,18 @@ export function avcCodecString(sps: Uint8Array): string {
   if (sps.length < 4 || (sps[0]! & 0x1f) !== NAL_TYPE_SPS) throw new Error('avcCodecString expects an SPS NAL unit');
   return `avc1.${hexByte(sps[1]!)}${hexByte(sps[2]!)}${hexByte(sps[3]!)}`;
 }
+
+/**
+ * Строка кодека по SPS внутри кадра Annex B (стартовые коды `00 00 00 01`, как их
+ * ставит `H264Depacketizer`); `null` — SPS в кадре нет. У ключевого кадра SPS есть
+ * всегда: depacketizer ставит его в начало, если терминал не прислал. Нужна хабу
+ * (шаг 175): первый кадр приходит раньше, чем `RtspSession.open` вернёт сессию.
+ */
+export function avcCodecStringOfFrame(annexB: Uint8Array): string | null {
+  for (let i = 0; i + 8 <= annexB.length; i++) {
+    if (annexB[i] !== 0 || annexB[i + 1] !== 0 || annexB[i + 2] !== 0 || annexB[i + 3] !== 1) continue;
+    if ((annexB[i + 4]! & 0x1f) === NAL_TYPE_SPS) return avcCodecString(annexB.subarray(i + 4, i + 8));
+    i += 3;
+  }
+  return null;
+}

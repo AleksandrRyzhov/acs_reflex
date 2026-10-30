@@ -67,6 +67,12 @@ export interface AudioChunk {
 }
 
 export interface RtspSessionHandlers {
+  /**
+   * Треки известны, `PLAY` ещё не отправлен (шаг 175): первый кадр приходит
+   * раньше, чем `open` вернёт сессию. `audioClockRate` — частота PCMU из SDP,
+   * `null` — сессия без звука.
+   */
+  described?(media: { readonly audioClockRate: number | null }): void;
   video(unit: AccessUnit): void;
   audio(chunk: AudioChunk): void;
   /** Ровно один раз после успешного `open`: обрыв, тишина или наш `close()` (`local`). */
@@ -201,6 +207,7 @@ export class RtspSession {
     this.depacketizer = new H264Depacketizer((unit) => this.handlers.video(unit), spropParameterSets(video));
     await this.setup(resolveControlUrl(base, video.control), VIDEO_CHANNEL, 'video');
     if (audio) await this.setup(resolveControlUrl(base, audio.control), AUDIO_CHANNEL, 'audio');
+    this.handlers.described?.({ audioClockRate: audio?.clockRate ?? null });
     await this.send('PLAY', this.controlUrl, { Range: 'npt=0.000-' });
     this.playing = true;
     this.lastMediaAt = performance.now();

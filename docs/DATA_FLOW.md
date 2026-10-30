@@ -214,3 +214,19 @@ flowchart TD
 
 У двери есть резервный слот: «Открыть дверь» не ждёт снятия фото (до 45 с). Поток событий идёт мимо очереди,
 у него свой контекст digest.
+
+## 8. Видео терминала → браузер (домофония)
+
+Мимо `DeviceLane` и мимо БД: долгое соединение заняло бы очередь двери, а кадры и звук не записываются (ADR-0033,
+[intercom](modules/intercom.md)).
+
+```mermaid
+flowchart LR
+  B1[Браузер] -- "GET /api/intercom/:id/media<br/>intercom.use" --> S[IntercomMediaService<br/>на связи? место есть?<br/>журнал intercom.videoOpened]
+  S --> H[IntercomMediaHub]
+  H -- "одна сессия на устройство" --> R[RtspSession<br/>rtsp://терминал:rtsp_port/…/101]
+  R -- "H.264 Annex B, G.711µ" --> D[DeviceMediaSession<br/>кэш группы кадров]
+  D -- "кадры 1–7" --> B1
+  D --> B2[Браузер 2…4]
+  A[audit.committed device.*<br/>отзыв прав] -. "end" .-> H
+```

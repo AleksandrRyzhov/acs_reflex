@@ -112,7 +112,7 @@ flowchart LR
 | `health` | `GET /api/health` без сессии: база, диск, ключи, превью фото, часы, лицензия, устройства, Telegram-бот; `down` — 503 | [devices](modules/devices.md#health) |
 | `notifications` | Рассылки (этап 5, [ADR-0032](adr/0032-telegram-notifications.md)): Telegram-бот — настройки, клиент Bot API, состояние; получатели (общая таблица каналов) и опрос бота (long polling); одна очередь доставки в памяти для всех каналов, транспорт Telegram, журнал отправки; правила событий и маршрутизатор; отчёты по расписанию (планировщик, PDF-документ и сводка) | [notifications](modules/notifications.md) |
 | `system` | `GET /api/system` (`system.view`): версия, лицензия, часы и пояс сервера; поток мониторинга `GET /api/system/metrics/stream` ([ADR-0028](adr/0028-system-metrics-stream.md)) | [client](modules/client.md) |
-| `intercom` | Домофония (этап 6, [ADR-0033](adr/0033-intercom-operator-media.md)): пока — клиент RTSP терминала и разбор RTP в кадры H.264 и звук G.711µ (`media/`), без API и Nest-модуля | [intercom](modules/intercom.md) |
+| `intercom` | Домофония (этап 6, [ADR-0033](adr/0033-intercom-operator-media.md)): клиент RTSP терминала, разбор RTP в кадры H.264 и звук G.711µ, хаб видео (одна сессия RTSP на устройство, ≤ 4 зрителя) и поток `GET /api/intercom/:deviceId/media` под `intercom.use` | [intercom](modules/intercom.md) |
 
 Клиент — [modules/client.md](modules/client.md), shared — [modules/shared.md](modules/shared.md).
 

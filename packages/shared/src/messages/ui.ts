@@ -2941,6 +2941,12 @@ export const UI_MESSAGES = {
       email: (email: string): string => `адреса ${email}`,
     },
   },
+
+  // --- Домофония (этап 6) ---
+  intercom: {
+    /** {state} ошибки `intercom.deviceUnavailable` у непринятого устройства (шаг 175); остальные — `devices.states`. */
+    stateNotAdopted: 'Не принято',
+  },
 } as const;
 
 /**

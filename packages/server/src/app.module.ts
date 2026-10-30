@@ -12,6 +12,7 @@ import { DepartmentsModule } from './modules/departments/departments.module';
 import { DevicesModule } from './modules/devices/devices.module';
 import { EventsModule } from './modules/events/events.module';
 import { HealthModule } from './modules/health/health.module';
+import { IntercomModule } from './modules/intercom/intercom.module';
 import { SystemModule } from './modules/system/system.module';
 import { JournalModule } from './modules/journal/journal.module';
 import { LicenseModule } from './modules/license/license.module';
@@ -53,6 +54,7 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
     ReportsModule,
     WorkTimeModule,
     NotificationsModule,
+    IntercomModule,
   ],
   providers: [
     {

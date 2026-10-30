@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { avcCodecString } from './avc-codec-string';
+import { avcCodecString, avcCodecStringOfFrame } from './avc-codec-string';
 
 describe('avcCodecString', () => {
   it('профиль, флаги ограничений и уровень — шестнадцатерично после avc1.', () => {
@@ -15,5 +15,19 @@ describe('avcCodecString', () => {
   it('не SPS или короче 4 байт — ошибка разработчика', () => {
     expect(() => avcCodecString(Uint8Array.of(0x68, 0xee, 0x3c, 0x80))).toThrow();
     expect(() => avcCodecString(Uint8Array.of(0x67, 0x42, 0x00))).toThrow();
+  });
+});
+
+describe('avcCodecStringOfFrame', () => {
+  const start = [0, 0, 0, 1];
+
+  it('SPS ищется среди NAL кадра Annex B, не обязательно первым', () => {
+    const frame = Uint8Array.of(...start, 0x09, 0xf0, ...start, 0x67, 0x42, 0x00, 0x32, 0xab, ...start, 0x68, 0xce, ...start, 0x65, 1, 2, 3);
+    expect(avcCodecStringOfFrame(frame)).toBe('avc1.420032');
+  });
+
+  it('кадр без SPS или с обрезанным SPS — null', () => {
+    expect(avcCodecStringOfFrame(Uint8Array.of(...start, 0x41, 1, 2, 3, 4, 5))).toBeNull();
+    expect(avcCodecStringOfFrame(Uint8Array.of(...start, 0x67, 0x42, 0x00))).toBeNull();
   });
 });

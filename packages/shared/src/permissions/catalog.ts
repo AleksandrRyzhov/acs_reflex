@@ -28,6 +28,7 @@ export const PERMISSION_GROUPS = {
   workTime: 'Рабочее время',
   system: 'Система',
   notifications: 'Рассылки',
+  intercom: 'Домофония',
 } as const;
 
 export type PermissionGroup = keyof typeof PERMISSION_GROUPS;
@@ -158,6 +159,12 @@ export const PERMISSION_CATALOG = {
     title: 'Управление рассылками',
     implies: ['notifications.view'],
   },
+
+  // --- Домофония ---
+  // Этап 6 (ADR-0033, п. 8): самому открыть видео терминала и говорить. Дверь из
+  // разговора — по-прежнему devices.control; ответить на вызов — адресат номера
+  // без права (ADR-0042, п. 4).
+  'intercom.use': { group: 'intercom', title: 'Видео и разговор с терминалом', implies: ['devices.view'] },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSION_CATALOG;

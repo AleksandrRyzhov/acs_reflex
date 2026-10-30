@@ -222,7 +222,8 @@ erDiagram
 
 **`device_settings` / `device_door_settings`** — `NULL` в колонке = «не управляем, как на терминале».
 
-**`device_capabilities`** — лимиты и форматы терминала. Код берёт лимиты отсюда, не из констант.
+**`device_capabilities`** — лимиты и форматы терминала. Код берёт лимиты отсюда, не из констант. `rtsp_port`
+(шаг 175, CHECK 1…65535) — порт RTSP из `Security/adminAccesses` для видео домофонии; `NULL` — берётся 554.
 
 ## Секреты в БД
 

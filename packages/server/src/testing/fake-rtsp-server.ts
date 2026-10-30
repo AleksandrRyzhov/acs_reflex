@@ -59,6 +59,12 @@ export interface FakeRtspServerOptions {
   readonly sessionTimeoutSeconds?: number;
   /** IDR раз в столько кадров; у терминала — 50 (`GovLength`). */
   readonly gopLength?: number;
+  /**
+   * Размер P-кадра (одиночный NAL, не больше ~64 КБ — предел кадра `$`); по
+   * умолчанию 600 байт. Крупные кадры — поток, который быстро забивает буферы
+   * сокета зрителя, не читающего ответ (шаг 175).
+   */
+  readonly pFrameBytes?: number;
 }
 
 export interface FakeRtspRequest {
@@ -131,7 +137,7 @@ export class FakeRtspServer {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly nonce = randomBytes(16).toString('hex');
   private readonly idr = noise(IDR_BYTES);
-  private readonly pFrame = noise(P_FRAME_BYTES);
+  private readonly pFrame: Uint8Array;
   private readonly audio = new Uint8Array(AUDIO_PACKET_BYTES).fill(0xff);
   private readonly gopLength: number;
   private stalled = false;
@@ -140,6 +146,7 @@ export class FakeRtspServer {
 
   constructor(private readonly options: FakeRtspServerOptions) {
     this.gopLength = options.gopLength ?? 50;
+    this.pFrame = noise(options.pFrameBytes ?? P_FRAME_BYTES);
   }
 
   get port(): number {

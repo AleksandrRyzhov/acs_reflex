@@ -37,6 +37,7 @@ export const EVENT_GROUPS = {
   workTime: 'Рабочее время',
   system: 'Система',
   notifications: 'Рассылки',
+  intercom: 'Домофония',
 } as const;
 
 export type EventGroup = keyof typeof EVENT_GROUPS;
@@ -449,6 +450,17 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Изменился ход синхронизации устройства',
     transient: true,
+  },
+
+  // --- Домофония (этап 6) ---
+  // Одна запись на открытие потока видео (шаг 175): кто и какое устройство.
+  // Конца просмотра в журнале нет — видео ничего не меняет, а запись на каждое
+  // закрытие вкладки — лишний износ SD.
+  'intercom.videoOpened': {
+    group: 'intercom',
+    title: 'Просмотр видео с терминала',
+    requiredPermission: 'devices.view',
+    template: 'Открыто видео устройства {name}',
   },
 
   // --- Журнал ---

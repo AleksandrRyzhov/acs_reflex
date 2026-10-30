@@ -51,7 +51,8 @@ export interface DomainEventMap {
   /**
    * Everything AuditWriter wrote in one committed transaction (step 109,
    * ADR-0020). Emitted only by withDomainEvents, never by a service.
-   * Subscriber: the device sync trigger (SyncTrigger).
+   * Subscribers: the device sync trigger (SyncTrigger); IntercomMediaHub
+   * closes a device's video on its disable, delete or connection change (step 175).
    */
   'audit.committed': { entries: readonly AuditCommittedEntry[] };
   /** Terminal rows DeviceEvents has just committed (step 164). Subscriber: NotificationRouter. */

@@ -34,9 +34,10 @@ import {
  * added the settings' options (version 1), rows before it have 0; the lock
  * contact and the face distance came with version 2, `auto` distance — 3 (ADR-0024),
  * face recognition, eco mode and mask — 4 (recon В19); список удаления — из
- * `UserInfo.UserInfoDelCond` (30), а не `UserInfoDetail` (1500) — 5 (разведка В22).
+ * `UserInfo.UserInfoDelCond` (30), а не `UserInfoDetail` (1500) — 5 (разведка В22);
+ * порт RTSP для домофонии — 6 (шаг 175).
  */
-export const CAPABILITIES_READ_VERSION = 5;
+export const CAPABILITIES_READ_VERSION = 6;
 
 /** A value of an enumerated setting the terminal offers — a row of `device_capability_options`. */
 export type CapabilityOption =
@@ -77,6 +78,8 @@ export type DeviceCapabilitiesRow = {
   doorAlarmTimeoutMin: number | null;
   doorAlarmTimeoutMax: number | null;
   supportsShowName: boolean | null;
+  /** Порт RTSP (`Security/adminAccesses`, шаг 175): видео домофонии; `null` — берётся 554. */
+  rtspPort: number | null;
   /** `device_capability_options` — stored with the row, replaced with it. */
   options: CapabilityOption[];
   /** `device_capability_ranges` — the recognition numbers' bounds, stored and replaced the same way. */
@@ -121,6 +124,8 @@ export type CapabilityResources = {
   identityTerminal?: XmlElement | null;
   /** `/ISAPI/AccessControl/maskDetection/capabilities` (JSON) — маска. */
   maskDetection?: unknown;
+  /** `/ISAPI/Security/adminAccesses` (XML) — порты протоколов, среди них RTSP. */
+  adminAccesses?: XmlElement | null;
 };
 
 /**
@@ -201,6 +206,7 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     doorAlarmTimeoutMin: alarmTimeout.min,
     doorAlarmTimeoutMax: alarmTimeout.max,
     supportsShowName: sources.acsCfg === null ? null : at(sources.acsCfg, 'AcsCfg', 'showName') !== undefined,
+    rtspPort: rtspPort(sources.adminAccesses ?? null),
     options: [...settingOptions(sources), ...recognition.options],
     ranges: recognition.ranges,
   };
@@ -303,6 +309,18 @@ function jsonRange(value: unknown): { min: number; max: number } | null {
   return { min, max };
 }
 
+/**
+ * Порт строки `RTSP` в `AdminAccessProtocolList` (разведка 173: 554; у RTSP
+ * нет `enabled` — порт открыт всегда).
+ */
+function rtspPort(list: XmlElement | null): number | null {
+  const entry = list?.childrenNamed('AdminAccessProtocol').find((item) => item.childText('protocol')?.trim().toUpperCase() === 'RTSP');
+  const text = entry?.childText('portNo')?.trim();
+  if (text === undefined || !/^\d+$/.test(text)) return null;
+  const port = Number(text);
+  return port >= 1 && port <= 65535 ? port : null;
+}
+
 /** `<openDuration min="1" max="255"/>`. */
 function xmlRange(element: XmlElement | undefined): { min: number | null; max: number | null } {
   const parse = (text: string | undefined): number | null => {
@@ -381,6 +399,7 @@ export async function readDeviceCapabilities(
   const faceCompare = await xml('/ISAPI/AccessControl/FaceCompareCond/capabilities');
   const identityTerminal = await xml('/ISAPI/AccessControl/IdentityTerminal/capabilities');
   const maskDetection = await json('/ISAPI/AccessControl/maskDetection/capabilities?format=json');
+  const adminAccesses = await xml('/ISAPI/Security/adminAccesses');
 
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
@@ -401,6 +420,7 @@ export async function readDeviceCapabilities(
     faceCompare,
     identityTerminal,
     maskDetection,
+    adminAccesses,
   });
 }
 

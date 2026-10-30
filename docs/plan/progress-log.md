@@ -1504,3 +1504,52 @@
   кириллицы — пусто. `test:load` не гонялся: шаг не меняет приём событий и нагрузку на терминал (сессию RTSP в
   приложении ещё никто не открывает).
 - **Открыто:** хвост в PROGRESS — с живым терминалом клиент не запускался (keep-alive раз в 30 с, бит `marker`).
+
+### Шаг 175. Медиасессии и поток видео/звука в браузер (2026-10-30)
+
+- **Сделано:** `IntercomModule` — `GET /api/intercom/:deviceId/media` (`intercom.use`), `IntercomMediaService.admit`
+  (устройство, место, журнал), `media/intercom-media-hub.ts` (реестр, лимиты, события), `device-media-session.ts`
+  (одна сессия RTSP устройства, кэш группы кадров, переподключение), `media-viewer.ts` (затор, звук, ключевой кадр),
+  `intercom-media.settings.ts`. Кадрирование — `shared/src/intercom/media-frame.ts` (сервер и будущий клиент).
+  Право `intercom.use` (группа «Домофония», → `devices.view`), коды `intercom.tooManyViewers` (429) и
+  `intercom.deviceUnavailable` (409), тип журнала `intercom.videoOpened`. `device_capabilities.rtsp_port` (миграция,
+  CHECK 1…65535) из `Security/adminAccesses`, `CAPABILITIES_READ_VERSION` = 6; фейк — `startFakeIsapiDevice({ rtsp })`,
+  у фейка RTSP — `pFrameBytes`. nginx не правился: общего `location /api/` хватает (intercom.md, «Сеть и nginx»).
+- **Решения по ходу:**
+  1. Кодек для `init` — из SPS внутри ключевого кадра (`avcCodecStringOfFrame`), а не `RtspSession.videoCodec`: первый
+     IDR приходит раньше, чем `open` вернёт сессию (PLAY и кадры — в одном куске TCP). По той же причине частота звука
+     приходит новым необязательным обработчиком `described` до `PLAY`, а не геттером после `open`.
+  2. «`write` вернул `false` → после `drain` ждать ключевой кадр» — только если видео за затор действительно выброшено.
+     Замер на Bun 1.4.2 (`node:http`): кусок больше 16 КБ даёт `false` у любого зрителя и `drain` через миллисекунды;
+     буквальное правило заставило бы ждать следующий IDR (2 с) после каждого крупного IDR. Не читающий зритель даёт
+     `false` после ~200–400 КБ в буферах сокета, `drain` не приходит.
+  3. Медленный зритель закрывается разрывом (`destroy`), без кадра `end(slow)`: он его не прочтёт, а `end()` ждал бы,
+     пока он прочтёт буфер. Остальные причины — кадр `end` и `end()`.
+  4. Звук в заторе — не больше 0,5 с **с учётом длины последнего куска** (µ-law — байт на отсчёт); первая версия
+     держала 0,52 с — поймал unit-тест.
+  5. Причины `end`, не названные в задании: `unavailable` (попытки 1–2–5 с кончились), `deviceChanged` (выключено,
+     удалено, адрес или пароль), `forbidden` (отзыв прав), `shutdown`. Неудачный первый `open` переподключается так же,
+     как обрыв; счёт попыток сбрасывает пришедший ключевой кадр (сессия, которая открывается и сразу рвётся, не
+     крутится вечно).
+  6. Закрывающие записи журнала — явный список (`CLOSING_ENTRIES`: `device.disabled`, `.deleted`, `.connectionChanged`,
+     `.networkChanged`, `.authFailed`, `.identityMismatch`, `.certificateMismatch`), а не любые `device.*`:
+     `device.doorControlled` закрыл бы видео при открытии двери во время разговора (Д3).
+  7. Лимит — резервом места до записи в журнал (`reserve` → `attach`/`release`): между проверкой и `attach` есть
+     `await`, иначе двойной щелчок дал бы пятого зрителя. Клиент ушёл, пока шли проверки, — место освобождается, зритель
+     не повисает.
+  8. Порядок состояния словами в `intercom.deviceUnavailable`: выключено → «Выключено»; `adoption_state = new` →
+     «Не принято» (`UI_MESSAGES.intercom.stateNotAdopted`); иначе — состояние связи из `DeviceConnections.status`
+     (карантин — «Другой терминал»). Статус 409, как у `device.notOnline`; лимит — 429, как у `sse.tooManyConnections`.
+  9. `intercom.videoOpened` видно с `devices.view` (как `device.doorControlled`); на вкладках уведомлением не всплывает
+     (`LIVE_NOTICE_EXCLUDED`, как `report.exported`); правило сверки — `none`.
+  10. Отзыв прав закрывает потоки пользователя при любом `user.permissionsChanged`, даже если `intercom.use` остался, —
+      как поток мониторинга (ADR-0028): переподключение снова проходит через guard.
+  11. Пределы зрителей (4 и 8) — константы `intercom-media.settings.ts`: это предел Pi из ADR-0033, а не возможность
+      терминала (его 6 сессий RTSP хаб не трогает — берёт одну).
+- **Проверено:** `bun run typecheck`; `bun run test` — 3086 из 3086, покрытие server 98,5 % / 97,4 %, shared 99,1 % /
+  96,4 %; новые файлы сервера — 100 % строк; `intercom-media.e2e.spec.ts` 5 прогонов подряд — без падений;
+  `bun run test:load` — 28 из 28 (шаг добавляет нагрузку на терминал — сессию RTSP при просмотре); grep кириллицы —
+  пусто. В одном полном прогоне упал известный плавающий `sse.controller.e2e.spec.ts` «смена прав — без разрыва»
+  (хвост 208–209): отдельно — 1 из 6, как до шага.
+- **Открыто:** хвосты в PROGRESS — `Permissions-Policy: microphone=()` в nginx (шаг 177), хаб с живым терминалом не
+  запускался (размер IDR, задержка, `end(slow)` через nginx).

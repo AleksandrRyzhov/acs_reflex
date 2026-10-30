@@ -167,6 +167,8 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'reportDelivery.deleted': 'none',
   'reportDelivery.toggled': 'none',
   'reportDelivery.runRequested': 'none',
+  // Видео терминала (шаг 175) терминал не меняет.
+  'intercom.videoOpened': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

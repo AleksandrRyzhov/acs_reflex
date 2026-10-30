@@ -886,6 +886,19 @@ export const ERROR_CATALOG = {
     template: 'Отчёт с названием «{name}» уже сохранён',
   },
 
+  // --- Домофония (этап 6) ---
+  // Шаг 175: зрителей видео не больше 4 на устройство и 8 всего (ADR-0033, п. 6) —
+  // память и сеть Pi; как sse.tooManyConnections — 429.
+  'intercom.tooManyViewers': {
+    status: ErrorStatus.tooManyRequests,
+    template: 'Видео устройства «{name}» сейчас смотрят слишком многие (не больше {max}). Закройте лишние окна видео',
+  },
+  // {state} — состояние устройства словами (UI_MESSAGES.devices.states или «не принято»).
+  'intercom.deviceUnavailable': {
+    status: ErrorStatus.conflict,
+    template: 'Видео устройства «{name}» недоступно. Состояние: {state}',
+  },
+
   // --- Фото сотрудника ---
   'photo.tooLarge': {
     status: ErrorStatus.payloadTooLarge,

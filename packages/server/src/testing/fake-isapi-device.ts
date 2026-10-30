@@ -408,6 +408,12 @@ export type FakeIsapiDeviceOptions = {
   streamHeartbeatMs?: number;
   /** Port to listen on; 0 (any free one) by default — tests always take 0, `dev:devices` a fixed one. */
   port?: number;
+  /**
+   * Фейковый RTSP-сервер терминала (`startFakeRtspServer`, шаг 174): его порт
+   * уходит в `Security/adminAccesses` строкой `RTSP` (шаг 175). Без него — 554
+   * из образца разведки.
+   */
+  rtsp?: { readonly port: number };
 };
 
 /** The boundary F-KD-3323PMC uses for its streams (recon В5). */
@@ -533,6 +539,11 @@ export class FakeIsapiDevice {
         return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
       });
     }
+    this.route('GET', '/ISAPI/Security/adminAccesses', () => {
+      const body = sample('intercom/read/adminAccesses.xml');
+      const rtsp = options.rtsp;
+      return xmlResponse(rtsp ? body.replace(/(<protocol>RTSP<\/protocol>\s*<portNo>)\d+/, `$1${rtsp.port}`) : body);
+    });
     this.route('GET', '/ISAPI/System/deviceInfo', ({ url }) => {
       const body = this.deviceInfo();
       return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });
