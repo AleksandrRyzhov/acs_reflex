@@ -50,8 +50,8 @@
 | `PUT /intercom/devices/:deviceId/center` | `intercom.manage` | `{ centerNumberId: string \| null; inherit: boolean }` — `inherit` удаляет строку |
 | `GET /users/:id/intercom-numbers` | `users.view` | номера, где учётная запись — адресат (карточка учётной записи) |
 
-- Схемы — `shared/src/intercom/numbers.ts` (Zod): номер `^[0-9]{1,4}$`, название 1–64 после `trim`, адресаты 1–16 без
-  повторов (пустой список — ошибка: номер без адресатов всегда «недоступен», такой номер не нужен), «откуда» —
+- Схемы — `shared/src/intercom/numbers.ts` (Zod): номер `^[1-9][0-9]{0,3}$` (без ведущего нуля и не `0` — терминал хранит `05` как `5`, `0` не принимает; шаг 210), название 1–64 после `trim`, адресаты 1–16 без
+  повторов (пустой список — ошибка: номер без адресатов всегда «нет ответа», такой номер не нужен), «откуда» —
   `allTerminals: true` или хотя бы одно устройство/зона.
 - Ошибки (`shared/src/errors/codes.ts`): `intercom.numberTaken` (`{ number, name, numberId }` — «Номер 5 уже занят:
   «Начальник производства»»), `intercom.numberNotFound`, `intercom.recipientNotFound` (`{ userId }`),
