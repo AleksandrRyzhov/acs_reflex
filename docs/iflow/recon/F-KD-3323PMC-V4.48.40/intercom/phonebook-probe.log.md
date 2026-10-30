@@ -1,0 +1,23 @@
+# phonebook-probe (С9; bulk 2000)
+
+- before: 0 records (1 pages, 33 ms)
+- POST roomNo `9001` → 9001: 200 JSON (application/json) statusCode=1 subStatusCode=ok, 42 ms → id 10010119001, roomNo `9001`, phones 9001
+- GET `/ISAPI/VideoIntercom/PhoneNumberRecords/<id>`: 200 JSON (application/json) 
+- PUT the record: phones 9001, 9002: 200 JSON (application/json) statusCode=1 subStatusCode=ok, 80 ms → id 10010119001, roomNo `9001`, phones 9001, 9002
+- POST roomNo `9001` again → 9003 (repeat): 200 JSON (application/json) statusCode=1 subStatusCode=ok, 87 ms → id 10010119001, roomNo `9001`, phones 9003
+- POST roomNo `05` → 05: 200 JSON (application/json) statusCode=1 subStatusCode=ok, 75 ms → id 10010110005, roomNo `5`, phones 05
+- POST roomNo `5` → 5 (after `05`): 200 JSON (application/json) statusCode=1 subStatusCode=ok, 42 ms → id 10010110005, roomNo `5`, phones 5
+- POST roomNo `0` → 0: 400 JSON (application/json) statusCode=6 subStatusCode=roomNoInvalid errorCode=1610641415 errorMsg=phoneNumber, 10 ms → no record
+- POST roomNo `9004` → 4 phones: 200 JSON (application/json) statusCode=1 subStatusCode=ok, 33 ms → id 10010119004, roomNo `9004`, phones 90041, 90042, 90043, 90044
+- POST roomNo `9005` → 5 phones: 400 JSON (application/json) statusCode=6 subStatusCode=badJsonContent errorCode=1610612759 errorMsg=JSON message error: 1. The message has only URL and no message body, 32 ms → no record
+- POST roomNo `90061` (5 chars): 400 JSON (application/json) statusCode=6 subStatusCode=badJsonContent errorCode=1610612759 errorMsg=JSON message error: 1. The message has only URL and no message body
+- search RoomNoList [`9001`]: 200 JSON (application/json), numOfMatches 1, totalMatches 1
+- search maxResults 100: 400 JSON (application/json) statusCode=6 subStatusCode=badJsonContent errorCode=1610612759 errorMsg=JSON message error: 1. The message has only URL and no message body, numOfMatches 0, -
+- bulk POST 2000: median 44 ms, p95 84 ms, max 252 ms; first 10 avg 38 ms, last 10 avg 84 ms
+- POST with ~2008 records: 56, 37, 41, 40, 53 ms
+- search page 1 at full book: totalMatches 2008, 27 ms
+- search last page (position 1978): 20 ms, 30 records
+- search RoomNoList [`5999`] at full book: numOfMatches 1, 23 ms
+- read all before cleanup: 2008 records, 67 pages of 30, 1941 ms
+- DELETE own 2008: failed 0; median 39 ms, max 256 ms
+- check: 0 records (before the run: 0); ids as before: true

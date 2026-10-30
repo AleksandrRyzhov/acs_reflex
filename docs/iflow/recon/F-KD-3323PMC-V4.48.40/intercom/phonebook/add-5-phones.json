@@ -1,0 +1,7 @@
+{
+  "statusCode": 6,
+  "statusString": "Invalid Content",
+  "subStatusCode": "badJsonContent",
+  "errorCode": 1610612759,
+  "errorMsg": "JSON message error: 1. The message has only URL and no message body, 2. The required node exists without parameters. 3. Exceeding the parameter range limit: the parameter content of the node is wrong.PhoneNumbers"
+}

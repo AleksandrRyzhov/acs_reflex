@@ -1,0 +1,22 @@
+{
+  "PhoneSearchResult": {
+    "searchID": "recon1793371534352",
+    "responseStatusStrg": "OK",
+    "numOfMatches": 1,
+    "totalMatches": 1,
+    "PhoneNumberRecords": [
+      {
+        "id": 10010119001,
+        "periodNumber": 1,
+        "buildingNumber": 1,
+        "unitNumber": 1,
+        "roomNo": "9001",
+        "phoneNumbers": [
+          {
+            "phoneNumber": "9001"
+          }
+        ]
+      }
+    ]
+  }
+}

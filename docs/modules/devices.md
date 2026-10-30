@@ -203,6 +203,11 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
 - **`SubpicAnalysisModelingError` бывает и на годном фото** — разово, на файле, который этот же терминал раньше
   принимал (2026-10-19: сотрудник удалён и через 6 с возвращён). Поэтому отказ в уже принятом фото — повтор с
   растущей паузой (`device.faceRetrying`), а не удаление ([ADR-0019](../adr/0019-desired-state-reconciliation.md), п. 72).
+- **Домофония живёт на потоке событий.** Без открытого `subscribeEvent` кнопка «Центр» пишет «ошибка вызова» (шаг
+  173), а вызов по номеру на SIP-станцию не переходит в разговор: на `200 OK` станции терминал шлёт видео, но не звук,
+  и через ~15 с пишет «нет ответа» (шаг 210, С1).
+- **Справочник номеров теряет ведущий ноль:** `roomNo` `05` хранится как `5` (одна запись), `0` — `roomNoInvalid`.
+- **`telephone-event` «#» в SIP-разговоре открывает дверь** (`3/0x400`), хотя `Door/CustomDTMFParams` — `notSupport`.
 
 ## Разведка живого терминала
 
@@ -222,13 +227,23 @@ bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-read   # Vid
 bun packages/server/src/modules/devices/cli/isapi-recon.ts rtsp-probe      # RTSP: SDP, счётчики RTP, --sessions N; не меняет терминал
 bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-call   # таймлайн вызова; --answer-after/--reject-after/--hangup-after меняют состояние вызова
 bun packages/server/src/modules/devices/cli/isapi-recon.ts intercom-talk   # сеанс звука с синтетическим тоном
-bun packages/server/src/modules/devices/cli/isapi-recon.ts sip-probe       # компьютер разведки — SIP-станция терминала (Д13)
+bun packages/server/src/modules/devices/cli/isapi-recon.ts sip-probe       # компьютер разведки — SIP-станция терминала (Д13, шаг 210)
+bun packages/server/src/modules/devices/cli/isapi-recon.ts phonebook-probe # справочник номеров PhoneNumberRecords (шаг 210, С9)
 ```
 
-`sip-probe` (`cli/recon-sip.ts`) временно направляет `SIP/1` терминала на компьютер разведки, `--room 5 --phone 5005`
-добавляет запись справочника `PhoneNumberRecords`, `--voip-first` меняет `callPriority`; всё возвращается в `finally`.
-**Не снимать процесс принудительно** — настройки останутся; остановить можно, дождавшись конца звонка (выходит сам
-через 10 с после него) или окна `--seconds`.
+`sip-probe` (`cli/recon-sip.ts`) временно направляет `SIP/1` терминала на компьютер разведки, `--room 5 --phones
+5005,5006` добавляет запись справочника `PhoneNumberRecords`, `--voip-first` меняет `callPriority`. Шаг 210 добавил
+план звонков: `--variants a,b,c,d,e,f,n` и `--reject 480,486,404,603` — N-й звонок получает N-й ответ (человек просто
+набирает номер снова; какой ответ следующий, команда пишет в консоль). Ещё: `--with-events` (поток событий рядом — без
+него терминал не разговаривает по SIP, см. README разведки, С1), `--call-status`, `--dtmf 1# --dtmf-mode rtp|info`,
+`--expires`, `--outage-at N --outage-seconds M` (станция «падает»), `--register-reply 403 --register-reply-at N`,
+`--hangup-after N`, `--samples <имя>` (своя папка образцов на опыт). Всё возвращается в `finally` (свои записи
+справочника → `callPriority` → `SIP/1`) и проверяется чтением. **Не снимать процесс принудительно** — настройки
+останутся; остановить — `--stop-file <путь>` (опыт заканчивается, как только файл появился) или Ctrl+C.
+
+`phonebook-probe` (`cli/recon-phonebook.ts`) — справочник номеров терминала: правка, повтор номера, ведущий ноль,
+4–5 телефонов, `--bulk 2000` — время записи и поиска при полном справочнике. Трогает только свои записи: всё, чего не
+было до запуска, удаляет в `finally`.
 
 `intercom-call` слушает `subscribeEvent` — с сервером разработки, который держит свою подписку, не запускать (одна
 подписка с одного IP). Помощники потока событий — `cli/recon-stream.ts`.
