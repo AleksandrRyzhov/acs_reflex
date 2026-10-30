@@ -1,0 +1,25 @@
+# capture-cancel
+- capture waiting; `POST /ISAPI/AccessControl/CaptureFaceData` with cancelFlag → 400 XML (application/xml) statusCode=2 subStatusCode=deviceBusy errorCode=536870916 errorMsg=cancelFlag
+  - the waiting capture ended after 16527 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 2971 ms; the next capture then lasted 15977 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- capture waiting; `POST /ISAPI/AccessControl/CaptureFaceData` with cancelFlag → 400 XML (application/xml) statusCode=6 subStatusCode=MessageParametersLack errorCode=1610612761 errorMsg=CaptureFaceDataCond
+  - the waiting capture ended after 15886 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 2993 ms; the next capture then lasted 16086 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- capture waiting; `PUT /ISAPI/AccessControl/CaptureFaceData` with cancelFlag → 400 XML (application/xml) statusCode=4 subStatusCode=methodNotAllowed errorCode=1073741828 errorMsg=HTTP method is not allowed:Method and protocol do not match
+  - the waiting capture ended after 15934 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 3450 ms; the next capture then lasted 14815 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- capture waiting; `GET /ISAPI/AccessControl/CaptureFaceData/Progress` → 200 XML (application/xml) 
+  - the waiting capture ended after 14993 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 3401 ms; the next capture then lasted 14575 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- capture waiting; `PUT /ISAPI/AccessControl/CaptureFaceData/Progress` with cancelFlag → 400 XML (application/xml) statusCode=4 subStatusCode=methodNotAllowed errorCode=1073741828 errorMsg=HTTP method is not allowed:Method and protocol do not match
+  - the waiting capture ended after 15906 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 3420 ms; the next capture then lasted 14609 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- capture waiting; `PUT /ISAPI/AccessControl/CaptureFaceData/cancel` → 400 XML (application/xml) statusCode=4 subStatusCode=notSupport errorCode=1073741825 errorMsg=notSupport
+  - the waiting capture ended after 15859 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+  - after its answer: busy until 3422 ms; the next capture then lasted 14739 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- face: our connection closed 3 s into the capture
+  - since the first began: busy until 19235 ms; the next capture then lasted 14870 ms: 400 XML (application/xml) statusCode=3 subStatusCode=captureTimeout errorCode=805330944 errorMsg=cancelFlag
+- card: our connection closed 3 s into the capture
+  - since the first began: busy until 17124 ms; the next capture then lasted 16790 ms: 404 JSON (application/json) statusCode=3 subStatusCode=deviceError errorCode=805306369 errorMsg=deviceError
+  - card capture, nobody presents a card ended after 16774 ms: 404 JSON (application/json) statusCode=3 subStatusCode=deviceError errorCode=805306369 errorMsg=deviceError
+  - after its answer: busy until 0 ms; the next capture then lasted 16768 ms: 404 JSON (application/json) statusCode=3 subStatusCode=deviceError errorCode=805306369 errorMsg=deviceError

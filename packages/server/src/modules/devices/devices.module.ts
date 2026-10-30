@@ -9,7 +9,7 @@ import { DEVICE_SECRET_CIPHER, DeviceSecretCipher } from './credentials/device-s
 import { DeviceSecretKeyCheckService } from './credentials/device-secret-key-check.service';
 import { DeviceAdoptionService } from './adoption/device-adoption.service';
 import { DeviceCaptureService } from './capture/device-capture.service';
-import { DeviceCaptures } from './capture/device-captures';
+import { DEFAULT_DEVICE_CAPTURE_SETTINGS, DEVICE_CAPTURE_SETTINGS, DeviceCaptures } from './capture/device-captures';
 import { PersonaCardsRepository } from '../personas/cards/persona-cards.repository';
 import { DevicesController } from './devices.controller';
 import { DevicesRepository } from './devices.repository';
@@ -194,8 +194,9 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // обмена в памяти (его кормят клиенты DeviceClients); DeviceDiagnosticsService —
 // GET /devices/:id/diagnostics и агрегаты устройств для health (экспортируется).
 // Снятие терминалом (шаг 124): DeviceCaptureService — снятие лица и карты и «недавние неизвестные
-// карты»; DeviceCaptures — снятия в полёте (одно на терминал; SyncTrigger не начинает раунд, пока
-// терминал снимает). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
+// карты»; DeviceCaptures — снятия в полёте и сколько терминал ещё занят брошенным снятием (одно на
+// терминал; SyncTrigger не начинает раунд, пока терминал снимает); DEVICE_CAPTURE_SETTINGS — окна
+// и паузы снятия (шаг 219, ADR-0043). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
 // Размещение (шаг 131): DevicePlacementService — зона двери, вторая сторона и направления; только БД.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
@@ -212,6 +213,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceDiagnosticsService,
     DeviceCaptureService,
     DeviceCaptures,
+    { provide: DEVICE_CAPTURE_SETTINGS, useValue: DEFAULT_DEVICE_CAPTURE_SETTINGS },
     PersonaCardsRepository,
     DeviceConnections,
     { provide: DEVICE_CONNECTION_SETTINGS, useValue: DEFAULT_DEVICE_CONNECTION_SETTINGS },

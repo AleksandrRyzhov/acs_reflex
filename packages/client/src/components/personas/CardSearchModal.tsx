@@ -1,4 +1,4 @@
-import { Button, Group, Loader, Menu, Modal, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Button, Group, Menu, Modal, Stack, TextInput, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, cardNumberSchema, type DeviceCaptureSource } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -7,6 +7,8 @@ import { devicesApi } from '../../api/devices';
 import { personasApi } from '../../api/personas';
 import { queryKeys } from '../../lib/query-keys';
 import { IconCreditCard } from '../icons';
+import { CaptureStatus, retryLabel } from './identifiers/TerminalCapture';
+import { useTerminalCapture } from './identifiers/use-terminal-capture';
 
 const T = UI_MESSAGES.cardSearch;
 
@@ -50,15 +52,13 @@ function CardSearchForm() {
   });
 
   const [readingFrom, setReadingFrom] = useState<DeviceCaptureSource | null>(null);
-  const capture = useMutation({
-    mutationFn: (source: DeviceCaptureSource) => devicesApi.captureCard(source.id),
+  // Отмена, отсчёт окна терминала и «через N с» — общие со снятием в карточке (шаг 219).
+  const capture = useTerminalCapture((id, signal) => devicesApi.captureCard(id, signal), {
     onSuccess: ({ cardNo }) => {
       // Считанная карта ищется сразу — как если бы номер ввели и нажали «Найти».
       setNumber(cardNo);
       lookup.mutate(cardNo);
     },
-    onError: (cause) => setError(cause.message),
-    onSettled: () => setReadingFrom(null),
   });
 
   function find() {
@@ -75,10 +75,11 @@ function CardSearchForm() {
   function read(source: DeviceCaptureSource) {
     setError(null);
     setReadingFrom(source);
-    capture.mutate(source);
+    capture.start(source.id);
   }
 
-  const busy = lookup.isPending || capture.isPending;
+  const busy = lookup.isPending || capture.pending;
+  const shownError = error ?? capture.failure?.message ?? null;
 
   return (
     <Stack gap="md">
@@ -90,7 +91,7 @@ function CardSearchForm() {
         autoComplete="off"
         leftSection={<IconCreditCard size={16} />}
         value={number}
-        disabled={capture.isPending}
+        disabled={capture.pending}
         onChange={(event) => {
           setNumber(event.currentTarget.value);
           setError(null);
@@ -98,27 +99,35 @@ function CardSearchForm() {
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !busy) find();
         }}
-        error={error}
+        error={shownError}
       />
 
       {readingFrom && (
-        <Group gap="xs" wrap="nowrap">
-          <Loader size="xs" />
-          <Text size="sm" c="dimmed">
-            {T.waiting(readingFrom.name)}
-          </Text>
-        </Group>
+        // Ошибка считывания — под полем, как и остальные: здесь только ожидание.
+        <CaptureStatus
+          pending={capture.pending}
+          elapsedMs={capture.elapsedMs}
+          windowSeconds={readingFrom.windowSeconds.card}
+          countdown={(seconds) => T.waiting(readingFrom.name, seconds)}
+          failure={null}
+        />
       )}
 
       <Group justify="flex-end" gap="sm">
-        <ReadFromDeviceButton
-          sources={cardSources}
-          loadingSources={sources.isPending}
-          reading={capture.isPending}
-          disabled={lookup.isPending}
-          onRead={read}
-        />
-        <Button onClick={find} loading={lookup.isPending} disabled={capture.isPending}>
+        {capture.pending ? (
+          <Button variant="default" onClick={capture.stop}>
+            {UI_MESSAGES.terminalCapture.stop}
+          </Button>
+        ) : (
+          <ReadFromDeviceButton
+            sources={cardSources}
+            loadingSources={sources.isPending}
+            label={retryLabel(T.readFromDevice, capture.failure)}
+            disabled={lookup.isPending || capture.failure?.retryInSeconds != null}
+            onRead={read}
+          />
+        )}
+        <Button onClick={find} loading={lookup.isPending} disabled={capture.pending}>
           {T.find}
         </Button>
       </Group>
@@ -129,7 +138,8 @@ function CardSearchForm() {
 interface ReadFromDeviceButtonProps {
   sources: DeviceCaptureSource[];
   loadingSources: boolean;
-  reading: boolean;
+  /** «Считать с устройства» или «… (через N с)», пока терминал занят. */
+  label: string;
   disabled: boolean;
   onRead: (source: DeviceCaptureSource) => void;
 }
@@ -139,7 +149,7 @@ interface ReadFromDeviceButtonProps {
  * выбора терминала. Нет ни одного на связи — кнопка неактивна, а подсказка
  * объясняет почему.
  */
-function ReadFromDeviceButton({ sources, loadingSources, reading, disabled, onRead }: ReadFromDeviceButtonProps) {
+function ReadFromDeviceButton({ sources, loadingSources, label, disabled, onRead }: ReadFromDeviceButtonProps) {
   if (loadingSources || sources.length === 0) {
     return (
       <Tooltip label={T.noDevices} disabled={loadingSources} withArrow>
@@ -155,8 +165,8 @@ function ReadFromDeviceButton({ sources, loadingSources, reading, disabled, onRe
 
   if (sources.length === 1) {
     return (
-      <Button variant="default" loading={reading} disabled={disabled} onClick={() => onRead(sources[0]!)}>
-        {T.readFromDevice}
+      <Button variant="default" disabled={disabled} onClick={() => onRead(sources[0]!)}>
+        {label}
       </Button>
     );
   }
@@ -164,8 +174,8 @@ function ReadFromDeviceButton({ sources, loadingSources, reading, disabled, onRe
   return (
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
-        <Button variant="default" loading={reading} disabled={disabled}>
-          {T.readFromDevice}
+        <Button variant="default" disabled={disabled}>
+          {label}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>

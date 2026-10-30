@@ -128,6 +128,9 @@ async function send(path: string, options: Omit<RequestOptions, 'responseType'>)
     },
     ...(isFile ? { body } : body !== undefined ? { body: JSON.stringify(body) } : {}),
   }).catch((cause: unknown) => {
+    // Запрос отменил сам вызывающий (снятие терминалом, шаг 219) — это не обрыв
+    // связи: отмена уходит как есть, и вызывающий её узнаёт.
+    if (rest.signal?.aborted) throw cause;
     // Сеть недоступна или сервер не отвечает: ответа нет вовсе,
     // поэтому собираем ошибку в том же формате сами.
     throw new ApiError(

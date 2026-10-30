@@ -173,6 +173,11 @@ export interface DeviceCaptureSource {
   face: boolean;
   /** `CaptureCardInfo` в capabilities терминала. */
   card: boolean;
+  /**
+   * Сколько терминал ждёт лица и карты (шаг 219, разведка В22) — для обратного
+   * отсчёта в окне снятия. Потом терминал сам отвечает «не дождался».
+   */
+  windowSeconds: { face: number; card: number };
 }
 
 /**

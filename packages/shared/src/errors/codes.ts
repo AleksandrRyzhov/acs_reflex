@@ -610,6 +610,22 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Терминал «{name}» не дождался лица или карты — повторите снятие',
   },
+  // Шаг 219 (ADR-0043): отменить снятие на терминале нельзя — брошенное снятие он
+  // доводит до конца своего окна. {seconds} — сколько ещё ждать.
+  'device.captureBusy': {
+    status: ErrorStatus.conflict,
+    template: 'Терминал «{name}» ещё занят прошлым снятием — повторите через {seconds} с',
+  },
+  // Терминал отвечает сам до таймаута сервера: молчание или обрыв посреди снятия — связь.
+  'device.captureConnectionLost': {
+    status: ErrorStatus.badGateway,
+    template: 'Связь с терминалом «{name}» прервалась — снимок не получен. Повторите, когда терминал будет на связи',
+  },
+  // Оператор отменил снятие или закрыл окно: ответ никто не прочтёт, код — для журнала обмена.
+  'device.captureCancelled': {
+    status: ErrorStatus.conflict,
+    template: 'Снятие терминалом «{name}» отменено',
+  },
   // Шаг 97: доверие к часам задано переменной DEVICE_CLOCK_TRUST — кнопка «время верное» его не меняет.
   'device.clockTrustForced': {
     status: ErrorStatus.conflict,

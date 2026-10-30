@@ -248,6 +248,8 @@ export type FakeIsapiRequest = {
   method: string;
   url: URL;
   body: Uint8Array;
+  /** Fires when the client closes the connection before the answer (step 219). */
+  signal: AbortSignal;
   text(): string;
   json<T = unknown>(): T;
 };
@@ -335,7 +337,23 @@ const DOOR_COMMAND_EVENTS: Readonly<Record<string, number>> = {
  * presented; `null` — nobody. They show up `afterMs` after the request: the
  * terminal holds it until then (recon В9, В16).
  */
-export type FakeCapturePresence = { face: Uint8Array | null; card: string | null; afterMs: number };
+export type FakeCapturePresence = {
+  face: Uint8Array | null;
+  card: string | null;
+  afterMs: number;
+  /**
+   * Step 219 (recon В22): `silent` — the line is gone, no answer at all until
+   * the client lets go; `busy` — the terminal is in another capture and
+   * refuses at once (face 400 XML, card 404 JSON `deviceBusy`).
+   */
+  line?: 'silent' | 'busy';
+};
+
+/** A capture refused because the terminal is in another one (recon `capture/busy.*`). */
+const CAPTURE_BUSY_XML = sample('capture/busy.xml');
+const CAPTURE_BUSY_JSON = sample('capture/busy.json');
+/** The end of the card window, nobody presented a card (recon `capture/card-window.json`, 404). */
+const CARD_WINDOW_END_JSON = sample('capture/card-window.json');
 
 /** The answer of a face capture nobody came to (recon `capture/face-response.xml`, 400). */
 const CAPTURE_TIMEOUT_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -482,7 +500,9 @@ export class FakeIsapiDevice {
   /** Captures the terminal is holding now; the most at once (tests: one per terminal). */
   capturesInFlight = 0;
   maxCapturesInFlight = 0;
-  /** Card captures nobody answers: let go by `stop()`, so a waiting handler does not outlive the test. */
+  /** Captures whose client closed the connection before the answer (step 219: the operator cancelled). */
+  capturesAbandoned = 0;
+  /** Captures with no answer (`line: 'silent'`): let go by `stop()`, so a waiting handler does not outlive the test. */
   private readonly heldCaptures = new Set<() => void>();
   private readonly realm = 'DS-FAKE0089';
   private readonly nonceTtlMs: number;
@@ -608,8 +628,8 @@ export class FakeIsapiDevice {
     this.route('GET', '/ISAPI/System/DeviceLanguage', () => xmlResponse(this.languageXml()));
     this.route('PUT', '/ISAPI/System/DeviceLanguage', (request) => this.putLanguage(request.text()));
     this.installCardRoutes();
-    this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text()));
-    this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', () => this.captureCard());
+    this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text(), request.signal));
+    this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', (request) => this.captureCard(request.signal));
     this.accessRights.install(this);
 
     this.server = this.listen('127.0.0.1', options.port ?? 0);
@@ -1168,13 +1188,14 @@ export class FakeIsapiDevice {
    * nobody within the window — 400 `captureTimeout`. Only `dataType=binary`,
    * the one the server asks for.
    */
-  private async captureFace(body: string): Promise<Response> {
+  private async captureFace(body: string, signal: AbortSignal): Promise<Response> {
     try {
       if (parseXml(body).childText('dataType')?.trim() !== 'binary') return xmlResponse(BAD_XML_CONTENT_XML, 400);
     } catch {
       return xmlResponse(BAD_XML_CONTENT_XML, 400);
     }
-    return this.holdCapture(async () => {
+    if (this.capturePresence.line === 'busy') return xmlResponse(CAPTURE_BUSY_XML, 400);
+    return this.holdCapture(signal, async () => {
       await Bun.sleep(this.capturePresence.afterMs);
       const face = this.capturePresence.face;
       if (face === null) return xmlResponse(CAPTURE_TIMEOUT_XML, 400);
@@ -1201,30 +1222,44 @@ export class FakeIsapiDevice {
   }
 
   /**
-   * `GET CaptureCardInfo` (recon В9): answers when a card is presented. With
-   * nobody there it does not answer at all — the terminal's own limit was not
-   * measured (ADR-0011, п. 21), so the server's timeout is what ends it.
+   * `GET CaptureCardInfo` (recon В9): answers when a card is presented;
+   * nobody there — 404 `deviceError` at the end of the window (recon В22).
    */
-  private captureCard(): Promise<Response> {
-    return this.holdCapture(async () => {
+  private captureCard(signal: AbortSignal): Promise<Response> {
+    if (this.capturePresence.line === 'busy') return Promise.resolve(jsonResponse(CAPTURE_BUSY_JSON, 404));
+    return this.holdCapture(signal, async () => {
       await Bun.sleep(this.capturePresence.afterMs);
       const card = this.capturePresence.card;
       if (card !== null) return jsonResponse(JSON.stringify({ CardInfo: { cardNo: card } }, null, 2));
-      await new Promise<void>((resolve) => {
-        const release = (): void => {
-          this.heldCaptures.delete(release);
-          resolve();
-        };
-        this.heldCaptures.add(release);
-      });
-      return dropConnection();
+      return jsonResponse(CARD_WINDOW_END_JSON, 404);
     });
   }
 
-  private async holdCapture(answer: () => Promise<Response>): Promise<Response> {
+  /**
+   * One capture held by the terminal. `line: 'silent'` — no answer at all
+   * until the client closes the connection (counted in `capturesAbandoned`)
+   * or `stop()`; then the connection is reset.
+   */
+  private async holdCapture(signal: AbortSignal, answer: () => Promise<Response>): Promise<Response> {
     this.capturesInFlight += 1;
     this.maxCapturesInFlight = Math.max(this.maxCapturesInFlight, this.capturesInFlight);
+    const onAbandon = (): void => {
+      this.capturesAbandoned += 1;
+    };
+    signal.addEventListener('abort', onAbandon, { once: true });
     try {
+      if (this.capturePresence.line === 'silent') {
+        await new Promise<void>((resolve) => {
+          const release = (): void => {
+            this.heldCaptures.delete(release);
+            signal.removeEventListener('abort', release);
+            resolve();
+          };
+          this.heldCaptures.add(release);
+          signal.addEventListener('abort', release, { once: true });
+        });
+        return dropConnection();
+      }
       return await answer();
     } finally {
       this.capturesInFlight -= 1;
@@ -1645,6 +1680,7 @@ export class FakeIsapiDevice {
           method: request.method,
           url,
           body,
+          signal: request.signal,
           text: () => new TextDecoder().decode(body),
           json: <T>() => JSON.parse(new TextDecoder().decode(body)) as T,
         })

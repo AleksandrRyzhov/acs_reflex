@@ -1,0 +1,7 @@
+{
+  "statusCode": 2,
+  "statusString": "Device Busy",
+  "subStatusCode": "deviceBusy",
+  "errorCode": 536870916,
+  "errorMsg": "deviceBusy"
+}

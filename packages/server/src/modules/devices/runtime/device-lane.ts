@@ -104,17 +104,34 @@ export class DeviceLane {
     return this.queue.length;
   }
 
-  /** Queues a task; resolves or rejects with the task's own outcome. */
-  run<T>(priority: LanePriority, task: LaneTask<T>): Promise<T> {
+  /**
+   * Queues a task; resolves or rejects with the task's own outcome.
+   *
+   * `options.signal` — the caller's own cancel (step 219: the operator left a
+   * capture, or it waited too long for its turn): while the task waits, it is
+   * taken off the queue and rejected as `aborted`; once it runs, the task's
+   * signal fires with it.
+   */
+  run<T>(priority: LanePriority, task: LaneTask<T>, options: { signal?: AbortSignal } = {}): Promise<T> {
     if (this.closed) return Promise.reject(laneClosed());
+    const own = options.signal;
+    if (own?.aborted) return Promise.reject(withdrawn());
 
     return new Promise<T>((resolve, reject) => {
-      this.queue.push({
+      const withdraw = (): void => {
+        const at = this.queue.indexOf(entry);
+        if (at < 0) return;
+        this.queue.splice(at, 1);
+        reject(withdrawn());
+      };
+      const entry: Entry = {
         priority,
         enqueuedAt: this.now(),
         reject,
         start: (slot) => {
-          const started = this.runner(() => task({ signal: this.abort.signal, slot }));
+          own?.removeEventListener('abort', withdraw);
+          const signal = own ? AbortSignal.any([this.abort.signal, own]) : this.abort.signal;
+          const started = this.runner(() => task({ signal, slot }));
           if (!started) {
             // The runner refused: shutdown began between queueing and starting.
             this.busy[slot] = false;
@@ -138,7 +155,9 @@ export class DeviceLane {
             },
           );
         },
-      });
+      };
+      own?.addEventListener('abort', withdraw, { once: true });
+      this.queue.push(entry);
       this.pump();
     });
   }
@@ -202,5 +221,10 @@ export class DeviceLane {
  * is "no answer" (toDeviceException), for background work a transient failure.
  */
 function laneClosed(): IsapiError {
+  return new IsapiError({ kind: 'aborted', errorClass: 'transient', method: 'QUEUE', path: '/' });
+}
+
+/** The caller's own signal took the task off the queue before it started (step 219). */
+function withdrawn(): IsapiError {
   return new IsapiError({ kind: 'aborted', errorClass: 'transient', method: 'QUEUE', path: '/' });
 }

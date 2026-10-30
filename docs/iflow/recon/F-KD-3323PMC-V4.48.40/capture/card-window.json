@@ -1,0 +1,7 @@
+{
+  "statusCode": 3,
+  "statusString": "Device Error",
+  "subStatusCode": "deviceError",
+  "errorCode": 805306369,
+  "errorMsg": "deviceError"
+}

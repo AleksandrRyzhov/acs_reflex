@@ -601,6 +601,90 @@ export async function commandCapture(rec: Recorder, what: 'face' | 'card', outIm
   rec.flush('capture-face');
 }
 
+/**
+ * В22 (step 219): can a capture be cancelled? Nobody at the terminal. While a
+ * face capture waits: every way of sending `cancelFlag` the capabilities
+ * offer, and `/Progress`. Then: does closing our connection free the terminal
+ * (a new capture right after), how long it stays busy, and how the card
+ * capture ends when nobody presents a card.
+ */
+export async function commandCaptureCancel(rec: Recorder): Promise<void> {
+  rec.log('# capture-cancel');
+  const FACE = '/ISAPI/AccessControl/CaptureFaceData';
+  const CARD = '/ISAPI/AccessControl/CaptureCardInfo?format=json';
+  const startBody = `<CaptureFaceDataCond version="2.0" ${ISAPI_NS}><captureInfrared>false</captureInfrared><dataType>binary</dataType></CaptureFaceDataCond>`;
+  const cancelCond = `<CaptureFaceDataCond version="2.0" ${ISAPI_NS}><captureInfrared>false</captureInfrared><dataType>binary</dataType><cancelFlag>true</cancelFlag></CaptureFaceDataCond>`;
+  const cancelRoot = `<CaptureFaceData version="2.0" ${ISAPI_NS}><cancelFlag>true</cancelFlag></CaptureFaceData>`;
+  // Every capture in its own digest context: they run side by side.
+  const face = (signal?: AbortSignal) =>
+    client.request('POST', FACE, { body: startBody, contentType: 'application/xml', timeoutMs: 60_000, context: new DigestContext(), signal });
+  const card = (signal?: AbortSignal) => client.request('GET', CARD, { timeoutMs: 60_000, context: new DigestContext(), signal });
+  const ended = async (label: string, started: number, pending: Promise<ReconResponse>) => {
+    const res = await pending.catch((error: Error) => error);
+    const outcome = res instanceof Error ? `failed (${res.name})` : `${kind(res)} ${status(res)}`;
+    rec.log(`  - ${label} ended after ${Math.round(performance.now() - started)} ms: ${outcome}`);
+    return res;
+  };
+  // A refusal as busy comes at once; the attempt that is not refused is the accepted one.
+  const busyFor = async (start: () => Promise<ReconResponse>, since: number, label: string): Promise<void> => {
+    for (let i = 0; i < 80; i++) {
+      const attempt = performance.now();
+      const res = await start();
+      if (!/deviceBusy/.test(res.text)) {
+        rec.log(
+          `  - ${label}: busy until ${Math.round(attempt - since)} ms; the next capture then lasted ${Math.round(performance.now() - attempt)} ms: ${kind(res)} ${status(res)}`,
+        );
+        return;
+      }
+      if (i === 0) rec.save('capture/busy', res);
+      await sleep(500);
+    }
+    rec.log(`  - ${label}: still busy after 80 tries`);
+  };
+
+  const attempts: [string, string, string | undefined][] = [
+    ['POST', FACE, cancelCond],
+    ['POST', FACE, cancelRoot],
+    ['PUT', FACE, cancelRoot],
+    ['GET', `${FACE}/Progress`, undefined],
+    ['PUT', `${FACE}/Progress`, cancelRoot],
+    ['PUT', `${FACE}/cancel`, undefined],
+  ];
+  for (const [index, [method, path, body]] of attempts.entries()) {
+    const started = performance.now();
+    const pending = face();
+    await sleep(3000);
+    const res = await client.request(method, path, { body, contentType: body ? 'application/xml' : undefined, context: new DigestContext() });
+    rec.save(`capture/cancel-${index + 1}`, res);
+    rec.log(`- capture waiting; \`${method} ${path}\`${body?.includes('cancelFlag') ? ' with cancelFlag' : ''} → ${kind(res)} ${status(res)}`);
+    const res2 = await ended('the waiting capture', started, pending);
+    // The terminal stays busy a moment after it answered: measured, then waited out.
+    if (!(res2 instanceof Error)) await busyFor(face, performance.now(), 'after its answer');
+    // busyFor ended on an answer too: its busy tail is waited out with room to spare.
+    await sleep(6000);
+  }
+
+  for (const [what, start] of [['face', face], ['card', card]] as const) {
+    const started = performance.now();
+    const abort = new AbortController();
+    const pending = start(abort.signal);
+    await sleep(3000);
+    abort.abort();
+    await pending.catch(() => undefined);
+    rec.log(`- ${what}: our connection closed 3 s into the capture`);
+    await busyFor(() => start(), started, 'since the first began');
+    await sleep(6000);
+  }
+
+  const started = performance.now();
+  const res = await ended('card capture, nobody presents a card', started, card());
+  if (!(res instanceof Error)) {
+    rec.save('capture/card-window', res);
+    await busyFor(card, performance.now(), 'after its answer');
+  }
+  rec.flush('capture-cancel');
+}
+
 // ---------------------------------------------------------------- network
 
 /** В15: change the IP and back. The new address must be free in the same subnet. */

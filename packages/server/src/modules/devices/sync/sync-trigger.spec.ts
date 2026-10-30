@@ -290,15 +290,15 @@ describe('SyncTrigger', () => {
     const harness = makeTrigger();
     await connected(harness, [device('a'), device('b')]);
 
-    const end = harness.captures.begin('a');
-    expect(end).not.toBeNull();
+    const begun = harness.captures.begin('a');
+    if (begun.kind !== 'started') throw new Error('capture did not start');
     harness.commit(entry('persona.updated', { personaId: 'p1' }));
     harness.commit(entry('device.updated', { deviceId: 'a' }));
     await sleep(150);
     // Другое устройство снятие не держит.
     expect(harness.calls.map((call) => call.deviceId)).toEqual(['b']);
 
-    end!();
+    begun.end(Date.now());
     await sleep(150);
     await harness.trigger.whenIdle();
     expect(harness.calls.map((call) => [call.deviceId, call.request.scope.kind])).toEqual([

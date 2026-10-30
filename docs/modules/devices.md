@@ -43,7 +43,7 @@
 | `sync/` | `SyncTrigger`, `SyncRoundPreparer`, `DeviceSyncExecutor`, `round-planner.ts`, `DeviceSyncRepository`, `DeviceDeepReconciler`, `TerminalPins` | Сверка желаемого и применённого, раунды, исполнитель, глубокая сверка ([ADR-0019](../adr/0019-desired-state-reconciliation.md), [0020](../adr/0020-audit-committed-signal.md)) |
 | `faces/` | `TerminalFaces`, `BunTerminalFaceDeriver` (`Bun.Image`), `PhotoVerdicts` | JPEG для терминала (`<sha>.terminal.vN.jpg`), приговор терминала фото |
 | `settings/` | `DeviceSettingsService`, `DeviceTerminalSettings`, `DeviceControlService`, `DeviceNetworkService`, `recognition-settings.ts` | Параметры двери/терминала/распознавания, дверь и перезагрузка, смена IP ([ADR-0022](../adr/0022-device-settings-and-network.md)) |
-| `capture/` | `DeviceCaptureService`, `DeviceCaptures` | Снятие лица и карты терминалом (одно на устройство, синхронизация ждёт) |
+| `capture/` | `DeviceCaptureService`, `DeviceCaptures` | Снятие лица и карты терминалом (одно на устройство, синхронизация ждёт). Отмены у терминала нет (В22): отмену делает сервер по обрыву запроса браузера и помнит, сколько терминал ещё занят; очередь ≤ 5 с, молчание после окна — обрыв связи ([ADR-0043](../adr/0043-terminal-capture-cancel-and-loss.md)) |
 | `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
 | `placement/` | `DevicePlacementService` | [Размещение двери](#размещение-двери): зона, вторая сторона, направления — только БД |
 | `diagnostics/` | `DeviceDiagnosticsService`, `DeviceExchangeLog` | Health и диагностика из памяти, без запросов к терминалу |
@@ -212,6 +212,9 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
   — это обрыв без потока, а не смысл кода: не путать.
 - **Справочник номеров теряет ведущий ноль:** `roomNo` `05` хранится как `5` (одна запись), `0` — `roomNoInvalid`.
 - **`telephone-event` «#» в SIP-разговоре открывает дверь** (`3/0x400`), хотя `Door/CustomDTMFParams` — `notSupport`.
+- **Снятие лица и карты не отменить** (В22): `cancelFlag` из capabilities не работает ни в каком виде, закрытие
+  соединения терминал не замечает — до конца окна (~17–19 с) он отвечает `deviceBusy`. Конец окна карты — **404
+  `deviceError`**, а не «таймаут»; молчание после окна — обрыв связи (ADR-0043).
 
 ## Разведка живого терминала
 

@@ -9,7 +9,8 @@ import { DeviceConnections } from '../connection/device-connections';
 import { DEFAULT_ISAPI_TRANSPORT_SETTINGS, ISAPI_TRANSPORT_SETTINGS } from '../isapi/isapi-client';
 import { DeviceEvents } from '../events/device-events';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
-import { DeviceCaptures } from './device-captures';
+import { DeviceLanes } from '../runtime/device-lanes';
+import { DEFAULT_DEVICE_CAPTURE_SETTINGS, DEVICE_CAPTURE_SETTINGS, DeviceCaptures, type DeviceCaptureSettings } from './device-captures';
 
 const MINUTE = 60_000;
 const FACE_PATH = '/ISAPI/AccessControl/CaptureFaceData';
@@ -35,6 +36,16 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     offlineGraceMs: 0,
   };
 
+  // Окна терминала — настоящие (их видит браузер), занятость — короткая.
+  const captureSettings: DeviceCaptureSettings = {
+    ...DEFAULT_DEVICE_CAPTURE_SETTINGS,
+    holdMs: { face: 1_500, card: 1_500 },
+    afterAnswerMs: { face: 300, card: 0 },
+    waitBusyMs: 1_000,
+    queueWaitMs: 400,
+    cardWindowEndMinMs: 200,
+  };
+
   beforeAll(async () => {
     fake = startFakeIsapiDevice({ identity: { serialNumber: 'DS-CAPTURE-0124' } });
     // Poll only: the stream is step 101's.
@@ -44,7 +55,9 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
           .useValue(connectionSettings)
-          // Nobody at the terminal must not cost the test 30 s.
+          .overrideProvider(DEVICE_CAPTURE_SETTINGS)
+          .useValue(captureSettings)
+          // Nobody at the terminal must not cost the test 20 s.
           .overrideProvider(ISAPI_TRANSPORT_SETTINGS)
           .useValue({
             ...DEFAULT_ISAPI_TRANSPORT_SETTINGS,
@@ -78,10 +91,21 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
 
   const captureFace = (client: E2eClient = editor) => client.raw(`/devices/${deviceId}/capture/face`, { method: 'POST' });
 
+  async function until(condition: () => boolean, timeoutMs = 3_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error('condition not met in time');
+      await Bun.sleep(5);
+    }
+  }
+
+  /** Терминал добежал окно брошенного снятия (holdMs) и свободен. */
+  const terminalFree = (timeoutMs?: number) => until(() => !e2e.get(DeviceCaptures).isCapturing(deviceId), timeoutMs);
+
   it('список терминалов для снятия — под personas.update, с тем, что каждый умеет', async () => {
     const res = await editor.get<DeviceCaptureSource[]>('/devices/capture/sources');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([{ id: deviceId, name: 'Проходная снятия', face: true, card: true }]);
+    expect(res.body).toEqual([{ id: deviceId, name: 'Проходная снятия', face: true, card: true, windowSeconds: { face: 15, card: 16 } }]);
   });
 
   it('лицо: JPEG терминала байт в байт, не кэшируется, на сервере ничего не остаётся', async () => {
@@ -93,7 +117,8 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(FACE);
     // Снятие ничего не пишет: фото сохраняет обычная загрузка, если оператор решит.
     expect(await e2e.prisma.event.count({ where: { deviceId, type: { startsWith: 'persona.' } } })).toBe(0);
-    expect(e2e.get(DeviceCaptures).isCapturing(deviceId)).toBe(false);
+    // После ответа лица терминал ещё недолго занят (afterAnswerMs), потом метка снимается сама.
+    await terminalFree(1_000);
   });
 
   it('лицо не появилось за окно терминала — device.captureTimeout', async () => {
@@ -110,18 +135,24 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     expect(res.body).toEqual({ cardNo: '0012345678' });
   });
 
-  it('карту не приложили — device.captureTimeout по нашему таймауту', async () => {
-    fake.capturePresence = { face: null, card: null, afterMs: 0 };
+  it('карту не приложили — окно терминала кончилось (404 deviceError) — device.captureTimeout', async () => {
+    fake.capturePresence = { face: null, card: null, afterMs: 250 };
     const res = await editor.post<{ code: string }>(`/devices/${deviceId}/capture/card`);
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('device.captureTimeout');
   });
 
+  it('404 deviceError у карты раньше окна — ошибка устройства, а не «не дождался»', async () => {
+    fake.capturePresence = { face: null, card: null, afterMs: 0 };
+    const res = await editor.post<{ code: string }>(`/devices/${deviceId}/capture/card`);
+    expect(res.body.code).not.toBe('device.captureTimeout');
+    expect(res.body.code).toMatch(/^device\./);
+  });
+
   it('одно снятие на терминал: второе, пока идёт первое, — device.captureInProgress', async () => {
     fake.capturePresence = { face: FACE, card: null, afterMs: 500 };
-    // Снятие карты из прошлого теста фейк держит до stop(): считаем сверх него.
+    fake.maxCapturesInFlight = fake.capturesInFlight;
     const held = fake.capturesInFlight;
-    fake.maxCapturesInFlight = held;
     const first = captureFace();
     // Первое уже держит терминал: метка ставится до очереди.
     while (!e2e.get(DeviceCaptures).isCapturing(deviceId)) await Bun.sleep(5);
@@ -130,6 +161,95 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
     expect(second.body.code).toBe('device.captureInProgress');
     expect((await first).status).toBe(200);
     expect(fake.maxCapturesInFlight).toBe(held + 1);
+  });
+
+  it('лицо сразу после ответа терминала: сервер ждёт, пока терминал освободится, и снимает', async () => {
+    await terminalFree();
+    fake.capturePresence = { face: null, card: null, afterMs: 20 };
+    expect((await captureFace()).status).toBe(422);
+    // Терминал ещё ~3,5 с «занят» после своего ответа (В22): здесь afterAnswerMs = 300.
+    expect(e2e.get(DeviceCaptures).isCapturing(deviceId)).toBe(true);
+    fake.capturePresence = { face: FACE, card: null, afterMs: 20 };
+    const started = Date.now();
+    const res = await captureFace();
+    expect(res.status).toBe(200);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+  });
+
+  it('отмена: сервер обрывает запрос к терминалу и сразу освобождает очередь; повтор — device.captureBusy с секундами', async () => {
+    await terminalFree();
+    fake.capturePresence = { face: null, card: null, afterMs: 0, line: 'silent' };
+    const abandonedBefore = fake.capturesAbandoned;
+    const inFlight = fake.capturesInFlight;
+    const cancel = new AbortController();
+    const pending = editor.raw(`/devices/${deviceId}/capture/face`, { method: 'POST', signal: cancel.signal }).catch(() => null);
+    await until(() => fake.capturesInFlight > inFlight);
+
+    const cancelledAt = Date.now();
+    cancel.abort();
+    await pending;
+    await until(() => fake.capturesAbandoned > abandonedBefore);
+    const lane = e2e.get(DeviceLanes).laneOf(deviceId);
+    await until(() => lane.idle);
+    // Сразу, а не по таймауту снятия (3 с в этом файле).
+    expect(Date.now() - cancelledAt).toBeLessThan(1_000);
+
+    // Терминал отменить нельзя — он занят до конца окна: сервер говорит, сколько ждать.
+    fake.capturePresence = { face: FACE, card: null, afterMs: 0 };
+    const again = await editor.post<{ code: string; params: { seconds: number } }>(`/devices/${deviceId}/capture/card`);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('device.captureBusy');
+    expect(again.body.params.seconds).toBeGreaterThanOrEqual(1);
+    expect(again.body.params.seconds).toBeLessThanOrEqual(2);
+    // Сверка ждёт, пока терминал занят; потом — снова можно снимать.
+    expect(e2e.get(DeviceCaptures).isCapturing(deviceId)).toBe(true);
+    await terminalFree();
+    expect((await captureFace()).status).toBe(200);
+  });
+
+  it('обрыв связи: терминал молчит — device.captureConnectionLost по таймауту, а не «не дождался»', async () => {
+    await terminalFree();
+    fake.capturePresence = { face: null, card: null, afterMs: 0, line: 'silent' };
+    const started = Date.now();
+    const res = await editor.post<{ code: string }>(`/devices/${deviceId}/capture/card`);
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('device.captureConnectionLost');
+    // Таймаут карты здесь 600 мс.
+    expect(Date.now() - started).toBeLessThan(2_000);
+    fake.capturePresence = { face: null, card: null, afterMs: 0 };
+  });
+
+  it('терминал занят чужим снятием (deviceBusy) — device.captureBusy', async () => {
+    await terminalFree();
+    fake.capturePresence = { face: null, card: null, afterMs: 0, line: 'busy' };
+    const face = await editor.post<{ code: string; params: { seconds: number } }>(`/devices/${deviceId}/capture/face`);
+    expect(face.status).toBe(409);
+    expect(face.body.code).toBe('device.captureBusy');
+    expect(face.body.params.seconds).toBe(2);
+    await terminalFree();
+    const card = await editor.post<{ code: string }>(`/devices/${deviceId}/capture/card`);
+    expect(card.body.code).toBe('device.captureBusy');
+    fake.capturePresence = { face: null, card: null, afterMs: 0 };
+  });
+
+  it('очередь к устройству занята дольше queueWaitMs — device.busy, снятие снято с очереди и на терминал не ушло', async () => {
+    await terminalFree();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const lane = e2e.get(DeviceLanes).laneOf(deviceId);
+    const blocker = lane.run('revoke', () => gate);
+    fake.clearJournal();
+    const res = await editor.post<{ code: string }>(`/devices/${deviceId}/capture/face`);
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('device.busy');
+    expect(lane.queued).toBe(0);
+    release();
+    await blocker;
+    expect(fake.journal.filter((record) => record.path.startsWith(FACE_PATH))).toHaveLength(0);
+    // Снятие не дошло до терминала — он свободен сразу.
+    expect(e2e.get(DeviceCaptures).isCapturing(deviceId)).toBe(false);
   });
 
   it('лицо без personas.update — 403, на терминал ничего не уходит', async () => {
@@ -157,7 +277,7 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
       expect(((await res.json()) as { code: string }).code).toBe('device.notSupported');
       expect(fake.journal.filter((record) => record.path.startsWith(FACE_PATH))).toHaveLength(0);
       const sources = await editor.get<DeviceCaptureSource[]>('/devices/capture/sources');
-      expect(sources.body).toEqual([{ id: deviceId, name: 'Проходная снятия', face: false, card: true }]);
+      expect(sources.body).toEqual([{ id: deviceId, name: 'Проходная снятия', face: false, card: true, windowSeconds: { face: 15, card: 16 } }]);
     } finally {
       await e2e.prisma.deviceCapabilities.update({ where: { deviceId }, data: { supportsCaptureFace: true } });
     }

@@ -86,7 +86,9 @@ export const devicesApi = {
   changeNetwork: (id: string, dto: ChangeDeviceNetworkDto) => api.post<DeviceNetworkChangeStatus>(`/devices/${id}/network`, dto),
   // Снятие терминалом (шаг 124): право personas.update; лицо — JPEG для предпросмотра, сохраняется загрузкой фото.
   captureSources: () => api.get<DeviceCaptureSource[]>('/devices/capture/sources'),
-  captureFace: (id: string) => api.post<Blob>(`/devices/${id}/capture/face`, {}, { responseType: 'blob' }),
-  captureCard: (id: string) => api.post<CapturedCard>(`/devices/${id}/capture/card`, {}),
+  // signal — «Отмена» и закрытие окна: сервер по обрыву перестаёт ждать терминал (шаг 219).
+  captureFace: (id: string, signal?: AbortSignal) =>
+    api.post<Blob>(`/devices/${id}/capture/face`, {}, { responseType: 'blob', signal }),
+  captureCard: (id: string, signal?: AbortSignal) => api.post<CapturedCard>(`/devices/${id}/capture/card`, {}, { signal }),
   unknownCards: () => api.get<UnknownCard[]>('/devices/capture/unknown-cards'),
 };

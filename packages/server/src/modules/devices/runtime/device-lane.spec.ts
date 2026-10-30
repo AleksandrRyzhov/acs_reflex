@@ -182,6 +182,59 @@ describe('DeviceLane', () => {
     expect((late as IsapiError).kind).toBe('aborted');
   });
 
+  it('свой сигнал снимает ждущую задачу с очереди: она не начнётся, следующая идёт', async () => {
+    const lane = makeLane();
+    const log: string[] = [];
+    const blocker = hold(lane, 'apply', log, 'blocker');
+    const cancel = new AbortController();
+    let started = false;
+    const withdrawn = lane.run(
+      'settings',
+      async () => {
+        started = true;
+      },
+      { signal: cancel.signal },
+    );
+    const next = hold(lane, 'bulk', log, 'next');
+    await settle();
+    expect(lane.queued).toBe(2);
+
+    cancel.abort();
+    const rejection = await withdrawn.catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(IsapiError);
+    expect((rejection as IsapiError).kind).toBe('aborted');
+    expect(lane.queued).toBe(1);
+
+    blocker.release();
+    await blocker.done;
+    await settle();
+    expect(log).toEqual(['blocker', 'next']);
+    expect(started).toBe(false);
+    next.release();
+    await next.done;
+    expect(lane.idle).toBe(true);
+  });
+
+  it('свой сигнал прерывает идущую задачу: её signal срабатывает, очередь освобождается', async () => {
+    const lane = makeLane();
+    const cancel = new AbortController();
+    const running = lane.run(
+      'settings',
+      ({ signal }) =>
+        new Promise<string>((resolve) => {
+          signal.addEventListener('abort', () => resolve('aborted'));
+        }),
+      { signal: cancel.signal },
+    );
+    await settle();
+    cancel.abort();
+    expect(await running).toBe('aborted');
+    expect(lane.idle).toBe(true);
+    // Уже отменённый сигнал — в очередь не встаёт.
+    const late = await lane.run('settings', async () => 'late', { signal: cancel.signal }).catch((e: unknown) => e);
+    expect((late as IsapiError).kind).toBe('aborted');
+  });
+
   it('после остановки BackgroundWork ожидающая задача не начинается', async () => {
     const work = new BackgroundWork();
     const lane = makeLane({ work });

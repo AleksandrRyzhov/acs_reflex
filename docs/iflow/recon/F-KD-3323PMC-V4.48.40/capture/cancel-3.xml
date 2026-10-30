@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>4</statusCode>
+<statusString>Invalid Operation</statusString>
+<subStatusCode>methodNotAllowed</subStatusCode>
+<errorCode>1073741828</errorCode>
+<errorMsg>HTTP method is not allowed:Method and protocol do not match</errorMsg>
+</ResponseStatus>

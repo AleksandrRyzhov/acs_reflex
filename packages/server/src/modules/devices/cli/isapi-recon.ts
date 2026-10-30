@@ -29,6 +29,8 @@
  *                            PUT; restores the original values
  *   capture-face [--out-image path-outside-repo]   someone at the terminal
  *   capture-card                                   someone at the terminal
+ *   capture-cancel           nobody at the terminal: cancelFlag, closing the
+ *                            connection, how long it stays busy (В22)
  *   network --new-ip A.B.C.D change the IP and back (В15)
  *
  * Intercom (step 173, recon-intercom.ts; options in its header):
@@ -62,6 +64,7 @@ import { commandSipProbe } from './recon-sip';
 import { consumeStream, describePart, openEventStream } from './recon-stream';
 import {
   commandCapture,
+  commandCaptureCancel,
   commandNetwork,
   commandSettings,
   commandWipe,
@@ -767,6 +770,7 @@ const commands: Record<string, () => Promise<void>> = {
   settings: async () => commandSettings(await recorder()),
   'capture-face': async () => commandCapture(await recorder(), 'face', option('out-image', '') || undefined),
   'capture-card': async () => commandCapture(await recorder(), 'card', undefined),
+  'capture-cancel': async () => commandCaptureCancel(await recorder()),
   network: async () => commandNetwork(await recorder(), option('new-ip', '')),
   'intercom-read': commandIntercomRead,
   'intercom-call': commandIntercomCall,

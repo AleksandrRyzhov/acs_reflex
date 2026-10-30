@@ -50,8 +50,9 @@ export const DEFAULT_ISAPI_TRANSPORT_SETTINGS: IsapiTransportSettings = {
     // The terminal holds the request while waiting for a face (~15 s window,
     // then 400 captureTimeout) — ADR-0011, п. 21.
     captureFace: 20_000,
-    // Answers when a card is presented; the upper bound was not measured.
-    captureCard: 30_000,
+    // Answers when a card is presented, or 404 deviceError when its ~16.8 s
+    // window runs out (recon В22): past 20 s the silence is the line.
+    captureCard: 20_000,
   },
   // The largest thing we read is a capabilities XML or a search page (tens of
   // KB); a captured face is ~11 KB. 2 MB is far above both and still bounded.
