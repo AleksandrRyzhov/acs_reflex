@@ -103,6 +103,16 @@ describe('TelegramClient', () => {
     ]);
   });
 
+  it('кнопка под сообщением, ответ на нажатие и снятие кнопки (шаг 218)', async () => {
+    fake.sent.length = 0;
+    await client().sendMessage(42n, tgHtml`сводка`, { button: { text: 'Показать', callback_data: 'missed:x' } });
+    expect(fake.sent[0]!.button).toEqual({ text: 'Показать', data: 'missed:x' });
+    await client().answerCallbackQuery('q-1', 'Отправляю');
+    await client().removeInlineKeyboard(42n, 7);
+    expect(fake.answers.at(-1)).toEqual({ callbackQueryId: 'q-1', text: 'Отправляю' });
+    expect(fake.edits.at(-1)).toEqual({ chatId: '42', messageId: 7, buttons: 0 });
+  });
+
   it('токен не в ошибке и не в логе', async () => {
     // Порт, на котором никто не слушает: ошибка fetch Bun несёт URL — с токеном в пути.
     const closed = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() });

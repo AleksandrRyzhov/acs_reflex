@@ -10,6 +10,7 @@ import {
   type OutgoingNotification,
 } from '../delivery/notification-outbox';
 import { OUTBOX_CLOCK, type OutboxClock } from '../delivery/outbox-clock';
+import { missedEventsButton } from '../missed/missed-events-button';
 import { NotificationRecipientsRepository } from '../recipients/notification-recipients.repository';
 import {
   joinTelegramLines,
@@ -22,6 +23,7 @@ import {
 import { TelegramApiError } from './telegram-api-error';
 import { TelegramBotService } from './telegram-bot.service';
 import type { TelegramClient, TelegramSendOptions } from './telegram-client';
+import type { TelegramInlineButton } from './telegram-types';
 
 /** Темп одному чату (ADR-0032, п. 7): личный — не чаще раза в 1,1 с, группа — 20 в минуту. */
 export const TELEGRAM_PRIVATE_SPACING_MS = 1_100;
@@ -127,15 +129,28 @@ export class TelegramTransport implements NotificationTransport, OnModuleInit {
       await this.sendText(client, chatId, joinTelegramLines(rest));
       return;
     }
-    await this.sendText(client, chatId, html);
+    // Кнопка «Показать пропущенные» (шаг 218) — у сводки «за время без связи».
+    const button = message.missedBatchId === undefined ? undefined : missedEventsButton(message.missedBatchId);
+    await this.sendText(client, chatId, html, button);
   }
 
-  /** Текст длиннее 4096 — несколько сообщений по границам строк, с темпом чата между ними. */
-  private async sendText(client: TelegramClient, chatId: bigint, html: TelegramHtml): Promise<void> {
+  /**
+   * Текст длиннее 4096 — несколько сообщений по границам строк, с темпом чата
+   * между ними; кнопка — под последним.
+   */
+  private async sendText(
+    client: TelegramClient,
+    chatId: bigint,
+    html: TelegramHtml,
+    button?: TelegramInlineButton,
+  ): Promise<void> {
     const parts = splitTelegramText(html, TELEGRAM_TEXT_LIMIT);
     for (const [index, part] of parts.entries()) {
       if (index > 0) await this.clock.sleep(chatId < 0n ? TELEGRAM_GROUP_SPACING_MS : TELEGRAM_PRIVATE_SPACING_MS);
-      await this.call((options) => client.sendMessage(chatId, part, { ...options, disablePreview: true }));
+      const last = index === parts.length - 1;
+      await this.call((options) =>
+        client.sendMessage(chatId, part, { ...options, disablePreview: true, ...(last && button && { button }) }),
+      );
     }
   }
 

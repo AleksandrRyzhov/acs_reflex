@@ -12,7 +12,7 @@ export type FoldKind = 'digest' | 'burst' | 'stale';
 /**
  * Событие, ждущее сводки. Что кладёт каждый вид — шаг 189: `digest` — название
  * события, дверь, направление, ключ кадра; `burst` — строка сводки и признак
- * прохода; `stale` — устройство (`text` пуст).
+ * прохода; `stale` — устройство (`text` пуст), номер события и триггер (шаг 218).
  */
 export interface FoldItem {
   readonly id: string;
@@ -31,6 +31,9 @@ export interface FoldItem {
   readonly direction?: string;
   readonly passageLike: boolean;
   readonly photoKey?: PassagePhotoKey;
+  /** Только `stale` (шаг 218): ключ события терминала для кнопки «Показать пропущенные». */
+  readonly serialNo?: bigint;
+  readonly trigger?: string;
 }
 
 interface Entry {
@@ -240,6 +243,8 @@ function toRow(item: FoldItem): FoldItemRow {
     photoDeviceId: item.photoKey?.deviceId ?? null,
     photoSerialNo: item.photoKey?.serialNo ?? null,
     photoDeviceTime: item.photoKey?.deviceTime ?? null,
+    serialNo: item.serialNo ?? null,
+    trigger: item.trigger ?? null,
   };
 }
 
@@ -264,5 +269,6 @@ function toItem(row: FoldItemRow): FoldItem {
       row.photoDeviceTime !== null && {
         photoKey: { deviceId: row.photoDeviceId, serialNo: row.photoSerialNo, deviceTime: row.photoDeviceTime },
       }),
+    ...(row.serialNo !== null && row.trigger !== null && { serialNo: row.serialNo, trigger: row.trigger }),
   };
 }

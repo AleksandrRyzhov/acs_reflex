@@ -103,6 +103,11 @@ interface OutgoingNotificationBase {
    * таблица письма собирается из них заново.
    */
   readonly digestItemIds?: readonly string[];
+  /**
+   * Сводка «за время без связи» (шаг 218): ключ списка `notification_missed_events`.
+   * В Telegram под сообщением — кнопка «Показать пропущенные», почта его не видит.
+   */
+  readonly missedBatchId?: string;
   readonly source: { readonly kind: DeliverySourceKind; readonly id?: string; readonly label: string };
   readonly createdAt: Date;
 }

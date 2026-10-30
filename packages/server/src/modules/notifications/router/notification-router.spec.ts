@@ -14,6 +14,7 @@ import { NotificationOutbox, type OutgoingNotification } from '../delivery/notif
 import { DEFAULT_OUTBOX_STORE_SETTINGS, OutboxStore } from '../delivery/outbox-store';
 import { OutboxRepository } from '../delivery/outbox.repository';
 import { MailDigest } from '../mail/mail-digest';
+import { MissedEventsService } from '../missed/missed-events.service';
 import { hhmm } from './format-notification';
 import { NotificationRouter } from './notification-router';
 import { RuleIndex } from './rule-index';
@@ -291,6 +292,30 @@ describe('Маршрутизатор событий', () => {
     expect(outbox.sent[0]!.recipientId).toBe(recipientA);
   });
 
+  it('сводка в Telegram — со списком пропущенных для кнопки (шаг 218)', async () => {
+    const created = await rule({ name: 'Склад с кнопкой', deviceIds: [otherDeviceId], triggers: ['passage', 'denied'] });
+    const base = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const rows = [
+      row({ occurredAt: new Date(base - 7 * HOUR) }),
+      row({ occurredAt: new Date(base - 8 * HOUR), minor: 0x06 }),
+    ];
+    await committed(rows, otherDeviceId);
+    await router().tick(Date.now() + 31_000);
+    expect(outbox.sent).toHaveLength(1);
+    const batchId = outbox.sent[0]!.missedBatchId;
+    expect(batchId).toBeString();
+
+    const saved = await e2e.prisma.notificationMissedEvent.findMany({
+      where: { batchId: batchId! },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(saved.map((item) => [item.serialNo, item.trigger])).toEqual([
+      [rows[1]!.serialNo, 'denied'],
+      [rows[0]!.serialNo, 'passage'],
+    ]);
+    expect(saved[0]).toMatchObject({ ruleId: created.id, recipientId: recipientA, deviceId: otherDeviceId, deviceName: 'Склад' });
+  });
+
   /**
    * «Запуск сервера» для перезапуска (шаг 190): свои маршрутизатор, очередь-сборщик,
    * хранилище и шина доменных событий на той же БД — приложение событий не видит.
@@ -324,6 +349,7 @@ describe('Маршрутизатор событий', () => {
       bus,
       e2e.get(MailDigest),
       folds,
+      e2e.get(MissedEventsService),
       { ...DEFAULT_NOTIFICATION_ROUTER_SETTINGS, batchMs: HOUR, tickMs: HOUR, indexReloadMs: 0 },
       TZ,
     );
@@ -386,6 +412,9 @@ describe('Маршрутизатор событий', () => {
     expect(second.outbox.sent[0]!.content.title).toStartWith('Получено 3 события терминала «Склад» за время без связи (');
     expect(second.outbox.sent[0]!.content.title).toContain(`${hhmm(new Date(Math.floor(Date.now() / MINUTE) * MINUTE - 9 * HOUR), TZ)}`);
     expect(second.outbox.sent[0]).toMatchObject({ recipientId: recipientA, source: { id: created.id } });
+    // Ключи событий пережили перезапуск — кнопка «Показать пропущенные» есть и у этой сводки (шаг 218).
+    const batchId = second.outbox.sent[0]!.missedBatchId!;
+    expect(await e2e.prisma.notificationMissedEvent.count({ where: { batchId } })).toBe(3);
     await stopInstance(second);
     expect(await e2e.prisma.notificationFoldItem.count({ where: { ruleId: created.id } })).toBe(0);
   });

@@ -20,6 +20,8 @@ export interface FoldItemRow {
   photoDeviceId: string | null;
   photoSerialNo: bigint | null;
   photoDeviceTime: Date | null;
+  serialNo: bigint | null;
+  trigger: string | null;
 }
 
 /**

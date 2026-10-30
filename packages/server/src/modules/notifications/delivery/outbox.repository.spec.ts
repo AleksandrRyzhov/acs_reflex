@@ -53,6 +53,7 @@ function messageRow(recipientId: string, overrides: Partial<OutboxMessageRow> = 
     photoSerialNo: null,
     photoDeviceTime: null,
     documentId: null,
+    missedBatchId: null,
     lines: ['первая', 'вторая'],
     ...overrides,
   };

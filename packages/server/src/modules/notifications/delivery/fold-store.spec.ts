@@ -243,10 +243,44 @@ describe('FoldStore', () => {
           photoDeviceId: null,
           photoSerialNo: null,
           photoDeviceTime: null,
+          serialNo: null,
+          trigger: null,
         },
       ]),
     );
     expect(await rowsFor(pair.ruleId)).toHaveLength(0);
+  });
+
+  it('CHECK: номер события и триггер — только у stale и только вместе (шаг 218)', async () => {
+    const pair = await createPair();
+    const repository = new FoldRepository();
+    const item = (extra: { kind: string; deviceId: string | null; serialNo: bigint | null; trigger: string | null }) => ({
+      id: Bun.randomUUIDv7(),
+      ruleId: pair.ruleId,
+      recipientId: pair.recipientId,
+      deviceName: null,
+      dueAt: new Date(),
+      occurredAt: new Date(),
+      priority: 'normal',
+      icon: '',
+      text: '',
+      door: null,
+      direction: null,
+      passageLike: false,
+      photoDeviceId: null,
+      photoSerialNo: null,
+      photoDeviceTime: null,
+      ...extra,
+    });
+    const device = Bun.randomUUIDv7();
+    await expectRejects(() =>
+      repository.insertItems(prisma as never, [item({ kind: 'burst', deviceId: null, serialNo: 1n, trigger: 'passage' })]),
+    );
+    await expectRejects(() =>
+      repository.insertItems(prisma as never, [item({ kind: 'stale', deviceId: device, serialNo: 1n, trigger: null })]),
+    );
+    await repository.insertItems(prisma as never, [item({ kind: 'stale', deviceId: device, serialNo: 1n, trigger: 'passage' })]);
+    expect(await rowsFor(pair.ruleId)).toHaveLength(1);
   });
 
   it('loadPending — только непривязанные, по времени события', async () => {

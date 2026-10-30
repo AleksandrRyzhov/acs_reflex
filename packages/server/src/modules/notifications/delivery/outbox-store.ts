@@ -393,6 +393,7 @@ export class OutboxStore implements OutboxPersistence {
       },
       createdAt: row.createdAt,
       ...(document && { document }),
+      ...(row.missedBatchId !== null && { missedBatchId: row.missedBatchId }),
       ...(photoKey && { photoKey, photo: () => this.loadPhoto(photoKey) }),
       ...(row.digestItems.length > 0 && {
         mail: await this.digestLayout(row.sourceLabel, row.digestItems),
@@ -460,6 +461,7 @@ function toMessageRow(id: string, message: OutgoingNotification, documentId: str
     photoSerialNo: photoKey?.serialNo ?? null,
     photoDeviceTime: photoKey?.deviceTime ?? null,
     documentId,
+    missedBatchId: message.missedBatchId ?? null,
     lines: content.lines,
   };
 }

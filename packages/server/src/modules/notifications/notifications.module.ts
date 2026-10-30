@@ -66,6 +66,8 @@ import { MAIL_SECRET_CIPHER, MailSettingsService } from './mail/mail-settings.se
 import { MailState } from './mail/mail-state';
 import { MailDigest } from './mail/mail-digest';
 import { MailTransport } from './mail/mail-transport';
+import { MissedEventsRepository } from './missed/missed-events.repository';
+import { MissedEventsService } from './missed/missed-events.service';
 
 // Рассылки (этап 5, ADR-0032). Шаг 159 — бот: настройки, клиент Bot API, состояние;
 // шаг 160 — получатели и опрос бота (в тестах выключен: TELEGRAM_POLLING_ENABLED);
@@ -83,6 +85,8 @@ import { MailTransport } from './mail/mail-transport';
 // шаг 185 — очередь отдаёт ему ждущее (OUTBOX_STORE), на остановке дописывает, при запуске досылает сохранённое.
 // Шаг 188 — состояние каналов и «Отправить сейчас» (NotificationChannelsController).
 // Шаг 189 — накопленное для сводок FoldStore: строки пишутся в транзакции пачки OutboxStore (join).
+// Шаг 218 — кнопка «Показать пропущенные» под сводкой «за время без связи»: список MissedEventsService
+// пишет маршрутизатор, нажатие (callback_query) принимает TelegramUpdatesHandler.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -133,6 +137,8 @@ import { MailTransport } from './mail/mail-transport';
     TelegramTransport,
     RuleIndex,
     NotificationRouter,
+    MissedEventsRepository,
+    MissedEventsService,
     AuditSummariesRepository,
     ServerHealthFeed,
     SystemNotifications,

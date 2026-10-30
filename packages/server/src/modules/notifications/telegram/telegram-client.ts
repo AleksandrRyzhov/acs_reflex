@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { stripTelegramHtml, type TelegramHtml } from './html';
 import { TelegramApiError, type TelegramErrorKind } from './telegram-api-error';
-import type { TelegramEnvelope, TelegramUpdate, TelegramUser } from './telegram-types';
+import type { TelegramEnvelope, TelegramInlineButton, TelegramUpdate, TelegramUser } from './telegram-types';
 
 /**
  * DI-токен адреса Bot API. Тесты подставляют фейк
@@ -92,7 +92,29 @@ export class TelegramClient {
         chat_id: chatId.toString(),
         ...formatted('text', html, options.plain),
         ...(options.disablePreview ? { link_preview_options: { is_disabled: true } } : {}),
+        ...(options.button ? { reply_markup: { inline_keyboard: [[options.button]] } } : {}),
       },
+      TELEGRAM_REQUEST_TIMEOUT_MS,
+    );
+  }
+
+  /**
+   * Ответ на нажатие кнопки (шаг 218): без него у человека крутятся часики.
+   * `text` — всплывающая подсказка, до 200 знаков.
+   */
+  async answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
+    await this.call(
+      'answerCallbackQuery',
+      { callback_query_id: callbackQueryId, ...(text !== undefined ? { text } : {}) },
+      TELEGRAM_REQUEST_TIMEOUT_MS,
+    );
+  }
+
+  /** Убрать кнопки под сообщением бота (шаг 218): пустая клавиатура. */
+  async removeInlineKeyboard(chatId: bigint, messageId: number): Promise<void> {
+    await this.call(
+      'editMessageReplyMarkup',
+      { chat_id: chatId.toString(), message_id: messageId, reply_markup: { inline_keyboard: [] } },
       TELEGRAM_REQUEST_TIMEOUT_MS,
     );
   }
@@ -177,6 +199,8 @@ export interface TelegramSendOptions {
   disablePreview?: boolean;
   /** Без разметки: теги вырезаны, `parse_mode` не передаётся. */
   plain?: boolean;
+  /** Одна инлайн-кнопка под текстом (шаг 218). */
+  button?: TelegramInlineButton;
 }
 
 function formatted(field: string, html: TelegramHtml, plain: boolean | undefined): Record<string, string> {

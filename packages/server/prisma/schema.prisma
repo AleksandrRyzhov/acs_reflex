@@ -1656,6 +1656,8 @@ model NotificationRecipient {
   outboxMessages    NotificationOutboxMessage[]
   /// Накопленное для сводок получателю (шаг 189): уходит каскадом.
   foldItems         NotificationFoldItem[]
+  /// Пропущенные события под кнопкой сводки (шаг 218): уходят каскадом.
+  missedEvents      NotificationMissedEvent[]
 
   @@map("notification_recipients")
 }
@@ -1694,6 +1696,8 @@ model NotificationRule {
   recipients  NotificationRuleRecipient[]
   /// Накопленное для сводок по правилу (шаг 189): уходит каскадом.
   foldItems   NotificationFoldItem[]
+  /// Пропущенные события под кнопкой сводки (шаг 218): уходят каскадом.
+  missedEvents NotificationMissedEvent[]
 
   @@index([activeScheduleId])
   @@map("notification_rules")
@@ -1860,6 +1864,10 @@ model NotificationOutboxMessage {
   documentId String?                     @map("document_id") @db.Uuid
   document   NotificationOutboxDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
 
+  /// Сводка «за время без связи» с кнопкой «Показать пропущенные» (шаг 218): ключ списка
+  /// `notification_missed_events`. Без FK: список пишется отдельно и живёт дольше сообщения.
+  missedBatchId String? @map("missed_batch_id") @db.Uuid
+
   lines     NotificationOutboxLine[]
   /// Строки сводки, собранной в это сообщение (шаг 189): привязаны, а не скопированы.
   foldItems NotificationFoldItem[]
@@ -1924,6 +1932,10 @@ model NotificationFoldItem {
   door        String?
   direction   String?
   passageLike Boolean               @map("passage_like")
+  /// Только у `stale` (шаг 218, CHECK): номер события терминала и триггер — по ним сводка
+  /// запоминает список для кнопки «Показать пропущенные». У строк до шага 218 — NULL.
+  serialNo    BigInt?               @map("serial_no")
+  trigger     String?
 
   /// Ключ кадра прохода (`PassagePhotoKey`), не байты: три колонки вместе или ни одной (CHECK).
   photoDeviceId   String?   @map("photo_device_id") @db.Uuid
@@ -1938,4 +1950,33 @@ model NotificationFoldItem {
   @@index([recipientId])
   @@index([outboxId])
   @@map("notification_fold_items")
+}
+
+/// Пропущенные события под кнопкой «Показать пропущенные» сводки «за время без связи» в Telegram
+/// (шаг 218): ключ события терминала и триггер, по которому его задело правило. Пишется пачкой при
+/// отправке сводки, удаляется нажатием кнопки (одноразово) или через 7 дней. Тексты не хранятся:
+/// сообщения собираются из `events` заново при нажатии.
+model NotificationMissedEvent {
+  /// Ключ списка — один на сводку, он же в `callback_data` кнопки.
+  batchId     String                @map("batch_id") @db.Uuid
+  ruleId      String                @map("rule_id") @db.Uuid
+  rule        NotificationRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  recipientId String                @map("recipient_id") @db.Uuid
+  recipient   NotificationRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  /// Без FK, как в `events`: удалённое устройство список не отменяет.
+  deviceId    String                @map("device_id") @db.Uuid
+  deviceName  String                @map("device_name")
+  /// Ключ строки `events` — (device_id, occurred_at, serial_no).
+  occurredAt  DateTime              @map("occurred_at")
+  serialNo    BigInt                @map("serial_no")
+  /// Ключ каталога триггеров, без CHECK по каталогу.
+  trigger     String
+  /// От него — срок кнопки.
+  createdAt   DateTime              @map("created_at")
+
+  @@id([batchId, occurredAt, serialNo])
+  @@index([createdAt])
+  @@index([ruleId])
+  @@index([recipientId])
+  @@map("notification_missed_events")
 }

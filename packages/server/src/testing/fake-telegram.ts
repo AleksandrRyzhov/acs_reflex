@@ -9,7 +9,8 @@
  * - `getMe`; `getUpdates` выдаёт очередь, которую тест наполняет `pushUpdate`,
  *   и держит запрос до его `timeout`, пока очередь пуста; `offset` подтверждает
  *   всё до него, как в Telegram;
- * - `sendMessage`, `sendPhoto`, `sendDocument` запоминаются в `sent`;
+ * - `sendMessage`, `sendPhoto`, `sendDocument` запоминаются в `sent` (с инлайн-кнопкой, шаг 218);
+ * - `answerCallbackQuery` — в `answers`, `editMessageReplyMarkup` — в `edits`;
  * - `failNext` — следующий запрос (указанного метода, если задан) отказывает:
  *   код ошибки с описанием Telegram (429 с `retry_after`, 403, 400 chat not
  *   found, `migrate_to_chat_id`) или `'drop'` — соединение рвётся без ответа.
@@ -31,6 +32,21 @@ export interface FakeTelegramSent {
   text: string;
   parseMode: string | null;
   file: { name: string; mime: string; size: number } | null;
+  /** Первая инлайн-кнопка `reply_markup` (шаг 218). */
+  button: { text: string; data: string } | null;
+}
+
+/** `answerCallbackQuery` — ответ на нажатие кнопки. */
+export interface FakeTelegramAnswer {
+  callbackQueryId: string;
+  text: string | null;
+}
+
+/** `editMessageReplyMarkup`: `buttons` — сколько кнопок осталось. */
+export interface FakeTelegramEdit {
+  chatId: string;
+  messageId: number;
+  buttons: number;
 }
 
 export type FakeTelegramFault =
@@ -79,6 +95,8 @@ export class FakeTelegram {
   readonly sent: FakeTelegramSent[] = [];
   /** Все запросы по порядку: метод и токен — для «звал ли сервер Telegram вообще». */
   readonly calls: { method: string; token: string }[] = [];
+  readonly answers: FakeTelegramAnswer[] = [];
+  readonly edits: FakeTelegramEdit[] = [];
 
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly bots = new Map<string, FakeTelegramBot>();
@@ -167,6 +185,18 @@ export class FakeTelegram {
       case 'sendPhoto':
       case 'sendDocument':
         return this.send(method, token, params);
+      case 'answerCallbackQuery':
+        this.answers.push({ callbackQueryId: params.get('callback_query_id') ?? '', text: params.get('text') });
+        return json(200, { ok: true, result: true });
+      case 'editMessageReplyMarkup': {
+        const markup = parseMarkup(params.get('reply_markup'));
+        this.edits.push({
+          chatId: params.get('chat_id') ?? '',
+          messageId: Number(params.get('message_id')),
+          buttons: markup.flat().length,
+        });
+        return json(200, { ok: true, result: true });
+      }
       default:
         return apiError(404, DESCRIPTIONS[404]!);
     }
@@ -219,6 +249,7 @@ export class FakeTelegram {
       text: params.get(method === 'sendMessage' ? 'text' : 'caption') ?? '',
       parseMode: params.get('parse_mode'),
       file: file ? { name: file.name, mime: file.type, size: file.size } : null,
+      button: buttonOf(parseMarkup(params.get('reply_markup'))),
     });
     return json(200, { ok: true, result: { message_id: this.sent.length, date: Math.floor(Date.now() / 1000) } });
   }
@@ -248,9 +279,26 @@ async function readParams(request: Request): Promise<Params> {
   const text = await request.text();
   const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
   return {
-    get: (name) => (body[name] === undefined || body[name] === null ? null : String(body[name])),
+    get: (name) => {
+      const value = body[name];
+      if (value === undefined || value === null) return null;
+      return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    },
     file: () => null,
   };
+}
+
+type Keyboard = { text: string; callback_data?: string }[][];
+
+function parseMarkup(raw: string | null): Keyboard {
+  if (raw === null) return [];
+  const parsed = JSON.parse(raw) as { inline_keyboard?: Keyboard };
+  return parsed.inline_keyboard ?? [];
+}
+
+function buttonOf(keyboard: Keyboard): FakeTelegramSent['button'] {
+  const first = keyboard[0]?.[0];
+  return first ? { text: first.text, data: first.callback_data ?? '' } : null;
 }
 
 export async function startFakeTelegram(): Promise<FakeTelegram> {

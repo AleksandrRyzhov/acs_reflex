@@ -22,7 +22,7 @@
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
-| Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189) | notifications |
+| Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189); `notification_missed_events` (список под кнопкой «Показать пропущенные», шаг 218) | notifications |
 
 ## Связи
 
@@ -74,6 +74,8 @@ erDiagram
   notification_rules ||--o{ notification_fold_items : "Cascade"
   notification_recipients ||--o{ notification_fold_items : "Cascade"
   notification_outbox |o--o{ notification_fold_items : "outbox_id, Cascade"
+  notification_rules ||--o{ notification_missed_events : "Cascade"
+  notification_recipients ||--o{ notification_missed_events : "Cascade"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -116,6 +118,7 @@ erDiagram
 | Рассылка отчёта: `frequency` — `daily`/`monthly`, день месяца ровно у `monthly` и `1..28`; `time_minute 0..1439`; `format` — `pdf`/`summary`/`both`; итог `ok`/`failed`/`skipped` вместе с `last_run_at`; день недели `1..7`; имя уникально и не пустое. «У ежедневной ≥ 1 дня» — Zod (между таблицами CHECK не пишется) | CHECK `report_deliveries_frequency`, `_day_of_month`, `_time_minute`, `_format`, `_last_run`, `_name_not_blank`, `report_delivery_weekdays_weekday`; unique `name`; FK `preset_id` `Cascade` |
 | Неотправленное сообщение рассылки (шаг 183): приоритет `alarm`/`normal`/`bulk`, источник `rule`/`delivery`/`system`/`test`; ключ кадра — три колонки вместе или ни одной; позиция строки ≥ 0; адрес проверки документа — только при номере; документ со ссылками не удаляется | CHECK `notification_outbox_priority`, `_source_kind`, `_photo_key`, `notification_outbox_lines_position`, `notification_outbox_documents_verification`; FK `recipient_id` `Cascade`, `document_id` `Restrict` |
 | Накопленное для сводки (шаг 189): вид `digest`/`burst`/`stale`, приоритет `alarm`/`normal`/`bulk`; `device_id` задан ⇔ вид `stale`; ключ кадра — три колонки вместе или ни одной | CHECK `notification_fold_items_kind`, `_priority`, `_device`, `_photo_key`; FK `rule_id`, `recipient_id`, `outbox_id` — `Cascade` |
+| Накопленное для сводки «за время без связи» (шаг 218): номер события `serial_no` и `trigger` — вместе и только у `stale` (у строк до шага 218 — NULL). Список под кнопкой «Показать пропущенные»: ключ строки — (`batch_id`, `occurred_at`, `serial_no`), устройство без FK; уходит с правилом и получателем; `notification_outbox.missed_batch_id` — без FK (список живёт дольше сообщения) | CHECK `notification_fold_items_event_key`; PK `notification_missed_events (batch_id, occurred_at, serial_no)`; FK `rule_id`, `recipient_id` — `Cascade` |
 
 ## Ключевые сущности
 

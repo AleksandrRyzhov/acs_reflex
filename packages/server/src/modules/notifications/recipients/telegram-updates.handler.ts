@@ -8,7 +8,16 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
 import { NotificationOutbox, type DirectTelegramChat } from '../delivery/notification-outbox';
-import type { TelegramChat, TelegramChatMemberUpdated, TelegramMessage, TelegramUpdate } from '../telegram/telegram-types';
+import { parseMissedEventsData } from '../missed/missed-events-button';
+import { MissedEventsService } from '../missed/missed-events.service';
+import type { TelegramClient } from '../telegram/telegram-client';
+import type {
+  TelegramCallbackQuery,
+  TelegramChat,
+  TelegramChatMemberUpdated,
+  TelegramMessage,
+  TelegramUpdate,
+} from '../telegram/telegram-types';
 import { NotificationRecipientsRepository } from './notification-recipients.repository';
 import { botReply } from './bot-reply';
 import { hashTelegramLinkCode } from './telegram-link-code';
@@ -31,7 +40,7 @@ type Reply = { chatId: bigint; text: NotificationText } | null;
 /**
  * Обновления бота (шаг 160, ADR-0032 п. 3, 8): подключение чата по коду,
  * `/stop`, `/help`, исключение из группы и блокировка, переход группы в
- * супергруппу. Всё остальное молча игнорируется. Тексты сообщений не логируются
+ * супергруппу, кнопка «Показать пропущенные» (шаг 218). Всё остальное молча игнорируется. Тексты сообщений не логируются
  * (там ФИО и коды подключения).
  *
  * Обработка идемпотентна: код одноразовый, переходы статусов — условием в
@@ -49,17 +58,43 @@ export class TelegramUpdatesHandler {
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
     private readonly delivery: NotificationOutbox,
+    private readonly missed: MissedEventsService,
   ) {}
 
-  /** Одно обновление; `botUsername` — чтобы отличить `/start@наш_бот` от команды другому боту в группе. */
-  async handle(botUsername: string | null, update: TelegramUpdate): Promise<void> {
+  /**
+   * Одно обновление; `botUsername` — чтобы отличить `/start@наш_бот` от команды
+   * другому боту в группе; `client` — ответить на нажатие кнопки (шаг 218).
+   */
+  async handle(botUsername: string | null, update: TelegramUpdate, client?: TelegramClient): Promise<void> {
     let reply: Reply = null;
     if (update.message) reply = await this.handleMessage(update.message, botUsername);
     else if (update.my_chat_member) await this.handleMembership(update.my_chat_member);
+    else if (update.callback_query && client) await this.handleCallback(update.callback_query, client);
     // Ответ — через очередь доставки (шаг 162, п. 6): темп чата и повторы — её.
     if (reply && update.message) {
       this.delivery.enqueue(botReply(await this.chatFor(update.message, reply.chatId), reply.text));
     }
+  }
+
+  /**
+   * Кнопка «Показать пропущенные» (шаг 218): пропущенные — в очередь, если чат —
+   * активный получатель и список его. Ответ на нажатие и снятие кнопки — сразу,
+   * мимо очереди: иначе у человека крутятся часики, а кнопку жмут снова.
+   * Список одноразовый, поэтому кнопка снимается при любом исходе.
+   */
+  private async handleCallback(query: TelegramCallbackQuery, client: TelegramClient): Promise<void> {
+    const batchId = parseMissedEventsData(query.data);
+    const message = query.message;
+    if (batchId === null || !message) {
+      await ignoreFailure(client.answerCallbackQuery(query.id));
+      return;
+    }
+    const chatId = BigInt(message.chat.id);
+    const recipient = await this.repository.findByChatId(this.prisma, chatId);
+    const count = recipient?.status === 'active' ? await this.missed.resend(batchId, recipient.id) : null;
+    const text = count === null ? NOTIFICATION_MESSAGES.missed.unavailable : NOTIFICATION_MESSAGES.missed.sending(count);
+    await ignoreFailure(client.answerCallbackQuery(query.id, text));
+    await ignoreFailure(client.removeInlineKeyboard(chatId, message.message_id));
   }
 
   /**
@@ -234,4 +269,13 @@ function describeChat(message: TelegramMessage): { kind: 'private' | 'group'; ti
     return { kind: 'private', title, username: message.from?.username ?? chat.username ?? null };
   }
   return { kind: 'group', title: chat.title ?? null, username: message.from?.username ?? null };
+}
+
+/** Ответ на нажатие и снятие кнопки — вежливость: не дошли — клиент уже записал вызов в лог. */
+async function ignoreFailure(call: Promise<void>): Promise<void> {
+  try {
+    await call;
+  } catch {
+    // Кнопка останется; второе нажатие получит «уже отправлен».
+  }
 }

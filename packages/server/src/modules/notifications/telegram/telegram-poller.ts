@@ -31,8 +31,8 @@ export const DEFAULT_TELEGRAM_POLL_DELAYS: TelegramPollDelays = {
 
 /** Таймаут long polling, с (ADR-0032, п. 1). */
 export const TELEGRAM_POLL_TIMEOUT_SECONDS = 30;
-/** Только то, что бот обрабатывает (шаг 160, п. 4). */
-export const TELEGRAM_ALLOWED_UPDATES = ['message', 'my_chat_member'] as const;
+/** Только то, что бот обрабатывает (шаг 160, п. 4); нажатия кнопок — шаг 218. */
+export const TELEGRAM_ALLOWED_UPDATES = ['message', 'my_chat_member', 'callback_query'] as const;
 
 /** Разброс пауз ±20 %: несколько серверов за одним прокси не стучатся в такт. */
 const JITTER = 0.2;
@@ -149,7 +149,7 @@ export class TelegramPoller implements OnModuleInit, OnModuleDestroy {
         if (signal.aborted) return;
         this.offset.value = update.update_id + 1;
         try {
-          await this.handler.handle(botUsername, update);
+          await this.handler.handle(botUsername, update, client);
         } catch (error) {
           // Без текста ошибки: в ней могут быть данные запроса (имена, коды).
           this.logger.error(`Telegram update ${update.update_id} failed: ${(error as Error).name}`);

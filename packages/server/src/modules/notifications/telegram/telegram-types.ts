@@ -45,10 +45,25 @@ export interface TelegramChatMemberUpdated {
   new_chat_member: TelegramChatMember;
 }
 
+/** Нажатие инлайн-кнопки (шаг 218): `message` — сообщение с кнопкой, `data` — её `callback_data`. */
+export interface TelegramCallbackQuery {
+  id: string;
+  from: TelegramUser;
+  message?: TelegramMessage;
+  data?: string;
+}
+
+/** Инлайн-кнопка под сообщением — только с `callback_data` (до 64 байт). */
+export interface TelegramInlineButton {
+  text: string;
+  callback_data: string;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   my_chat_member?: TelegramChatMemberUpdated;
+  callback_query?: TelegramCallbackQuery;
 }
 
 /** Конверт Bot API: при успехе `result`, иначе `error_code` и `description`. */

@@ -30,6 +30,7 @@ export interface OutboxMessageRow {
   photoSerialNo: bigint | null;
   photoDeviceTime: Date | null;
   documentId: string | null;
+  missedBatchId: string | null;
   lines: readonly string[];
 }
 

@@ -55,6 +55,10 @@ notifications/
     fold.repository.ts         таблица notification_fold_items (шаг 189)
     outbox-store.ts            OutboxStore — копия ждущего в БД: запись с отсрочкой, пачками (шаг 184)
     outbox.repository.ts       таблицы notification_outbox, строки текста, документы (шаг 183)
+  missed/
+    missed-events.service.ts   MissedEventsService — список под кнопкой «Показать пропущенные» и досылка по нажатию (шаг 218)
+    missed-events.repository.ts  таблица notification_missed_events, события терминала по ключу
+    missed-events-button.ts    кнопка и разбор её callback_data
   recipients/
     bot-reply.ts               ответ бота в чат — сообщение очереди
     notification-recipients.repository.ts  таблица notification_recipients (все каналы)
@@ -119,8 +123,9 @@ testing/virtual-clock.ts             VirtualClock — виртуальные ч�
 ## Клиент Bot API
 
 `new TelegramClient({ token, proxyUrl }, { baseUrl, onOutcome? })`: `getMe`, `getUpdates(offset, timeout, signal)`,
-`sendMessage(chatId: bigint, html: TelegramHtml, { disablePreview, plain })`, `sendPhoto`, `sendDocument` (файлы —
-`FormData` с `Blob`). Тексты — только `TelegramHtml` (шаг 162): строку с неэкранированным именем передать нельзя.
+`sendMessage(chatId: bigint, html: TelegramHtml, { disablePreview, plain, button })`, `sendPhoto`, `sendDocument` (файлы —
+`FormData` с `Blob`); `answerCallbackQuery(id, text?)` и `removeInlineKeyboard(chatId, messageId)` — нажатие
+инлайн-кнопки (шаг 218). `button` — одна кнопка `{ text, callback_data }` под текстом. Тексты — только `TelegramHtml` (шаг 162): строку с неэкранированным именем передать нельзя.
 `plain` — без разметки: теги вырезаны, `parse_mode` не передаётся. В multipart-форме перевод строки уходит как CRLF
 (стандарт `FormData`) — Telegram понимает оба.
 
@@ -194,8 +199,9 @@ const e2e = await createE2eApp('x', {
 - Токен — из пути; незарегистрированный — 401 Unauthorized.
 - `getMe`; `getUpdates` выдаёт очередь `fake.pushUpdate(update)` и держит запрос до `timeout`, пока очередь пуста;
   `offset` подтверждает всё до него.
-- `sendMessage`, `sendPhoto`, `sendDocument` — в `fake.sent` (метод, чат, текст или подпись, `parse_mode`, файл);
-  все запросы — в `fake.calls`.
+- `sendMessage`, `sendPhoto`, `sendDocument` — в `fake.sent` (метод, чат, текст или подпись, `parse_mode`, файл,
+  инлайн-кнопка); все запросы — в `fake.calls`. `answerCallbackQuery` — в `fake.answers`, `editMessageReplyMarkup` —
+  в `fake.edits` (сколько кнопок осталось). Нажатие кнопки — `pushUpdate({ callback_query: … })`.
 - `fake.failNext(fault, method?)`: `{ code: 429, retryAfter: 2 }`, `{ code: 403 }`, `{ code: 400 }` (chat not found),
   `{ code: 400, migrateToChatId }`, `{ code: 409 }`, `'drop'` — обрыв соединения без ответа.
 - `fake.pendingFaults` — сколько отказов ещё не случилось (тест опроса ждёт, пока обрыв произойдёт).
@@ -601,6 +607,32 @@ stateDiagram-v2
   ним же.
 - Старше 2 мин — `late: true` («⏱ с опозданием» в Telegram).
 
+### Кнопка «Показать пропущенные» (шаг 218)
+
+Под сводкой «за время без связи» **в Telegram** — инлайн-кнопка «📋 Показать пропущенные»; почте кнопки нет.
+
+- **Список.** Строка `stale` в `notification_fold_items` несёт номер события и триггер (`serial_no`, `trigger`) —
+  так ключи переживают перезапуск. Сводка уходит → `MissedEventsService.save` пишет её список в
+  `notification_missed_events` (`batch_id`, правило, получатель, устройство и его имя, ключ события
+  `(occurred_at, serial_no)`, триггер) одним `createMany`; у сообщения — `missedBatchId` (копия в очереди —
+  колонка `notification_outbox.missed_batch_id`), транспорт превращает его в кнопку с `callback_data =
+  missed:<batch_id>`. Список не записался или у части строк нет ключа (записаны до шага 218) — сводка без кнопки.
+  Тексты не хранятся.
+- **Нажатие.** Опрос бота принимает `callback_query` (`TELEGRAM_ALLOWED_UPDATES`). `TelegramUpdatesHandler`: чат
+  нажатия → получатель; не активный или список не его — «Список уже отправлен или устарел». Иначе `resend`: события
+  читаются из `events` по ключу (unique-индекс `(device_id, occurred_at, serial_no)`, пачками по 500), ФИО и зоны —
+  одним запросом; **сначала собрать, потом удалить список** `deleteMany` — второе нажатие (другой участник группы)
+  получит 0 и отказ. Ответ на нажатие (`answerCallbackQuery`: «Отправляю N событий») и снятие кнопки
+  (`editMessageReplyMarkup` с пустой клавиатурой) — сразу клиентом, мимо очереди; снимается при любом исходе.
+- **Сообщения** (решение заказчика): до 50 — по одному, тем же `formatNotification`, что живые («с опозданием», кадр —
+  если правило его прикладывает и файл ещё есть); больше — сообщения-списки по 30 строк
+  «Пропущенные события терминала «Склад» (2/5):» со строками всплеска (`formatBurstLine`). Приоритет всех — `bulk`:
+  новые события и тревоги идут впереди, темп чата (1,1 с / 3,1 с) держит очередь — бан Telegram не грозит. Источник
+  в журнале отправки — правило.
+- **Срок** — 7 дней (решение заказчика): `resend` не видит списки старше, `sweep` удаляет их при запуске и раз в час.
+  Удаление правила или получателя уносит списки каскадом.
+- Библиотека бота (grammY, «Открытые хвосты» PROGRESS) не нужна: одна кнопка — три вызова Bot API на своём клиенте.
+
 ### Сообщение
 
 `formatNotification` — `NotificationContent` без разметки; тексты и значки — `NOTIFICATION_MESSAGES.events`. Сам текст
@@ -822,7 +854,7 @@ health раз в 60 с, повтор проблемы без сообщения 
   (`AbortController` обрывает ждущий `getUpdates`). Перезапуски идут цепочкой — двух циклов не бывает.
 - В тестах выключен (`TELEGRAM_POLLING_ENABLED` = `!config.isTest`), как фоновая работа с устройствами; тест включает
   его явно: `overrideProvider(TELEGRAM_POLLING_ENABLED).useValue(true)`, паузы укорачивает `TELEGRAM_POLL_DELAYS`.
-- Цикл: `getUpdates(offset, 30, signal, ['message', 'my_chat_member'])`. `offset` — в памяти (после перезапуска процесса
+- Цикл: `getUpdates(offset, 30, signal, ['message', 'my_chat_member', 'callback_query'])`. `offset` — в памяти (после перезапуска процесса
   Telegram отдаст необработанное за 24 ч повторно — обработка идемпотентна: код одноразовый, переходы статусов —
   условием в `UPDATE`). У другого бота `offset` начинается с нуля.
 - Ошибки: пауза 1 → 2 → 4 … → 60 с с разбросом ±20 %; удачный запрос сбрасывает счётчик. 409 «другой процесс опрашивает

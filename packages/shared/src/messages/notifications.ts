@@ -143,6 +143,21 @@ export const NOTIFICATION_MESSAGES = {
     offlineIcon: '⏱',
   },
   /**
+   * Кнопка «Показать пропущенные» под сводкой «за время без связи» в Telegram
+   * (шаг 218): подпись кнопки, всплывающий ответ на нажатие и заголовок
+   * сообщения-списка, когда пропущенных больше 50.
+   */
+  missed: {
+    button: '📋 Показать пропущенные',
+    /** Всплывающий ответ: «Отправляю 12 событий». */
+    sending: (count: number): string => `Отправляю ${count} ${pluralizeEvents(count)}`,
+    /** Кнопку уже нажали (в группе — другой участник) или список старше 7 дней. */
+    unavailable: 'Список уже отправлен или устарел — он хранится 7 дней.',
+    /** «Пропущенные события терминала «Склад» (2/5):». */
+    listTitle: (device: string, part: number, parts: number): string =>
+      `Пропущенные события терминала «${device}» (${part}/${parts}):`,
+  },
+  /**
    * Сообщения системных триггеров (шаг 168): «все двери», связь терминала,
    * блокировка входа, проблемы сервера. Имя оператора — как в его учётной записи.
    */
@@ -295,6 +310,7 @@ export const NOTIFICATION_MESSAGES = {
   delayed: string;
   sources: Record<string, string>;
   events: { icons: Partial<Record<NotificationTrigger, string>> } & Record<string, unknown>;
+  missed: Record<string, string | ((...args: never[]) => string)>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
   system: Record<string, unknown>;
   preview: Record<string, string>;

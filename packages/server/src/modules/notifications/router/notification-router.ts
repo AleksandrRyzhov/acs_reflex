@@ -23,6 +23,7 @@ import { TerritoriesRepository } from '../../territories/territories.repository'
 import { FoldStore } from '../delivery/fold-store';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
 import { MailDigest } from '../mail/mail-digest';
+import { MissedEventsService } from '../missed/missed-events.service';
 import { BurstFolder, summarizeBurst, type BurstItem } from './burst-folder';
 import { classifyTerminalEvent, isPassageCode } from './classify-terminal-event';
 import {
@@ -64,11 +65,23 @@ interface FoldTarget {
   readonly recipientId: string;
 }
 
+/** Ключ события в сводке «за время без связи» — для кнопки «Показать пропущенные» (шаг 218). */
+interface StaleEvent {
+  readonly occurredAt: Date;
+  readonly serialNo: bigint;
+  readonly trigger: string;
+}
+
 /** Старые события одного правила с одного терминала одному получателю — одна сводка. */
 interface StaleBucket extends FoldTarget {
+  readonly deviceId: string;
   readonly deviceName: string;
+  /** Получатель — чат Telegram: под сводкой кнопка (шаг 218). */
+  readonly telegram: boolean;
   /** Строки `notification_fold_items` (шаг 190). */
   readonly ids: string[];
+  /** Ключи событий; их меньше `count` — часть строк записана до шага 218, кнопки нет. */
+  readonly events: StaleEvent[];
   count: number;
   from: Date;
   to: Date;
@@ -93,6 +106,8 @@ interface StaleBucket extends FoldTarget {
  * - Свёрнутое во всплеск и в сводку «за время без связи» — строки
  *   `notification_fold_items` (шаг 190, `FoldStore`): при запуске они
  *   возвращаются с прежним сроком, сводка ушла — строки удаляются.
+ * - Сводка «за время без связи» в Telegram — с кнопкой «Показать пропущенные»
+ *   (шаг 218): её список событий сохраняет `MissedEventsService`.
  *
  * Тексты сообщений не логируются: в них ФИО.
  */
@@ -124,6 +139,7 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
     private readonly domainEvents: DomainEventsService,
     private readonly digest: MailDigest,
     private readonly folds: FoldStore,
+    private readonly missed: MissedEventsService,
     @Inject(NOTIFICATION_ROUTER_SETTINGS) private readonly settings: NotificationRouterSettings,
     @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
   ) {
@@ -254,11 +270,13 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
     for (const [key, bucket] of this.stale) {
       if (bucket.flushAt > now) continue;
       this.stale.delete(key);
+      const missedBatchId = await this.saveMissed(bucket, now);
       const id = this.outbox.enqueue({
         recipientId: bucket.recipientId,
         content: staleSummary(bucket, this.timeZone),
         source: bucket.source,
         createdAt: new Date(now),
+        ...(missedBatchId !== null && { missedBatchId }),
       });
       // Текст сводки — уже в строках сообщения (шаг 185); не принято (остановка) — строки ждут запуска.
       if (id !== null) this.folds.consume(bucket.ids);
@@ -288,6 +306,28 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
       });
       if (id !== null) this.folds.consume(ids);
     }
+  }
+
+  /**
+   * Список сводки для кнопки «Показать пропущенные» (шаг 218) — только в
+   * Telegram и только когда известны ключи всех событий. Не записался —
+   * сводка уходит без кнопки.
+   */
+  private async saveMissed(bucket: StaleBucket, now: number): Promise<string | null> {
+    if (!bucket.telegram || bucket.source.id === undefined || bucket.events.length !== bucket.count) return null;
+    const batchId = Bun.randomUUIDv7();
+    const saved = await this.missed.save(
+      {
+        batchId,
+        ruleId: bucket.source.id,
+        recipientId: bucket.recipientId,
+        deviceId: bucket.deviceId,
+        deviceName: bucket.deviceName,
+        events: bucket.events,
+      },
+      new Date(now),
+    );
+    return saved ? batchId : null;
   }
 
   /**
@@ -330,6 +370,12 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
     }
     for (const [key, { since, items }] of bursts) this.folder.restore(key, since, items);
 
+    // Канал получателя — по индексу; правило выключено — его сводка без кнопки.
+    const telegram = new Set(
+      snapshot.rules
+        .flatMap((rule) => rule.recipients)
+        .flatMap((recipient) => (recipient.channel === 'telegram' ? [recipient.id] : [])),
+    );
     for (const item of stale) {
       const target = source(item.ruleId);
       if (!target || item.deviceId === undefined) continue;
@@ -337,8 +383,12 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
         { source: target, recipientId: item.recipientId },
         item.deviceId,
         item.deviceName ?? '',
+        telegram.has(item.recipientId),
         item.id,
         item.occurredAt,
+        item.serialNo !== undefined && item.trigger !== undefined
+          ? { occurredAt: item.occurredAt, serialNo: item.serialNo, trigger: item.trigger }
+          : null,
         item.dueAt.getTime(),
       );
     }
@@ -437,7 +487,7 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
   ): void {
     const occurredAt = event.row.occurredAt;
     if (now - occurredAt.getTime() > this.settings.staleAfterMs) {
-      this.addStale(rule, recipient, deviceId, event.deviceName, occurredAt, now);
+      this.addStale(rule, recipient, deviceId, event, now);
       return;
     }
     // У почты — свои сводки (шаг 170): по настройке правила, а не по всплеску.
@@ -488,17 +538,21 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
     rule: IndexedRule,
     recipient: IndexedRecipient,
     deviceId: string,
-    deviceName: string,
-    at: Date,
+    event: NotificationEvent,
     now: number,
   ): void {
     const id = Bun.randomUUIDv7();
+    const { deviceName } = event;
+    const at = event.row.occurredAt;
+    const key: StaleEvent = { occurredAt: at, serialNo: event.row.serialNo, trigger: event.trigger };
     const bucket = this.putStale(
       { source: ruleSource(rule), recipientId: recipient.id },
       deviceId,
       deviceName,
+      recipient.channel === 'telegram',
       id,
       at,
+      key,
       now + this.settings.staleFlushMs,
     );
     this.folds.add({
@@ -514,6 +568,8 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
       icon: '',
       text: '',
       passageLike: false,
+      serialNo: key.serialNo,
+      trigger: key.trigger,
     });
   }
 
@@ -522,18 +578,33 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
     target: FoldTarget,
     deviceId: string,
     deviceName: string,
+    telegram: boolean,
     id: string,
     at: Date,
+    event: StaleEvent | null,
     flushAt: number,
   ): StaleBucket {
     const key = `${target.source.id}:${deviceId}:${target.recipientId}`;
     const bucket = this.stale.get(key);
+    const events = event ? [event] : [];
     if (!bucket) {
-      const created: StaleBucket = { ...target, deviceName, ids: [id], count: 1, from: at, to: at, flushAt };
+      const created: StaleBucket = {
+        ...target,
+        deviceId,
+        deviceName,
+        telegram,
+        ids: [id],
+        events,
+        count: 1,
+        from: at,
+        to: at,
+        flushAt,
+      };
       this.stale.set(key, created);
       return created;
     }
     bucket.ids.push(id);
+    bucket.events.push(...events);
     bucket.count += 1;
     bucket.flushAt = Math.min(bucket.flushAt, flushAt);
     if (at < bucket.from) bucket.from = at;
