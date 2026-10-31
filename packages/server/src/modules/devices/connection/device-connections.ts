@@ -37,6 +37,7 @@ import {
   readDeviceCapabilities,
   readRecordCounts,
 } from './device-capabilities';
+import { modelCheckRefusal } from './device-model-check';
 import { addressOf, connectionGap, connectionKey, DeviceClients, DEFAULT_DEVICE_PORT } from './device-clients';
 import { backoffDelayMs, DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
 import { toDeviceException } from './device-errors';
@@ -532,14 +533,17 @@ export class DeviceConnections {
   }
 
   /**
-   * `false` — the attempt stops here (quarantine or another device's terminal).
+   * `false` — the attempt stops here (quarantine, another device's terminal or,
+   * before adoption, not the chosen model).
    *
    * An adopted device must answer as the same terminal (serial number and
    * MAC): its people, pins and photos would otherwise go to another one.
-   * A device not adopted yet takes whatever answers, as the probe does —
-   * nothing is sent to it before adoption (step 116).
+   * A device not adopted yet takes whatever terminal of its model answers, as
+   * the probe does — nothing is sent to it before adoption (step 116).
    */
   private async acceptIdentity(device: RuntimeDevice, entry: Entry, identity: DeviceIdentity): Promise<boolean> {
+    // Only before adoption: an adopted device keeps working, the mismatch shows in `modelCheck`.
+    const refusal = device.adoptionState === 'adopted' ? null : modelCheckRefusal(device, identity);
     if (device.adoptionState === 'adopted') {
       const changed = (stored: string | null, reported: string | null) => stored !== null && stored !== reported;
       if (changed(device.serialNumber, identity.serialNumber) || changed(device.macAddress, identity.macAddress)) {
@@ -552,6 +556,13 @@ export class DeviceConnections {
         });
         return false;
       }
+    } else if (refusal !== null) {
+      // Not the chosen model: the probe refuses it, so the line is not held
+      // and its identity is not taken either (ADR-0046, п. 7).
+      this.setState(entry, 'unsupported', { code: refusal.code, params: stringParams(refusal.params) });
+      entry.failures = 0;
+      entry.nextAt = Date.now() + this.settings.backoffMaxMs;
+      return false;
     } else if (identity.serialNumber !== null && identity.serialNumber !== device.serialNumber) {
       const holder = await this.repository.findBySerialNumber(this.prisma, identity.serialNumber);
       if (holder && holder.id !== device.id) {

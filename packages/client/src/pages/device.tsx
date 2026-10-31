@@ -173,8 +173,12 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
       )}
 
       {/* Выключенное или ненастроенное устройство принять нельзя — сначала связь. Модель неизвестна
-          выпуску (device.modelUnknown) — то же «не настроено»: связь не держится. */}
-      {device.adoptionState === 'new' && device.configured && device.enabled && status?.state !== 'unconfigured' && (
+          выпуску (device.modelUnknown) — то же «не настроено», а не та модель — «не подходит»: связь не держится. */}
+      {device.adoptionState === 'new' &&
+        device.configured &&
+        device.enabled &&
+        status?.state !== 'unconfigured' &&
+        status?.state !== 'unsupported' && (
         <DeviceAdoptionPanel device={device} status={status} />
       )}
 
@@ -198,8 +202,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
 
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
 
-      {/* Модель неизвестна выпуску — причину уже дал статус (device.modelUnknown); сравнивать не с чем. */}
-      {catalogLabel !== null && device.modelCheck !== null && device.modelCheck !== 'ok' && (
+      {/* Только у принятого: с непринятым чужой модели связь не держится, причину даёт статус. Модель
+          неизвестна выпуску — тоже статус (device.modelUnknown); сравнивать не с чем. */}
+      {device.adoptionState !== 'new' && catalogLabel !== null && device.modelCheck !== null && device.modelCheck !== 'ok' && (
         <Alert color="orange">{UI_MESSAGES.devices.catalog.modelCheckNote(catalogLabel, reportedModelLabel(device))}</Alert>
       )}
 

@@ -614,8 +614,29 @@ describe('Связь с устройством (e2e)', () => {
     expect(fake.journal).toHaveLength(0);
   });
 
-  it('подключение модель не сверяет: устройство на связи, расхождение видно в modelCheck', async () => {
+  it('непринятое устройство чужой модели: связь не держится, идентичность не пишется', async () => {
     const item = await device();
+    fake.setIdentity({ model: 'DS-K1T671M' });
+    try {
+      await tick();
+
+      const state = await status(item.id);
+      expect(state.state).toBe('unsupported');
+      expect(state.error?.code).toBe('device.modelNotSupported');
+      expect(state.error?.message).toBe('Модель DS-K1T671M не поддерживается системой');
+      const stored = await e2e.prisma.device.findUniqueOrThrow({ where: { id: item.id } });
+      expect(stored.model).toBeNull();
+      expect(stored.serialNumber).toBeNull();
+      // Only deviceInfo: no capabilities, counters or clock of a terminal the system does not support.
+      expect(new Set(paths())).toEqual(new Set(['/ISAPI/System/deviceInfo']));
+    } finally {
+      fake.setIdentity({ model: 'F-KD-3323PMC' });
+    }
+  });
+
+  it('принятое устройство модель не сверяет: на связи, расхождение видно в modelCheck', async () => {
+    const item = await device();
+    await e2e.prisma.device.update({ where: { id: item.id }, data: { adoptionState: 'adopted' } });
     fake.setIdentity({ model: 'DS-K1T671M' });
     try {
       await tick();
