@@ -39,7 +39,7 @@ export interface IntercomDevice {
 export function IntercomPanel({ device, onClose }: { device: IntercomDevice; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { ref: fullscreenRef, toggle: toggleFullscreen, fullscreen } = useFullscreenElement<HTMLDivElement>();
-  const { audio, ready: audioReady, suspended, resume } = useIntercomAudio();
+  const { audio, ready: audioReady, suspended, resume, insecure } = useIntercomAudio();
   const [muted, setMuted] = useState(false);
   const talk = useIntercomTalk(device.id, audio);
   const talking = talk.state !== 'idle';
@@ -51,7 +51,7 @@ export function IntercomPanel({ device, onClose }: { device: IntercomDevice; onC
   const online = deviceStatus.data?.state === 'online';
   // Свой разговор статус тоже покажет — «занято» только когда говорим не мы.
   const otherTalker = !talking ? (status.data?.talking?.userName ?? null) : null;
-  const canTalk = online && otherTalker === null;
+  const canTalk = online && otherTalker === null && !insecure;
 
   const door = useMutation({
     mutationFn: () => devicesApi.controlDoor(device.id, 'open'),
@@ -109,6 +109,11 @@ export function IntercomPanel({ device, onClose }: { device: IntercomDevice; onC
         </Group>
       </Group>
 
+      {insecure && (
+        <Alert color="orange" title={T.mediaInsecure}>
+          {T.mediaInsecureHow}
+        </Alert>
+      )}
       {media.videoSupport === 'unsupported' && <Alert color="orange">{T.videoUnsupported}</Alert>}
 
       {/* canvas смонтирован всегда: без видео поток всё равно нужен — в нём звук терминала. */}
@@ -218,16 +223,20 @@ function LevelMeter({ level }: { level: RefObject<number> }) {
  * Звук окна: `IntercomAudio` создаётся при открытии (браузер нет Web Audio —
  * `null`, видео идёт без звука). `ready` — попытка сделана: поток видео ждёт
  * её, иначе кадр `init` со звуком пришёл бы раньше проигрывателя.
+ *
+ * `insecure` — страница не по HTTPS и не с `localhost` (шаг 229): ворклетов и
+ * микрофона у браузера там нет, окно говорит об этом, а не молчит.
  */
 function useIntercomAudio() {
   const [audio, setAudio] = useState<IntercomAudio | null>(null);
   const [ready, setReady] = useState(false);
   const [suspended, setSuspended] = useState(false);
+  const insecure = !window.isSecureContext;
 
   useEffect(() => {
     let created: IntercomAudio | null = null;
     try {
-      created = new IntercomAudio(() => setSuspended(created?.suspended ?? false));
+      if (window.isSecureContext) created = new IntercomAudio(() => setSuspended(created?.suspended ?? false));
     } catch {
       created = null;
     }
@@ -241,7 +250,7 @@ function useIntercomAudio() {
     };
   }, []);
 
-  return { audio, ready, suspended, resume: () => void audio?.resume() };
+  return { audio, ready, suspended, insecure, resume: () => void audio?.resume() };
 }
 
 /** Вкладка скрыта дольше `HIDDEN_STOP_MS`, пока не идёт разговор; вернулись — `false`. */

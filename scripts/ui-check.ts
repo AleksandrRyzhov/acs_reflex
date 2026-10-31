@@ -20,7 +20,8 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 
 import { chromium } from 'playwright';
 
-const BASE_URL = 'http://localhost:5173';
+// HTTPS с самоподписанным сертификатом dev-клиента (шаг 229).
+const BASE_URL = 'https://localhost:5173';
 const OUT_DIR = '.ui-check';
 
 function arg(name: string, fallback: string): string {
@@ -47,7 +48,7 @@ const outPath = isAbsolute(out) ? out : resolve(OUT_DIR, out);
 await mkdir(dirname(outPath), { recursive: true });
 
 const browser = await chromium.launch({ headless: !headed });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
 
 // Surface client-side failures: a blank screenshot with a red console
 // is otherwise indistinguishable from a working page.

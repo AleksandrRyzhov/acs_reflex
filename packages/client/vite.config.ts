@@ -1,10 +1,18 @@
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { ensureDevTls } from './dev-tls.ts';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
   server: {
     port: 5173,
+    // HTTPS и в разработке (шаг 229): иначе с телефона по адресу в сети нет
+    // ни микрофона, ни звука терминала — браузер даёт их только по HTTPS.
+    https:
+      command === 'serve'
+        ? (ensureDevTls(fileURLToPath(new URL('../../.cache/dev-tls', import.meta.url))) ?? undefined)
+        : undefined,
     proxy: {
       // В разработке запросы к /api уходят на NestJS.
       // В production ту же роль выполняет nginx (шаг 82),
@@ -17,6 +25,10 @@ export default defineConfig({
         // 127.0.0.1:3000, и изменения со страницы, открытой по адресу в сети
         // (телефон, http://192.168.x.x:5173), отклонялись как с чужого сайта.
         changeOrigin: false,
+        // X-Forwarded-Proto: https — сервер (trust proxy: loopback) видит схему
+        // страницы, как за nginx: Origin `https://…:5173` совпадает со своим
+        // адресом, cookie сессии — Secure.
+        xfwd: true,
         // SSE не должен буферизоваться, иначе события
         // придут пачкой после закрытия соединения.
         ws: false,
@@ -39,4 +51,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

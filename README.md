@@ -19,7 +19,7 @@ bun run dev:setup                    # активация для разрабо�
 bun run dev                          # сервер :3000 + клиент :5173
 ```
 
-Клиент: http://localhost:5173 · API: http://localhost:3000/api · Тесты: `bun run test` · Типы: `bun run typecheck`
+Клиент: https://localhost:5173 · API: http://localhost:3000/api · Тесты: `bun run test` · Типы: `bun run typecheck`
 
 Подробно — [docs/DEV_GUIDE.md](docs/DEV_GUIDE.md).
 

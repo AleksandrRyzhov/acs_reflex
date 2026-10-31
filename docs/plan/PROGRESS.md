@@ -393,6 +393,7 @@ QR показывал «Документ выдан… подпись верна
 [ADR-0045](../adr/0045-csrf-lan-address-and-recovery.md).
 
 - [x] 228. [CSRF: страница по адресу в сети, причины отказа, восстановление токена](steps/228-csrf-lan-and-recovery.md)
+- [x] 229. [HTTPS dev-клиента: звук и микрофон окна разговора с адреса в сети](steps/229-dev-https-intercom-lan.md)
 
 ---
 
