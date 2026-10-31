@@ -119,6 +119,18 @@ else
   die "на плате нет sudo — войдите как root или поставьте sudo (su -c 'apt-get install -y sudo && usermod -aG sudo $remote_user')"
 fi
 
+# До установки, а не посреди неё: первая плата стенда упала на середине обновления
+# ядра (поддельная SD-карта «250 ГБ», ext4 ушла в read-only), а у статического
+# адреса Armbian не было DNS — ни пакетов, ни NTP.
+read -r board_epoch root_ro dns_ok fs_errors card < <(ssh "${SSH_OPTS[@]}" "$TARGET" \
+  'echo "$(date +%s) $(findmnt -no OPTIONS / | grep -qE "(^|,)(ro|emergency_ro)(,|$)" && echo yes || echo no) $(getent hosts deb.debian.org >/dev/null && echo yes || echo no) $(dmesg 2>/dev/null | grep -c "EXT4-fs error") $(cat /sys/block/mmcblk0/device/name 2>/dev/null || echo -)"')
+[[ "$root_ro" == no ]] || die "корневая файловая система платы — только чтение: карта выдаёт ошибки. Замените карту (настоящую, проверенную f3 или H2testw) и перепрошейте"
+[[ "$fs_errors" == 0 ]] || die "в журнале ядра платы ошибки ext4 ($fs_errors) — карта повреждена или поддельная. Замените карту и перепрошейте"
+[[ "$dns_ok" == yes ]] || die "плата не находит deb.debian.org — нет DNS. Статический адрес Armbian: добавьте nameservers в /etc/netplan/*.yaml и netplan apply"
+drift=$(( $(date +%s) - board_epoch ))
+(( ${drift#-} < 300 )) || die "часы платы расходятся с ПК на $(( ${drift#-} / 60 )) мин — нужен NTP: timedatectl set-ntp true (и DNS, см. выше)"
+echo "  карта: $card; сеть, часы, файловая система — в порядке"
+
 if [[ "$SKIP_BUILD" == true ]]; then
   step "Пакет: последний собранный"
   PACKAGE=$(ls -t dist-release/reflex-0.0.0-dev.*.tar.gz 2>/dev/null | head -n 1 || true)

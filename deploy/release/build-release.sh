@@ -12,6 +12,10 @@
 # разработки — 3 минуты). Нужна и для плат с 1 ГБ: собрать клиент на них не хватит памяти
 # (ADR-0039). Подпись и сумма — на ПК: закрытый ключ в контейнер не попадает.
 #
+# --worktree — пакет тестового стенда (deploy/dev/deploy-board.sh): рабочая копия
+# как есть, с незакоммиченным и новыми файлами (кроме .gitignore), без раздела в
+# CHANGELOG.md. Заказчику такой пакет не отдаётся.
+#
 # Ключ выпусков — Ed25519, свой, не лицензионный (разные задачи — разные ключи):
 #
 #   openssl genpkey -algorithm ed25519 -out release-private.pem
@@ -63,11 +67,13 @@ fi
 VERSION="${1:-}"
 KEY=""
 DOCKER=false
+WORKTREE=false
 shift || true
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key) KEY="$2"; shift 2 ;;
     --docker) DOCKER=true; shift ;;
+    --worktree) WORKTREE=true; shift ;;
     *) echo "Неизвестный аргумент: $1" >&2; exit 2 ;;
   esac
 done
@@ -81,11 +87,11 @@ fi
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
 # Выпуск — ровно коммит: незакоммиченное в пакет не попадёт, и это должно быть видно.
-if ! git diff --quiet || ! git diff --cached --quiet; then
+if [[ "$WORKTREE" == false ]] && { ! git diff --quiet || ! git diff --cached --quiet; }; then
   echo "В рабочей копии есть незакоммиченные изменения — выпуск собирается из HEAD, закоммитьте их" >&2
   exit 1
 fi
-if ! grep -q "## \[$VERSION\]" CHANGELOG.md; then
+if [[ "$WORKTREE" == false ]] && ! grep -q "## \[$VERSION\]" CHANGELOG.md; then
   echo "В CHANGELOG.md нет раздела [$VERSION] — опишите выпуск" >&2
   exit 1
 fi
@@ -94,13 +100,24 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app="$work/reflex"
 mkdir -p "$app"
-git archive HEAD | tar -x -C "$app"
+revision=$(git rev-parse HEAD)
+if [[ "$WORKTREE" == true ]]; then
+  # Отслеживаемые и новые файлы без игнорируемых; удалённые, но ещё не
+  # закоммиченные, tar пропускает (--ignore-failed-read).
+  git ls-files -z -co --exclude-standard --deduplicate \
+    | tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -x -C "$app"
+  if ! git diff --quiet HEAD || [[ -n "$(git ls-files -o --exclude-standard)" ]]; then
+    revision="$revision-dirty"
+  fi
+else
+  git archive HEAD | tar -x -C "$app"
+fi
 
 cd "$app"
 # Версия — в пакет сервера: её показывают health и раздел «Система».
 sed -i -E "0,/\"version\": *\"[^\"]*\"/s//\"version\": \"$VERSION\"/" packages/server/package.json
 grep -q "\"version\": \"$VERSION\"" packages/server/package.json || { echo "Не удалось вписать версию" >&2; exit 1; }
-echo "$(git -C "$ROOT" rev-parse HEAD)" > REVISION
+echo "$revision" > REVISION
 cd "$ROOT"
 
 out="$ROOT/dist-release"
