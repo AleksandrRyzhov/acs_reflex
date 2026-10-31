@@ -1,6 +1,6 @@
 # Шаг 221. Принятие «Оставить сотрудников системы» и проходы известного терминала
 
-**Этап:** 2 · **Зависит от:** [220] · **Тип:** серверный · **Вне плана** — по запросу заказчика 2026-10-31
+**Этап:** 2 · **Зависит от:** [220], [230] · **Тип:** серверный · **Вне плана** — по запросу заказчика 2026-10-31
 
 ## Цель
 
@@ -66,13 +66,15 @@
 
 ## 4. Удалённые устройства и курсор
 
-- Миграция: таблица `device_retirements` — `id` (uuid), `device_id` (uuid, без FK), `name`, `serial_number` (null),
-  `mac_address` (null), `last_serial_no` (BIGINT, null), `last_event_at` (null), `deleted_at`; индекс по
-  `serial_number`. Строки только вставляются.
+- Миграция: таблица `device_retirements` — `id` (uuid), `device_id` (uuid, без FK), `name`, `catalog_model`
+  (модель из справочника, шаг 230), `serial_number` (null), `mac_address` (null), `last_serial_no` (BIGINT, null),
+  `last_event_at` (null), `deleted_at`; индекс по `serial_number`. Строки только вставляются.
 - `DevicesService.remove` — в своей транзакции, до `deleteById`: строка из `devices` + `device_event_cursors`.
   Курсор с `resume_from` (карантин не дочитан) → `last_serial_no = NULL` (догон по номеру невозможен — история не
   берётся).
-- `DevicesRepository.findRetiredBySerial(tx, serial)` — последнее удаление с этим номером.
+- `DevicesRepository.findRetiredBySerial(tx, serial)` — последнее удаление с этим номером. Курсор продолжается,
+  только если `catalog_model` удаления совпадает с моделью нового устройства: при другой модели нумерация журнала
+  может быть другой.
 - Принятие `keepOwn`: есть удаление с `last_serial_no` → курсор нового устройства `{ epoch: 1, lastSerialNo:
   retired.lastSerialNo, resumeFrom: null }`, `last_event_at` — оттуда же. Дальше работает обычный приём: проверка
   «есть ли номер ≥ курсора» (ADR-0016, п. 6) сама начнёт новую эпоху, если журнал терминала сброшен. Без удаления

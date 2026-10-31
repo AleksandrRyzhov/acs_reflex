@@ -61,7 +61,7 @@
 | № | Вопрос | Как |
 |---|---|---|
 | В23 | Отвечает ли терминал на `inquiry` / `inquiry_v32`; чем ответы различаются. Куда приходит ответ: на исходный порт отправителя (unicast) или в группу (нужен `--join`)? Через сколько мс? Повторяет ли ответ? | `sadp-search` с разными опциями |
-| В24 | Полный `ProbeMatch` (образец в recon). Какое поле — модель (`DeviceDescription`?), совпадает ли `DeviceSN` с `serialNumber` из `deviceInfo` целиком или его частью (как сопоставлять с устройством системы), формат MAC, `Activated`, `DHCP`, `HttpPort` / порт HTTPS, `DeviceType`, `OEMInfo`, признаки почты (`SupportMailBox`) | `sadp-search` + `deviceInfo` |
+| В24 | Полный `ProbeMatch` (образец в recon). Какое поле — модель (`DeviceDescription`?) и совпадает ли оно с `deviceInfo.model` буква в букву (по нему найденное сверяется со справочником, [ADR-0046](../../adr/0046-device-catalog.md), п. 7; иначе — вписать вариант в `reportedModels`), совпадает ли `DeviceSN` с `serialNumber` из `deviceInfo` целиком или его частью (как сопоставлять с устройством системы), формат MAC, `Activated`, `DHCP`, `HttpPort` / порт HTTPS, `DeviceType`, `OEMInfo`, признаки почты (`SupportMailBox`) | `sadp-search` + `deviceInfo` |
 | В25 | Отвечает ли на unicast `<ip>:37020` | `--unicast` |
 | В26 | `update` на активированном терминале: какой вариант принят; ответ на успех и на неверный пароль; сколько терминал переходит на новый адрес; переживает ли перезагрузку; шлюз и маска применяются? Вернуть адрес обратно тем же способом | `sadp-update` |
 | В27 | После сброса к заводским: `Activated`, адрес (заводской `192.0.0.64`? DHCP?), что отвечает ISAPI неактивированного (`activateStatus`, `deviceInfo`) | `factory-reset`, `sadp-search`, `identify` |

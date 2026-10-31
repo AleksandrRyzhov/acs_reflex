@@ -1823,3 +1823,15 @@
   96,4 %; grep кириллицы — пусто. Вживую по `https://192.168.0.5:5174`: вход, cookie `Secure`, `POST /auth/logout` с
   `Origin` адреса в сети — 204; SAN сертификата с `192.168.0.5`; окно разговора 390 px — `isSecureContext`, звук
   подключён; с подменённым `isSecureContext = false` — плашка и неактивная «Говорить».
+
+### Вне плана (2026-10-31). Тестовый стенд на плате одной командой
+
+- `deploy/dev/deploy-board.sh user@плата`: ключи стенда в `licenses/private/` (лицензий — как у `dev:setup`,
+  выпусков и токен — создаёт), SSH-ключ на плату (пароль — один раз), пакет `build-release.sh --worktree --docker`
+  (рабочая копия с незакоммиченным, версия `0.0.0-dev.<дата>.<время>`), `vendor-server.ts` на `127.0.0.1:19000` ПК и
+  `ssh -R` к нему с платы (фаервол ПК не трогается), `deploy/dev/board-install.sh` под одним `sudo`: с нуля —
+  `build-image.sh` + `provision.sh`, без активации — `provision.sh`, иначе — `reflex-update.sh`. Вывод — ещё и в
+  `licenses/private/boards/<плата>.log` (паспорт). Пакет — в `/var/tmp`: в Debian 13 `/tmp` — tmpfs, 130 МБ легли бы в
+  память платы с 1 ГБ; из пакета до установки распаковывается только `deploy/`.
+- `build-release.sh --worktree`: без проверки чистоты и раздела CHANGELOG; файлы — `git ls-files -co
+  --exclude-standard`, `REVISION` — `<HEAD>-dirty`, если есть правки.
