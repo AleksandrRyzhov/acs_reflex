@@ -1835,3 +1835,22 @@
   память платы с 1 ГБ; из пакета до установки распаковывается только `deploy/`.
 - `build-release.sh --worktree`: без проверки чистоты и раздела CHANGELOG; файлы — `git ls-files -co
   --exclude-standard`, `REVISION` — `<HEAD>-dirty`, если есть правки.
+
+### Вне плана (2026-10-31). Платы: `bun run board`, `release`, `board:factory`, гайд [BOARDS.md](../BOARDS.md)
+
+- **Первая настоящая плата** (Orange Pi Zero3, 1 ГБ, Armbian trixie) нашла пять ловушек — все теперь в скрипте:
+  поддельная SD «250 ГБ» (4 ГБ на деле, ext4 → read-only посреди обновления ядра) — проверка карты до установки;
+  статический адрес Armbian без DNS — `/etc/netplan/90-reflex-dns.yaml` (шлюз + 8.8.8.8); часы без NTP — включается;
+  новое ядро удаляет модули работающего, Docker не стартует — обновление ОС и перезагрузка до `build-image.sh`;
+  `PermitRootLogin no` запирал вход root — пользователь `reflexadmin` (ключ ПК, sudo без пароля, пароля нет).
+- `ufw limit 22` (6 подключений за 30 с) рвал повторный запуск; `ControlMaster` в ssh из Git for Windows не
+  работает — подключения разнесены на 8 с (`pace`, время в файле: часть вызовов из подоболочек).
+- `provision.sh` меняет ключ хоста — принимается сразу после установки. Повторный запуск после обрыва
+  `build-image.sh` — по наличию юнита сервера, а не кода.
+- **Изделие** (`--release`): последний подписанный выпуск, `--customer` обязателен, SSH только по ключу
+  (`REFLEX_SSH_AUTHORIZED_KEYS` в `build-image.sh`), пароль root — случайный, в паспорт. **Выпуск** (`release.sh`):
+  чистая копия, непустой `[Unreleased]`, typecheck + тесты, `[Unreleased]` → `[X] — дата`, коммит, тег `vX`,
+  `build-release.sh` (на x86 — `--docker`), push.
+- **Лицензия на eMMC:** CID — носителя корня (`/proc/self/mountinfo`), а не первого `mmcblk*`: номер устройства на
+  стенде менялся между загрузками (mmcblk1 → mmcblk0), а карта в слоте платы с eMMC сменила бы отпечаток.
+  `hwid.reader.spec.ts`.

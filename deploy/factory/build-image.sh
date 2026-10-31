@@ -74,6 +74,12 @@ echo "== 1. Система =="
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get upgrade -y
+# Новое ядро встаёт на место работающего, а модули работающего удаляются
+# (Armbian): Docker без перезагрузки не загрузит overlay и nf_tables.
+if [[ ! -d "/lib/modules/$(uname -r)" ]]; then
+  echo "Обновлено ядро — перезагрузите устройство (reboot) и запустите build-image.sh снова" >&2
+  exit 1
+fi
 # Фото (превью, лицо для терминала) делает встроенный в Bun Bun.Image —
 # отдельной утилиты не нужно (ADR-0010).
 # nginx — единственная точка входа извне (deploy/nginx/nginx.conf);

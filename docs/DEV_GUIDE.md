@@ -286,23 +286,17 @@ packages/server/src/main.ts`, `SIGTERM`, до 30 с на остановку), ng
 Файлы — `deploy/`, подготовка партии — [production.md](production.md). Инструкция установщика и обновления ПО —
 шаги 84 и 128.
 
-### Тестовый стенд на плате — одной командой
-
-Плата с голым 64-битным Debian (Orange/Raspberry Pi, `aarch64`), доступ по SSH, пользователь с `sudo` или root.
-Из корня репозитория в Git Bash (или Linux), Docker запущен:
+### Платы: стенд, выпуск, серия — [BOARDS.md](BOARDS.md)
 
 ```bash
-./deploy/dev/deploy-board.sh pi@192.168.0.50                # первый раз — установка, дальше — обновление
-./deploy/dev/deploy-board.sh pi@192.168.0.50 --skip-build   # тот же пакет ещё раз (не пересобирать)
-# --timezone Asia/Yekaterinburg (по умолчанию Europe/Moscow), --ssh-port 2222
+bun run board root@<IP>                                   # стенд: рабочая копия как есть; дальше — bun run board
+bun run release [patch|minor|major|X.Y.Z]                 # выпуск: тесты, CHANGELOG, коммит, тег, пакет, push
+bun run board:factory root@<IP> --customer "…"            # изделие заказчику из последнего выпуска
 ```
 
-Скрипт собирает пакет **из рабочей копии как есть** (с незакоммиченным, `build-release.sh --worktree --docker`,
-версия `0.0.0-dev.<дата>.<время>`), кладёт на плату SSH-ключ (пароль платы — один раз), ставит всё как у заказчика
-(`build-image.sh` → `provision.sh`, дальше — `reflex-update.sh`) и выдаёт лицензию с ПК через обратный туннель SSH —
-на ПК ничего не открывается наружу. Ключи стенда — в `licenses/private/` (в `.gitignore`): ключ лицензий тот же, что у
-`dev:setup`, ключ выпусков и токен создаются при первом запуске. Паспорт изделия (код настройки, ключ копий) — в
-выводе и в `licenses/private/boards/<плата>.log`.
-
-Первая установка — 10–20 минут: обновление ОС, Docker, Bun на плате. Обновление — 3–5 минут (сборка) + минута-две.
-Пакет стенда заказчику не отдаётся: он не из коммита — выпуск по [production.md](production.md#обновление-по).
+Устройство: `deploy/dev/deploy-board.sh` (ПК) → `deploy/dev/board-install.sh` (плата) → `build-image.sh` +
+`provision.sh` или `reflex-update.sh`; выпуск — `deploy/release/release.sh` → `build-release.sh`. На Windows
+`bun run` зовёт bash из Git for Windows (`scripts/bash.ts`): `bash` в PATH там часто WSL. Лицензия выдаётся
+`vendor-server.ts` на ПК через `ssh -R`. Фаервол установленной платы пускает не больше 6 SSH-подключений за 30 с
+(`ufw limit`), а `ControlMaster` у ssh из Git for Windows не работает — `deploy-board.sh` разносит подключения
+на 8 с.

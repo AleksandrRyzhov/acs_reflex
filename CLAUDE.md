@@ -13,6 +13,7 @@
 | Как данные идут через систему | [docs/DATA_FLOW.md](docs/DATA_FLOW.md) |
 | **Перед написанием модуля** — образцы кода | [docs/PATTERNS.md](docs/PATTERNS.md) |
 | Запуск, тесты, миграции, env, ловушки | [docs/DEV_GUIDE.md](docs/DEV_GUIDE.md) |
+| Плата: стенд, выпуск версии, изделия заказчикам (`bun run board`, `release`, `board:factory`) | [docs/BOARDS.md](docs/BOARDS.md) |
 | **Перед шагом [UI]** | [docs/ui/DESIGN.md](docs/ui/DESIGN.md) |
 | Почему решено так | [docs/adr/README.md](docs/adr/README.md), [docs/plan/README.md](docs/plan/README.md) |
 | Задание и статус шага | `docs/plan/steps/NNN-*.md` или [stage2-devices.md «Шаги»](docs/plan/stage2-devices.md#шаги); [PROGRESS.md](docs/plan/PROGRESS.md) |

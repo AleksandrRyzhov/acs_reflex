@@ -19,7 +19,10 @@
     "ui:check": "bun scripts/ui-check.ts",
     "dev:devices": "bun scripts/dev-fake-devices.ts",
     "ui:unlock": "bun packages/server/src/common/rate-limit/cli/reset-attempts.ts",
-    "ui:browser": "node node_modules/playwright/cli.js install chromium"
+    "ui:browser": "node node_modules/playwright/cli.js install chromium",
+    "board": "bun scripts/bash.ts deploy/dev/deploy-board.sh",
+    "board:factory": "bun scripts/bash.ts deploy/dev/deploy-board.sh --release",
+    "release": "bun scripts/bash.ts deploy/release/release.sh"
   },
   "devDependencies": {
     "@types/bun": "1.4.2",
