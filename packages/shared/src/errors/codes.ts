@@ -139,9 +139,22 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.tooManyRequests,
     template: 'Слишком много попыток входа. Повторите через {seconds} с',
   },
+  // Клиент сам берёт свежий токен и повторяет запрос один раз (api/client.ts) —
+  // этот текст видно, только если и повтор не помог.
   'auth.csrfTokenInvalid': {
     status: ErrorStatus.forbidden,
-    template: 'Недействительный CSRF-токен. Обновите страницу',
+    template: 'Изменения не сохранены: страница устарела. Обновите страницу и повторите действие',
+  },
+  // Origin запроса — не адрес сервера и не из ALLOWED_ORIGINS: обновление страницы не поможет.
+  'auth.originNotAllowed': {
+    status: ErrorStatus.forbidden,
+    template:
+      'Изменения не сохранены: система открыта через адрес, с которого изменения не принимаются. Откройте систему по её основному адресу или сообщите администратору',
+  },
+  // Только клиент: cookie сессии сменилась входом под другим пользователем в другой вкладке.
+  'auth.sessionChanged': {
+    status: ErrorStatus.forbidden,
+    template: 'Изменения не сохранены: в этом браузере выполнен вход под другой учётной записью. Обновите страницу',
   },
   'auth.sessionNotOwned': {
     status: ErrorStatus.forbidden,

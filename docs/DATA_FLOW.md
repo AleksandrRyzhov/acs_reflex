@@ -180,9 +180,12 @@ flowchart LR
    адресов (в development ×10 за минуту); успешный вход лимит не тратит.
 2. `Bun.password.verify` → `sessions`: хэш случайного токена + `csrf_token`, TTL 24 ч.
 3. Cookie `Authorization` (HttpOnly, SameSite=Strict, Path=/; Secure — всегда в production и за HTTPS в разработке; `modules/auth/session-cookie.ts`). CSRF-токен приходит в теле ответа, клиент
-   держит его в `sessionStorage` и шлёт заголовком `x-csrf-token`; новая вкладка берёт его из `GET /auth/me`.
+   держит его в памяти вкладки (`api/csrf.ts`) и шлёт заголовком `x-csrf-token`; открытая или перезагруженная вкладка берёт его из
+   `GET /auth/me`.
 4. Дальше `AccessGuard` вызывает `SessionGuard`: тот читает сессию через `SessionCacheService` (кэш в памяти), `CsrfGuard` сверяет токен и
-   `Origin` (`ALLOWED_ORIGINS` + собственный Host).
+   `Origin` (`ALLOWED_ORIGINS` + собственный Host): чужой или нет — `auth.originNotAllowed`, токен не тот —
+   `auth.csrfTokenInvalid`. На второй клиент сам берёт свежий токен из `/auth/me` и повторяет запрос один раз, если
+   сессия того же пользователя; другой пользователь — `auth.sessionChanged` без повтора (ADR-0045).
 5. Права: `user_permissions`, раскрытые по `implies`; у суперадмина есть все права всегда.
 
 ## 6. Активация и запуск

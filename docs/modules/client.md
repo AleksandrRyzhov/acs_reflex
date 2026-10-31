@@ -11,7 +11,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `router.ts` | Дерево маршрутов (типизированное); `defaultNotFoundComponent`/`defaultErrorComponent` — русские 404 и сбой экрана |
 | `routes/*.tsx` | Маршруты: `createRoute` (путь, `validateSearch`) и `lazyRouteComponent` — экран грузится отдельным файлом. Вход, активация, настройка и корень — без ленивой загрузки |
 | `pages/*.tsx` | Экраны маршрутов (аудит 2026-10: разбиение бандла); экспорт `<Name>RouteComponent` — гейт права + экран. Хуки маршрута (`xRoute.useSearch()`) — импортом из `routes/` |
-| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `apiRequestBlob` (файл + заголовки: имя из `Content-Disposition`, шаг 144), `apiStream` (тело-поток: видео домофона, шаг 177), `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в `sessionStorage` |
+| `api/*.ts` | Функции запросов по ресурсам; `client.ts` — `apiRequest`/`api`, `apiRequestBlob` (файл + заголовки: имя из `Content-Disposition`, шаг 144), `apiStream` (тело-поток: видео домофона, шаг 177), `ApiError` (`message`, `params`, `fieldErrors`); `csrf.ts` — токен в памяти вкладки; отказ по CSRF-токену — один повтор со свежим токеном (ADR-0045) |
 | `lib/query-keys.ts` | **Все** ключи TanStack Query |
 | `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
 | `lib/sse/SseProvider.tsx` | `EventSource('/api/sse')` после входа, watchdog тишины, переподключение с backoff |

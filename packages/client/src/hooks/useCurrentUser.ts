@@ -22,10 +22,9 @@ export function useCurrentUser(enabled = true) {
     queryKey: CURRENT_USER_KEY,
     queryFn: async () => {
       const me = await authApi.me();
-      // Вкладка, открытая после входа (или браузер после перезапуска), имеет
-      // cookie сессии, но пустой sessionStorage: без токена из /auth/me она
-      // не смогла бы ничего сохранить.
-      csrfStorage.set(me.csrfToken);
+      // Вкладка, открытая после входа (или перезагруженная), имеет cookie
+      // сессии, но не токен: он только в памяти вкладки (api/csrf.ts).
+      csrfStorage.set(me.csrfToken, me.id);
       return me;
     },
     enabled,

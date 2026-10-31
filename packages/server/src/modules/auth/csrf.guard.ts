@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Injectable, Logger } from '@nestjs/common';
 import { AppException } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import type { Request } from 'express';
@@ -17,6 +17,8 @@ import { SESSION_COOKIE } from './session-cookie';
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
+  private readonly logger = new Logger(CsrfGuard.name);
+
   constructor(
     private readonly sessionCache: SessionCacheService,
     private readonly config: AppConfigService,
@@ -27,8 +29,13 @@ export class CsrfGuard implements CanActivate {
 
     if (!request.user) throw new AppException('auth.sessionExpired');
 
+    // Отдельный код: чужой адрес — настройка сети, а не устаревшая страница, и
+    // клиент не тратит на него повтор со свежим токеном. В лог — оба адреса:
+    // администратору по ним видно, что дописать в ALLOWED_ORIGINS или nginx.
     if (trustedOriginOf(request, this.config.allowedOrigins) === null) {
-      throw new AppException('auth.csrfTokenInvalid');
+      const origin = typeof request.headers.origin === 'string' ? request.headers.origin : 'нет';
+      this.logger.warn(`Изменение отклонено: Origin ${origin}, адрес сервера ${ownOriginOf(request) ?? 'нет'}`);
+      throw new AppException('auth.originNotAllowed');
     }
 
     const providedToken = request.headers['x-csrf-token'];

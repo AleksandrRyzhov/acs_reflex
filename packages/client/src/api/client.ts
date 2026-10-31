@@ -1,4 +1,4 @@
-import { UI_MESSAGES, type ErrorResponse, formatErrorMessage, isErrorResponse } from '@reflex/shared';
+import { type CurrentUser, UI_MESSAGES, type ErrorResponse, formatErrorMessage, isErrorResponse } from '@reflex/shared';
 import { csrfStorage } from './csrf';
 
 /**
@@ -105,8 +105,54 @@ export async function apiStream(path: string, options: Omit<RequestOptions, 'res
 /**
  * Общая часть запросов: cookie сессии, CSRF, тело; ответ не 2xx (и не из
  * `answerStatuses`) — `ApiError` из тела ошибки.
+ *
+ * Отказ по CSRF-токену (`auth.csrfTokenInvalid`) — повтор один раз со свежим
+ * токеном из `/auth/me`: токена нет в памяти (вкладка перезагружена до ответа
+ * `/auth/me`) или он от прежней сессии того же оператора. Повтор безопасен:
+ * CsrfGuard отказывает до обработчика, запрос ничего не изменил.
  */
 async function send(path: string, options: Omit<RequestOptions, 'responseType'>): Promise<Response> {
+  try {
+    return await sendOnce(path, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'auth.csrfTokenInvalid') throw error;
+    await refreshCsrfToken(error);
+    return sendOnce(path, options);
+  }
+}
+
+let refreshing: Promise<void> | null = null;
+
+/**
+ * Свежий токен сессии — один запрос `/auth/me` на все отказы, пришедшие
+ * разом (несколько сохранений подряд). Сессия другого пользователя (вход в
+ * соседней вкладке) — `auth.sessionChanged` без повтора; токен не меняется,
+ * чтобы и следующие действия этой страницы не ушли от чужого имени.
+ */
+function refreshCsrfToken(rejection: ApiError): Promise<void> {
+  refreshing ??= (async () => {
+    const expectedUserId = csrfStorage.userId();
+    const me = await sendOnce('/auth/me', {}).then((response) => response.json() as Promise<CurrentUser>);
+    if (expectedUserId !== null && me.id !== expectedUserId) {
+      throw new ApiError(
+        { code: 'auth.sessionChanged', message: formatErrorMessage('auth.sessionChanged'), timestamp: new Date().toISOString() },
+        rejection.status,
+      );
+    }
+    csrfStorage.set(me.csrfToken, me.id);
+  })().finally(() => {
+    refreshing = null;
+  });
+  // Сессия кончилась — отказ `/auth/me` (`auth.sessionExpired`) точнее отказа
+  // по токену; нет связи — тоже его. Остальное — исходный отказ.
+  return refreshing.catch((error: unknown) => {
+    throw error instanceof ApiError && (error.status === 401 || error.status === 0 || error.code === 'auth.sessionChanged')
+      ? error
+      : rejection;
+  });
+}
+
+async function sendOnce(path: string, options: Omit<RequestOptions, 'responseType'>): Promise<Response> {
   const { body, query, headers, answerStatuses, ...rest } = options;
 
   const url = buildUrl(path, query);

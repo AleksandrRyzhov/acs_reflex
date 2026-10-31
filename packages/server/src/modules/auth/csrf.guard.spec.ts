@@ -6,6 +6,7 @@ import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
+import { expectRejects } from '../../testing/expect-rejects';
 import { CsrfGuard } from './csrf.guard';
 import { testPasswordHash } from '../../testing/test-password';
 import { SessionCacheService } from './session-cache.service';
@@ -134,7 +135,7 @@ describe('CsrfGuard', () => {
     }
   });
 
-  it('Origin не в списке разрешённых — guard отклоняет с auth.csrfTokenInvalid', async () => {
+  it('Origin не в списке разрешённых — guard отклоняет с auth.originNotAllowed', async () => {
     const user = await createUser();
     const { sessionToken, csrfToken } = await createSession(user.id);
 
@@ -149,7 +150,7 @@ describe('CsrfGuard', () => {
       throw new Error('ожидалось исключение');
     } catch (error) {
       expect(isAppException(error)).toBe(true);
-      if (isAppException(error)) expect(error.code).toBe('auth.csrfTokenInvalid');
+      if (isAppException(error)) expect(error.code).toBe('auth.originNotAllowed');
     }
   });
 
@@ -186,9 +187,40 @@ describe('CsrfGuard', () => {
         throw new Error(`ожидалось исключение для ${origin}`);
       } catch (error) {
         expect(isAppException(error)).toBe(true);
-        if (isAppException(error)) expect(error.code).toBe('auth.csrfTokenInvalid');
+        if (isAppException(error)) expect(error.code).toBe('auth.originNotAllowed');
       }
     }
+  });
+
+  // Телефон в той же сети: страница открыта по адресу компьютера, прокси
+  // (Vite в разработке, nginx на устройстве) передаёт Host как есть.
+  it('страница открыта по адресу в сети (http, нестандартный порт) — guard пропускает без ALLOWED_ORIGINS', async () => {
+    const user = await createUser();
+    const { sessionToken, csrfToken } = await createSession(user.id);
+
+    const context = contextWithRequest({
+      user,
+      protocol: 'http',
+      cookies: { Authorization: sessionToken },
+      headers: { host: '192.168.0.42:5173', origin: 'http://192.168.0.42:5173', 'x-csrf-token': csrfToken },
+    });
+
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it('нет Origin — guard отклоняет с auth.originNotAllowed, даже с верным токеном', async () => {
+    const user = await createUser();
+    const { sessionToken, csrfToken } = await createSession(user.id);
+
+    const context = contextWithRequest({
+      user,
+      protocol: 'https',
+      cookies: { Authorization: sessionToken },
+      headers: { host: '192.168.10.5', 'x-csrf-token': csrfToken },
+    });
+
+    const error = await expectRejects(() => guard.canActivate(context));
+    expect(isAppException(error) && error.code).toBe('auth.originNotAllowed');
   });
 
   it('нет request.user (SessionGuard не запускался) — guard отказывает, а не пропускает', async () => {

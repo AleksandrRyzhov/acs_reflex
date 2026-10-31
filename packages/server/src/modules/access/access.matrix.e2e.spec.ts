@@ -85,7 +85,7 @@ const RESTRICTED_MODE_MUTATIONS = [
 ];
 
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */
-const ACCESS_CODES = new Set(['auth.sessionExpired', 'auth.csrfTokenInvalid', 'permission.denied', 'license.notActivated']);
+const ACCESS_CODES = new Set(['auth.sessionExpired', 'auth.csrfTokenInvalid', 'auth.originNotAllowed', 'permission.denied', 'license.notActivated']);
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
