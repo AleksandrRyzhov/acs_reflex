@@ -2,6 +2,7 @@ import type {
   AdoptDeviceDto,
   ChangeDeviceNetworkDto,
   CopyDeviceDto,
+  CreateDeviceDto,
   DeviceNetworkChangeStatus,
   DeviceNetworkView,
   DeviceAdoptionInspection,
@@ -32,7 +33,7 @@ import { api } from './client';
 export const devicesApi = {
   list: () => api.get<DeviceItem[]>('/devices'),
   get: (id: string) => api.get<DeviceItem>(`/devices/${id}`),
-  create: (dto: SaveDeviceDto) => api.post<DeviceItem>('/devices', dto),
+  create: (dto: CreateDeviceDto) => api.post<DeviceItem>('/devices', dto),
   update: (id: string, dto: SaveDeviceDto) => api.put<DeviceItem>(`/devices/${id}`, dto),
   // Копия: своё название, адрес и пароль, остальное — образца.
   copy: (id: string, dto: CopyDeviceDto) => api.post<DeviceItem>(`/devices/${id}/copy`, dto),

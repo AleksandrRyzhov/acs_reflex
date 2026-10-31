@@ -10,6 +10,7 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
 import { DeviceForm } from '../components/devices/DeviceForm';
+import { catalogModelLabelOf } from '../components/devices/DeviceModelSelect';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { formatAddress } from '../components/devices/format-address';
 import { PermissionGate } from '../components/PermissionGate';
@@ -120,6 +121,7 @@ function DevicesPage() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{UI_MESSAGES.devices.columnName}</Table.Th>
+                <Table.Th>{UI_MESSAGES.devices.catalog.columnModel}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnZone}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnStatus}</Table.Th>
                 <Table.Th>{UI_MESSAGES.devices.columnConnection}</Table.Th>
@@ -138,6 +140,9 @@ function DevicesPage() {
                     >
                       {device.name}
                     </Anchor>
+                  </Table.Td>
+                  <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                    <DeviceCatalogModel catalogModel={device.catalogModel} />
                   </Table.Td>
                   <Table.Td>
                     <DeviceZone device={device} />
@@ -249,6 +254,16 @@ function DevicesPage() {
 }
 
 type RemoveRequest = { id: string; notCleared?: boolean; detachAccessGroups?: boolean };
+
+/** Модель из справочника (шаг 231); ключа нет в справочнике этого выпуска — серым. */
+function DeviceCatalogModel({ catalogModel }: { catalogModel: string }) {
+  const label = catalogModelLabelOf(catalogModel);
+  return (
+    <Text size="sm" c={label === null ? 'dimmed' : undefined}>
+      {label ?? UI_MESSAGES.devices.catalog.unknownModel}
+    </Text>
+  );
+}
 
 /**
  * Зона двери (шаг 133). Неразмещённая принятая дверь — оранжевый бейдж «Без зоны»:

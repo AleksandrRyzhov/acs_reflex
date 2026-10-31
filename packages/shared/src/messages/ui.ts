@@ -794,6 +794,20 @@ export const UI_MESSAGES = {
     /** «iFlow F-KD-3323PMC» — производитель и модель из справочника. */
     catalogModelLabel: (entry: Pick<DeviceCatalogModel, 'vendor' | 'name'>) =>
       `${DEVICE_VENDOR_NAMES[entry.vendor]} ${entry.name}`,
+    /** Модель из справочника на экранах (шаг 231, ADR-0046). */
+    catalog: {
+      modelLabel: 'Модель устройства',
+      modelPlaceholder: 'Выберите модель',
+      modelRequired: 'Выберите модель устройства',
+      modelHint: 'Добавляются только модели, проверенные с системой',
+      columnModel: 'Модель',
+      identityModel: 'Производитель и модель',
+      /** Ключа нет в справочнике этого выпуска (система откатилась). */
+      unknownModel: 'Неизвестная модель',
+      modelCheckNote: (expected: string, actual: string) =>
+        `Устройство заведено как ${expected}, а сообщает о себе ${actual}. Синхронизация идёт, но модель ${actual} ` +
+        'с системой не проверена — замените устройство в системе',
+    },
     create: 'Добавить устройство',
     createTitle: 'Новое устройство',
     editTitle: 'Изменение устройства',

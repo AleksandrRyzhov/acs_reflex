@@ -9,6 +9,7 @@ import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../.
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { GatedButton } from '../common/GatedButton';
+import { catalogModelLabelOf } from './DeviceModelSelect';
 import { DeviceProbePanel } from './DeviceProbePanel';
 import { useDeviceProbe } from './useDeviceProbe';
 
@@ -91,6 +92,13 @@ function DeviceCopyForm({ source, onCopied }: DeviceCopyFormProps) {
         <Text size="sm" c="dimmed">
           {T.copyIntro}
         </Text>
+        {/* Модель — образца: копия заводится той же моделью, выбора нет. */}
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed">
+            {T.catalog.modelLabel}
+          </Text>
+          <Text size="sm">{catalogModelLabelOf(source.catalogModel) ?? T.catalog.unknownModel}</Text>
+        </Stack>
         <TextInput label={T.name} data-autofocus {...form.getInputProps('name')} />
         <TextInput label={T.host} placeholder={T.hostPlaceholder} {...form.getInputProps('host')} />
         <PasswordInput

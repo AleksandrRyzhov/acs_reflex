@@ -3,6 +3,7 @@ import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
   formatErrorMessage,
+  createDeviceSchema,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
   PASSAGE_CONFIRMATION_MODES,
@@ -21,6 +22,7 @@ import { FormSection } from '../common/FormSection';
 import { OptionCards } from '../common/OptionCards';
 import { IconAlertTriangle, IconKey, IconNetwork, IconNote } from '../icons';
 import type { DeviceFormApi, DeviceFormValues } from './device-form-values';
+import { DeviceModelSelect, defaultCatalogModel } from './DeviceModelSelect';
 import { DeviceNetworkChangeButton } from './DeviceNetworkChange';
 import {
   DeviceTerminalParameterFields,
@@ -99,6 +101,7 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
   const form = useForm<DeviceFormValues>({
     initialValues: {
       name: device?.name ?? '',
+      catalogModel: device?.catalogModel ?? defaultCatalogModel(),
       passageConfirmation: device?.passageConfirmation ?? 'presentation',
       passageKind: device?.passageKind ?? 'door',
       host: device?.host ?? '',
@@ -111,6 +114,11 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
     },
     validate: (values) => {
       const errors = zodFormValidator(saveDeviceSchema)(values);
+      // Пустой выбор — «Выберите модель», а не текст схемы о неподдерживаемой модели.
+      if (!isEdit) {
+        if (values.catalogModel === '') errors.catalogModel = T.catalog.modelRequired;
+        else Object.assign(errors, zodFormValidator(createDeviceSchema)(values));
+      }
       if (!skipsConnection(values)) {
         Object.assign(errors, zodFormValidator(saveDeviceConnectionSchema)(values));
         // Сервер ответил бы тем же, но уже после создания устройства.
@@ -142,10 +150,10 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
 
   const submit = useMutation({
     mutationFn: async (values: DeviceFormValues) => {
-      const { name, passageConfirmation, passageKind } = values;
+      const { name, catalogModel, passageConfirmation, passageKind } = values;
       let result = current;
       if (result === undefined) {
-        result = await devicesApi.create({ name, passageConfirmation, passageKind });
+        result = await devicesApi.create({ name, catalogModel, passageConfirmation, passageKind });
         setSaved(result);
       } else if (
         result.name !== name.trim() ||
@@ -247,6 +255,8 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
     return (
       <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted), revealFormErrors)}>
         <Stack gap="md">
+          {/* Модель — первой: от неё зависит, каким кодом сервер говорит с устройством (ADR-0046). */}
+          <DeviceModelSelect {...form.getInputProps('catalogModel')} />
           <TextInput label={T.name} data-autofocus {...form.getInputProps('name')} />
           {connection}
           <Group justify="flex-end" mt="xs">

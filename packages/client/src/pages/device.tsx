@@ -1,6 +1,7 @@
 import { Alert, Anchor, Badge, Button, Center, Code, Group, Loader, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import {
   UI_MESSAGES,
+  findCatalogModel,
   formatClockMoment,
   formatClockSkew,
   formatUtcOffsetLabel,
@@ -20,6 +21,7 @@ import { RecentEvents } from '../components/journal/RecentEvents';
 import { NoAccess } from '../components/common/NoAccess';
 import { DeviceAdoptionPanel } from '../components/devices/DeviceAdoptionPanel';
 import { DeviceFields } from '../components/devices/DeviceFields';
+import { reportedModelLabel } from '../components/devices/DeviceModelSelect';
 import { DeviceNetworkChangeStatusAlert } from '../components/devices/DeviceNetworkChange';
 import { DeviceSettingsPanel } from '../components/devices/DeviceSettingsPanel';
 import { DeviceProbePanel } from '../components/devices/DeviceProbePanel';
@@ -99,6 +101,8 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
   const [confirmingReplacement, setConfirmingReplacement] = useState(false);
   const [confirmingCertificate, setConfirmingCertificate] = useState(false);
   const probe = useDeviceProbe({ onConnected: () => setConfirmingCertificate(false) });
+  const catalogEntry = findCatalogModel(device.catalogModel);
+  const catalogLabel = catalogEntry ? UI_MESSAGES.devices.catalogModelLabel(catalogEntry) : null;
 
   // Форму закрыли, не подтвердив сертификат, — подтверждается отсюда. Проверка
   // идёт только по кнопке: каждая попытка с неверным паролем приближает
@@ -168,8 +172,9 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         </Alert>
       )}
 
-      {/* Выключенное или ненастроенное устройство принять нельзя — сначала связь. */}
-      {device.adoptionState === 'new' && device.configured && device.enabled && (
+      {/* Выключенное или ненастроенное устройство принять нельзя — сначала связь. Модель неизвестна
+          выпуску (device.modelUnknown) — то же «не настроено»: связь не держится. */}
+      {device.adoptionState === 'new' && device.configured && device.enabled && status?.state !== 'unconfigured' && (
         <DeviceAdoptionPanel device={device} status={status} />
       )}
 
@@ -192,6 +197,11 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
       <DeviceNetworkChangeStatusAlert change={status?.network ?? null} />
 
       {status?.countsChanged && <Alert color="yellow">{UI_MESSAGES.devices.countsChanged}</Alert>}
+
+      {/* Модель неизвестна выпуску — причину уже дал статус (device.modelUnknown); сравнивать не с чем. */}
+      {catalogLabel !== null && device.modelCheck !== null && device.modelCheck !== 'ok' && (
+        <Alert color="orange">{UI_MESSAGES.devices.catalog.modelCheckNote(catalogLabel, reportedModelLabel(device))}</Alert>
+      )}
 
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
         <Section title={UI_MESSAGES.devices.statusTitle}>
@@ -221,6 +231,15 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <Section title={UI_MESSAGES.devices.identityTitle}>
           <DeviceFields
             rows={[
+              [
+                UI_MESSAGES.devices.catalog.identityModel,
+                catalogLabel ?? (
+                  <Text span size="sm" c="dimmed">
+                    {UI_MESSAGES.devices.catalog.unknownModel}
+                  </Text>
+                ),
+              ],
+              // Что сообщило устройство — для сверки со строкой выше.
               [UI_MESSAGES.devices.model, device.model],
               [UI_MESSAGES.devices.serialNumber, device.serialNumber],
               [UI_MESSAGES.devices.macAddress, device.macAddress],
@@ -246,9 +265,12 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <DevicePlacementSection device={device} />
       </SimpleGrid>
 
-      <PermissionGate permission="intercom.use">
-        <DeviceIntercomSection device={device} status={status} />
-      </PermissionGate>
+      {/* Домофония — только у модели, где она есть (справочник, ADR-0046). */}
+      {catalogEntry?.intercom && (
+        <PermissionGate permission="intercom.use">
+          <DeviceIntercomSection device={device} status={status} />
+        </PermissionGate>
+      )}
 
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
       <DeviceSettingsPanel device={device} status={status} />
