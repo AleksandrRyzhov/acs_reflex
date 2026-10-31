@@ -121,6 +121,7 @@ describe('Системные триггеры', () => {
     return (
       await e2e.prisma.device.create({
         data: {
+          catalogModel: 'iflow.f-kd-3323pmc',
           name,
           host: '10.0.0.1',
           login: 'admin',

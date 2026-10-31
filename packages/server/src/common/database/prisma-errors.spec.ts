@@ -22,9 +22,9 @@ describe('prisma-errors', () => {
   });
 
   it('дубль devices.name — обычный уникальный индекс', async () => {
-    await prisma.device.create({ data: { name: 'Проходная 1' } });
+    await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная 1' } });
 
-    const error = await captureError(() => prisma.device.create({ data: { name: 'Проходная 1' } }));
+    const error = await captureError(() => prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная 1' } }));
 
     expect(isUniqueViolation(error)).toBe(true);
     expect(isForeignKeyViolation(error)).toBe(false);

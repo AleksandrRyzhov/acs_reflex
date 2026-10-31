@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { createServer } from 'node:net';
 import type { DeviceItem, DeviceProbeResult, ErrorResponse, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { addCatalogModel, SECOND_TEST_MODEL } from '../../../testing/catalog-model';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 
 /**
@@ -265,5 +266,54 @@ describe('Подключение устройства и проверка свя
     expect(res.status).toBe(502);
     expect(res.body.code).toBe('device.unreachable');
     expect(res.body.message).toContain(`127.0.0.1:${port}`);
+  });
+
+  describe('сверка модели со справочником (шаг 230, ADR-0046, п. 7)', () => {
+    it('проверка связи с неподдерживаемой моделью не сохраняет идентичность', async () => {
+      const device = await connectedDevice();
+      fake.setIdentity({ model: 'DS-K1T671M' });
+      try {
+        const res = await manager.post<ErrorResponse>(`/devices/${device.id}/probe`, {});
+
+        expect(res.status).toBe(422);
+        expect(res.body.code).toBe('device.modelNotSupported');
+        expect(res.body.params).toMatchObject({ deviceId: device.id, model: 'DS-K1T671M' });
+        const row = await e2e.prisma.device.findUniqueOrThrow({ where: { id: device.id } });
+        expect(row.serialNumber).toBeNull();
+        expect(row.model).toBeNull();
+        // The password stays, as at the other refusals of a probe.
+        expect(row.passwordCipher).not.toBeNull();
+      } finally {
+        fake.setIdentity({ model: 'F-KD-3323PMC' });
+      }
+    });
+
+    it('проверка связи с другой моделью справочника — device.modelMismatch, идентичность не сохраняется', async () => {
+      const removeSecond = addCatalogModel();
+      const device = await connectedDevice();
+      fake.setIdentity({ model: SECOND_TEST_MODEL.name });
+      try {
+        const res = await manager.post<ErrorResponse>(`/devices/${device.id}/probe`, {});
+
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe('device.modelMismatch');
+        expect(res.body.params).toMatchObject({ deviceId: device.id, expected: 'iFlow F-KD-3323PMC', actual: 'iFlow TEST-2' });
+        const row = await e2e.prisma.device.findUniqueOrThrow({ where: { id: device.id } });
+        expect(row.serialNumber).toBeNull();
+      } finally {
+        fake.setIdentity({ model: 'F-KD-3323PMC' });
+        removeSecond();
+      }
+    });
+
+    it('модель, неизвестная этой версии системы, — device.modelUnknown, к устройству ни одного запроса', async () => {
+      const device = await connectedDevice();
+      await e2e.prisma.device.update({ where: { id: device.id }, data: { catalogModel: 'vendor.newer-model' } });
+
+      const res = await manager.post<ErrorResponse>(`/devices/${device.id}/probe`, {});
+
+      expect(res.body.code).toBe('device.modelUnknown');
+      expect(fake.journal).toHaveLength(0);
+    });
   });
 });

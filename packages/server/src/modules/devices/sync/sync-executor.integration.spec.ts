@@ -232,7 +232,7 @@ describe('Исполнитель синхронизации', () => {
    * @param name unique (`devices_name_key`): a test with two devices names the second.
    */
   async function createDevice(faceLibrary = true, name = 'Проходная'): Promise<RuntimeDevice> {
-    const device = await prisma.device.create({ data: { name } });
+    const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name } });
     await prisma.deviceCapabilities.create({
       data: {
         deviceId: device.id,

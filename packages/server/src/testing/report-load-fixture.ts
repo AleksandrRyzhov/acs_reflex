@@ -126,6 +126,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
     if (exitByButton) buttonOnly += 1;
     await prisma.device.create({
       data: {
+        catalogModel: 'iflow.f-kd-3323pmc',
         id: door.id,
         name: door.name,
         territoryId: door.zone,

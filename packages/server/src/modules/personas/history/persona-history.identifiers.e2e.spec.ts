@@ -109,7 +109,7 @@ describe('История для идентификаторов (e2e, шаг 73)'
 
   async function rejectPhoto(personaId: string, code = 'faceQualityLow'): Promise<void> {
     const { sha256 } = await e2e.prisma.personaPhoto.findUniqueOrThrow({ where: { personaId } });
-    rejectingDevice ??= await e2e.prisma.device.create({ data: { name: 'Терминал истории' } });
+    rejectingDevice ??= await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Терминал истории' } });
     await e2e.get(PhotoVerdicts).reject(rejectingDevice, [{ personaId, sha256, code }]);
   }
 

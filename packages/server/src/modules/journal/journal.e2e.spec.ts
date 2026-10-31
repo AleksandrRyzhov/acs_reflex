@@ -72,8 +72,8 @@ describe('Журнал событий — GET /events (e2e)', () => {
     viewer = await e2e.operator(['journal.view', 'personas.view', 'devices.view', 'users.view', 'departments.view']);
 
     const prisma = e2e.prisma;
-    ids.deviceA = (await prisma.device.create({ data: { name: 'Главный вход' } })).id;
-    ids.deviceB = (await prisma.device.create({ data: { name: 'Склад' } })).id;
+    ids.deviceA = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Главный вход' } })).id;
+    ids.deviceB = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } })).id;
     // The id of a device deleted after its events: rows keep only the snapshot.
     ids.deletedDevice = crypto.randomUUID();
     ids.operator = crypto.randomUUID();
@@ -135,7 +135,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
 
     it('journal.view открывает события терминала; запись аудита — только с правом своего типа', async () => {
       const at = base + 50 * MINUTE;
-      const device = (await e2e.prisma.device.create({ data: { name: 'Права' } })).id;
+      const device = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Права' } })).id;
       await insert(
         row({ at, deviceId: device }),
         audit({ at: at + 1, type: 'user.created', summary: 'Создан пользователь watched' }),
@@ -347,7 +347,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
     });
 
     it('after без from — от ключа, а не за последние сутки: лента, открытая дольше суток, не теряет строк', async () => {
-      const device = (await e2e.prisma.device.create({ data: { name: 'Лента' } })).id;
+      const device = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Лента' } })).id;
       const old = row({ at: Date.now() - 30 * HOUR, deviceId: device });
       const recent = row({ at: base + 25 * MINUTE, deviceId: device });
       await insert(old, recent);

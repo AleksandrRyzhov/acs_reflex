@@ -47,7 +47,7 @@ describe('Состояние синхронизации и шаблоны', () =
   });
 
   async function createDevice(name: string, range: { first: number; last: number } | null = { first: 3, last: 128 }) {
-    const device = await prisma.device.create({ data: { name } });
+    const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name } });
     await prisma.deviceCapabilities.create({
       data: {
         deviceId: device.id,

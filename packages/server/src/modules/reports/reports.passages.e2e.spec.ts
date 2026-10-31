@@ -64,7 +64,7 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
   });
 
   async function door(name: string): Promise<string> {
-    return (await e2e.prisma.device.create({ data: { name } })).id;
+    return (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name } })).id;
   }
 
   async function persona(lastName: string): Promise<string> {

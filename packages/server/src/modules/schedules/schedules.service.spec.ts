@@ -132,7 +132,7 @@ describe('SchedulesService', () => {
       { name: `В группе-${Date.now()}`, description: null, intervals: [] },
       actor,
     );
-    const device = await prisma.device.create({ data: { name: `Устройство-${Date.now()}` } });
+    const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: `Устройство-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
 

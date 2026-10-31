@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AppException } from '@reflex/shared';
+import { AppException, assertNever } from '@reflex/shared';
 import { PrismaService } from '../../../database/prisma.service';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
+import { driverOf } from '../catalog/device-driver';
 import { addressOf, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
 import type { DeviceLabel } from '../connection/device-errors';
@@ -72,9 +73,24 @@ export const SYNC_DRIVER_FACTORY = Symbol('SYNC_DRIVER_FACTORY');
 
 export type SyncDriverFactory = (device: RuntimeDevice, limits: DriverLimits) => AccessDeviceDriver;
 
-/** The driver of a running server: ISAPI over the device's lane client (one nonce context, DeviceClients). */
-export function isapiSyncDriverFactory(clients: DeviceClients): SyncDriverFactory {
-  return (device, limits) => new IsapiDriver(clients.clientOf(device), limits);
+/**
+ * The driver of a running server, by the device's catalog model — a point of
+ * the driver choice (ADR-0046, п. 10). ISAPI goes over the device's lane
+ * client (one nonce context, DeviceClients). An unknown model never gets
+ * here: `connectionGap` keeps it off the line (`modelUnknown`).
+ */
+export function syncDriverFactory(clients: DeviceClients): SyncDriverFactory {
+  return (device, limits) => {
+    const driver = driverOf(device);
+    switch (driver) {
+      case 'isapi':
+        return new IsapiDriver(clients.clientOf(device), limits);
+      case null:
+        throw new AppException('device.modelUnknown', { name: device.name, deviceId: device.id });
+      default:
+        return assertNever(driver);
+    }
+  };
 }
 
 /**

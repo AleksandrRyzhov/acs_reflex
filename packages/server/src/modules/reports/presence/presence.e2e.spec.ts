@@ -93,7 +93,7 @@ describe('Кто на объекте и эвакуация (e2e)', () => {
     const office = await zone('Офис-снимок');
     const warehouse = await zone('Склад-снимок');
     const empty = await zone('Пустая-снимок');
-    const deviceId = (await e2e.prisma.device.create({ data: { name: 'Главный вход' } })).id;
+    const deviceId = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Главный вход' } })).id;
     const ivanov = await persona('Иванов');
     const petrov = await persona('Петров');
     const sidorov = await persona('Сидоров');
@@ -144,17 +144,17 @@ describe('Кто на объекте и эвакуация (e2e)', () => {
   it('двери с выходом только по кнопке', async () => {
     const hall = await zone('Холл-кнопка');
     const buttonOnly = await e2e.prisma.device.create({
-      data: { name: 'Выход кнопкой', territoryId: hall, terminalDirection: 'in', buttonDirection: 'out' },
+      data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Выход кнопкой', territoryId: hall, terminalDirection: 'in', buttonDirection: 'out' },
     });
     const buttonOnlyNoTerminal = await e2e.prisma.device.create({
-      data: { name: 'Кнопка без терминала', territoryId: hall, buttonDirection: 'out' },
+      data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Кнопка без терминала', territoryId: hall, buttonDirection: 'out' },
     });
     // Терминал выпускает наружу — выход учитывается, двери в списке нет.
     await e2e.prisma.device.create({
-      data: { name: 'Выход терминалом', territoryId: hall, terminalDirection: 'out', buttonDirection: 'out' },
+      data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Выход терминалом', territoryId: hall, terminalDirection: 'out', buttonDirection: 'out' },
     });
     // Не размещена — направления нет вовсе.
-    await e2e.prisma.device.create({ data: { name: 'Не размещена' } });
+    await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Не размещена' } });
 
     const res = await viewer.get<PresenceSnapshot>('/presence', { territories: String(hall) });
     expect(res.status).toBe(200);
@@ -172,7 +172,7 @@ describe('Кто на объекте и эвакуация (e2e)', () => {
 
   it('эвакуационный PDF выгружается в ограниченном режиме', async () => {
     const yard = await zone('Двор-эвакуация');
-    const deviceId = (await e2e.prisma.device.create({ data: { name: 'Ворота' } })).id;
+    const deviceId = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Ворота' } })).id;
     await enter(deviceId, await persona('Яковлев'), yard, ago(5));
     await enter(deviceId, await persona('Алексеев'), yard, ago(6));
 

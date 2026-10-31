@@ -313,6 +313,7 @@ describe('rtspEndpointOf', () => {
     const encrypted = cipher.encrypt(id, PASSWORD);
     const device = {
       id,
+      catalogModel: 'iflow.f-kd-3323pmc',
       host: '10.0.0.5',
       port: 80,
       scheme: 'http',

@@ -83,7 +83,7 @@ describe('DevicePlacementService', () => {
   });
 
   async function door(name = 'Вход'): Promise<string> {
-    const device = await prisma.device.create({ data: { name } });
+    const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name } });
     return device.id;
   }
 

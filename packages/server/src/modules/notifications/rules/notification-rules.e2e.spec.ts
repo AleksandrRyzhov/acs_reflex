@@ -53,7 +53,7 @@ describe('Правила рассылки — /notification-rules (e2e)', () => 
         },
       })
     ).id;
-    deviceId = (await e2e.prisma.device.create({ data: { name: 'Главный вход' } })).id;
+    deviceId = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Главный вход' } })).id;
     territoryId = (await e2e.prisma.territory.create({ data: { name: 'Офис' } })).id;
     directorId = await recipient('Директор');
     guardId = await recipient('Охрана');

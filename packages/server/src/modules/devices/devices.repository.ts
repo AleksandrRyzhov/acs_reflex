@@ -128,6 +128,7 @@ export class DevicesRepository {
       select: {
         id: true,
         name: true,
+        catalogModel: true,
         passageConfirmation: true,
         passageConfirmationSince: true,
         enabled: true,
@@ -165,16 +166,18 @@ export class DevicesRepository {
     data: {
       id?: string;
       name: string;
+      catalogModel: string;
       passageConfirmation: PassageConfirmationMode;
       passageKind: PassageKind;
       passagePhotos?: boolean | null;
     },
   ): Promise<Device> {
-    const { id, name, passageKind, passagePhotos, passageConfirmation } = data;
+    const { id, name, catalogModel, passageKind, passagePhotos, passageConfirmation } = data;
     return db.device.create({
       data: {
         ...(id !== undefined && { id }),
         name,
+        catalogModel,
         passageKind,
         ...(passagePhotos !== undefined && { passagePhotos }),
         ...passageConfirmationColumns(passageConfirmation),

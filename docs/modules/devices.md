@@ -4,7 +4,7 @@
 Профиль терминала — [ADR-0011](../adr/0011-device-profile-iflow-f-kd-3323pmc.md) · Образцы ответов —
 [docs/iflow/recon/](../iflow/recon/F-KD-3323PMC-V4.48.40/README.md) · Справочник ISAPI — [docs/iflow/](../iflow/)
 
-Поддерживаемое железо: iFlow F-KD-3323PMC (Hikvision-совместимый, прошивка V4.48.40). Потоки —
+Поддерживаемое железо: iFlow F-KD-3323PMC (Hikvision-совместимый, прошивка V4.48.40) — [справочник устройств](#справочник-устройств). Потоки —
 [DATA_FLOW §2–3, §7](../DATA_FLOW.md#2-синхронизация-бд--терминалы).
 
 ## Правила модуля (обязательны)
@@ -47,6 +47,7 @@
 | `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
 | `placement/` | `DevicePlacementService` | [Размещение двери](#размещение-двери): зона, вторая сторона, направления — только БД |
 | `diagnostics/` | `DeviceDiagnosticsService`, `DeviceExchangeLog` | Health и диагностика из памяти, без запросов к терминалу |
+| `catalog/` | `driverOf` | Драйвер устройства по записи [справочника](#справочник-устройств) — точка выбора драйвера |
 | `cli/` | `isapi-recon.ts` | Разведка живого терминала — не часть сервера |
 
 ## Жизненный цикл устройства
@@ -94,7 +95,8 @@ stateDiagram-v2
 | `GET /devices/statuses` · `GET /:id/status` | `devices.view` | — | `DeviceStatus[]` / `DeviceStatus` (из памяти) |
 | `GET /:id/diagnostics` | `devices.view` | — | `DeviceDiagnostics` |
 | `GET /devices/clock` · `POST /clock/confirm` | `view` / `manage` | — | `ServerClockStatus` |
-| `POST /devices` · `PUT /:id` | `devices.manage` | `saveDeviceSchema` | `DeviceItem` |
+| `POST /devices` | `devices.manage` | `createDeviceSchema` (`saveDeviceSchema` + `catalogModel`) | `DeviceItem` |
+| `PUT /:id` | `devices.manage` | `saveDeviceSchema` (модель не меняется) | `DeviceItem` |
 | `POST /:id/copy` | `devices.manage` | `copyDeviceSchema` | `DeviceItem` |
 | `PUT /:id/connection` | `devices.manage` | `saveDeviceConnectionSchema` (host, port, scheme, login, password) | `DeviceItem` |
 | `POST /:id/probe` | `devices.manage` | `probeDeviceSchema` | `DeviceProbeResult` |
@@ -128,6 +130,57 @@ stateDiagram-v2
 [notifications](notifications.md#состояние-бота)); версия, `uptimeSeconds`, время ответа базы, свободное место, признаки часов
 (`trusted`, `suspect`) и агрегаты устройств — без имён, адресов и id; без базы `devices: null`. Время сервера
 health не отдаёт (ADR-0014). Ответ не кэшируется (`Cache-Control: no-store`).
+
+## Справочник устройств
+
+Шаг 230, [ADR-0046](../adr/0046-device-catalog.md). Какие модели можно добавить и каким кодом с ними говорить —
+`shared/src/devices/catalog.ts` (`DEVICE_CATALOG`), в коде, пополняется выпуском. Оператор справочник только видит.
+
+**Запись** (`DeviceCatalogModel`): `key` (хранится в `devices.catalog_model`), `vendor` (имя — `UI_MESSAGES.devices.vendors`),
+`name` (как на коробке), `reportedModels` (что устройство сообщает в `deviceInfo.model`), `driver` (`isapi`), `kind`
+(`faceTerminal` | `controller`), `intercom`, `testedFirmware` (подпись, не запрет), `profile` (ADR профиля), `addable`.
+Лимитов и форматов в записи нет — они в `device_capabilities`. Подпись «iFlow F-KD-3323PMC» —
+`UI_MESSAGES.devices.catalogModelLabel(entry)`. Сейчас запись одна — `iflow.f-kd-3323pmc`.
+
+**Записи не удаляются.** Снятая с поддержки модель — `addable: false`: новые не добавить (ни созданием, ни копией),
+уже добавленные работают.
+
+**Где действует:**
+
+- **Создание** — `catalogModel` обязателен и только из `addable`, иначе 400 с `fieldErrors.catalogModel` = текст
+  `device.modelNotSupported`. `PUT /:id` модель не меняет. В журнале `device.created` — `catalogModel` в `params`.
+- **Копия** берёт модель источника; источник снятой модели — `device.modelNotSupported`.
+- **Проверка связи** (`probe`): после `deviceInfo`, до сохранения идентичности — `checkReportedModel`
+  (`connection/device-model-check.ts`): `deviceInfo.model` ищется в `reportedModels` записей драйвера устройства
+  (точно, после `trim`). Совпала с моделью устройства — дальше; с другой записью — `device.modelMismatch {expected,
+  actual}` (409); нет в справочнике или пусто — `device.modelNotSupported {model}` (422). Идентичность и сертификат
+  при отказе не сохраняются, пароль остаётся — как при других отказах.
+- **Принятие** (и после `replaced`) — та же сверка по сохранённой `devices.model` до любого обращения к терминалу.
+- **Подключение** уже добавленного устройства (`DeviceConnections`) модель **не** сверяет: расхождение видно в
+  `DeviceItem.modelCheck` (`ok` | `mismatch` | `notSupported`; `null` — модель ещё не прочитана).
+- **Ключа нет в справочнике** (система откатилась на старый выпуск) — `connectionGap` = `modelUnknown`, проверяется
+  первым: связь не держится, состояние `unconfigured` с `device.modelUnknown`; проверка связи и принятие — тот же отказ.
+
+**Точка выбора драйвера** — `driverOf(device)` (`catalog/device-driver.ts`) и `switch` с `assertNever` в
+`syncDriverFactory` (`sync/sync-executor.ts`) и `DeviceClients.build`. Второй драйвер ломает сборку ровно здесь.
+Остальной код ISAPI вызывается только для устройств драйвера `isapi` (ADR-0046, итоги, «Потом»).
+
+**Как добавить модель того же драйвера** (ADR-0046, п. 11):
+
+1. Разведка живого устройства — `devices/cli/isapi-recon.ts read|behavior`, образцы — в `docs/iflow/recon/<модель>/`.
+2. Профиль модели — свой ADR (как [ADR-0011](../adr/0011-device-profile-iflow-f-kd-3323pmc.md)): что проверено, что нет.
+3. Доработка кода интеграции, если профиль требует; тесты на фейке (`startFakeIsapiDevice({ identity: { model } })`).
+4. Запись в `DEVICE_CATALOG`: новый `key`, `reportedModels` не пересекаются с записями того же драйвера
+   (`catalog.spec.ts`), производитель — в `DEVICE_VENDORS` и `UI_MESSAGES.devices.vendors`.
+5. Выпуск. Миграция не нужна: CHECK на `catalog_model` нет.
+
+**Новый драйвер** (свои контроллеры, другой протокол) — свой ADR и план: интерфейс драйвера, перенос модулей ISAPI,
+перевод событий в коды системы.
+
+**Тесты:** `testing/catalog-model.ts` — `addCatalogModel()` подменяет справочник на время теста (вторая запись
+`SECOND_TEST_MODEL`); e2e-клиент подставляет `catalogModel` в `POST /devices` по умолчанию (`TEST_CATALOG_MODEL`),
+`catalogModel: undefined` — запрос без поля. Фейк для разработки с моделью не из справочника — `bun run dev:devices`
+(последний порт, DS-K1T671M).
 
 ## Размещение двери
 

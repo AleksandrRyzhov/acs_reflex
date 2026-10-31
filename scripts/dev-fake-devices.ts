@@ -20,6 +20,9 @@
  * Видео (шаг 177): у каждого терминала свой фейковый RTSP-сервер с тестовой
  * таблицей по кругу (`testing/assets/test-pattern.h264`) — окно «Видео и
  * разговор» показывает картинку. Голос оператора фейк принимает и выбрасывает.
+ *
+ * Ещё один терминал — на следующем порту, модель DS-K1T671M не из справочника
+ * (шаг 230): на нём видно, как проверка связи отказывает «не поддерживается».
  */
 import { DEFAULT_CREDENTIALS, startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
 import { loadTestPattern, startFakeRtspServer, type FakeRtspServer } from '../packages/server/src/testing/fake-rtsp-server';
@@ -50,10 +53,21 @@ for (let index = 0; index < count; index += 1) {
   );
 }
 
+// Модель не из справочника (шаг 230, ADR-0046): проверка связи с ним — отказ
+// «модель не поддерживается». Без видео и событий: дальше проверки связи он не идёт.
+const unsupported = startFakeIsapiDevice({
+  port: FIRST_PORT + count,
+  identity: { model: 'DS-K1T671M', serialNumber: 'DEVFAKEUNSUPPORTED', macAddress: '02:00:00:00:00:ff' },
+});
+
 process.stdout.write(`Фейковые терминалы (${count}):\n`);
 for (const device of devices) {
   process.stdout.write(`  http://${device.host}:${device.port}   логин ${device.credentials.login}, пароль ${device.credentials.password}\n`);
 }
+process.stdout.write(
+  `  http://${unsupported.host}:${unsupported.port}   логин ${unsupported.credentials.login}, пароль ${unsupported.credentials.password}` +
+    ' — DS-K1T671M, модели нет в справочнике: проверка связи откажет\n',
+);
 process.stdout.write(
   `\nВ .env разработки: DEVICE_ALLOWED_NETWORKS=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n` +
     (intervalSeconds > 0 ? `Событие — раз в ${intervalSeconds} с на случайном терминале.\n` : 'События не создаются (--interval 0).\n') +
@@ -76,7 +90,7 @@ if (intervalSeconds > 0) {
 }
 
 const stop = async (): Promise<void> => {
-  await Promise.all([...devices.map((device) => device.stop()), ...cameras.map((camera) => camera.stop())]);
+  await Promise.all([...devices.map((device) => device.stop()), unsupported.stop(), ...cameras.map((camera) => camera.stop())]);
   process.exit(0);
 };
 process.on('SIGINT', () => void stop());

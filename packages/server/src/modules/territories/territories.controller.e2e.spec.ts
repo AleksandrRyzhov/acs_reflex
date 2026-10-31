@@ -121,9 +121,9 @@ describe('TerritoriesController (e2e)', () => {
       const zone = await e2e.prisma.territory.create({ data: { name: 'Схема-офис', description: 'Второй этаж' } });
       const hidden = await e2e.prisma.territory.create({ data: { name: 'Схема-скрытая', deletedAt: new Date() } });
       const placed = await e2e.prisma.device.create({
-        data: { name: 'Схема Б', territoryId: zone.id, terminalDirection: 'in', buttonDirection: 'out' },
+        data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Схема Б', territoryId: zone.id, terminalDirection: 'in', buttonDirection: 'out' },
       });
-      const free = await e2e.prisma.device.create({ data: { name: 'Схема А' } });
+      const free = await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Схема А' } });
       const viewer = await e2e.operator(['territories.view']);
 
       const res = await viewer.get<TerritoryLayout>('/territories/layout');

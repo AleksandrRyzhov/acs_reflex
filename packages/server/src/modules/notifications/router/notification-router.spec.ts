@@ -113,11 +113,12 @@ describe('Маршрутизатор событий', () => {
     for (const key of ['office', 'store', 'hall'] as const) {
       zones[key] = (await prisma.territory.create({ data: { name: key } })).id;
     }
-    deviceId = (await prisma.device.create({ data: { name: 'Главный вход' } })).id;
-    otherDeviceId = (await prisma.device.create({ data: { name: 'Склад' } })).id;
+    deviceId = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Главный вход' } })).id;
+    otherDeviceId = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } })).id;
     sensorDeviceId = (
       await prisma.device.create({
         data: {
+          catalogModel: 'iflow.f-kd-3323pmc',
           name: 'Дверь с датчиком',
           passageConfirmation: 'doorSensor',
           passageConfirmationSince: new Date(Date.now() - HOUR),

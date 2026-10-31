@@ -52,7 +52,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
     expect(res.status).toBe(200);
     return res.body.passage;
   };
-  const newDevice = async (name: string) => (await e2e.prisma.device.create({ data: { name } })).id;
+  const newDevice = async (name: string) => (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name } })).id;
 
   beforeAll(async () => {
     framesDir = await mkdtemp(join(tmpdir(), 'reflex-e2e-pc-frames-'));
@@ -61,8 +61,8 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
     guard = await e2e.operator(['photoControl.view']);
 
     const prisma = e2e.prisma;
-    ids.door = (await prisma.device.create({ data: { name: 'Проходная', passagePhotos: true } })).id;
-    ids.other = (await prisma.device.create({ data: { name: 'Архив' } })).id;
+    ids.door = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная', passagePhotos: true } })).id;
+    ids.other = (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Архив' } })).id;
     const group = await prisma.accessGroup.create({ data: { name: 'Группа фотоконтроля', slot: 104 } });
     const department = await prisma.department.create({ data: { name: 'Охрана', parentId: null, depth: 0 } });
     const persona = (lastName: string) =>

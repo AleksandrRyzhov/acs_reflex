@@ -152,7 +152,7 @@ describe('Сверка желаемого состояния', () => {
 
   describe('виды расхождений', () => {
     it('сотрудник группы устройства, которого нет на терминале, — добавление с номером и шаблоном', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
 
@@ -167,7 +167,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('записанный сотрудник без изменений — расхождений нет', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await addCard(persona.id, 1);
@@ -180,7 +180,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('первая попытка записи не удалась (строка с ошибкой, без применённого) — всё ещё добавление', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await prisma.devicePersona.create({
@@ -194,7 +194,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('мягко удалённый сотрудник — удаление по его номеру в терминале', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -210,7 +210,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('восстановленный сотрудник снова совпадает с записанным', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -222,7 +222,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('устройство убрано из группы — её сотрудники удаляются с терминала', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -233,7 +233,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('у группы нет действующего номера шаблона на устройстве — сотрудник не должен быть на терминале', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       await createPersona(group.id);
 
@@ -249,7 +249,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('перевод в другую группу устройства — изменение данных (другой шаблон), карты и лицо не трогаются', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const office = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const warehouse = await createGroup('Склад', [{ id: device.id, templateNo: 4 }]);
       const persona = await createPersona(office.id);
@@ -263,7 +263,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('смена ФИО и срока — изменение данных', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -277,7 +277,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('то, что не уходит на терминал (телефон, заметка, подразделение, табельный номер), не переписывает его', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -292,7 +292,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('карты: добавление и удаление — изменение только карт; порядок слотов хэш не меняет', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await addCard(persona.id, 1, '0012345678');
@@ -313,7 +313,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('фото: появление, замена и удаление — изменение только лица', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -337,7 +337,7 @@ describe('Сверка желаемого состояния', () => {
 
   describe('ловушки сверки', () => {
     it('jsonb_build_array, а не concat_ws: NULL не сдвигает поля (дата «с» и та же дата «по» — разные хэши)', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await prisma.persona.update({ where: { id: persona.id }, data: { validFrom: new Date('2026-10-01') } });
@@ -353,7 +353,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('пустое отчество и отсутствующее — не одно и то же', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id, { middleName: null });
       await applyAll(device.id);
@@ -364,7 +364,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('пин — по моменту установки: установка, смена и снятие переписывают сотрудника', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyAll(device.id);
@@ -382,7 +382,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('пин: шифротекст и lookup_hmac в хэш не входят — ничего производного от пина', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       const setAt = new Date('2026-09-01T10:00:00Z');
@@ -404,8 +404,8 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('FULL JOIN: записанное на другом устройстве не становится удалением на этом', async () => {
-      const a = await prisma.device.create({ data: { name: 'Проходная' } });
-      const b = await prisma.device.create({ data: { name: 'Склад' } });
+      const a = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
+      const b = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } });
       const office = await createGroup('Офис', [{ id: a.id, templateNo: 3 }]);
       const warehouse = await createGroup('Склад', [{ id: b.id, templateNo: 3 }]);
       await createPersona(office.id);
@@ -418,8 +418,8 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('один сотрудник на двух устройствах сверяется на каждом отдельно', async () => {
-      const a = await prisma.device.create({ data: { name: 'Проходная' } });
-      const b = await prisma.device.create({ data: { name: 'Склад' } });
+      const a = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
+      const b = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } });
       const group = await createGroup('Офис', [
         { id: a.id, templateNo: 3 },
         { id: b.id, templateNo: 5 },
@@ -432,7 +432,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('точечная сверка видит только названных: остальные записанные — не удаления', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const applied = await createPersona(group.id);
       const target = await createPersona(group.id);
@@ -455,7 +455,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('точечная сверка: удалённый из списка — удаление', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await createPersona(group.id);
@@ -470,7 +470,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('профиль устройства — в хэше данных: другой лимит имени переписывает сотрудника, но не карты и лицо', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await setPhoto(persona.id, 'a'.repeat(64));
@@ -482,7 +482,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('PAYLOAD_VERSION — в хэше данных и карт, но не лица', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await setPhoto(persona.id, 'a'.repeat(64));
@@ -496,7 +496,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('FACE_PROFILE_VERSION — только в ключе лица', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await createPersona(group.id);
@@ -525,7 +525,7 @@ describe('Сверка желаемого состояния', () => {
     }
 
     it('новый действующий шаблон — запись с расписанием группы на этом устройстве', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
 
       expect(await sync.reconcileTemplates(db, device.id)).toMatchObject([
@@ -534,7 +534,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('записанный шаблон без изменений — расхождений нет', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       await applyTemplates(device.id);
 
@@ -542,7 +542,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('интервалы пересозданы с тем же содержимым (новые id, новый updated_at) — шаблон не переписывается', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const schedule = await createSchedule('Смены', [
         { weekday: 1, startMinute: 480, endMinute: 720 },
         { weekday: 1, startMinute: 780, endMinute: 1080 },
@@ -569,7 +569,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('изменились интервалы расписания — шаблон переписывается', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const schedule = await createSchedule('Утро', [{ weekday: 1, startMinute: 480, endMinute: 720 }]);
       await createGroup('Офис', [{ id: device.id, templateNo: 3 }], schedule.id);
       await applyTemplates(device.id);
@@ -580,7 +580,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('у группы на устройстве другое расписание — переписывается; с тем же содержимым — нет', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       await applyTemplates(device.id);
       const same = await createSchedule('Копия', [{ weekday: 1, startMinute: 480, endMinute: 1080 }]);
@@ -594,7 +594,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('пустое расписание — тоже содержимое: шаблон пишется (доступа нет)', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const empty = await createSchedule('Никогда', []);
       await createGroup('Офис', [{ id: device.id, templateNo: 3 }], empty.id);
 
@@ -604,7 +604,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('PAYLOAD_VERSION — в хэше шаблона', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       await applyTemplates(device.id);
 
@@ -617,15 +617,15 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('шаблоны другого устройства не попадают в сверку этого', async () => {
-      const a = await prisma.device.create({ data: { name: 'Проходная' } });
-      const b = await prisma.device.create({ data: { name: 'Склад' } });
+      const a = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
+      const b = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } });
       await createGroup('Офис', [{ id: b.id, templateNo: 3 }]);
 
       expect(await sync.reconcileTemplates(db, a.id)).toEqual([]);
     });
 
     it('выводимый шаблон — к выключению: записан ли он и ссылается ли на него кто-то', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
       const persona = await createPersona(group.id);
       await applyTemplates(device.id);
@@ -647,7 +647,7 @@ describe('Сверка желаемого состояния', () => {
     });
 
     it('действующий шаблон без группы на устройстве не пишется — его выводит аллокатор', async () => {
-      const device = await prisma.device.create({ data: { name: 'Проходная' } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
       const group = await createGroup('Офис', [{ id: device.id, templateNo: 3 }]);
 
       await prisma.accessGroupZone.deleteMany({ where: { accessGroupId: group.id } });

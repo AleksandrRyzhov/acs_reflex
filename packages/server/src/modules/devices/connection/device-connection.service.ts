@@ -16,6 +16,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-po
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
+import { driverOf } from '../catalog/device-driver';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
 import { DevicesRepository, type DeviceWithAccessGroupCount } from '../devices.repository';
 import { DevicesService } from '../devices.service';
@@ -27,6 +28,7 @@ import { DeviceClients } from './device-clients';
 import { DeviceConnections } from './device-connections';
 import { DEVICE_ADDRESS_POLICY, type DeviceAddressPolicy } from './device-address-policy';
 import { toDeviceException, type DeviceLabel } from './device-errors';
+import { modelCheckRefusal } from './device-model-check';
 import { readDeviceProfile } from './device-profile';
 
 const DEFAULT_PORT = { http: 80, https: 443 } as const;
@@ -177,6 +179,8 @@ export class DeviceConnectionService {
     const device = await this.findOrThrow(id);
     const params = { name: device.name, deviceId: device.id };
 
+    // No driver in this release for the device's model — nothing to probe it with.
+    if (driverOf(device) === null) throw new AppException('device.modelUnknown', params);
     if (device.host === null || device.login === null || device.passwordCipher === null) {
       throw new AppException('device.notConfigured', params);
     }
@@ -265,6 +269,10 @@ export class DeviceConnectionService {
     if (device.authFailedAt !== null) await this.connections.clearAuthFailure(device.id);
     this.connections.poke(device.id);
 
+    // Another model at the address (ADR-0046, п. 7): refused before anything
+    // is stored — the device stays «not checked», as at the other refusals.
+    const refusal = modelCheckRefusal(device, profile.identity);
+    if (refusal) throw refusal;
     await this.assertSameTerminal(device, profile.identity, adopted);
     await this.saveProbeResult(device, profile.identity, pinNow?.pem ?? null, actor);
 

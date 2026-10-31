@@ -62,7 +62,7 @@ describe('Подготовка раунда синхронизации', () => {
 
   /** F-KD-3323PMC capabilities; `profile: false` — the terminal did not report the name limit. */
   async function createDevice(options: { profile?: boolean; last?: number } = {}) {
-    const device = await prisma.device.create({ data: { name: 'Проходная' } });
+    const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Проходная' } });
     await prisma.deviceCapabilities.create({
       data: {
         deviceId: device.id,

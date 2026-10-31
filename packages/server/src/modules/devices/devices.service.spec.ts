@@ -68,7 +68,7 @@ describe('DevicesService', () => {
   });
 
   it('создание записывает устройство, событие device.created и запись в outbox', async () => {
-    const created = await devicesService.create({ name: `Проходная-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const created = await devicesService.create({ name: `Проходная-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
 
     expect(created.name.startsWith('Проходная-')).toBe(true);
     expect(await prisma.device.count()).toBe(1);
@@ -81,12 +81,12 @@ describe('DevicesService', () => {
 
   it('дубль названия отклоняется с device.nameTaken, в fieldErrors.name есть текст', async () => {
     const name = `Дубль-${Date.now()}`;
-    await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
 
-    await expectAppException(devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor), 'device.nameTaken');
+    await expectAppException(devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor), 'device.nameTaken');
 
     try {
-      await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+      await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     } catch (error) {
       const appError = error as { fieldErrors?: Record<string, string> };
       expect(appError.fieldErrors?.name).toBeTruthy();
@@ -94,7 +94,7 @@ describe('DevicesService', () => {
   });
 
   it('переименование записывает device.updated; сохранение без изменений событий не пишет', async () => {
-    const device = await devicesService.create({ name: `Было-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name: `Было-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
 
     const newName = `Стало-${Date.now()}`;
     await devicesService.update(device.id, { name: newName, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
@@ -106,7 +106,7 @@ describe('DevicesService', () => {
 
   it('фиксация прохода: смена режима — device.settingsChanged; момент включения не сдвигается повторным сохранением', async () => {
     const name = `Датчик-${Date.now()}`;
-    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     const settingsChanged = () => prisma.event.count({ where: { type: 'device.settingsChanged', deviceId: device.id } });
     const row = () => prisma.device.findUniqueOrThrow({ where: { id: device.id } });
     expect((await row()).passageConfirmationSince).toBeNull();
@@ -128,14 +128,14 @@ describe('DevicesService', () => {
   });
 
   it('фиксация прохода: CHECK не даёт режиму по датчику остаться без момента включения', async () => {
-    const device = await devicesService.create({ name: `Без момента-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name: `Без момента-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     await expectRejects(() => prisma.device.update({ where: { id: device.id }, data: { passageConfirmation: 'doorSensor', passageKind: 'door' } }));
     await expectRejects(() => prisma.device.update({ where: { id: device.id }, data: { passageConfirmation: 'turnstile' } }));
   });
 
   it('удаление неиспользуемого устройства: строки нет, событие ссылается на него и хранит снапшот имени', async () => {
     const name = `Удаляемое-${Date.now()}`;
-    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
 
     await devicesService.remove(device.id, actor);
 
@@ -147,7 +147,7 @@ describe('DevicesService', () => {
   });
 
   it('устройство из группы доступа удалить нельзя', async () => {
-    const device = await devicesService.create({ name: `В группе-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name: `В группе-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
@@ -158,7 +158,7 @@ describe('DevicesService', () => {
   });
 
   it('устройство из группы доступа удаляется с подтверждением: группа остаётся без него, в журнале — её изменение', async () => {
-    const device = await devicesService.create({ name: `Из группы-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name: `Из группы-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     const schedule = await prisma.schedule.create({ data: { name: `Расписание-${Date.now()}` } });
     const accessGroup = await prisma.accessGroup.create({ data: { name: `Группа-${Date.now()}`, slot: 1 } });
     await grantDeviceAccess(prisma, { accessGroupId: accessGroup.id, deviceId: device.id, scheduleId: schedule.id });
@@ -174,7 +174,7 @@ describe('DevicesService', () => {
 
   // Шаг 116: удаление устройства ничего не отзывает на терминале.
   async function deviceWithPeopleOnTerminal(applied: number, failedFirstWrite = 0) {
-    const device = await devicesService.create({ name: `С людьми-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door' }, actor);
+    const device = await devicesService.create({ name: `С людьми-${Date.now()}`, passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
     const department = await prisma.department.create({ data: { name: `Цех-${Date.now()}`, parentId: null, depth: 0 } });
     // Группа — без этого устройства: люди остались на терминале после того,
     // как устройство убрали из группы, а сверка их ещё не сняла.

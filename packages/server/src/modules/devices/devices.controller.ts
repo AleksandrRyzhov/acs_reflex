@@ -10,6 +10,7 @@ import {
   saveDeviceConnectionSchema,
   saveDevicePlacementSchema,
   type SaveDevicePlacementDto,
+  createDeviceSchema,
   saveDeviceSchema,
   saveDeviceSettingsSchema,
   changeDeviceNetworkSchema,
@@ -35,6 +36,7 @@ import {
   type ProbeDeviceDto,
   type RemoveDeviceQuery,
   type SaveDeviceConnectionDto,
+  type CreateDeviceDto,
   type SaveDeviceDto,
   type SaveDeviceSettingsDto,
   type DeviceSettingsReading,
@@ -181,7 +183,7 @@ export class DevicesController {
   @Post()
   @RequirePermissions('devices.manage')
   create(
-    @Body(new ZodValidationPipe(saveDeviceSchema)) dto: SaveDeviceDto,
+    @Body(new ZodValidationPipe(createDeviceSchema)) dto: CreateDeviceDto,
     @Req() request: AuthenticatedRequest,
   ): Promise<DeviceItem> {
     return this.devices.create(dto, request.user);

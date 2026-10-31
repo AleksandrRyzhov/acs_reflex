@@ -28,6 +28,7 @@ function device(id: string, overrides: Record<string, unknown> = {}): RuntimeDev
   return {
     id,
     name: id,
+    catalogModel: 'iflow.f-kd-3323pmc',
     adoptionState: 'adopted',
     enabled: true,
     host: '10.0.0.1',

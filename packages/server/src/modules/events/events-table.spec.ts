@@ -130,7 +130,7 @@ describe('events', () => {
     });
 
     it('удаление устройства не трогает его события, а курсор удаляет', async () => {
-      const device = await prisma.device.create({ data: { name: `Удаляемое ${crypto.randomUUID()}` } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: `Удаляемое ${crypto.randomUUID()}` } });
       await prisma.deviceEventCursor.create({ data: { deviceId: device.id, lastSerialNo: 3_000_000_000n } });
       await prisma.event.create({ data: terminalRow({ deviceId: device.id }) });
       await prisma.event.create({ data: auditRow({ deviceId: device.id, deviceNameSnapshot: device.name }) });
@@ -144,7 +144,7 @@ describe('events', () => {
 
   describe('ограничения', () => {
     it('курсор: эпоха с 1, номер не отрицательный', async () => {
-      const device = await prisma.device.create({ data: { name: `Курсор ${crypto.randomUUID()}` } });
+      const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: `Курсор ${crypto.randomUUID()}` } });
       const cursor = await prisma.deviceEventCursor.create({ data: { deviceId: device.id } });
       expect(cursor.epoch).toBe(1);
       expect(cursor.lastSerialNo).toBe(0n);

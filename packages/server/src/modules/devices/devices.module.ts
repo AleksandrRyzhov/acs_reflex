@@ -97,7 +97,7 @@ import { PersonaDevicesController } from './sync/persona-devices.controller';
 import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
 import { DEVICE_SYNC_RUNNER } from './sync/sync-runner';
-import { DeviceSyncExecutor, isapiSyncDriverFactory, SYNC_DRIVER_FACTORY } from './sync/sync-executor';
+import { DeviceSyncExecutor, syncDriverFactory, SYNC_DRIVER_FACTORY } from './sync/sync-executor';
 import { DEFAULT_SYNC_EXECUTOR_SETTINGS, DEVICE_SYNC_EXECUTOR_SETTINGS } from './sync/sync-failures';
 import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
@@ -257,7 +257,7 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },
     { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
-    { provide: SYNC_DRIVER_FACTORY, useFactory: isapiSyncDriverFactory, inject: [DeviceClients] },
+    { provide: SYNC_DRIVER_FACTORY, useFactory: syncDriverFactory, inject: [DeviceClients] },
     TerminalFaces,
     PhotoVerdicts,
     PersonaPhotosRepository,

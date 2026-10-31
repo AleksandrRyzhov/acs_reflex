@@ -41,7 +41,7 @@ describe('effectiveGrantsSql — кто куда допущен', () => {
   }
 
   async function door(name: string, territoryId: number | null): Promise<string> {
-    return (await prisma.device.create({ data: { name: `${name} ${Math.random()}`, territoryId } })).id;
+    return (await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: `${name} ${Math.random()}`, territoryId } })).id;
   }
 
   async function grants(scope?: Parameters<typeof effectiveGrantsSql>[0]): Promise<string[]> {

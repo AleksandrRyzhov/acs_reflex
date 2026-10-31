@@ -54,6 +54,19 @@ export interface E2eApp {
   close(): Promise<void>;
 }
 
+/** Модель устройства, которую тесты получают по умолчанию, — единственная в справочнике (ADR-0046). */
+export const TEST_CATALOG_MODEL = 'iflow.f-kd-3323pmc';
+
+/**
+ * `POST /devices` без модели — с моделью по умолчанию: тестам, которые не
+ * о справочнике, модель неважна. Тест без модели передаёт
+ * `catalogModel: undefined` — поле не уходит в запрос.
+ */
+function withDefaults(path: string, body: unknown): unknown {
+  if (path !== '/devices' || typeof body !== 'object' || body === null || 'catalogModel' in body) return body;
+  return { catalogModel: TEST_CATALOG_MODEL, ...body };
+}
+
 export interface CreateE2eAppOptions extends TestDatabaseOptions {
   readonly config?: Partial<TestAppConfig>;
   readonly override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
@@ -185,7 +198,7 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
       },
       async post<T>(path: string, body?: unknown): Promise<E2eResponse<T>> {
         return parse<T>(
-          await raw(path, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(body) }),
+          await raw(path, { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(withDefaults(path, body)) }),
         );
       },
       async put<T>(path: string, body?: unknown): Promise<E2eResponse<T>> {

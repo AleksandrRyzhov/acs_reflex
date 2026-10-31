@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { AppException, assertNever } from '@reflex/shared';
 import type { Device } from '../../../../generated/prisma/client';
+import { driverOf } from '../catalog/device-driver';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../credentials/device-secret-cipher';
 import { DeviceExchangeLog } from '../diagnostics/device-exchange-log';
 import {
@@ -17,6 +19,7 @@ export const DEFAULT_DEVICE_PORT = { http: 80, https: 443 } as const;
 export type DeviceConnectionFields = Pick<
   Device,
   | 'id'
+  | 'catalogModel'
   | 'host'
   | 'port'
   | 'scheme'
@@ -30,13 +33,17 @@ export type DeviceConnectionFields = Pick<
 
 /**
  * Why the runtime cannot talk to a device at all — nothing is sent then:
+ * - `modelUnknown` — the catalog of this release has no such model (the
+ *   system was rolled back below the device, ADR-0046, п. 5): no driver to
+ *   talk to it. Checked first;
  * - `notConfigured` — no address, login or password;
  * - `certificateNotConfirmed` — HTTPS, but the operator has not confirmed the
  *   certificate yet (step 92): the password goes only to a pinned one.
  */
-export type ConnectionGap = 'notConfigured' | 'certificateNotConfirmed';
+export type ConnectionGap = 'modelUnknown' | 'notConfigured' | 'certificateNotConfirmed';
 
 export function connectionGap(device: DeviceConnectionFields): ConnectionGap | null {
+  if (driverOf(device) === null) return 'modelUnknown';
   if (device.host === null || device.login === null || device.passwordCipher === null) return 'notConfigured';
   if (device.scheme !== 'http' && device.tlsCertificatePem === null) return 'certificateNotConfirmed';
   return null;
@@ -145,6 +152,19 @@ export class DeviceClients {
    * moved terminal fails by design until it answers (step 125).
    */
   private build(device: DeviceConnectionFields, at: 'device' | 'elsewhere' = 'device'): IsapiClient {
+    // A point of the driver choice (ADR-0046, п. 10): a second driver breaks the build here.
+    const driver = driverOf(device);
+    switch (driver) {
+      case 'isapi':
+        return this.buildIsapi(device, at);
+      case null:
+        throw new AppException('device.modelUnknown', { deviceId: device.id });
+      default:
+        return assertNever(driver);
+    }
+  }
+
+  private buildIsapi(device: DeviceConnectionFields, at: 'device' | 'elsewhere'): IsapiClient {
     const authGuard = at === 'device' ? this.guardOf(device.id) : new IsapiAuthGuard();
     const password = this.cipher.decrypt(device.id, {
       nonce: device.passwordNonce!,

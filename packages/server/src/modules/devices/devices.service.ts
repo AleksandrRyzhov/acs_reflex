@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  type CreateDeviceDto,
   type DeviceAdoptionState,
   type DeviceItem,
   type DevicePlacement,
@@ -21,6 +22,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
+import { modelCheckState } from './connection/device-model-check';
 import { DevicesRepository, type DevicePlacementZone, type DeviceWithAccessGroupCount } from './devices.repository';
 import { certificateFingerprint } from './isapi/peer-certificate';
 import { DeviceSyncRepository } from './sync/device-sync.repository';
@@ -47,7 +49,7 @@ export class DevicesService {
     return toDeviceItem(device);
   }
 
-  async create(dto: SaveDeviceDto, actor: User): Promise<DeviceItem> {
+  async create(dto: CreateDeviceDto, actor: User): Promise<DeviceItem> {
     const created = await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
         const device = await this.repository.create(tx, dto);
@@ -56,7 +58,7 @@ export class DevicesService {
           type: 'device.created',
           actor,
           target: { device: { id: device.id, name: device.name } },
-          params: { name: device.name },
+          params: { name: device.name, catalogModel: device.catalogModel },
         });
 
         return { result: device };
@@ -254,6 +256,8 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     adoptionState: device.adoptionState as DeviceAdoptionState,
     certificateFingerprint: device.tlsCertificatePem === null ? null : certificateFingerprint(device.tlsCertificatePem),
     placement: toDevicePlacement(device),
+    catalogModel: device.catalogModel,
+    modelCheck: modelCheckState(device),
     model: device.model,
     serialNumber: device.serialNumber,
     macAddress: device.macAddress,

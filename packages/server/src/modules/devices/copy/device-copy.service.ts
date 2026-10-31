@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
   formatErrorMessage,
+  findCatalogModel,
   type CopyDeviceDto,
   type DeviceItem,
   type PassageConfirmationMode,
@@ -64,6 +65,15 @@ export class DeviceCopyService {
   async copy(sourceId: string, dto: CopyDeviceDto, actor: User): Promise<DeviceItem> {
     const source = await this.repository.findById(this.prisma, sourceId);
     if (!source) throw new AppException('common.notFound');
+    // The copy is the same model (ADR-0046, п. 6) — and only one that may still be added.
+    const model = findCatalogModel(source.catalogModel);
+    if (model?.addable !== true) {
+      throw new AppException('device.modelNotSupported', {
+        name: source.name,
+        deviceId: source.id,
+        model: model ? UI_MESSAGES.devices.catalogModelLabel(model) : source.catalogModel,
+      });
+    }
 
     this.addressPolicy.assertAllowed(dto.host);
     // The usual slip of a copy — the source's address left as is: two devices
@@ -98,6 +108,7 @@ export class DeviceCopyService {
         const device = await this.repository.create(tx, {
           id,
           name: dto.name,
+          catalogModel: source.catalogModel,
           // CHECKs keep these columns to the shared lists.
           passageConfirmation: source.passageConfirmation as PassageConfirmationMode,
           passageKind: source.passageKind as PassageKind,
@@ -121,7 +132,7 @@ export class DeviceCopyService {
 
         const target = { device: { id, name: device.name } };
         const params = { name: device.name };
-        await this.audit.write(tx, { type: 'device.created', actor, target, params });
+        await this.audit.write(tx, { type: 'device.created', actor, target, params: { ...params, catalogModel: device.catalogModel } });
         await this.audit.write(tx, { type: 'device.connectionChanged', actor, target, params });
         if (hasSettings || source.passagePhotos !== null || source.passageConfirmation !== 'presentation') {
           await this.audit.write(tx, { type: 'device.settingsChanged', actor, target, params });

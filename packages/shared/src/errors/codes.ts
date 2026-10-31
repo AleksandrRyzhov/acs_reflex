@@ -236,6 +236,22 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Этот терминал уже подключён как устройство «{name}»',
   },
+  // Справочник устройств (шаг 230, ADR-0046). При создании — fieldErrors.catalogModel,
+  // {model} — ключ записи; при проверке связи и принятии — что сообщило устройство.
+  'device.modelNotSupported': {
+    status: ErrorStatus.unprocessable,
+    template: 'Модель {model} не поддерживается системой',
+  },
+  // {expected} — модель, выбранная при создании; {actual} — модель справочника, которая отвечает по адресу.
+  'device.modelMismatch': {
+    status: ErrorStatus.conflict,
+    template: 'Выбрана модель {expected}, а по адресу отвечает {actual}',
+  },
+  // Ключа модели нет в справочнике: система откатилась на выпуск старше устройства.
+  'device.modelUnknown': {
+    status: ErrorStatus.conflict,
+    template: 'Модель устройства неизвестна этой версии системы — обновите систему',
+  },
   // --- Рассылки: Telegram (шаг 159) ---
   // Токен проверяется getMe до сохранения. Поле — в fieldErrors.token.
   'telegram.tokenRejected': {

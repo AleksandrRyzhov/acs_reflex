@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import type { ErrorResponse } from '@reflex/shared';
+import { formatErrorMessage, type ErrorResponse } from '@reflex/shared';
 import { createE2eApp, type E2eApp } from '../../testing/e2e-app';
 
 interface DeviceItemBody {
@@ -9,6 +9,8 @@ interface DeviceItemBody {
   accessGroupCount: number;
   configured: boolean;
   placement: unknown;
+  catalogModel: string;
+  modelCheck: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -130,6 +132,8 @@ describe('DevicesController (e2e)', () => {
         'adoptionState',
         'certificateFingerprint',
         'placement',
+        'catalogModel',
+        'modelCheck',
         'model',
         'serialNumber',
         'macAddress',
@@ -143,6 +147,9 @@ describe('DevicesController (e2e)', () => {
     expect(created.body.placement).toBeNull();
     // Новое устройство — «не настроено», пока нет адреса, логина и пароля.
     expect(created.body.configured).toBe(false);
+    // Модель — та, что выбрана; сверять пока нечего: терминал о себе ещё не сообщал.
+    expect(created.body.catalogModel).toBe('iflow.f-kd-3323pmc');
+    expect(created.body.modelCheck).toBeNull();
 
     const newName = `Изменено-${Date.now()}`;
     const updated = await manager.put<DeviceItemBody>(`/devices/${created.body.id}`, { name: newName });
@@ -154,5 +161,45 @@ describe('DevicesController (e2e)', () => {
 
     const afterDelete = await manager.get<ErrorResponse>(`/devices/${created.body.id}`);
     expect(afterDelete.status).toBe(404);
+  });
+
+  describe('модель из справочника (шаг 230, ADR-0046)', () => {
+    it('создание без catalogModel — 400 с ошибкой на поле', async () => {
+      const manager = await e2e.operator(['devices.manage']);
+
+      const res = await manager.post<ErrorResponse>('/devices', { name: 'Без модели', catalogModel: undefined });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('common.validation');
+      expect(res.body.fieldErrors?.catalogModel).toBeString();
+    });
+
+    it('создание с моделью не из справочника — device.modelNotSupported на поле', async () => {
+      const manager = await e2e.operator(['devices.manage']);
+
+      const res = await manager.post<ErrorResponse>('/devices', { name: 'Чужая модель', catalogModel: 'hikvision.ds-k1t671m' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.fieldErrors?.catalogModel).toBe(
+        formatErrorMessage('device.modelNotSupported', { model: 'hikvision.ds-k1t671m' }),
+      );
+      expect(await e2e.prisma.device.count({ where: { name: 'Чужая модель' } })).toBe(0);
+    });
+
+    it('PUT модель не меняет; текст device.created прежний', async () => {
+      const manager = await e2e.operator(['devices.manage']);
+      const name = `Модель-${Date.now()}`;
+      const created = await manager.post<DeviceItemBody>('/devices', { name });
+
+      const updated = await manager.put<DeviceItemBody>(`/devices/${created.body.id}`, {
+        name: `Модель-изм-${Date.now()}`,
+        catalogModel: 'hikvision.ds-k1t671m',
+      });
+
+      expect(updated.status).toBe(200);
+      expect(updated.body.catalogModel).toBe('iflow.f-kd-3323pmc');
+      const event = await e2e.prisma.event.findFirstOrThrow({ where: { type: 'device.created', deviceId: created.body.id } });
+      expect(event.summary).toBe(`Создано устройство ${name}`);
+    });
   });
 });

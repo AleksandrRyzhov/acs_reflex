@@ -18,6 +18,7 @@ import type { BulkCondition, BulkOperation, BulkOperationSummary } from '../sche
 import type { PersonaHistoryField } from '../schemas/persona-history';
 import type { PersonaColumnId, PersonaGender, PersonaSearchField } from '../schemas/persona';
 import type { FaceRejectReason } from '../schemas/persona-photo';
+import type { DeviceCatalogModel, DeviceVendor } from '../devices/catalog';
 import type { ValidityStatus } from '../personas/validity';
 import type { ReportPeriodKind } from '../reports/params';
 import type { DoorCommand } from '../schemas/device';
@@ -49,6 +50,11 @@ const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
 const PLACEMENT_DIRECTION_LABELS: Record<PlacementDirection, string> = {
   in: 'вход',
   out: 'выход',
+};
+
+/** Имена производителей из справочника устройств (ADR-0046, п. 4). */
+const DEVICE_VENDOR_NAMES: Record<DeviceVendor, string> = {
+  iflow: 'iFlow',
 };
 
 /** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
@@ -784,6 +790,10 @@ export const UI_MESSAGES = {
   /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
   devices: {
     title: 'Устройства',
+    vendors: DEVICE_VENDOR_NAMES,
+    /** «iFlow F-KD-3323PMC» — производитель и модель из справочника. */
+    catalogModelLabel: (entry: Pick<DeviceCatalogModel, 'vendor' | 'name'>) =>
+      `${DEVICE_VENDOR_NAMES[entry.vendor]} ${entry.name}`,
     create: 'Добавить устройство',
     createTitle: 'Новое устройство',
     editTitle: 'Изменение устройства',

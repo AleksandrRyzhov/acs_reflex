@@ -293,6 +293,11 @@ model Device {
   id   String @id @default(uuid()) @db.Uuid
   name String @unique
 
+  /// Ключ модели справочника устройств (`shared/src/devices/catalog.ts`, ADR-0046):
+  /// задаётся при создании и не меняется. CHECK нет — новая модель приходит
+  /// выпуском без миграции; ключ проверяет код (схема создания, `connectionGap`).
+  catalogModel String @map("catalog_model")
+
   /// IP-адрес терминала. NULL — устройство не настроено: связь не держим.
   host   String?
   /// NULL — стандартный порт схемы (443 / 80).

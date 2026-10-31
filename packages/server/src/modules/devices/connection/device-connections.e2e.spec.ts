@@ -600,4 +600,32 @@ describe('Связь с устройством (e2e)', () => {
     expect(state.error?.code).toBe('device.certificateNotConfirmed');
     expect(fake.journal).toHaveLength(0);
   });
+
+  it('модель, неизвестная этой версии системы (откат), — связь не держится, к устройству ни одного запроса', async () => {
+    const item = await device();
+    // The device was added by a newer release: its key is not in this catalog.
+    await e2e.prisma.device.update({ where: { id: item.id }, data: { catalogModel: 'vendor.newer-model' } });
+
+    await tick();
+
+    const state = await status(item.id);
+    expect(state.state).toBe('unconfigured');
+    expect(state.error?.code).toBe('device.modelUnknown');
+    expect(fake.journal).toHaveLength(0);
+  });
+
+  it('подключение модель не сверяет: устройство на связи, расхождение видно в modelCheck', async () => {
+    const item = await device();
+    fake.setIdentity({ model: 'DS-K1T671M' });
+    try {
+      await tick();
+
+      expect((await status(item.id)).state).toBe('online');
+      const res = await manager.get<DeviceItem>(`/devices/${item.id}`);
+      expect(res.body.model).toBe('DS-K1T671M');
+      expect(res.body.modelCheck).toBe('notSupported');
+    } finally {
+      fake.setIdentity({ model: 'F-KD-3323PMC' });
+    }
+  });
 });

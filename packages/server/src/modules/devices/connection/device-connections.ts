@@ -670,6 +670,7 @@ export class DeviceConnections {
     const params = paramsOf(device);
     if (!device.enabled) return { state: 'disabled', error: null };
     const gap = connectionGap(device);
+    if (gap === 'modelUnknown') return { state: 'unconfigured', error: { code: 'device.modelUnknown', params } };
     if (gap === 'notConfigured') return { state: 'unconfigured', error: { code: 'device.notConfigured', params } };
     if (gap === 'certificateNotConfirmed') {
       return { state: 'unconfigured', error: { code: 'device.certificateNotConfirmed', params } };

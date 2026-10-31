@@ -1824,6 +1824,41 @@
   `Origin` адреса в сети — 204; SAN сертификата с `192.168.0.5`; окно разговора 390 px — `isSecureContext`, звук
   подключён; с подменённым `isSecureContext = false` — плашка и неактивная «Говорить».
 
+### Вне плана, шаг 230. Справочник поддерживаемых устройств: модель, сверка, выбор драйвера (2026-11-01)
+
+По запросу заказчика ([ADR-0046](../adr/0046-device-catalog.md)): у каждого устройства — модель из справочника, добавить
+другую нельзя, другая модель по адресу — отказ сразу при проверке связи.
+
+- **Справочник** — `shared/src/devices/catalog.ts`: `DEVICE_CATALOG` с одной записью `iflow.f-kd-3323pmc`,
+  `findCatalogModel`, `addableCatalogModels`, `matchReportedModel` (точно после `trim`). `assertNever` —
+  `shared/src/lang/assert-never.ts`. Имена производителей и `catalogModelLabel` — `UI_MESSAGES.devices`.
+- **База:** `devices.catalog_model TEXT NOT NULL` (миграция `device_catalog_model`: `DEFAULT` на время заполнения и
+  `DROP DEFAULT`, CHECK нет). `DeviceItem` — `catalogModel` и `modelCheck` (`ok`/`mismatch`/`notSupported`/`null`).
+- **Создание** — `createDeviceSchema` (модель из `addable`, иначе `fieldErrors.catalogModel` с текстом
+  `device.modelNotSupported`); `PUT` — `saveDeviceSchema`. Копия — модель источника, снятая с поддержки — отказ.
+  `device.created` — `catalogModel` в `params` (и у копии).
+- **Сверка** — `connection/device-model-check.ts`: `checkReportedModel`, `modelCheckState` (для API),
+  `modelCheckRefusal` (`device.modelMismatch` 409 / `device.modelNotSupported` 422, `deviceId` в `params`). В `probe` —
+  после `deviceInfo`, до `assertSameTerminal` и сохранения; в принятии — по сохранённой `model` до любого запроса.
+- **Драйвер** — `catalog/device-driver.ts` (`driverOf`); `connectionGap` = `modelUnknown` первым (состояние
+  `unconfigured`, `device.modelUnknown`); `switch` с `assertNever` в `syncDriverFactory` (был `isapiSyncDriverFactory`)
+  и `DeviceClients.build`.
+- **Тесты:** e2e-клиент подставляет `catalogModel` в `POST /devices`; прямые `prisma.device.create` в 25 тестах — с
+  ключом; `testing/catalog-model.ts` — вторая запись справочника на время теста. `dev:devices` — ещё фейк DS-K1T671M.
+- **Мои решения:**
+  - Ключ модели, неизвестный выпуску, сверяется со всеми драйверами и никогда не даёт `ok`: так `modelCheck` и отказы
+    остаются осмысленными и после отката.
+  - Проверка связи и принятие с неизвестным ключом — `device.modelUnknown` до обращения к терминалу (шаг требовал
+    этого только от `connectionGap`; проверка связи строит свой клиент мимо `DeviceClients`).
+  - `{expected}` и `{actual}` в `device.modelMismatch` — подписи справочника («iFlow F-KD-3323PMC»), `{model}` в
+    `device.modelNotSupported` — что сообщил терминал (пусто — «—»), при создании — введённый ключ.
+  - Модель по умолчанию в тестах — в e2e-клиенте, а не в каждом файле: `catalogModel: undefined` убирает поле.
+  - Тест миграции выполняет её `migration.sql` в транзакции поверх таблицы без колонки и откатывает: шаблонная база
+    мигрирована до появления строк.
+- **Проверено:** `bun run typecheck`; `bun run test` — 3206 из 3206, покрытие server 98,4 % / 97,3 %, shared 99,1 % /
+  96,3 %; grep кириллицы — пусто. `test:load` не гонял: запросы списков и приём событий не менялись (в выборку списка
+  добавлена одна колонка). `bun run dev:devices` — фейк DS-K1T671M на третьем порту.
+
 ### Вне плана (2026-10-31). Тестовый стенд на плате одной командой
 
 - `deploy/dev/deploy-board.sh user@плата`: ключи стенда в `licenses/private/` (лицензий — как у `dev:setup`,

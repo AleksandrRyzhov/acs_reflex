@@ -256,7 +256,7 @@ describe('AccessGroupsController (e2e)', () => {
     const schedule = await createSchedule(`Счётчики-расписание-${Date.now()}`);
     const office = await createZone(`Счётчики-офис-${Date.now()}`);
     for (const name of ['А', 'Б', 'В']) {
-      await e2e.prisma.device.create({ data: { name: `Счётчики-дверь-${name}-${Date.now()}`, territoryId: office.id } });
+      await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: `Счётчики-дверь-${name}-${Date.now()}`, territoryId: office.id } });
     }
     const empty = await createZone(`Счётчики-пустая-${Date.now()}`);
     const manager = await e2e.operator(['accessGroups.view', 'accessGroups.manage']);

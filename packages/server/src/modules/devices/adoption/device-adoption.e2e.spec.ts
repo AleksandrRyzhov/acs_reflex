@@ -168,6 +168,26 @@ describe('Принятие устройства и замена (e2e)', () => {
     expect(strangers()).toHaveLength(3);
   });
 
+  it('сохранённая модель не поддерживается (шаг 230) — отказ до обращения к терминалу', async () => {
+    // What the terminal reported at the connect — another model than the catalog's.
+    await e2e.prisma.device.update({ where: { id: deviceId }, data: { model: 'DS-K1T671M' } });
+    fake.clearJournal();
+    try {
+      const inspected = await inspect();
+      const res = await adopt({ expectedPersons: 3, serialNumber: SERIAL });
+
+      expect(inspected.body).toMatchObject({ code: 'device.modelNotSupported' });
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('device.modelNotSupported');
+      expect(res.body.params).toMatchObject({ deviceId, model: 'DS-K1T671M' });
+      expect(fake.journal).toHaveLength(0);
+      expect((await device()).adoptionState).toBe('new');
+      expect(strangers()).toHaveLength(3);
+    } finally {
+      await e2e.prisma.device.update({ where: { id: deviceId }, data: { model: 'F-KD-3323PMC' } });
+    }
+  });
+
   it('принятие: чужие удалены, планы очищены, в журнале «очищено», «удалено 3», «принято»; дальше — полная заливка и приём проходов', async () => {
     const res = await adopt({ expectedPersons: 3, serialNumber: SERIAL });
 

@@ -7,6 +7,7 @@ import type {
   SaveDeviceSettingsDto,
 } from '@reflex/shared';
 import { zonesPayload } from '../../../testing/access-grants';
+import { addCatalogModel, SECOND_TEST_MODEL } from '../../../testing/catalog-model';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
@@ -345,5 +346,45 @@ describe('Копия устройства (e2e)', () => {
     const res = await copy(source.id, copyDto(), viewer);
 
     expect(res.status).toBe(403);
+  });
+
+  describe('модель копии (шаг 230, ADR-0046, п. 6)', () => {
+    const retired = { ...SECOND_TEST_MODEL, key: 'test.retired-model', reportedModels: ['TEST-RETIRED'], addable: false };
+    let removeModels: Array<() => void> = [];
+
+    beforeAll(() => {
+      removeModels = [addCatalogModel(), addCatalogModel(retired)];
+    });
+
+    afterAll(() => {
+      for (const remove of removeModels) remove();
+    });
+
+    async function sourceOf(catalogModel: string): Promise<string> {
+      counter += 1;
+      const created = await manager.post<DeviceItem>('/devices', { name: `Образец модели ${counter}`, catalogModel });
+      expect(created.status).toBe(201);
+      return created.body.id;
+    }
+
+    it('копия берёт модель источника', async () => {
+      const sourceId = await sourceOf(SECOND_TEST_MODEL.key);
+
+      const res = await copy(sourceId, copyDto({ password: fake.credentials.password }));
+
+      expect(res.status).toBe(201);
+      expect(res.body.catalogModel).toBe(SECOND_TEST_MODEL.key);
+    });
+
+    it('источник снятой с поддержки модели — device.modelNotSupported, копии нет', async () => {
+      const sourceId = await sourceOf(SECOND_TEST_MODEL.key);
+      await e2e.prisma.device.update({ where: { id: sourceId }, data: { catalogModel: retired.key } });
+      const dto = copyDto({ password: fake.credentials.password });
+
+      const res = await copy(sourceId, dto);
+
+      expect(res.body).toMatchObject({ code: 'device.modelNotSupported', params: { deviceId: sourceId, model: 'iFlow TEST-2' } });
+      expect(await e2e.prisma.device.count({ where: { name: dto.name } })).toBe(0);
+    });
   });
 });

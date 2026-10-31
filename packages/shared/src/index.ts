@@ -9,6 +9,7 @@
 export const CONTRACT_VERSION = '1' as const;
 
 export * from './departments/tree';
+export * from './devices/catalog';
 export * from './errors';
 export * from './schedules/intervals';
 export * from './schedules/inside';
@@ -20,6 +21,7 @@ export * from './events/sse-frame';
 export * from './events/live-sections';
 export * from './intercom/media-frame';
 export * from './intercom/talk';
+export * from './lang/assert-never';
 export * from './messages/ui';
 export * from './messages/reports';
 export * from './messages/work-time';

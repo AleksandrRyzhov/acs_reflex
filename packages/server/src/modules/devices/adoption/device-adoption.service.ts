@@ -17,6 +17,7 @@ import { AuditWriter } from '../../audit/audit.writer';
 import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException, type DeviceLabel } from '../connection/device-errors';
+import { modelCheckRefusal } from '../connection/device-model-check';
 import { parseDeviceIdentity } from '../connection/device-profile';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import { DevicesService } from '../devices.service';
@@ -164,7 +165,13 @@ export class DeviceAdoptionService {
 
     if (device.adoptionState !== 'new') throw await this.notNew(id);
     if (!device.enabled) throw new AppException('device.disabled', params);
-    if (connectionGap(device) !== null) throw new AppException('device.notConfigured', params);
+    const gap = connectionGap(device);
+    if (gap === 'modelUnknown') throw new AppException('device.modelUnknown', params);
+    if (gap !== null) throw new AppException('device.notConfigured', params);
+    // The model the terminal reported when it was connected (ADR-0046, п. 7),
+    // before any exchange: a terminal of another model is not adopted — and not wiped.
+    const refusal = modelCheckRefusal(device, device);
+    if (refusal) throw refusal;
     if (device.authFailedAt !== null) throw new AppException('device.authStopped', params);
     if (this.connections.onlineSince(id) === null || device.capabilities === null) {
       throw new AppException('device.notOnline', params);

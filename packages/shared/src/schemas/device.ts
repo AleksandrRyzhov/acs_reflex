@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { findCatalogModel } from '../devices/catalog';
+import { formatErrorMessage } from '../errors/codes';
 import { directoryNameSchema } from './common';
 import { PLACEMENT_DIRECTIONS, type DevicePlacement } from './territory';
 
@@ -38,6 +40,19 @@ export const saveDeviceSchema = z.object({
 });
 
 export type SaveDeviceDto = z.infer<typeof saveDeviceSchema>;
+
+/**
+ * Модель из справочника (ADR-0046, п. 6): только та, что `addable`. Задаётся
+ * при создании и не меняется — `PUT /devices/:id` идёт по `saveDeviceSchema`.
+ */
+export const catalogModelSchema = z.string().superRefine((key, ctx) => {
+  if (findCatalogModel(key)?.addable === true) return;
+  ctx.addIssue({ code: 'custom', message: formatErrorMessage('device.modelNotSupported', { model: key }) });
+});
+
+export const createDeviceSchema = saveDeviceSchema.extend({ catalogModel: catalogModelSchema });
+
+export type CreateDeviceDto = z.infer<typeof createDeviceSchema>;
 
 /** HTTPS — по умолчанию: сертификат терминала закрепляется (ADR-0011, п. 4). */
 export const DEVICE_SCHEMES = ['https', 'http'] as const;
@@ -300,6 +315,10 @@ export const probeDeviceSchema = z.object({
 
 export type ProbeDeviceDto = z.infer<typeof probeDeviceSchema>;
 
+/** Итог сверки модели устройства со справочником (ADR-0046, п. 7). */
+export const DEVICE_MODEL_CHECK_STATES = ['ok', 'mismatch', 'notSupported'] as const;
+export type DeviceModelCheckState = (typeof DEVICE_MODEL_CHECK_STATES)[number];
+
 /** Устройство в списке/карточке. */
 export interface DeviceItem {
   id: string;
@@ -328,6 +347,15 @@ export interface DeviceItem {
   certificateFingerprint: string | null;
   /** Размещение двери (ADR-0025, п. 4); `null` — не размещено. */
   placement: DevicePlacement | null;
+
+  /** Ключ модели справочника (ADR-0046); может отсутствовать в справочнике этого выпуска (`modelUnknown`). */
+  catalogModel: string;
+  /**
+   * Сверка `model` со справочником (ADR-0046, п. 7): `mismatch` — устройство
+   * сообщает другую модель справочника, `notSupported` — модель не из
+   * справочника. `null` — модель ещё не прочитана.
+   */
+  modelCheck: DeviceModelCheckState | null;
 
   /** Идентичность, прочитанная при последней успешной проверке связи. */
   model: string | null;

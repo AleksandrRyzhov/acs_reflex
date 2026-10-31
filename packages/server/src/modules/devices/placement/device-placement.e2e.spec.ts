@@ -10,7 +10,7 @@ describe('PUT /devices/:id/placement, GET /devices/placement-reference (e2e)', (
 
   beforeAll(async () => {
     e2e = await createE2eApp('device-placement');
-    deviceId = (await e2e.prisma.device.create({ data: { name: 'Вход' } })).id;
+    deviceId = (await e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Вход' } })).id;
     office = (await e2e.prisma.territory.create({ data: { name: 'Офис' } })).id;
     hall = (await e2e.prisma.territory.create({ data: { name: 'Холл' } })).id;
     await e2e.prisma.territory.create({ data: { name: 'Архив', deletedAt: new Date() } });

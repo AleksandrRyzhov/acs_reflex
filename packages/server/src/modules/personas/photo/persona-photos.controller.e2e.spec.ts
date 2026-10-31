@@ -408,7 +408,7 @@ describe('PersonaPhotosController (e2e)', () => {
     describe('явный отказ — фото удаляется', () => {
       let device: { id: string; name: string };
       beforeAll(async () => {
-        device = await ctx.e2e.prisma.device.create({ data: { name: 'Строгая проходная' } });
+        device = await ctx.e2e.prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Строгая проходная' } });
       });
       const verdicts = () => ctx.e2e.get(PhotoVerdicts);
       const refuse = (personaId: string, jpeg: Uint8Array, code: string | null = 'SubpicAnalysisModelingError') =>

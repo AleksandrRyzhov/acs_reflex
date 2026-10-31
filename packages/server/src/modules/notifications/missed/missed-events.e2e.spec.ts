@@ -62,7 +62,7 @@ async function seed(e2e: E2eApp, tag: string) {
       accessGroupId: group.id,
     },
   });
-  const device = await prisma.device.create({ data: { name: 'Склад' } });
+  const device = await prisma.device.create({ data: { catalogModel: 'iflow.f-kd-3323pmc', name: 'Склад' } });
   let serial = 5000n;
 
   /** Строки терминала в журнале — `hoursAgo` назад, по минуте друг за другом. */
