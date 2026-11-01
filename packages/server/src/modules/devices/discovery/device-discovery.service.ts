@@ -79,6 +79,8 @@ export class DeviceDiscoveryService implements OnModuleDestroy {
       serials,
       found.map((device) => device.macAddress),
     );
+    // «Был в системе» (шаг 221) — одним запросом по всем серийным номерам ответа.
+    const retired = await this.repository.findRetiredBySerials(this.prisma, serials);
     const bySerial = new Map(known.filter((row) => row.serialNumber).map((row) => [row.serialNumber!, row]));
     const byMac = new Map(known.filter((row) => row.macAddress).map((row) => [row.macAddress!.toUpperCase(), row]));
     const inServerSubnet = createNetworkMatcher(this.serverNetworks());
@@ -87,12 +89,14 @@ export class DeviceDiscoveryService implements OnModuleDestroy {
       .map((device): DiscoveredDevice => {
         const entry = device.model === null ? null : matchReportedModel(device.driver, device.model);
         const match = (device.serialNumber ? bySerial.get(device.serialNumber) : undefined) ?? byMac.get(device.macAddress);
+        const deletion = match || !device.serialNumber ? undefined : retired.get(device.serialNumber);
         return {
           ...device,
           catalogModel: entry?.addable ? entry.key : null,
           addressAllowed: this.addressPolicy.check(device.host) === 'allowed',
           sameSubnet: inServerSubnet(device.host),
           inSystem: match ? { deviceId: match.id, name: match.name } : null,
+          retired: deletion ? { name: deletion.name, deletedAt: deletion.deletedAt.toISOString() } : null,
         };
       })
       .sort((a, b) => rank(a) - rank(b) || ipv4Order(a.host) - ipv4Order(b.host));

@@ -32,7 +32,12 @@ export function DeviceAdoptionPanel({ device, status }: { device: DeviceItem; st
 
   const adopt = useMutation({
     mutationFn: (seen: DeviceAdoptionInspection) =>
-      devicesApi.adopt(device.id, { expectedPersons: seen.persons, serialNumber: seen.serialNumber }),
+      // Выбор «Оставить сотрудников системы» — в мастере добавления (шаг 226); здесь — очистка, как раньше.
+      devicesApi.adopt(device.id, {
+        mode: 'clear',
+        expected: { persons: seen.persons, own: seen.own, ownElsewhere: seen.ownElsewhere, strangers: seen.strangers },
+        serialNumber: seen.serialNumber,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
       notify.success(T.adopted);

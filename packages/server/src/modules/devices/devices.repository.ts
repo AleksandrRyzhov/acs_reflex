@@ -1,6 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind, PlacementDirection } from '@reflex/shared';
-import type { Device, DeviceCapabilities, DeviceDoorSettings, DeviceSettings } from '../../../generated/prisma/client';
+import type {
+  Device,
+  DeviceCapabilities,
+  DeviceDoorSettings,
+  DeviceRetirement,
+  DeviceSettings,
+} from '../../../generated/prisma/client';
 import { toDbDate } from '../../common/time/date-only';
 import type { PrismaLike } from '../../database/transaction.types';
 import { effectiveGrantsSql } from '../access-groups/effective-grants.sql';
@@ -262,6 +269,39 @@ export class DevicesRepository {
   /** The device that already has this terminal — one terminal is connected once. */
   async findBySerialNumber(db: PrismaLike, serialNumber: string): Promise<{ id: string; name: string } | null> {
     return db.device.findFirst({ where: { serialNumber }, select: { id: true, name: true } });
+  }
+
+  /**
+   * Строка `device_retirements` удаляемого устройства (шаг 221, ADR-0044,
+   * п. 14) — одним запросом из `devices` и курсора событий, в транзакции
+   * удаления до `deleteById`. Курсор с `resume_from` (карантин не дочитан) —
+   * `last_serial_no` NULL: продолжить по номеру нечем.
+   */
+  async insertRetirement(db: PrismaLike, deviceId: string): Promise<void> {
+    await db.$executeRaw`
+      INSERT INTO device_retirements
+        (id, device_id, name, catalog_model, serial_number, mac_address, last_serial_no, last_event_at, deleted_at)
+      SELECT ${randomUUID()}::uuid, d.id, d.name, d.catalog_model, d.serial_number, d.mac_address,
+        CASE WHEN c.resume_from IS NULL THEN c.last_serial_no END, c.last_event_at, now()
+      FROM devices d LEFT JOIN device_event_cursors c ON c.device_id = d.id
+      WHERE d.id = ${deviceId}::uuid`;
+  }
+
+  /** Последнее удаление устройства с этим серийным номером (шаг 221). */
+  async findRetiredBySerial(db: PrismaLike, serialNumber: string): Promise<DeviceRetirement | null> {
+    return db.deviceRetirement.findFirst({ where: { serialNumber }, orderBy: [{ deletedAt: 'desc' }, { id: 'asc' }] });
+  }
+
+  /** Последнее удаление по каждому из серийных номеров — одним запросом (поиск, шаг 221). */
+  async findRetiredBySerials(db: PrismaLike, serialNumbers: readonly string[]): Promise<Map<string, DeviceRetirement>> {
+    if (serialNumbers.length === 0) return new Map();
+    const rows = await db.deviceRetirement.findMany({
+      where: { serialNumber: { in: [...new Set(serialNumbers)] } },
+      orderBy: [{ deletedAt: 'desc' }, { id: 'asc' }],
+    });
+    const latest = new Map<string, DeviceRetirement>();
+    for (const row of rows) if (!latest.has(row.serialNumber!)) latest.set(row.serialNumber!, row);
+    return latest;
   }
 
   /**

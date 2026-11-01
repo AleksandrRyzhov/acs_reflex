@@ -16,7 +16,7 @@
 | Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_zones`, `access_group_zone_doors` | directories |
 | Территории | `territories` (номер `INT`, скрытие `deleted_at`) | territories |
 | Сотрудники | `personas`, `persona_cards`, `persona_plates`, `persona_pins`, `persona_photos`, `persona_photo_discards`, `persona_changes` | personas |
-| Устройства | `devices`, `device_capabilities`, `device_capability_options`, `device_capability_ranges`, `device_settings`, `device_door_settings` | devices |
+| Устройства | `devices`, `device_capabilities`, `device_capability_options`, `device_capability_ranges`, `device_settings`, `device_door_settings`; `device_retirements` (удалённые, только `INSERT`, без FK, шаг 221) | devices |
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
@@ -227,7 +227,16 @@ erDiagram
 **`persona_changes`** — история «было/стало» на каждое поле, значения — снимки имён. Только `INSERT`.
 
 **`device_personas` / `device_templates`** — что реально записано на каждый терминал (хэши применённого).
-Сверка сравнивает их с желаемым состоянием из БД ([ADR-0019](adr/0019-desired-state-reconciliation.md)).
+Сверка сравнивает их с желаемым состоянием из БД ([ADR-0019](adr/0019-desired-state-reconciliation.md)). Строка с
+`applied_user_hash` и без `applied_template_no` — человек, оставленный при принятии (шаг 221): на терминале, но
+шаблон неизвестен; раунд сначала пишет ему `UserInfo`.
+
+**`device_retirements`** (шаг 221, [ADR-0044](adr/0044-device-discovery-activation-adoption.md), п. 14) — строка на каждое
+удаление устройства, в его транзакции: `device_id` (старый, без FK), название, `catalog_model`, серийный номер, MAC,
+курсор событий на момент удаления (`last_serial_no` BIGINT — `NULL`, если курсора нет или карантин не дочитан;
+`last_event_at`), `deleted_at`; индекс по `serial_number`. Только `INSERT`. По ней принятие «Оставить сотрудников
+системы» продолжает курсор (проходы, пока терминала не было в системе, грузятся без пропуска и дублей), а поиск
+показывает «был в системе».
 
 **`device_settings` / `device_door_settings`** — `NULL` в колонке = «не управляем, как на терминале».
 

@@ -238,3 +238,39 @@ describe('planRound — части, которые исполнитель ещё
     expect(plan.waiting).toBe(1);
   });
 });
+
+describe('planRound — оставленные при принятии (шаг 221)', () => {
+  /** `recordKeptPersons`: on the terminal, every part «written by something else», template number unknown. */
+  const KEPT: AppliedPersona = { userHash: 'rewrite', cardsHash: 'rewrite', faceKey: 'rewrite', templateNo: null };
+  const kept = (id: string, no: number) => change(id, no, { user: true, cards: true, face: true }, { faceKey: `f${no}` }, KEPT);
+
+  it('шаблоны и UserInfo всех оставленных — раньше любых лиц: лица и карты ждут, пока все не встанут на свой шаблон', () => {
+    const budget: RoundBudget = { maxOperations: 4, faceUploadCost: 3 };
+    // `a` was written last round: now a change of its cards and face against `REWRITE_MARK`.
+    const written = change('a', 1, { cards: true, face: true }, { faceKey: 'f1' }, { ...KEPT, userHash: 'u1', templateNo: 3 });
+    const input = { personas: [written, kept('b', 2), kept('c', 3), kept('d', 4), add('e', 5, { faceKey: 'f5' })], templates: [write(3)], hot: [] };
+
+    const first = planRound(input, budget);
+    // Templates are never deferred; the kept ones go before `a`'s face, one operation each.
+    expect(first.templates.map((template) => template.templateNo)).toEqual([3]);
+    expect(first.users.map((user) => user.personaId)).toEqual(['b', 'c', 'd']);
+    expect(first.deferred).toBe(2);
+    expect(first.faces).toEqual([]);
+    expect(first.cards).toEqual([]);
+    expect(first.trims).toEqual([]);
+
+    // All kept are on their templates: faces and cards come — of `a` first, trimmed then written.
+    const second = planRound({ ...input, personas: [written, add('e', 5, { faceKey: 'f5' })] }, BIG);
+    expect(second.trims).toEqual([{ personaId: 'a', terminalNo: 1, cards: true, face: true }]);
+    expect(second.faces.map((part) => part.personaId)).toEqual(['a', 'e']);
+  });
+
+  it('оставленный — только UserInfo, без снятия карт и лица: они на терминале и пускают, как только записан шаблон', () => {
+    const plan = planRound({ personas: [kept('b', 2)], templates: [], hot: [] }, BIG);
+    expect(plan.users).toEqual([{ kind: 'change', personaId: 'b', desired: desired(2, { faceKey: 'f2' }) }]);
+    expect(plan.trims).toEqual([]);
+    expect(plan.cards).toEqual([]);
+    expect(plan.faces).toEqual([]);
+    expect(plan.deferred).toBe(0);
+  });
+});

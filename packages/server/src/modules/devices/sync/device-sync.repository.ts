@@ -127,6 +127,9 @@ export interface PersonaErrorRow {
  */
 export const REWRITE_MARK = 'rewrite';
 
+/** Строк `device_personas` за один INSERT у `recordKeptPersons`. */
+const KEPT_BATCH = 1000;
+
 /** What the executor records of a round (step 112), in the order it happened. */
 export type AppliedChange =
   /** The person is off the terminal: the row goes. */
@@ -704,5 +707,33 @@ export class DeviceSyncRepository {
   async forgetTerminal(db: PrismaLike, deviceId: string): Promise<void> {
     await db.devicePersona.deleteMany({ where: { deviceId } });
     await db.deviceTemplate.deleteMany({ where: { deviceId } });
+  }
+
+  /**
+   * Принятие «Оставить сотрудников системы» (шаг 221, ADR-0044, п. 12): свои
+   * на терминале — с картами и лицами, но с шаблоном, которого там уже нет
+   * (`ClearPlansCfg`), и номером шаблона из чужой раздачи. Строка «записано
+   * чем-то другим» (`REWRITE_MARK`, как «Перезалить всё») без номера шаблона:
+   * сверка видит `change` всех частей, а планировщик раунда сначала пишет таким
+   * людям только `UserInfo` — всем раньше любых лиц (`round-planner.ts`).
+   *
+   * Не «забыть» их: строка говорит, что человек на терминале — ушёл из группы
+   * до раунда — удаляется, удаление устройства спрашивает подтверждение,
+   * глубокая сверка не считает его чужим. Вызывается после `forgetTerminal`.
+   */
+  async recordKeptPersons(db: PrismaLike, deviceId: string, personaIds: readonly string[]): Promise<void> {
+    // Пачками: 6 параметров на строку, у Postgres их не больше 65535 на запрос.
+    for (let start = 0; start < personaIds.length; start += KEPT_BATCH) {
+      await db.devicePersona.createMany({
+        data: personaIds.slice(start, start + KEPT_BATCH).map((personaId) => ({
+          deviceId,
+          personaId,
+          appliedUserHash: REWRITE_MARK,
+          appliedCardsHash: REWRITE_MARK,
+          appliedFaceKey: REWRITE_MARK,
+          appliedTemplateNo: null,
+        })),
+      });
+    }
   }
 }

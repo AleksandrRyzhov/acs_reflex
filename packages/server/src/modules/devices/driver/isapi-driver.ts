@@ -7,6 +7,7 @@ import type {
   AccessDeviceDriver,
   DeleteUsersOptions,
   DriverCallOptions,
+  ListedTerminalUser,
   TerminalUserPage,
 } from './access-device-driver';
 import type { DriverLimits } from './driver-limits';
@@ -146,13 +147,18 @@ export class IsapiDriver implements AccessDeviceDriver {
    * The bodies of the recon script's `wipe` (recon-write.ts): `mode: all` of
    * `UserInfoDetail/Delete` (recon В11 lists the mode, the delete it ran was
    * `byEmployeeNo`) and `ClearPlansCfg` with the two user-right flags.
-   * `mode: all` проверен на живом терминале (разведка В22), `ClearPlansCfg` — нет.
+   * `mode: all` проверен на живом терминале (разведка В22), `ClearPlansCfg` — в В32 (г).
    *
    * People first: from that request on nobody gets through; the plans are
    * cleared after, when nothing on the terminal refers to them.
    */
   async clearAll(options: DriverCallOptions = {}): Promise<void> {
     await this.deleteAllUsers(options);
+    await this.clearPlans(options);
+  }
+
+  /** Тело проверено на живом терминале (разведка В32 (г)): `statusCode 1`, люди, карты и лица на месте. */
+  async clearPlans(options: DriverCallOptions = {}): Promise<void> {
     const clear = { ClearPlansCfg: { ClearFlags: { userRightWeekPlan: true, userRightTemplate: true } } };
     await this.send('PUT', CLEAR_PLANS_PATH, JSON.stringify(clear), options);
   }
@@ -280,7 +286,7 @@ export class IsapiDriver implements AccessDeviceDriver {
     };
     const response = await this.send('POST', USER_SEARCH_PATH, JSON.stringify(body), options);
     // The parsed answer holds every pin of the page (ADR-0011, п. 13): only
-    // the numbers are copied out, the rest goes with `response`.
+    // the numbers and names are copied out, the rest goes with `response`.
     const page = parseUserSearchPage(response.json());
     if (page === null) throw this.badResponse('POST', USER_SEARCH_PATH);
     return page;
@@ -391,7 +397,9 @@ export function parseDeleteProcess(body: unknown): DeleteProcessState | null {
  * `UserInfoSearch` (recon users/search.json): `responseStatusStrg` `OK` /
  * `MORE` / `NO MATCH`, people in `UserInfo`. `null` — not a search answer, or
  * a person without a usable `employeeNo`: skipping one would make the deep
- * reconciliation miss a stranger on the terminal.
+ * reconciliation miss a stranger on the terminal. A name that is not a string
+ * is `''` — such a person is nobody's own at adoption (step 221), a stranger.
+ * Only these two fields are copied: the rest of the person holds the pin.
  */
 export function parseUserSearchPage(body: unknown): TerminalUserPage | null {
   if (!isRecord(body) || !isRecord(body.UserInfoSearch)) return null;
@@ -400,15 +408,15 @@ export function parseUserSearchPage(body: unknown): TerminalUserPage | null {
   if (status !== 'OK' && status !== 'MORE' && status !== 'NO MATCH') return null;
   const people = search.UserInfo === undefined ? [] : search.UserInfo;
   if (!Array.isArray(people)) return null;
-  const employeeNos: string[] = [];
+  const users: ListedTerminalUser[] = [];
   for (const person of people) {
     if (!isRecord(person) || typeof person.employeeNo !== 'string' || person.employeeNo === '') return null;
-    employeeNos.push(person.employeeNo);
+    users.push({ employeeNo: person.employeeNo, name: typeof person.name === 'string' ? person.name : '' });
   }
   const total = search.totalMatches;
   return {
-    employeeNos,
-    totalMatches: typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : employeeNos.length,
+    users,
+    totalMatches: typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : users.length,
     more: status === 'MORE',
   };
 }

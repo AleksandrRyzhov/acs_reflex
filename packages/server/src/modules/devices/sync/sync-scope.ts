@@ -83,6 +83,7 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'device.enabled': 'device',
   'device.disabled': 'none',
   'device.adopted': 'device',
+  'device.adoptedKeepingOwn': 'device',
   'device.cleared': 'device',
   'device.foreignPersonsRemoved': 'none',
   'device.eventLogReset': 'none',

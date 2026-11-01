@@ -94,9 +94,9 @@ export interface AccessDeviceDriver {
 
   /**
    * One page of the people on the terminal — for the deep reconciliation and
-   * the adoption (steps 116–117). Only numbers: the search answer carries every
-   * pin in plain text (ADR-0011, п. 13), and nothing of it but `employeeNo`
-   * leaves the driver.
+   * the adoption (steps 116–117, 221). Number and name only: the search answer
+   * carries every pin in plain text (ADR-0011, п. 13), and nothing of it but
+   * `employeeNo` and `name` leaves the driver.
    *
    * @param searchId the same for all pages of one listing.
    * @param position how many were already read.
@@ -110,6 +110,15 @@ export interface AccessDeviceDriver {
    * scratch. Idempotent: an empty terminal stays empty.
    */
   clearAll(options?: DriverCallOptions): Promise<void>;
+
+  /**
+   * Принятие «Оставить сотрудников системы» (шаг 221, ADR-0044, п. 12):
+   * `ClearPlansCfg` — недельные планы и шаблоны прав, люди, карты и лица
+   * остаются. Шаблоны, заводские 1–2 тоже, — `enable false`, `weekPlanNo 0`;
+   * человек на стёртом шаблоне получает отказ `0x7`, пока шаблон его группы
+   * не записан снова (разведка В32 (г)).
+   */
+  clearPlans(options?: DriverCallOptions): Promise<void>;
 
   /**
    * Канал звука к терминалу (шаг 176, ADR-0033, п. 3): `PUT
@@ -144,8 +153,11 @@ export type DeleteUsersOptions = DriverCallOptions & {
   onProgress?: (progress: DeleteProgress) => void;
 };
 
+/** A person as the search lists them: `name` is not a secret, the pin is not here (ADR-0011, п. 13). */
+export type ListedTerminalUser = { readonly employeeNo: string; readonly name: string };
+
 export type TerminalUserPage = {
-  readonly employeeNos: readonly string[];
+  readonly users: readonly ListedTerminalUser[];
   /** All people the search found, not only this page. */
   readonly totalMatches: number;
   /** `MORE` — another page follows. */

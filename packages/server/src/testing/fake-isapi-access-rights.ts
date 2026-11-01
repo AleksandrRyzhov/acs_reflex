@@ -16,8 +16,8 @@
  *   list. `DeleteProcess` answers `processing` for `deletePolls` polls, then
  *   `success` — the people are gone only then. Before any deletion, and after
  *   a refused one, it is `taskNotExist`. `mode: all` deletes everybody;
- *   `ClearPlansCfg` puts the plans and templates back to the factory ones
- *   (step 116 — the fake's guess, recon did not run the wipe);
+ *   `ClearPlansCfg` empties the plans and switches every template off, the
+ *   factory ones too, and leaves the people (recon В32 (г));
  * - `UserInfo/Search` pages of at most 30, pins in plain text (as the terminal);
  * - cards (step 113, recon В9): `CardInfo/SetUp` keeps the number as sent,
  *   up to 20 characters, and is idempotent; a card another person holds is
@@ -181,6 +181,12 @@ export class FakeAccessRights {
   }
 
   /** The JPEG of a person's face, `undefined` — none. */
+  /** A face put on the terminal by someone else — a terminal the system ran before (step 221). */
+  addFace(employeeNo: string, jpeg: Uint8Array): void {
+    if (!this.people.has(employeeNo)) throw new Error(`no person ${employeeNo} on the fake terminal`);
+    this.faces.set(employeeNo, jpeg);
+  }
+
   faceOf(employeeNo: string): Uint8Array | undefined {
     return this.faces.get(employeeNo);
   }
@@ -493,18 +499,21 @@ export class FakeAccessRights {
   }
 
   /**
-   * `ClearPlansCfg` with the user-right flags (step 116): every week plan and
-   * template back to the factory state — 1 and 2 as in the samples, the rest
-   * gone. What the terminal does to 1 and 2 was not seen in recon (the wipe
-   * was not run, ADR-0011); the system never writes them either way.
+   * `ClearPlansCfg` with the user-right flags (steps 116, 221) as the live
+   * terminal did it (recon В32 (г)): every week plan emptied, every template —
+   * the factory 1 and 2 too — `enable false`, `weekPlanNo 0`. People, cards and
+   * faces stay; their `RightPlan` is not touched.
    */
   private clearPlans(request: FakeAccessRequest): Response {
     const body = JSON.parse(request.text()) as { ClearPlansCfg?: { ClearFlags?: Record<string, unknown> } };
     const flags = body.ClearPlansCfg?.ClearFlags;
     if (flags === undefined || typeof flags !== 'object' || flags === null) throw new Refused(badJsonContent);
     if (flags.userRightWeekPlan === true) this.weekPlans.clear();
-    if (flags.userRightTemplate === true) this.templates.clear();
-    this.factoryPlans();
+    if (flags.userRightTemplate === true) {
+      for (const [templateNo, template] of this.templates) {
+        this.templates.set(templateNo, { ...template, enable: false, weekPlanNo: 0 });
+      }
+    }
     this.plansCleared += 1;
     return ok();
   }

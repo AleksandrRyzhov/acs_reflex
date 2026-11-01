@@ -2,18 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
+  formatErrorMessage,
   type AdoptDeviceDto,
   type DeviceAdoptionInspection,
   type DeviceIdentity,
   type DeviceItem,
 } from '@reflex/shared';
-import type { User } from '../../../../generated/prisma/client';
+import type { DeviceRetirement, User } from '../../../../generated/prisma/client';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
+import type { PrismaLike } from '../../../database/transaction.types';
 import { AuditWriter } from '../../audit/audit.writer';
+import { PersonasRepository } from '../../personas/personas.repository';
 import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException, type DeviceLabel } from '../connection/device-errors';
@@ -23,11 +26,15 @@ import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import { DevicesService } from '../devices.service';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits } from '../driver/driver-limits';
+import { DeviceEventsRepository } from '../events/device-events.repository';
 import { IsapiError } from '../isapi/isapi-errors';
+import type { TerminalPayloadProfile } from '../payload/payload-profile';
 import type { DeviceLane } from '../runtime/device-lane';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSyncRepository } from '../sync/device-sync.repository';
 import { SYNC_DRIVER_FACTORY, type SyncDriverFactory } from '../sync/sync-executor';
+import { deviceProfileOf } from '../sync/sync-round-preparer';
+import { classifyTerminalPeople, terminalNoOf, type KeptPerson } from './classify';
 
 /** A device that may be adopted now, with what talking to it takes. */
 type Adoptable = {
@@ -35,36 +42,54 @@ type Adoptable = {
   readonly label: DeviceLabel;
   readonly lane: DeviceLane;
   readonly driver: AccessDeviceDriver;
+  readonly profile: TerminalPayloadProfile;
+};
+
+/** What is on the terminal, sorted out (`classifyTerminalPeople` over all pages). */
+type TerminalPeople = {
+  readonly persons: number;
+  readonly own: readonly KeptPerson[];
+  readonly leaving: readonly string[];
+  readonly ownElsewhere: number;
+  readonly strangers: number;
 };
 
 /**
- * Adoption of a device (step 116; stage2 plan, «Принятие устройства, чужие
- * люди, замена»).
+ * Adoption of a device (steps 116, 221; stage2 plan, «Принятие устройства,
+ * чужие люди, замена»; ADR-0044, п. 11–15).
  *
  * Until adopted, the system writes nothing to a terminal and reads none of its
  * passages (sync and event ingestion take adopted devices only): the people
- * on it are numbered by whoever ran it before (ADR-0016). Adoption wipes it
- * and hands it to the sync:
+ * on it are numbered by whoever ran it before (ADR-0016). Adoption hands it
+ * to the sync in one of two ways the operator picks:
  *
- * 1. `inspect` — how many people the terminal holds now. All of them are
- *    strangers: a terminal not adopted carries nothing of ours. A replaced
- *    one neither — the operator confirmed it is another terminal (step 96),
- *    so adoption is also the second half of a replacement: the wipe, the full
- *    upload, and the new event epoch the quarantine opened (step 100).
- * 2. `adopt` — the operator confirmed deleting exactly what they saw. The
- *    terminal is read again; another number of people, or another terminal
+ * - `clear` — everybody off, plans and templates cleared (`clearAll`); the
+ *   sync writes the terminal from scratch, events from the latest one on;
+ * - `keepOwn` — our own people stay with their cards and faces (a terminal
+ *   deleted by mistake and added again: faces upload for hours). The rest are
+ *   deleted, plans and templates cleared (`clearPlans`: nobody gets another
+ *   group's schedule — a kept person is refused until its group's template is
+ *   written, recon В32 (г)), the kept people recorded as «on the terminal,
+ *   rewrite» (`recordKeptPersons`), and a terminal the system knew continues
+ *   its event cursor from the deletion — passages of the time it was away
+ *   are loaded (`device_retirements`).
+ *
+ * 1. `inspect` — the people on the terminal in three classes (own, ours not
+ *    for this door, strangers). A replaced terminal is the second half of a
+ *    replacement (step 96): the new event epoch the quarantine opened stays.
+ * 2. `adopt` — the operator confirmed exactly what they saw. The terminal is
+ *    read and sorted out again; other numbers, or another terminal
  *    answering, is a refusal — nothing the operator did not see is deleted.
- *    Then everyone off the terminal, plans and templates cleared
- *    (`clearAll`), and one transaction: `adopted`, the identity pinned (a
- *    change of it is a quarantine from now on, step 94), what the sync
- *    believed written forgotten, the journal. `audit.committed` of
- *    `device.adopted` starts the full sync (sync-scope); the event cursor
- *    starts at the terminal's latest event (no history) or, after a
- *    replacement, where the quarantine put it.
+ *    Then the terminal work, and one transaction: `adopted`, the identity
+ *    pinned (a change of it is a quarantine from now on, step 94), what the
+ *    sync believed written forgotten, the kept people, the cursor, the
+ *    journal. `audit.committed` of `device.adopted` / `device.adoptedKeepingOwn`
+ *    starts the full sync (sync-scope).
  *
  * Every exchange goes through the device's lane and outside the transaction
- * (CLAUDE.md, «Устройства», п. 2, 4). The wipe is idempotent: a failure half
- * way leaves the device `new`, the operator inspects and adopts again.
+ * (CLAUDE.md, «Устройства», п. 2, 4). The terminal work is idempotent: a
+ * failure half way leaves the device `new`, the operator inspects and adopts
+ * again.
  */
 @Injectable()
 export class DeviceAdoptionService {
@@ -79,6 +104,8 @@ export class DeviceAdoptionService {
     private readonly prisma: PrismaService,
     private readonly repository: DevicesRepository,
     private readonly sync: DeviceSyncRepository,
+    private readonly personas: PersonasRepository,
+    private readonly events: DeviceEventsRepository,
     private readonly devices: DevicesService,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
@@ -92,8 +119,17 @@ export class DeviceAdoptionService {
   async inspect(id: string): Promise<DeviceAdoptionInspection> {
     const target = await this.adoptable(id);
     const identity = await this.readIdentity(target);
-    const persons = await this.countPersons(target);
-    return { persons, serialNumber: identity.serialNumber };
+    const people = await this.readPeople(target);
+    const own = people.own.length;
+    const retired = own > 0 ? await this.historyToLoad(this.prisma, target.device, identity) : null;
+    return {
+      persons: people.persons,
+      own,
+      ownElsewhere: people.ownElsewhere,
+      strangers: people.strangers,
+      serialNumber: identity.serialNumber,
+      retired: retired && { name: retired.name, deletedAt: retired.deletedAt.toISOString() },
+    };
   }
 
   async adopt(id: string, dto: AdoptDeviceDto, actor: User): Promise<DeviceItem> {
@@ -116,15 +152,36 @@ export class DeviceAdoptionService {
     const params = { name: device.name, deviceId: device.id };
 
     const identity = await this.readIdentity(target);
-    const persons = await this.countPersons(target);
-    if (persons !== dto.expectedPersons || identity.serialNumber !== dto.serialNumber) {
-      throw new AppException('device.adoptionStale', { ...params, persons });
+    const people = await this.readPeople(target);
+    const { expected } = dto;
+    const same =
+      people.persons === expected.persons &&
+      people.own.length === expected.own &&
+      people.ownElsewhere === expected.ownElsewhere &&
+      people.strangers === expected.strangers;
+    if (!same || identity.serialNumber !== dto.serialNumber) {
+      throw new AppException('device.adoptionStale', { ...params, persons: people.persons });
+    }
+    if (dto.mode === 'keepOwn' && people.own.length === 0) {
+      throw new AppException('device.adoptionNothingToKeep', params, {
+        fieldErrors: { mode: formatErrorMessage('device.adoptionNothingToKeep', params) },
+      });
     }
     await this.assertSerialFree(device, identity);
 
-    // `revoke`: taking everybody off is a revocation — it goes before event
-    // pages, settings and uploads, only a door command overtakes it.
-    await this.deviceCall(target.label, () => target.lane.run('revoke', ({ signal }) => target.driver.clearAll({ signal })));
+    // `revoke`: taking people off is a revocation — it goes before event
+    // pages, settings and uploads, only a door command overtakes it. The plans
+    // go after the people: until then the kept ones pass as before adoption.
+    await this.deviceCall(target.label, () =>
+      target.lane.run('revoke', async ({ signal }) => {
+        if (dto.mode === 'clear') {
+          await target.driver.clearAll({ signal });
+          return;
+        }
+        await target.driver.deleteUsers(people.leaving, { signal });
+        await target.driver.clearPlans({ signal });
+      }),
+    );
 
     let adopted: boolean;
     try {
@@ -134,16 +191,35 @@ export class DeviceAdoptionService {
         await this.sync.forgetTerminal(tx, id);
 
         const auditTarget = { device: { id: device.id, name: device.name } };
-        await this.audit.write(tx, { type: 'device.cleared', actor, target: auditTarget, params: { name: device.name } });
-        if (persons > 0) {
+        if (dto.mode === 'clear') {
+          await this.audit.write(tx, { type: 'device.cleared', actor, target: auditTarget, params: { name: device.name } });
+        }
+        // At «keep own» — strangers only: our people who leave are not «people the system does not have».
+        const removed = dto.mode === 'clear' ? people.persons : people.strangers;
+        if (removed > 0) {
           await this.audit.write(tx, {
             type: 'device.foreignPersonsRemoved',
             actor,
             target: auditTarget,
-            params: { name: device.name, count: persons },
+            params: { name: device.name, count: removed },
           });
         }
-        await this.audit.write(tx, { type: 'device.adopted', actor, target: auditTarget, params: { name: device.name } });
+        if (dto.mode === 'clear') {
+          await this.audit.write(tx, { type: 'device.adopted', actor, target: auditTarget, params: { name: device.name } });
+          return { result: true };
+        }
+
+        await this.sync.recordKeptPersons(tx, id, people.own.map((person) => person.personaId));
+        const retired = await this.historyToLoad(tx, device, identity);
+        if (retired) {
+          await this.events.continueCursor(tx, id, { lastSerialNo: retired.lastSerialNo!, lastEventAt: retired.lastEventAt });
+        }
+        await this.audit.write(tx, {
+          type: 'device.adoptedKeepingOwn',
+          actor,
+          target: auditTarget,
+          params: { name: device.name, count: people.own.length },
+        });
         return { result: true };
       });
     } catch (error) {
@@ -178,10 +254,13 @@ export class DeviceAdoptionService {
     }
 
     // No guessing (CLAUDE.md, «Устройства», п. 10): the sync would refuse such
-    // a terminal too — adopting it would wipe it for nothing.
+    // a terminal too — adopting it would wipe it for nothing. The name limit
+    // is also what tells our own people from strangers.
     const limits = driverLimits(device.capabilities);
-    if (limits.limits === null) {
-      throw new AppException('device.unsupported', { ...params, features: limits.missing.join(', ') });
+    const profile = deviceProfileOf(device);
+    if (limits.limits === null || profile.profile === null) {
+      const missing = [...(limits.missing ?? []), ...(profile.missing ?? [])];
+      throw new AppException('device.unsupported', { ...params, features: missing.join(', ') });
     }
 
     return {
@@ -189,6 +268,7 @@ export class DeviceAdoptionService {
       label: { id: device.id, name: device.name, address: addressOf(device) },
       lane: this.lanes.laneOf(device.id),
       driver: this.driverOf(device, limits.limits),
+      profile: profile.profile,
     };
   }
 
@@ -204,16 +284,62 @@ export class DeviceAdoptionService {
   }
 
   /**
-   * One page of the search: its `totalMatches` counts everybody. Not
-   * `UserInfo/Count` — the search is what the driver has, and the terminal
-   * answers it whatever it says of counters. Only the number leaves the
-   * driver: the search answer holds every pin (ADR-0011, п. 13).
+   * Everybody on the terminal, page by page (a `settings` task each — work of
+   * the lane is not held behind 5000 people), the employees of each page in
+   * one query: the whole staff is never loaded. Only numbers and names leave
+   * the driver: the search answer holds every pin (ADR-0011, п. 13).
+   *
+   * A listing that does not add up (`totalMatches`, an empty page with `MORE`)
+   * is the terminal's answer gone wrong, not a count to show the operator.
    */
-  private async countPersons({ label, lane, driver }: Adoptable): Promise<number> {
-    const page = await this.deviceCall(label, () =>
-      lane.run('settings', ({ signal }) => driver.listUsers(randomUUID(), 0, { signal })),
-    );
-    return page.totalMatches;
+  private async readPeople(target: Adoptable): Promise<TerminalPeople> {
+    const { label, lane, driver, device, profile } = target;
+    const searchId = randomUUID();
+    const own: KeptPerson[] = [];
+    const leaving: string[] = [];
+    let ownElsewhere = 0;
+    let strangers = 0;
+    let position = 0;
+    for (;;) {
+      const page = await this.deviceCall(label, () =>
+        lane.run('settings', ({ signal }) => driver.listUsers(searchId, position, { signal })),
+      );
+      const terminalNos = page.users.flatMap((user) => terminalNoOf(user.employeeNo) ?? []);
+      const people = await this.personas.findTerminalPeopleIncludingDeleted(this.prisma, device.id, terminalNos);
+      const classes = classifyTerminalPeople(page.users, people, profile);
+      own.push(...classes.own);
+      leaving.push(...classes.leaving);
+      ownElsewhere += classes.ownElsewhere;
+      strangers += classes.strangers;
+      position += page.users.length;
+      if (!page.more) {
+        if (position !== page.totalMatches) throw this.incompleteListing(label);
+        return { persons: position, own, leaving, ownElsewhere, strangers };
+      }
+      if (page.users.length === 0 || position > page.totalMatches) throw this.incompleteListing(label);
+    }
+  }
+
+  private incompleteListing(label: DeviceLabel): AppException {
+    const error = new IsapiError({
+      kind: 'badResponse',
+      errorClass: 'device',
+      method: 'POST',
+      path: '/ISAPI/AccessControl/UserInfo/Search',
+    });
+    return toDeviceException(error, label);
+  }
+
+  /**
+   * The deletion whose event cursor the adoption continues (ADR-0044, п. 14):
+   * the latest one of this serial number, of the same catalog model (another
+   * model may number its log otherwise), with a cursor to continue from.
+   */
+  private async historyToLoad(db: PrismaLike, device: RuntimeDevice, identity: DeviceIdentity): Promise<DeviceRetirement | null> {
+    if (identity.serialNumber === null) return null;
+    const retired = await this.repository.findRetiredBySerial(db, identity.serialNumber);
+    if (retired === null || retired.catalogModel !== device.catalogModel || retired.lastSerialNo === null) return null;
+    return retired;
   }
 
   private async assertSerialFree(device: RuntimeDevice, identity: DeviceIdentity): Promise<void> {

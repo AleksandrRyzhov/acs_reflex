@@ -1920,6 +1920,43 @@
   стенде менялся между загрузками (mmcblk1 → mmcblk0), а карта в слоте платы с eMMC сменила бы отпечаток.
   `hwid.reader.spec.ts`.
 
+### Шаг 221 (2026-11-01). Принятие «Оставить сотрудников системы» и проходы известного терминала
+
+- **API:** `adoptDeviceSchema` — `{ mode: 'keepOwn' | 'clear', expected: { persons, own, ownElsewhere, strangers },
+  serialNumber }`; `DeviceAdoptionInspection` — те же числа, серийный номер и `retired`. Новый код
+  `device.adoptionNothingToKeep` (400, `fieldErrors.mode`), новое событие `device.adoptedKeepingOwn {name, count}`
+  (`SYNC_RULES` — `device`). Клиент (`DeviceAdoptionPanel`) пока шлёт `clear` с увиденными числами — выбор в шаге 226.
+- **Драйвер:** `listUsers` → `{ users: { employeeNo, name }[], … }` (из ответа берутся только два поля, пин — нет;
+  глубокая сверка берёт номера); `clearPlans()` — тело В32 (г). `InMemoryDriver` и фейк — как живой терминал: планы
+  пусты, все шаблоны, заводские тоже, `enable false`, `weekPlanNo 0`. Фейку — `addFace`.
+- **Классификация** — `adoption/classify.ts` (`classifyTerminalPeople`, `terminalNoOf`), сотрудники страницы — одним
+  запросом `PersonasRepository.findTerminalPeopleIncludingDeleted` (с удалёнными, `admitted` по `effectiveGrantsSql`).
+- **Принятие `keepOwn`:** `deleteUsers` всех, кроме своих, и `clearPlans` — одна задача `revoke`; транзакция —
+  `markAdopted`, `forgetTerminal`, `recordKeptPersons`, `continueCursor`, журнал.
+- **Удаления:** таблица `device_retirements` (миграция `device_retirements`), `DevicesRepository.insertRetirement` в
+  транзакции `remove` (один `INSERT … SELECT` из `devices` и курсора), `findRetiredBySerial(s)`. Поиск (шаг 222) —
+  `retired` у найденного вне системы.
+- **Мои решения:**
+  - «Свой» считается по размещению двери (`effectiveGrantsSql`), а не по `desiredTerminalStateSql`, как в задании: у
+    непринятого устройства нет строк `device_templates`, и желаемое пусто — своих не было бы никогда.
+  - Свои не «забываются», а записываются в `device_personas` с `REWRITE_MARK` во всех частях и без номера шаблона.
+    Задание просило «раунд пишет их как `add`», но тогда: (1) порядок «`UserInfo` всех раньше лиц» держится только
+    внутри одного раунда — раунды ограничены, и лица первых людей ушли бы раньше `UserInfo` следующих, которые всё это
+    время стоят на номере шаблона из чужой раздачи (под ним раунд может записать шаблон другой группы); (2) человека,
+    ушедшего из группы до раунда, никто не снял бы до глубокой сверки; (3) удаление устройства не спросило бы
+    подтверждения. Планировщик (`standsOnUnknownTemplate`) таким людям даёт в раунде только `UserInfo` и берёт их сразу
+    после «горячих»; дальше — обычный `change` (карты и лицо снимаются и пишутся заново, это снимает и устаревшие
+    карты).
+  - `foreignPersonsRemoved` при `keepOwn` — только чужие: «наши, но не сюда» — не «люди, которых нет в системе».
+  - `retired` в проверке — только когда курсор действительно продолжится (та же модель, курсор известен), иначе обещание
+    «проходы будут загружены» было бы ложным.
+  - Курсор продолжается, только если его ещё нет: у заменённого устройства эпоху уже открыл карантин.
+  - Список, который не сходится с `totalMatches`, — ошибка устройства (`badResponse`), а не число для оператора.
+- **Проверено:** `bun run typecheck`; `bun run test` — 3239 из 3239, покрытие server 98,4 % / 97,3 %, shared 99,1 % /
+  96,3 %; `bun run test:load` — 23 из 26: два замера отчётов на границе порога (приём во время табеля 2,23 при пороге 2; PDF
+  +153 МБ при 150), при повторе `reports` — 155 из 155; третье — `device-resilience.load.spec.ts` создаёт устройство
+  без `catalogModel` (обязательно с шага 230), к шагу не относится — в «Открытых хвостах»; grep кириллицы — пусто.
+
 ### Шаг 222 (2026-11-01). Поиск терминалов в своей подсети (SADP)
 
 - `POST /devices/discovery/search` (`devices.manage`) → `DeviceDiscoveryResult`. Модуль `devices/discovery/`: общая

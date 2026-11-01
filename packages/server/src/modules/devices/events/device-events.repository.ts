@@ -61,6 +61,25 @@ export class DeviceEventsRepository {
     return count === 1;
   }
 
+  /**
+   * Принятие «Оставить сотрудников системы» известного терминала (шаг 221,
+   * ADR-0044, п. 14): курсор продолжает с последнего удаления — проходы, пока
+   * терминала не было в системе, дочитает обычный приём; сброшенный журнал
+   * откроет новую эпоху проверкой при подключении (ADR-0016, п. 6). `false` —
+   * курсор уже есть (эпоху открыл карантин замены), он не трогается.
+   */
+  async continueCursor(
+    db: PrismaLike,
+    deviceId: string,
+    from: { lastSerialNo: bigint; lastEventAt: Date | null },
+  ): Promise<boolean> {
+    const { count } = await db.deviceEventCursor.createMany({
+      data: [{ deviceId, epoch: 1, lastSerialNo: from.lastSerialNo, lastEventAt: from.lastEventAt, resumeFrom: null }],
+      skipDuplicates: true,
+    });
+    return count === 1;
+  }
+
   async moveCursor(
     db: PrismaLike,
     deviceId: string,

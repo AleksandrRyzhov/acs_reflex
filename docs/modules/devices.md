@@ -36,7 +36,7 @@
 | `runtime/` | `DeviceSupervisor`, `DeviceLane(s)`, `DeviceSemaphores`, `ClockTrust`, `DeviceClocks` | Тик 1 с, очередь устройства, лимиты Pi, доверие к часам и выставление времени ([ADR-0014](../adr/0014-device-time.md)) |
 | `connection/` | `DeviceConnections`, `DeviceConnectionService`, `DeviceClients`, `device-capabilities.ts`, `DeviceAddressPolicy` | Машина состояний связи, проверка связи (probe), capabilities (с шага 175 — и порт RTSP `rtsp_port` из `Security/adminAccesses` для [домофонии](intercom.md), с шага 176 — предел разговора `talk_time_seconds` из `VideoIntercom/operationTime`; `CAPABILITIES_READ_VERSION` = 7), разрешённые сети |
 | `credentials/` | `DeviceSecretCipher`, `DeviceSecretKeyCheckService` | Пароль устройства: AES-256-GCM, ключ HKDF из `PIN_MASTER_KEY` ([ADR-0021](../adr/0021-device-secrets-and-identity.md)) |
-| `adoption/` | `DeviceAdoptionService` | Принятие: до него ничего не пишется и не читается; принятие очищает терминал |
+| `adoption/` | `DeviceAdoptionService`, `classify.ts` | Принятие: до него ничего не пишется и не читается; «Оставить сотрудников системы» или «Очистить терминал» ([Принятие](#принятие)) |
 | `events/` | `DeviceEvents`, `DeviceEventStreams`, `ContiguousWindow`, `DevicePassagePhotos`, `PassagePhotoStorage` | Приём событий по курсору, поток-сигнал, кадры проходов ([ADR-0016](../adr/0016-event-ingestion-protocol.md), [0017](../adr/0017-passage-photos.md)) |
 | `passages/` | `PassageConfirmations`, `match-passages.ts` | Фиксация прохода по датчику двери → `passage_outcomes` ([ADR-0024](../adr/0024-passage-confirmation-door-sensor.md)) |
 | `payload/` | `user-info.ts`, `card-face.ts`, `week-plan.ts`, `payload-versions.ts` | Сборка тел ISAPI из БД; `PAYLOAD_VERSION` / `FACE_PROFILE_VERSION` — смена = полная перезаливка ([ADR-0018](../adr/0018-terminal-mapping.md)) |
@@ -219,11 +219,48 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
 - **Сверка**: `inSystem` — по серийному номеру, иначе по MAC (без учёта регистра; один запрос
   `findByIdentities`); `catalogModel` — `matchReportedModel`, `addable: false` — `null`; `addressAllowed` —
   `DeviceAddressPolicy`; `sameSubnet` — сети интерфейсов сервера. Порядок: новые → неактивированные → в системе → не
-  поддерживается; внутри — по адресу.
+  поддерживается; внутри — по адресу. `retired` («был в системе», шаг 221) — последнее удаление с этим серийным номером
+  (`device_retirements`, один запрос `findRetiredBySerials`), только если устройство не `inSystem`.
 - **В лог** — только числа (`discovery: N devices, K ms`), без тел, серийных номеров и MAC.
 - **Тесты**: `testing/fake-sadp-responder.ts` — ответ из образца разведки, `loopbackSadpTransport(port)` — настоящий
   dgram-транспорт, но на фейк по loopback. **Разработка**: `bun run dev:devices -- --sadp` — фейки отвечают на поиск
   dev-сервера (слушает `0.0.0.0:37020`, вступает в группу; с запущенной SADP Tool не стартует).
+
+## Принятие
+
+Шаги 116, 221, [ADR-0044](../adr/0044-device-discovery-activation-adoption.md), п. 11–15. Тело
+`{ mode: 'keepOwn' | 'clear', expected: { persons, own, ownElsewhere, strangers }, serialNumber }`.
+
+- **Проверка** (`inspect`) — люди терминала постранично (`listUsers`, задача `settings`; из драйвера выходят только
+  номер и имя, пин — нет), сотрудники каждой страницы — одним запросом
+  (`PersonasRepository.findTerminalPeopleIncludingDeleted`, с удалёнными). `classifyTerminalPeople`:
+  - **свой** — номер равен `terminal_no` сотрудника, чью группу пускает эта дверь по нынешнему размещению
+    (`effectiveGrantsSql`; номер шаблона не нужен — у непринятого его нет), **и** имя равно `formatTerminalName` с
+    лимитом этого терминала;
+  - **наш, но не сюда** (`ownElsewhere`) — номер и имя сотрудника, которого дверь не пускает, или удалённого;
+  - **чужой** — остальные, в том числе наш номер под другим именем.
+
+  `retired` — удаление с этим серийным номером той же модели справочника и с курсором (только при `own > 0`): «его
+  проходы с этого дня будут загружены».
+- **Принятие** перечитывает и пересчитывает: другие числа или серийный номер — `device.adoptionStale`, на терминале
+  ничего не удалено; `keepOwn` при `own = 0` — 400 `device.adoptionNothingToKeep` (`fieldErrors.mode`).
+  - `clear` — `clearAll`, журнал `device.cleared`, `device.foreignPersonsRemoved {count = все}`, `device.adopted`;
+    курсор событий — от последнего события терминала (без истории).
+  - `keepOwn` — `deleteUsers` всех, кроме своих, затем `clearPlans` (одна задача `revoke`); транзакция:
+    `markAdopted`, `forgetTerminal`, `recordKeptPersons` (строки `device_personas` своих: все части `REWRITE_MARK`,
+    `applied_template_no NULL`), курсор `continueCursor` из `device_retirements` (если есть), журнал
+    `device.foreignPersonsRemoved {count = strangers}` и `device.adoptedKeepingOwn {name, count}` (`SYNC_RULES` —
+    `device`, полный раунд).
+- **Раунд после «Оставить»**: у человека есть `applied_user_hash`, но нет `applied_template_no` («на терминале, шаблон
+  неизвестен», `standsOnUnknownTemplate`). Раунд пишет ему **только `UserInfo`** и берёт его сразу после «горячих»:
+  шаблоны (они не откладываются) и `UserInfo` всех своих — раньше любых лиц. Пока `UserInfo` не переписан, `RightPlan`
+  указывает на номер из чужой раздачи, а под этим номером раунд может записать шаблон другой группы. Потом — обычный
+  `change` против `REWRITE_MARK`: карты и лицо снимаются и пишутся заново.
+- **Удаление устройства** пишет строку `device_retirements` (`insertRetirement`, в транзакции удаления): название,
+  модель, серийный номер, MAC, курсор (`resume_from` → `last_serial_no NULL`). Курсор продолжается только при той же
+  модели; если журнал терминала сброшен, обычная проверка при подключении откроет новую эпоху (ADR-0016, п. 6). Если
+  курсор уже есть (эпоху открыл карантин замены), он не трогается.
+- Сбой посреди (связь пропала после `deleteUsers`) — устройство остаётся `new`, проверка покажет, что осталось.
 
 ## Размещение двери
 
@@ -302,7 +339,10 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
   числом планов — ограничить 255.
 - **`ClearPlansCfg` (планы и шаблоны прав) людей, карты и лица не трогает**, а человек с `RightPlan` на стёртый шаблон
   не проходит (`0x7`) — до записи шаблона его группы (В32, основа «Оставить своих», ADR-0044, п. 12). Стирает и
-  заводские шаблоны 1–2.
+  заводские шаблоны 1–2 (`enable false`, `weekPlanNo 0`). Как только план и шаблон записаны — проходит, даже до
+  перезаписи `UserInfo`.
+- **Запись поверх существующего** (В32 (а)–(в)): `UserInfo/SetUp`, `CardInfo/SetUp` той же карты и `FDSetUp` (то же
+  или другое фото) — `statusCode 1`, карты и лица не теряются, дублей нет. На этом стоит «Оставить своих».
 - **После сброса к заводским** — статика `192.0.0.64/24` (из другой подсети поиск SADP его не найдёт: ответ уходит
   unicast отправителю), часовой пояс `CST-8` при местных цифрах (`DeviceClocks` исправляет при подключении), сброс
   по ISAPI (`factoryReset`) — `invalidOperation`, только с экрана (В27).

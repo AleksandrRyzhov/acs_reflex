@@ -154,9 +154,9 @@ export class InMemoryDriver implements AccessDeviceDriver {
   }
 
   async listUsers(_searchId: string, position: number, _options?: DriverCallOptions): Promise<TerminalUserPage> {
-    const all = [...this.users.keys()];
+    const all = [...this.users.values()].map(({ userInfo }) => ({ employeeNo: userInfo.employeeNo, name: userInfo.name }));
     const page = all.slice(position, position + this.limits.userSearchPageSize);
-    return { employeeNos: page, totalMatches: all.length, more: position + page.length < all.length };
+    return { users: page, totalMatches: all.length, more: position + page.length < all.length };
   }
 
   async deleteAllUsers(_options?: DriverCallOptions): Promise<void> {
@@ -173,6 +173,15 @@ export class InMemoryDriver implements AccessDeviceDriver {
     this.weekPlans.clear();
     this.templates.clear();
     this.done('clearAll');
+  }
+
+  /** As the terminal (recon В32 (г)): plans gone, templates switched off; people, cards and faces stay. */
+  async clearPlans(_options?: DriverCallOptions): Promise<void> {
+    this.weekPlans.clear();
+    for (const templateNo of this.templates.keys()) {
+      this.templates.set(templateNo, { enable: false, templateName: '', weekPlanNo: 0 });
+    }
+    this.done('clearPlans');
   }
 
   /** Заглушка (шаг 176): разговор проверяется на фейковом ISAPI-терминале, не здесь. */

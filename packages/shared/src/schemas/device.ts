@@ -105,23 +105,54 @@ export const DEVICE_ADOPTION_STATES = ['new', 'adopted', 'replaced'] as const;
 export type DeviceAdoptionState = (typeof DEVICE_ADOPTION_STATES)[number];
 
 /**
- * Что на терминале перед принятием (шаг 116). На непринятом терминале чужие
- * все: его нумерация людей не наша (ADR-0016), при принятии они удаляются.
+ * Что на терминале перед принятием (шаги 116, 221; ADR-0044, п. 11). Люди
+ * делятся на три группы: свои остаются при «Оставить сотрудников системы»,
+ * остальные удаляются при любом выборе.
  */
 export interface DeviceAdoptionInspection {
   /** Людей на терминале сейчас. */
   persons: number;
+  /** Свои: номер и ФИО сотрудника, которого пускает эта дверь. */
+  own: number;
+  /** Номер и ФИО сотрудника системы, которого эта дверь не пускает (или удалённого). */
+  ownElsewhere: number;
+  /** Остальные. */
+  strangers: number;
   /** Серийный номер ответившего терминала — принятие проверит, что отвечает он же. */
   serialNumber: string | null;
+  /**
+   * Терминал был в системе и удалён (ADR-0044, п. 14–15): при «Оставить» его
+   * проходы с тех пор будут загружены. Только при `own > 0`.
+   */
+  retired: DeviceRetirement | null;
 }
 
+/** Последнее удаление устройства с этим серийным номером. */
+export interface DeviceRetirement {
+  name: string;
+  /** ISO-время удаления. */
+  deletedAt: string;
+}
+
+/** «Оставить сотрудников системы» или «Очистить терминал» (ADR-0044, п. 11). */
+export const DEVICE_ADOPTION_MODES = ['keepOwn', 'clear'] as const;
+export type DeviceAdoptionMode = (typeof DEVICE_ADOPTION_MODES)[number];
+
+const adoptionCount = z.number().int().min(0);
+
 /**
- * Принять устройство (шаг 116). То, что оператор видел при проверке: если на
- * терминале уже другое число людей или отвечает другой терминал — отказ,
- * удалять то, чего оператор не видел, нельзя.
+ * Принять устройство (шаги 116, 221). То, что оператор видел при проверке:
+ * если на терминале или в желаемом уже другие числа или отвечает другой
+ * терминал — отказ, удалять то, чего оператор не видел, нельзя.
  */
 export const adoptDeviceSchema = z.object({
-  expectedPersons: z.number().int().min(0),
+  mode: z.enum(DEVICE_ADOPTION_MODES),
+  expected: z.object({
+    persons: adoptionCount,
+    own: adoptionCount,
+    ownElsewhere: adoptionCount,
+    strangers: adoptionCount,
+  }),
   serialNumber: z.string().nullable(),
 });
 

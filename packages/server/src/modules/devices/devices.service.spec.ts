@@ -231,4 +231,40 @@ describe('DevicesService', () => {
 
     expect(await prisma.device.findUnique({ where: { id: device.id } })).toBeNull();
   });
+
+  it('удаление пишет device_retirements: название, модель, серийный номер, MAC и курсор событий', async () => {
+    const device = await devicesService.create({ name: 'Склад на списание', passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
+    await prisma.device.update({ where: { id: device.id }, data: { serialNumber: 'DS-RETIRE-1', macAddress: '88:de:39:00:00:01' } });
+    const lastEventAt = new Date('2026-10-30T08:00:00Z');
+    await prisma.deviceEventCursor.create({ data: { deviceId: device.id, epoch: 2, lastSerialNo: 4_000_000_000n, lastEventAt } });
+
+    await devicesService.remove(device.id, actor);
+
+    const row = await prisma.deviceRetirement.findFirstOrThrow({ where: { deviceId: device.id } });
+    expect(row).toMatchObject({
+      name: 'Склад на списание',
+      catalogModel: 'iflow.f-kd-3323pmc',
+      serialNumber: 'DS-RETIRE-1',
+      macAddress: '88:de:39:00:00:01',
+      lastSerialNo: 4_000_000_000n,
+      lastEventAt,
+    });
+    expect(Math.abs(row.deletedAt.getTime() - Date.now())).toBeLessThan(60_000);
+  });
+
+  it('курсор с resume_from (карантин не дочитан) — last_serial_no NULL; без курсора — тоже', async () => {
+    const quarantined = await devicesService.create({ name: 'Заменённый', passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
+    await prisma.deviceEventCursor.create({ data: { deviceId: quarantined.id, epoch: 3, lastSerialNo: 0n, resumeFrom: new Date() } });
+    const unread = await devicesService.create({ name: 'Не читавшийся', passageConfirmation: 'presentation', passageKind: 'door', catalogModel: 'iflow.f-kd-3323pmc' }, actor);
+
+    await devicesService.remove(quarantined.id, actor);
+    await devicesService.remove(unread.id, actor);
+
+    expect((await prisma.deviceRetirement.findFirstOrThrow({ where: { deviceId: quarantined.id } })).lastSerialNo).toBeNull();
+    expect(await prisma.deviceRetirement.findFirstOrThrow({ where: { deviceId: unread.id } })).toMatchObject({
+      serialNumber: null,
+      lastSerialNo: null,
+      lastEventAt: null,
+    });
+  });
 });

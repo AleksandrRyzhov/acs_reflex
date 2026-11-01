@@ -363,6 +363,13 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Устройство {name} принято',
   },
+  // Шаг 221 (ADR-0044, п. 11): принятие без очистки — свои остались на терминале.
+  'device.adoptedKeepingOwn': {
+    group: 'devices',
+    title: 'Принятие устройства со своими',
+    requiredPermission: 'devices.view',
+    template: 'Принято устройство {name}: оставлены сотрудники системы — {count}',
+  },
   'device.cleared': {
     group: 'devices',
     title: 'Очистка устройства',

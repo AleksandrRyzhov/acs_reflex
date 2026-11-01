@@ -90,6 +90,7 @@ describe('Поиск устройств в своей подсети (e2e)', () 
       addressAllowed: true,
       sameSubnet: true,
       inSystem: null,
+      retired: null,
     });
     expect(at('192.168.10.11').inSystem?.name).toBe('Проходная поиска');
     expect(at('192.168.10.12')).toMatchObject({ serialNumber: null, inSystem: { name: 'Склад поиска' } });
@@ -122,6 +123,25 @@ describe('Поиск устройств в своей подсети (e2e)', () 
 
     transport = loopbackSadpTransport(fake.port);
     expect((await search()).status).toBe(200);
+  });
+
+  it('удалённое устройство с тем же серийным — «был в системе» с названием и датой; снова в системе — inSystem, retired: null', async () => {
+    const created = await manager.post<DeviceItem>('/devices', { name: 'Старый склад поиска' });
+    await e2e.prisma.device.update({ where: { id: created.body.id }, data: { serialNumber: 'DISC-NEW-0006' } });
+    expect((await manager.delete(`/devices/${created.body.id}`)).status).toBe(204);
+
+    await sleep(settings.resultTtlMs + 50);
+    const found = (await search()).body.devices.find((device) => device.serialNumber === 'DISC-NEW-0006')!;
+    expect(found.inSystem).toBeNull();
+    expect(found.retired?.name).toBe('Старый склад поиска');
+    expect(Math.abs(Date.parse(found.retired!.deletedAt) - Date.now())).toBeLessThan(60_000);
+
+    const again = await manager.post<DeviceItem>('/devices', { name: 'Склад поиска снова' });
+    await e2e.prisma.device.update({ where: { id: again.body.id }, data: { serialNumber: 'DISC-NEW-0006' } });
+    await sleep(settings.resultTtlMs + 50);
+    const back = (await search()).body.devices.find((device) => device.serialNumber === 'DISC-NEW-0006')!;
+    expect(back.inSystem?.name).toBe('Склад поиска снова');
+    expect(back.retired).toBeNull();
   });
 
   it('без devices.manage — 403', async () => {

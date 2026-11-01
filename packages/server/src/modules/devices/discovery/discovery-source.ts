@@ -4,7 +4,7 @@ import { SadpDiscoverySource } from './isapi/sadp-discovery-source';
 import type { SadpTransport } from './isapi/sadp-transport';
 
 /** What a source found — before the comparison with the system and the catalog. */
-export type FoundDevice = Omit<DiscoveredDevice, 'catalogModel' | 'addressAllowed' | 'sameSubnet' | 'inSystem'>;
+export type FoundDevice = Omit<DiscoveredDevice, 'catalogModel' | 'addressAllowed' | 'sameSubnet' | 'inSystem' | 'retired'>;
 
 /**
  * A driver's way to find its devices in the server's subnet (ADR-0046, п. 8):

@@ -115,8 +115,13 @@ describe('Принятие устройства и замена (e2e)', () => {
   const journal = async (type: string) =>
     e2e.prisma.event.findMany({ where: { deviceId, type }, orderBy: { id: 'asc' } });
   const inspect = () => manager.post<DeviceAdoptionInspection>(`/devices/${deviceId}/adoption/inspect`, {});
-  const adopt = (dto: { expectedPersons: number; serialNumber: string | null }) =>
-    manager.post<DeviceItem & ErrorResponse>(`/devices/${deviceId}/adoption`, dto);
+  /** «Очистить терминал» (step 221 keeps the old adoption as this mode); `own` — ours among `expectedPersons`. */
+  const adopt = (dto: { expectedPersons: number; serialNumber: string | null; own?: number }) =>
+    manager.post<DeviceItem & ErrorResponse>(`/devices/${deviceId}/adoption`, {
+      mode: 'clear',
+      expected: { persons: dto.expectedPersons, own: dto.own ?? 0, ownElsewhere: 0, strangers: dto.expectedPersons - (dto.own ?? 0) },
+      serialNumber: dto.serialNumber,
+    });
   const strangers = () => fake.accessRights.users.map((user) => user.employeeNo).sort();
 
   it('непринятое устройство на связи, но система на него ничего не пишет и проходов не читает', async () => {
@@ -133,7 +138,7 @@ describe('Принятие устройства и замена (e2e)', () => {
   it('без devices.manage проверить и принять нельзя', async () => {
     const viewer = await e2e.operator(['devices.view']);
     expect((await viewer.post(`/devices/${deviceId}/adoption/inspect`, {})).status).toBe(403);
-    expect((await viewer.post(`/devices/${deviceId}/adoption`, { expectedPersons: 2, serialNumber: SERIAL })).status).toBe(403);
+    expect((await viewer.post(`/devices/${deviceId}/adoption`, { mode: 'clear', expected: { persons: 2, own: 0, ownElsewhere: 0, strangers: 2 }, serialNumber: SERIAL })).status).toBe(403);
     expect(strangers()).toEqual(['1', 'A77']);
   });
 
@@ -141,7 +146,7 @@ describe('Принятие устройства и замена (e2e)', () => {
     const res = await inspect();
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ persons: 2, serialNumber: SERIAL });
+    expect(res.body).toEqual({ persons: 2, own: 0, ownElsewhere: 0, strangers: 2, serialNumber: SERIAL, retired: null });
     expect(strangers()).toEqual(['1', 'A77']);
     expect(fake.accessRights.plansCleared).toBe(0);
   });
@@ -242,8 +247,9 @@ describe('Принятие устройства и замена (e2e)', () => {
 
     fake.accessRights.addUser('C9');
     const seen = await inspect();
-    expect(seen.body).toEqual({ persons: 2, serialNumber: REPLACEMENT_SERIAL });
-    const adopted = await adopt({ expectedPersons: 2, serialNumber: REPLACEMENT_SERIAL });
+    // Our employee by number and name — «own» to the inspection; «Очистить» takes it off all the same.
+    expect(seen.body).toEqual({ persons: 2, own: 1, ownElsewhere: 0, strangers: 1, serialNumber: REPLACEMENT_SERIAL, retired: null });
+    const adopted = await adopt({ expectedPersons: 2, serialNumber: REPLACEMENT_SERIAL, own: 1 });
     expect(adopted.status).toBe(200);
     expect(adopted.body.serialNumber).toBe(REPLACEMENT_SERIAL);
     expect(strangers()).toEqual([]);

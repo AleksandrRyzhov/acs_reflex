@@ -397,24 +397,48 @@ describe('полная очистка (принятие, шаг 116)', () => {
   });
 });
 
+describe('стирание планов без людей (принятие «Оставить», шаг 221)', () => {
+  test('ClearPlansCfg с двумя флагами: люди, карты и лица на месте, шаблоны выключены, заводские тоже', async () => {
+    const { fake, driver, sent } = setup();
+    fake.accessRights.addUser('7');
+    fake.accessRights.addCard('7', '5550007');
+    await driver.writeWeekPlan(3, buildWeekPlan([{ weekday: 1, startMinute: 0, endMinute: 60 }]));
+    await driver.writePlanTemplate(3, buildPlanTemplate(3));
+
+    await driver.clearPlans();
+
+    expect(sent().at(-1)).toBe('PUT /ISAPI/AccessControl/ClearPlansCfg');
+    const body = JSON.parse(new TextDecoder().decode(fake.journal.at(-1)!.body));
+    expect(body).toEqual({ ClearPlansCfg: { ClearFlags: { userRightWeekPlan: true, userRightTemplate: true } } });
+    expect(fake.accessRights.user('7')).toBeDefined();
+    expect(fake.accessRights.cardHolder('5550007')).toBe('7');
+    expect(fake.accessRights.weekPlan(3)).toEqual([]);
+    for (const no of [1, 2, 3]) expect(fake.accessRights.template(no)).toMatchObject({ enable: false, weekPlanNo: 0 });
+  });
+});
+
 describe('список людей на терминале', () => {
   test('постранично по размеру страницы устройства; наружу — только номера', async () => {
     const { fake, driver } = setup();
     for (let no = 1; no <= 35; no++) fake.accessRights.addUser(String(no), { password: PIN });
 
     const first = await driver.listUsers('deep-1', 0);
-    const second = await driver.listUsers('deep-1', first.employeeNos.length);
+    const second = await driver.listUsers('deep-1', first.users.length);
 
     expect(first).toMatchObject({ totalMatches: 35, more: true });
-    expect(first.employeeNos).toHaveLength(30);
-    expect(second).toEqual({ employeeNos: ['31', '32', '33', '34', '35'], totalMatches: 35, more: false });
+    expect(first.users).toHaveLength(30);
+    expect(second).toEqual({
+      users: ['31', '32', '33', '34', '35'].map((no) => ({ employeeNo: no, name: `Stranger ${no}` })),
+      totalMatches: 35,
+      more: false,
+    });
     // The answer had every pin in plain text; the page has none of it.
     expect(JSON.stringify([first, second]).includes(PIN)).toBe(false);
   });
 
   test('пустой терминал — NO MATCH, пустая страница', async () => {
     const { driver } = setup();
-    expect(await driver.listUsers('deep-2', 0)).toEqual({ employeeNos: [], totalMatches: 0, more: false });
+    expect(await driver.listUsers('deep-2', 0)).toEqual({ users: [], totalMatches: 0, more: false });
   });
 });
 
@@ -444,7 +468,7 @@ describe('разбор ответов', () => {
     expect(parseUserSearchPage(page([{ employeeNo: 7 }]))).toBeNull();
     expect(parseUserSearchPage({ UserInfoSearch: { responseStatusStrg: 'SOMETHING' } })).toBeNull();
     expect(parseUserSearchPage({ UserInfoSearch: { responseStatusStrg: 'MORE', UserInfo: [{ employeeNo: 'A1' }] } })).toEqual({
-      employeeNos: ['A1'],
+      users: [{ employeeNo: 'A1', name: '' }],
       totalMatches: 1,
       more: true,
     });

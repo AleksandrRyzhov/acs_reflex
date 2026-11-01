@@ -99,6 +99,7 @@ const CALLS = {
   listUsers: (driver) => driver.listUsers(SEARCH_ID, 0),
   deleteAllUsers: (driver) => driver.deleteAllUsers(),
   clearAll: (driver) => driver.clearAll(),
+  clearPlans: (driver) => driver.clearPlans(),
   // Шаг 176: sessionId — в запросе адреса, в ошибку он не попадает (путь без запроса).
   openTalk: (driver) => driver.openTalk(),
   closeTalk: (driver) => driver.closeTalk(SEARCH_ID.replace(/W/g, '')),

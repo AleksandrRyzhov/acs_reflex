@@ -151,13 +151,13 @@ export class DeviceDeepReconciler {
     let position = 0;
     for (;;) {
       const page = await lane.run('bulk', ({ signal }) => driver.listUsers(searchId, position, { signal }));
-      for (const employeeNo of page.employeeNos) listed.add(employeeNo);
-      position += page.employeeNos.length;
+      for (const { employeeNo } of page.users) listed.add(employeeNo);
+      position += page.users.length;
       if (!page.more) {
         if (listed.size !== page.totalMatches) throw new IncompleteListing();
         return listed;
       }
-      if (page.employeeNos.length === 0 || position > page.totalMatches) throw new IncompleteListing();
+      if (page.users.length === 0 || position > page.totalMatches) throw new IncompleteListing();
     }
   }
 

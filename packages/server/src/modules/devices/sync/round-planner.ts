@@ -108,6 +108,8 @@ type Candidate = {
   readonly cards: boolean;
   readonly face: boolean;
   readonly cost: number;
+  /** `UserInfo` only, to put the person on its template (`standsOnUnknownTemplate`). */
+  readonly retemplate: boolean;
 };
 
 /**
@@ -229,6 +231,11 @@ function candidateOf(
   let cards: boolean;
   let face: boolean;
   let trim: RoundTrim | null = null;
+  if (divergence.kind === 'change' && standsOnUnknownTemplate(divergence)) {
+    // Kept at adoption (step 221): `UserInfo` alone, cards and the face in a
+    // later round — as a `change` against `REWRITE_MARK`, once this is written.
+    return { divergence, trim: null, user: true, cards: false, face: false, cost: 1, retemplate: true };
+  }
   if (divergence.kind === 'change') {
     user = divergence.user;
     cards = writable.cards && divergence.cards;
@@ -248,14 +255,28 @@ function candidateOf(
   }
   const trimCost = trim === null ? 0 : Number(trim.cards) + Number(trim.face);
   const cost = trimCost + Number(user) + Number(cards) + (face ? budget.faceUploadCost : 0);
-  return { divergence, trim, user, cards, face, cost };
+  return { divergence, trim, user, cards, face, cost, retemplate: false };
 }
 
 /**
- * Who goes this round: hot people in the order of the signals, then changes,
- * then additions (the reconcile order — by id — within each). Whole people:
- * half a person on the terminal (a user without its cards) is a state nobody
- * planned. The first one always goes, even over the budget, or a person with
+ * On the terminal, its template number unknown: a person kept at adoption
+ * (`recordKeptPersons`, step 221). The adoption cleared the templates, and
+ * the number in its `RightPlan` is another program's — the template the round
+ * writes under it may be another group's. No other row is like this: a
+ * written user part always records its template (`applyChanges`).
+ */
+function standsOnUnknownTemplate(divergence: Extract<PersonaDivergence, { kind: 'change' }>): boolean {
+  return divergence.applied.userHash !== null && divergence.applied.templateNo === null;
+}
+
+/**
+ * Who goes this round: hot people in the order of the signals, then people
+ * kept at adoption (`retemplate` — `UserInfo` of all of them before any face:
+ * until it is written, one stands on a number another group's template may
+ * hold, ADR-0044, п. 12), then changes, then additions (the reconcile order —
+ * by id — within each). Whole people: half a person on the terminal (a user
+ * without its cards) is a state nobody planned — the kept ones have theirs
+ * already. The first one always goes, even over the budget, or a person with
  * a face could never be written.
  */
 function select(candidates: readonly Candidate[], hot: readonly string[], budget: RoundBudget): Candidate[] {
@@ -268,6 +289,7 @@ function select(candidates: readonly Candidate[], hot: readonly string[], budget
     ordered.push(candidate);
   };
   for (const personaId of hot) take(byId.get(personaId));
+  for (const candidate of candidates) if (candidate.retemplate) take(candidate);
   for (const candidate of candidates) if (candidate.divergence.kind === 'change') take(candidate);
   for (const candidate of candidates) take(candidate);
 

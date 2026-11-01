@@ -122,6 +122,17 @@ export interface PersonaTerminalFields {
   readonly hasPin: boolean;
 }
 
+/** Сотрудник по номеру терминала — для принятия (шаг 221). */
+export interface TerminalPerson {
+  readonly id: string;
+  readonly terminalNo: number;
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly middleName: string | null;
+  /** Не удалён, и эта дверь его пускает. */
+  readonly admitted: boolean;
+}
+
 /** The photo a terminal face is derived from (step 114): the file's name and what the original is. */
 export interface TerminalPhoto {
   readonly sha256: string;
@@ -149,7 +160,8 @@ export interface BulkPersonaUpdate {
  * `findIdsByTerminalNosIncludingDeleted` (проходы с терминала, шаг 91),
  * `findNamesByIdsIncludingDeleted` (ФИО в журнале проходов, шаг 103),
  * `findNotificationNamesIncludingDeleted` (ФИО и пол в рассылке, шаг 164),
- * `findTerminalNosByIdsIncludingDeleted` (стирание с терминала, шаг 108) и методы корзины
+ * `findTerminalNosByIdsIncludingDeleted` (стирание с терминала, шаг 108),
+ * `findTerminalPeopleIncludingDeleted` (принятие со своими, шаг 221) и методы корзины
  * с `Deleted` в имени — `findDeletedPage`, `countDeleted`, `findDeletedById`,
  * `lockDeletedById`, `restore` (шаг 78). Они видят **только** удалённых.
  *
@@ -356,6 +368,38 @@ export class PersonasRepository {
    * reconciliation finds them in `device_personas` only, and the deleted are
    * exactly the people the desired state no longer has — so deleted included.
    */
+  /**
+   * Сотрудники с этими номерами терминала — с удалёнными (шаг 221: принятие
+   * делит людей терминала на своих, «наших не сюда» и чужих). `admitted` —
+   * не удалён и его группу пускает эта дверь по нынешнему размещению
+   * (`effectiveGrantsSql`). Шаблон на устройстве не требуется, в отличие от
+   * `desiredTerminalStateSql`: у непринятого устройства номеров шаблонов ещё нет.
+   */
+  async findTerminalPeopleIncludingDeleted(
+    db: PrismaLike,
+    deviceId: string,
+    terminalNos: readonly number[],
+  ): Promise<TerminalPerson[]> {
+    if (terminalNos.length === 0) return [];
+    const rows = await db.$queryRaw<
+      Array<{ id: string; terminal_no: number; last_name: string; first_name: string; middle_name: string | null; admitted: boolean }>
+    >`
+      SELECT p.id, p.terminal_no, p.last_name, p.first_name, p.middle_name,
+        (p.deleted_at IS NULL AND EXISTS (
+          SELECT 1 FROM (${effectiveGrantsSql({ deviceId })}) g WHERE g.access_group_id = p.access_group_id
+        )) AS admitted
+      FROM personas p
+      WHERE p.terminal_no = ANY(${[...new Set(terminalNos)]}::int[])`;
+    return rows.map((row) => ({
+      id: row.id,
+      terminalNo: row.terminal_no,
+      lastName: row.last_name,
+      firstName: row.first_name,
+      middleName: row.middle_name,
+      admitted: row.admitted,
+    }));
+  }
+
   async findTerminalNosByIdsIncludingDeleted(db: PrismaLike, ids: readonly string[]): Promise<Map<string, number>> {
     if (ids.length === 0) return new Map();
     const rows = await db.persona.findMany({

@@ -188,6 +188,9 @@ export class DevicesService {
         }
       }
 
+      // «Был в системе» и курсор событий — до удаления строки (шаг 221, ADR-0044, п. 14).
+      await this.repository.insertRetirement(tx, id);
+
       // Выбранные двери уходят каскадом; защиту терминала держит countAppliedPersonas выше.
       await this.repository.deleteById(tx, id);
 

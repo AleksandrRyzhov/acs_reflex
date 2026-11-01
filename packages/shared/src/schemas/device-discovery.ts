@@ -4,6 +4,7 @@
  * удостоверение: кто отвечает по адресу, решает проверка связи.
  */
 import type { DeviceDriver } from '../devices/catalog';
+import type { DeviceRetirement } from './device';
 
 export interface DiscoveredDevice {
   /** Чей источник нашёл (драйвер справочника, ADR-0046, п. 8). */
@@ -30,6 +31,8 @@ export interface DiscoveredDevice {
   sameSubnet: boolean;
   /** Уже в системе: по серийному номеру, иначе по MAC. */
   inSystem: { deviceId: string; name: string } | null;
+  /** Был в системе и удалён (шаг 221, ADR-0044, п. 3): последнее удаление по серийному номеру; только вне системы. */
+  retired: DeviceRetirement | null;
 }
 
 export interface DeviceDiscoveryResult {
