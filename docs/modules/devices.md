@@ -47,6 +47,8 @@
 | `copy/` | `DeviceCopyService` | Второе устройство «как первое» — только БД |
 | `placement/` | `DevicePlacementService` | [Размещение двери](#размещение-двери): зона, вторая сторона, направления — только БД |
 | `diagnostics/` | `DeviceDiagnosticsService`, `DeviceExchangeLog` | Health и диагностика из памяти, без запросов к терминалу |
+| `discovery/` | `DeviceDiscoveryService`, `discoverySourceOf`, `SERVER_NETWORKS` | [Поиск в сети](#поиск-в-сети): общая часть — источники драйверов, сверка с системой и справочником |
+| `discovery/isapi/` | `SadpDiscoverySource`, `DgramSadpTransport`, `sadp-messages.ts` | SADP — источник драйвера `isapi` (ADR-0046, п. 8) |
 | `catalog/` | `driverOf` | Драйвер устройства по записи [справочника](#справочник-устройств) — точка выбора драйвера |
 | `cli/` | `isapi-recon.ts` | Разведка живого терминала — не часть сервера |
 
@@ -105,6 +107,7 @@ stateDiagram-v2
 | `PUT /:id/placement` | `devices.manage` | `saveDevicePlacementSchema` | `DeviceItem` ([размещение](#размещение-двери)) |
 | `POST /:id/placement/preview` | `devices.manage` | `saveDevicePlacementSchema` | `PlacementImpact` (кого дверь начнёт и перестанет пускать, только чтение, [шаг 138](#размещение-двери)) |
 | `GET /devices/placement-reference` | `devices.manage` | — | `DevicePlacementReference` (нескрытые зоны для окна размещения) |
+| `POST /devices/discovery/search` | `devices.manage` | — | `DeviceDiscoveryResult` ([поиск в сети](#поиск-в-сети); 503 `device.discoveryUnavailable`) |
 | `GET /:id/settings` | `devices.view` | — | `DeviceSettingsView` |
 | `POST /:id/settings/read` | `devices.view` | — | `DeviceSettingsReading` (чтение с терминала) |
 | `PUT /:id/settings` | `devices.manage` | `saveDeviceSettingsSchema` | `DeviceSettingsView` (сначала терминал, потом БД) |
@@ -193,6 +196,35 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
 `catalogModel: undefined` — запрос без поля. Фейк для разработки с моделью не из справочника — `bun run dev:devices`
 (последний порт, DS-K1T671M).
 
+## Поиск в сети
+
+Шаг 222, [ADR-0044](../adr/0044-device-discovery-activation-adoption.md) (п. 1–3, «Пересмотр 2026-11-01»), разведка
+В23–В25. **Только подсеть сервера**: терминал из чужой подсети отвечает на поиск по адресу отправителя, и без
+маршрута ответ не доходит (В27). Пароль и адрес терминалу задаёт монтажник на его экране — активации из системы нет.
+
+- `POST /devices/discovery/search` — по требованию (окно добавления, «Искать снова»), в фоне поиска нет. Один поиск на
+  сервер: второй запрос во время поиска ждёт тот же; готовый результат отдаётся 10 с без новой рассылки. В памяти, на
+  диск ничего, аудита нет.
+- **Источники драйверов** (ADR-0046, п. 8, 10): `discoverySourceOf(driver)` — `switch` с `assertNever`; у `isapi` —
+  `SadpDiscoverySource`. Новый драйвер — своя ветка.
+- **SADP** (`discovery/isapi/`): `<Probe><Uuid/><Types>inquiry</Types></Probe>` с сокета на каждом IPv4-адресе сервера
+  (кроме loopback и /32) на `239.255.255.250:37020`, `255.255.255.255` и broadcast подсети; окно 3 с. Терминал
+  отвечает на **тот же сокет** (временный порт) — порт 37020 не занимается, с SADP Tool на том же компьютере не
+  конфликтует. Все сокеты закрываются по концу окна. Ни один не отправил — 503 `device.discoveryUnavailable` (в лог —
+  коды ОС).
+- **Разбор** `ProbeMatch` — `isapi/xml.ts` (без DOCTYPE), не больше 16 КиБ, поле ≤ 128, MAC и IPv4 по форме, `Uuid`
+  наш; иначе ответ отброшен (ответ не подписан — подсказка, а не удостоверение, ADR-0044, п. 2). Поля приводятся к
+  виду `deviceInfo`: MAC `88:DE:39:…`, прошивка `V4.48.40 build 260629`; модель (`DeviceDescription`) и серийный номер
+  (`DeviceSN`) совпадают с `deviceInfo` буква в букву (В24). Дубли — по MAC.
+- **Сверка**: `inSystem` — по серийному номеру, иначе по MAC (без учёта регистра; один запрос
+  `findByIdentities`); `catalogModel` — `matchReportedModel`, `addable: false` — `null`; `addressAllowed` —
+  `DeviceAddressPolicy`; `sameSubnet` — сети интерфейсов сервера. Порядок: новые → неактивированные → в системе → не
+  поддерживается; внутри — по адресу.
+- **В лог** — только числа (`discovery: N devices, K ms`), без тел, серийных номеров и MAC.
+- **Тесты**: `testing/fake-sadp-responder.ts` — ответ из образца разведки, `loopbackSadpTransport(port)` — настоящий
+  dgram-транспорт, но на фейк по loopback. **Разработка**: `bun run dev:devices -- --sadp` — фейки отвечают на поиск
+  dev-сервера (слушает `0.0.0.0:37020`, вступает в группу; с запущенной SADP Tool не стартует).
+
 ## Размещение двери
 
 Шаг 131, [ADR-0025](../adr/0025-territories-and-door-placement.md), п. 4. Устройство — одна дверь; проход идёт из двух
@@ -264,6 +296,18 @@ health не отдаёт (ADR-0014). Ответ не кэшируется (`Cach
 - **`pictureURL` в журнале не бывает**: кадр прохода только в потоке, частью `image/jpeg` сразу после события, при
   `AcsCfg.uploadVerificationPic`. `saveCapPic` — не кадр распознавания.
 - Шаблоны прав 1 и 2 у F-KD-3323PMC заводские; диапазон номеров шаблонов — из capabilities.
+- **Номер шаблона ≥ 256 молча выпадает из `RightPlan`** (шаг 220, В32): `UserInfo/SetUp` — `statusCode 1`, но
+  человек остаётся без шаблона и получает отказ `0x7` «вне расписания», хотя capabilities дают шаблоны 1–1024. Система
+  не задета: её шаблоны — в пересечении с недельными планами (1–128, `device-capabilities.ts`). Модель с бо́льшим
+  числом планов — ограничить 255.
+- **`ClearPlansCfg` (планы и шаблоны прав) людей, карты и лица не трогает**, а человек с `RightPlan` на стёртый шаблон
+  не проходит (`0x7`) — до записи шаблона его группы (В32, основа «Оставить своих», ADR-0044, п. 12). Стирает и
+  заводские шаблоны 1–2.
+- **После сброса к заводским** — статика `192.0.0.64/24` (из другой подсети поиск SADP его не найдёт: ответ уходит
+  unicast отправителю), часовой пояс `CST-8` при местных цифрах (`DeviceClocks` исправляет при подключении), сброс
+  по ISAPI (`factoryReset`) — `invalidOperation`, только с экрана (В27).
+- **SADP: ответ — на исходный порт отправителя**, `inquiry_v32` и адресный запрос — без ответа; MAC `88-de-39-…`,
+  прошивка без пробела перед `build` — приводить к виду `deviceInfo` (В23–В25).
 - **`SubpicAnalysisModelingError` бывает и на годном фото** — разово, на файле, который этот же терминал раньше
   принимал (2026-10-19: сотрудник удалён и через 6 с возвращён). Поэтому отказ в уже принятом фото — повтор с
   растущей паузой (`device.faceRetrying`), а не удаление ([ADR-0019](../adr/0019-desired-state-reconciliation.md), п. 72).

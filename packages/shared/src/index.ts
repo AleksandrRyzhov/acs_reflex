@@ -56,6 +56,7 @@ export * from './schemas/common';
 export * from './schemas/department';
 export * from './schemas/device';
 export * from './schemas/device-diagnostics';
+export * from './schemas/device-discovery';
 export * from './schemas/backup';
 export * from './schemas/health';
 export * from './schemas/system';

@@ -264,6 +264,11 @@ ufw default allow outgoing
 # SSH — для обслуживания; limit отсекает перебор паролей (6 попыток за 30 с).
 ufw limit 22/tcp comment 'SSH (обслуживание)'
 ufw allow 443/tcp comment 'веб-интерфейс, API (HTTPS)'
+# Поиск терминалов (шаг 222): запрос SADP уходит на broadcast/multicast, ответ
+# приходит с адреса терминала на временный порт сервера — conntrack не считает
+# его ответом. Пускаем только с порта 37020 и только на временные порты
+# (ip_local_port_range), порты служб так не открываются.
+ufw allow proto udp from any port 37020 to any port 32768:60999 comment 'поиск терминалов (SADP), ответы'
 ufw --force enable
 
 echo

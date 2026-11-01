@@ -265,6 +265,28 @@ export class DevicesRepository {
   }
 
   /**
+   * Devices with one of these serial numbers or MAC addresses — the discovery
+   * result against the system in one query (step 222). MAC — without regard to
+   * case: the terminal writes it differently in SADP and in `deviceInfo`.
+   */
+  async findByIdentities(
+    db: PrismaLike,
+    serialNumbers: readonly string[],
+    macAddresses: readonly string[],
+  ): Promise<Array<{ id: string; name: string; serialNumber: string | null; macAddress: string | null }>> {
+    if (serialNumbers.length === 0 && macAddresses.length === 0) return [];
+    return db.device.findMany({
+      where: {
+        OR: [
+          { serialNumber: { in: [...serialNumbers] } },
+          { macAddress: { in: [...macAddresses], mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true, name: true, serialNumber: true, macAddress: true },
+    });
+  }
+
+  /**
    * Devices the runtime keeps a connection to: enabled and configured
    * (address and password set). Read every supervisor tick — one query for
    * all devices (1–40 rows), with what the connection state machine needs:

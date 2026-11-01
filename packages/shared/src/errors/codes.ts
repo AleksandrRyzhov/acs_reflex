@@ -252,6 +252,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Модель устройства неизвестна этой версии системы — обновите систему',
   },
+  // Поиск в сети (шаг 222): не открылся ни один сокет. Детали ОС — только в лог.
+  'device.discoveryUnavailable': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Поиск в сети недоступен на этом сервере. Введите адрес устройства вручную',
+  },
   // --- Рассылки: Telegram (шаг 159) ---
   // Токен проверяется getMe до сохранения. Поле — в fieldErrors.token.
   'telegram.tokenRejected': {

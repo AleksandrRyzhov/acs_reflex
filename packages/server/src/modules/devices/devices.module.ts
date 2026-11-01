@@ -1,4 +1,4 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -17,6 +17,21 @@ import { DeviceConnectionService } from './connection/device-connection.service'
 import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceClients } from './connection/device-clients';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
+import { DeviceDiscoveryService } from './discovery/device-discovery.service';
+import {
+  DEFAULT_DEVICE_DISCOVERY_SETTINGS,
+  DEVICE_DISCOVERY_SETTINGS,
+  type DeviceDiscoverySettings,
+} from './discovery/device-discovery.settings';
+import { DEVICE_DISCOVERY_SOURCES, discoverySourceOf } from './discovery/discovery-source';
+import {
+  DgramSadpTransport,
+  SADP_TRANSPORT,
+  segmentSadpTargets,
+  serverSadpInterfaces,
+  type SadpTransport,
+} from './discovery/isapi/sadp-transport';
+import { SERVER_NETWORKS, systemServerNetworks } from './discovery/server-networks';
 import { DeviceExchangeLog } from './diagnostics/device-exchange-log';
 import { DevicePlacementService } from './placement/device-placement.service';
 import {
@@ -106,6 +121,7 @@ import { PhotoVerdicts } from './faces/photo-verdicts';
 import { PersonaPhotosRepository } from '../personas/photo/persona-photos.repository';
 import { PhotoFiles } from '../personas/photo/photo-files';
 import { PersonaHistoryWriter } from '../personas/history/persona-history.writer';
+import { DEVICE_DRIVERS } from '@reflex/shared';
 
 // AuthModule — SessionGuard, CsrfGuard.
 // PermissionsModule — PermissionsGuard.
@@ -198,6 +214,10 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
 // терминал; SyncTrigger не начинает раунд, пока терминал снимает); DEVICE_CAPTURE_SETTINGS — окна
 // и паузы снятия (шаг 219, ADR-0043). PersonaCardsRepository — провайдером здесь, как PersonasRepository (цикл импорта).
 // Размещение (шаг 131): DevicePlacementService — зона двери, вторая сторона и направления; только БД.
+// Поиск в сети (шаг 222): DeviceDiscoveryService — поиск по требованию и сверка с системой;
+// DEVICE_DISCOVERY_SOURCES — источники драйверов (SADP у isapi), SADP_TRANSPORT — сокеты
+// (тесты шлют фейку на loopback), SERVER_NETWORKS — сети интерфейсов сервера,
+// DEVICE_DISCOVERY_SETTINGS — окно и лимиты.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
   controllers: [DevicesController, PersonaDevicesController],
@@ -207,6 +227,27 @@ import { PersonaHistoryWriter } from '../personas/history/persona-history.writer
     DeviceConnectionService,
     DeviceCopyService,
     DevicePlacementService,
+    DeviceDiscoveryService,
+    { provide: DEVICE_DISCOVERY_SETTINGS, useValue: DEFAULT_DEVICE_DISCOVERY_SETTINGS },
+    {
+      provide: SADP_TRANSPORT,
+      useFactory: (settings: DeviceDiscoverySettings) =>
+        new DgramSadpTransport({
+          interfaces: serverSadpInterfaces,
+          targets: segmentSadpTargets,
+          // Each terminal answers every copy of the probe: three targets on each interface.
+          maxReplies: settings.maxDevices * 8,
+          maxReplyBytes: settings.maxReplyBytes,
+        }),
+      inject: [DEVICE_DISCOVERY_SETTINGS],
+    },
+    {
+      provide: DEVICE_DISCOVERY_SOURCES,
+      useFactory: (sadpTransport: SadpTransport, settings: DeviceDiscoverySettings) =>
+        DEVICE_DRIVERS.map((driver) => discoverySourceOf(driver, { sadpTransport, settings })),
+      inject: [SADP_TRANSPORT, DEVICE_DISCOVERY_SETTINGS],
+    },
+    { provide: SERVER_NETWORKS, useValue: systemServerNetworks },
     DeviceAdoptionService,
     DeviceClients,
     DeviceExchangeLog,

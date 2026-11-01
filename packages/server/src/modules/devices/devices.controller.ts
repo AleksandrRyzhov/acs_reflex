@@ -27,6 +27,7 @@ import {
   type DoorsCommandResult,
   type DeviceAdoptionInspection,
   type DeviceDiagnostics,
+  type DeviceDiscoveryResult,
   type DeviceItem,
   type DevicePlacementReference,
   type DeviceProbeResult,
@@ -56,6 +57,7 @@ import { DeviceCopyService } from './copy/device-copy.service';
 import { DeviceConnections } from './connection/device-connections';
 import { DevicesService } from './devices.service';
 import { DeviceDiagnosticsService } from './diagnostics/device-diagnostics.service';
+import { DeviceDiscoveryService } from './discovery/device-discovery.service';
 import { DevicePlacementService } from './placement/device-placement.service';
 import { DeviceClocks } from './runtime/device-clocks';
 import { DeviceControlService } from './settings/device-control.service';
@@ -82,6 +84,7 @@ export class DevicesController {
     private readonly capture: DeviceCaptureService,
     private readonly copier: DeviceCopyService,
     private readonly placement: DevicePlacementService,
+    private readonly discovery: DeviceDiscoveryService,
   ) {}
 
   @Get()
@@ -140,6 +143,17 @@ export class DevicesController {
   @RequirePermissions('personas.update')
   unknownCards(): Promise<UnknownCard[]> {
     return this.capture.unknownCards();
+  }
+
+  /**
+   * Terminals in the server's subnet (step 222, ADR-0044). `POST`: it sends
+   * packets to the network. Declared before `:id`.
+   */
+  @Post('discovery/search')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('devices.manage')
+  discover(): Promise<DeviceDiscoveryResult> {
+    return this.discovery.search();
   }
 
   /**

@@ -23,14 +23,26 @@
  *
  * Ещё один терминал — на следующем порту, модель DS-K1T671M не из справочника
  * (шаг 230): на нём видно, как проверка связи отказывает «не поддерживается».
+ *
+ * `--sadp` (шаг 222): терминалы отвечают и на поиск в сети. Ответчик слушает
+ * 0.0.0.0:37020 и вступает в группу SADP на каждом интерфейсе — рассылка
+ * dev-сервера доходит до него петлёй multicast этого же компьютера. Отвечает за
+ * все фейки (адрес 127.0.0.1, порт — в HttpPort), за DS-K1T671M и за один
+ * неактивированный без HTTP. Одновременно с SADP Tool не запустится: порт 37020 занят.
  */
 import { DEFAULT_CREDENTIALS, startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
 import { loadTestPattern, startFakeRtspServer, type FakeRtspServer } from '../packages/server/src/testing/fake-rtsp-server';
+import { startFakeSadpResponder, type FakeSadpDevice, type FakeSadpResponder } from '../packages/server/src/testing/fake-sadp-responder';
+import { SADP_PORT, serverSadpInterfaces } from '../packages/server/src/modules/devices/discovery/isapi/sadp-transport';
 
 const FIRST_PORT = 18101;
 
 const count = Number(argument('--count') ?? 2);
 const intervalSeconds = Number(argument('--interval') ?? 20);
+const sadp = process.argv.includes('--sadp');
+/** Ответы поиска в сети: заполняются вместе с фейками. */
+const sadpAnswers: FakeSadpDevice[] = [];
+const loopbackAnswer = { host: '127.0.0.1', mask: '255.0.0.0', gateway: '127.0.0.1' };
 
 if (!Number.isInteger(count) || count < 1 || count > 20) fail('--count: от 1 до 20');
 if (!Number.isFinite(intervalSeconds) || intervalSeconds < 0) fail('--interval: секунды, 0 — без событий');
@@ -51,6 +63,7 @@ for (let index = 0; index < count; index += 1) {
       identity: { serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}` },
     }),
   );
+  sadpAnswers.push({ serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}`, httpPort: FIRST_PORT + index, ...loopbackAnswer });
 }
 
 // Модель не из справочника (шаг 230, ADR-0046): проверка связи с ним — отказ
@@ -59,6 +72,25 @@ const unsupported = startFakeIsapiDevice({
   port: FIRST_PORT + count,
   identity: { model: 'DS-K1T671M', serialNumber: 'DEVFAKEUNSUPPORTED', macAddress: '02:00:00:00:00:ff' },
 });
+sadpAnswers.push(
+  { model: 'DS-K1T671M', serialNumber: 'DEVFAKEUNSUPPORTED', macAddress: '02:00:00:00:00:ff', httpPort: FIRST_PORT + count, ...loopbackAnswer },
+  // Только на поиск: неактивированный в сеть по HTTP не выходит, выбрать его нельзя.
+  { serialNumber: 'DEVFAKENOTACTIVATED', macAddress: '02:00:00:00:00:fe', activated: false, ...loopbackAnswer },
+);
+
+let responder: FakeSadpResponder | null = null;
+if (sadp) {
+  try {
+    responder = await startFakeSadpResponder({
+      devices: sadpAnswers,
+      address: '0.0.0.0',
+      port: SADP_PORT,
+      joinGroupOn: serverSadpInterfaces().map((iface) => iface.address),
+    });
+  } catch (error) {
+    fail(`--sadp: порт ${SADP_PORT} занят (${(error as { code?: string }).code ?? 'ошибка'}) — закройте SADP Tool и повторите`);
+  }
+}
 
 process.stdout.write(`Фейковые терминалы (${count}):\n`);
 for (const device of devices) {
@@ -70,6 +102,7 @@ process.stdout.write(
 );
 process.stdout.write(
   `\nВ .env разработки: DEVICE_ALLOWED_NETWORKS=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n` +
+    (responder ? `Поиск в сети (SADP): устройств в ответе — ${responder.devices.length}, одно из них не активировано.\n` : '') +
     (intervalSeconds > 0 ? `Событие — раз в ${intervalSeconds} с на случайном терминале.\n` : 'События не создаются (--interval 0).\n') +
     'Остановка — Ctrl+C.\n',
 );
@@ -90,7 +123,7 @@ if (intervalSeconds > 0) {
 }
 
 const stop = async (): Promise<void> => {
-  await Promise.all([...devices.map((device) => device.stop()), unsupported.stop(), ...cameras.map((camera) => camera.stop())]);
+  await Promise.all([...devices.map((device) => device.stop()), unsupported.stop(), ...cameras.map((camera) => camera.stop()), responder?.stop()]);
   process.exit(0);
 };
 process.on('SIGINT', () => void stop());
