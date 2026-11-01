@@ -64,17 +64,28 @@ export class DeviceEventsRepository {
   /**
    * Принятие «Оставить сотрудников системы» известного терминала (шаг 221,
    * ADR-0044, п. 14): курсор продолжает с последнего удаления — проходы, пока
-   * терминала не было в системе, дочитает обычный приём; сброшенный журнал
-   * откроет новую эпоху проверкой при подключении (ADR-0016, п. 6). `false` —
-   * курсор уже есть (эпоху открыл карантин замены), он не трогается.
+   * терминала не было в системе, дочитает обычный приём. `catchUpUntil` —
+   * последнее событие терминала при принятии: до него проходы засчитываются
+   * сотруднику только при совпавшем ФИО, а сброшенный журнал до него не
+   * читается (`beginResetEpoch`). `false` — курсор уже есть (эпоху открыл
+   * карантин замены), он не трогается.
    */
   async continueCursor(
     db: PrismaLike,
     deviceId: string,
-    from: { lastSerialNo: bigint; lastEventAt: Date | null },
+    from: { lastSerialNo: bigint; lastEventAt: Date | null; catchUpUntil: bigint },
   ): Promise<boolean> {
     const { count } = await db.deviceEventCursor.createMany({
-      data: [{ deviceId, epoch: 1, lastSerialNo: from.lastSerialNo, lastEventAt: from.lastEventAt, resumeFrom: null }],
+      data: [
+        {
+          deviceId,
+          epoch: 1,
+          lastSerialNo: from.lastSerialNo,
+          lastEventAt: from.lastEventAt,
+          resumeFrom: null,
+          catchUpUntilSerialNo: from.catchUpUntil,
+        },
+      ],
       skipDuplicates: true,
     });
     return count === 1;
@@ -84,20 +95,30 @@ export class DeviceEventsRepository {
     db: PrismaLike,
     deviceId: string,
     expected: CursorPosition,
-    next: { lastSerialNo: bigint; lastEventAt?: Date },
+    next: { lastSerialNo: bigint; lastEventAt?: Date; catchUpDone?: boolean },
   ): Promise<boolean> {
     const { count } = await db.deviceEventCursor.updateMany({
       where: { deviceId, epoch: expected.epoch, lastSerialNo: expected.lastSerialNo },
-      data: { lastSerialNo: next.lastSerialNo, ...(next.lastEventAt && { lastEventAt: next.lastEventAt }), resumeFrom: null },
+      data: {
+        lastSerialNo: next.lastSerialNo,
+        ...(next.lastEventAt && { lastEventAt: next.lastEventAt }),
+        resumeFrom: null,
+        ...(next.catchUpDone && { catchUpUntilSerialNo: null }),
+      },
     });
     return count === 1;
   }
 
-  /** The terminal's log was reset: numbering starts over in a new epoch. */
-  async beginResetEpoch(db: PrismaLike, deviceId: string, expected: CursorPosition): Promise<boolean> {
+  /**
+   * The terminal's log was reset: numbering starts over in a new epoch. During
+   * the catch-up of a known terminal (step 221) — at its border, not at 0: the
+   * reset happened while the terminal was out of the system, whatever its log
+   * holds up to the adoption may be another site's, nothing of it is loaded.
+   */
+  async beginResetEpoch(db: PrismaLike, deviceId: string, expected: CursorPosition, startAt = 0n): Promise<boolean> {
     const { count } = await db.deviceEventCursor.updateMany({
       where: { deviceId, epoch: expected.epoch, lastSerialNo: expected.lastSerialNo },
-      data: { epoch: { increment: 1 }, lastSerialNo: 0n, resumeFrom: null },
+      data: { epoch: { increment: 1 }, lastSerialNo: startAt, resumeFrom: null, catchUpUntilSerialNo: null },
     });
     return count === 1;
   }
@@ -114,7 +135,7 @@ export class DeviceEventsRepository {
     await db.deviceEventCursor.upsert({
       where: { deviceId },
       create: { deviceId, resumeFrom: detectedAt },
-      update: { epoch: { increment: 1 }, lastSerialNo: 0n, resumeFrom: detectedAt },
+      update: { epoch: { increment: 1 }, lastSerialNo: 0n, resumeFrom: detectedAt, catchUpUntilSerialNo: null },
     });
   }
 

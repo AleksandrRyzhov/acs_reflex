@@ -244,33 +244,53 @@ describe('planRound — оставленные при принятии (шаг 2
   const KEPT: AppliedPersona = { userHash: 'rewrite', cardsHash: 'rewrite', faceKey: 'rewrite', templateNo: null };
   const kept = (id: string, no: number) => change(id, no, { user: true, cards: true, face: true }, { faceKey: `f${no}` }, KEPT);
 
-  it('шаблоны и UserInfo всех оставленных — раньше любых лиц: лица и карты ждут, пока все не встанут на свой шаблон', () => {
-    const budget: RoundBudget = { maxOperations: 4, faceUploadCost: 3 };
-    // `a` was written last round: now a change of its cards and face against `REWRITE_MARK`.
-    const written = change('a', 1, { cards: true, face: true }, { faceKey: 'f1' }, { ...KEPT, userHash: 'u1', templateNo: 3 });
-    const input = { personas: [written, kept('b', 2), kept('c', 3), kept('d', 4), add('e', 5, { faceKey: 'f5' })], templates: [write(3)], hot: [] };
+  it('пока свои не переписаны, шаблоны не пишутся: до переписи свой не проходит ни по старому номеру, ни по старой карте', () => {
+    const budget: RoundBudget = { maxOperations: 6, faceUploadCost: 3 };
+    const input = {
+      personas: [kept('b', 2), kept('c', 3), kept('d', 4), add('e', 5, { faceKey: 'f5' })],
+      templates: [write(3)],
+      hot: [],
+      holdTemplates: true,
+    };
 
     const first = planRound(input, budget);
-    // Templates are never deferred; the kept ones go before `a`'s face, one operation each.
-    expect(first.templates.map((template) => template.templateNo)).toEqual([3]);
-    expect(first.users.map((user) => user.personaId)).toEqual(['b', 'c', 'd']);
-    expect(first.deferred).toBe(2);
+    // UserInfo and cards of the kept ones — the terminal's cards off first, the system's on.
+    expect(first.templates).toEqual([]);
+    expect(first.users.map((user) => user.personaId)).toEqual(['b', 'c']);
+    expect(first.trims).toEqual([
+      { personaId: 'b', terminalNo: 2, cards: true, face: false },
+      { personaId: 'c', terminalNo: 3, cards: true, face: false },
+    ]);
+    expect(first.cards.map((part) => part.personaId)).toEqual(['b', 'c']);
     expect(first.faces).toEqual([]);
-    expect(first.cards).toEqual([]);
-    expect(first.trims).toEqual([]);
+    expect(first.deferred).toBe(2);
 
-    // All kept are on their templates: faces and cards come — of `a` first, trimmed then written.
-    const second = planRound({ ...input, personas: [written, add('e', 5, { faceKey: 'f5' })] }, BIG);
-    expect(second.trims).toEqual([{ personaId: 'a', terminalNo: 1, cards: true, face: true }]);
-    expect(second.faces.map((part) => part.personaId)).toEqual(['a', 'e']);
+    // The last of them rewritten (`countKeptPending` = 0): the templates, then the faces.
+    const rewritten = (id: string, no: number) =>
+      change(id, no, { face: true }, { faceKey: `f${no}` }, { ...KEPT, userHash: `u${no}`, cardsHash: `c${no}`, templateNo: 3 });
+    const after = planRound({ ...input, personas: [rewritten('b', 2), add('e', 5, { faceKey: 'f5' })], holdTemplates: false }, BIG);
+    expect(after.templates.map((template) => template.templateNo)).toEqual([3]);
+    expect(after.trims).toEqual([{ personaId: 'b', terminalNo: 2, cards: false, face: true }]);
+    expect(after.faces.map((part) => part.personaId)).toEqual(['b', 'e']);
   });
 
-  it('оставленный — только UserInfo, без снятия карт и лица: они на терминале и пускают, как только записан шаблон', () => {
-    const plan = planRound({ personas: [kept('b', 2)], templates: [], hot: [] }, BIG);
-    expect(plan.users).toEqual([{ kind: 'change', personaId: 'b', desired: desired(2, { faceKey: 'f2' }) }]);
+  it('свои — раньше остальных изменений и добавлений, после «горячих»', () => {
+    const other = change('a', 1, { user: true });
+    const plan = planRound({ personas: [other, kept('z', 9), add('e', 5)], templates: [], hot: [] }, { maxOperations: 3, faceUploadCost: 3 });
+    expect(plan.users.map((user) => user.personaId)).toEqual(['z']);
+  });
+
+  it('своему терминал отказал по данным — его снимают с терминала, а не держат шаблоны всех', () => {
+    const plan = planRound({ personas: [kept('b', 2), kept('c', 3)], templates: [], hot: [], refused: new Set(['b']) }, BIG);
+    expect(plan.deletes).toEqual([{ personaId: 'b', terminalNo: 2 }]);
+    expect(plan.users.map((user) => user.personaId)).toEqual(['c']);
+  });
+
+  it('без карт у исполнителя — только UserInfo', () => {
+    const plan = planRound({ personas: [kept('b', 2)], templates: [], hot: [], writable: { cards: false, faces: true } }, BIG);
+    expect(plan.users.map((user) => user.personaId)).toEqual(['b']);
     expect(plan.trims).toEqual([]);
     expect(plan.cards).toEqual([]);
     expect(plan.faces).toEqual([]);
-    expect(plan.deferred).toBe(0);
   });
 });

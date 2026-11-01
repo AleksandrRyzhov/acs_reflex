@@ -10,7 +10,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
 import { EventsPartitionService } from '../../events/events-partition.service';
-import { PersonasRepository } from '../../personas/personas.repository';
+import { PersonasRepository, type TerminalNoPersona } from '../../personas/personas.repository';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
@@ -18,6 +18,7 @@ import { toDeviceException } from '../connection/device-errors';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError, stripQuery } from '../isapi/isapi-errors';
+import { formatTerminalName } from '../payload/persona-fields';
 import { ClockTrust } from '../runtime/clock-trust';
 import { DeviceClocks } from '../runtime/device-clocks';
 import type { DeviceLane } from '../runtime/device-lane';
@@ -166,8 +167,11 @@ export type DeviceEventIngestStatus = {
 
 type Search = { device: RuntimeDevice; client: IsapiClient; lane: DeviceLane; pageSize: number };
 
-/** Mutable position of one run: the cursor as committed, and the latest event time. */
-type Position = CursorPosition & { lastEventAt: Date | null };
+/**
+ * Mutable position of one run: the cursor as committed, and the latest event time.
+ * `catchUpUntil` — the border of a known terminal's catch-up (step 221, `continueCursor`); `null` — none.
+ */
+type Position = CursorPosition & { lastEventAt: Date | null; catchUpUntil: bigint | null };
 
 /** The cursor moved under us (a replacement began a new epoch): the page is rolled back, the next poll re-reads. */
 class CursorMovedError extends Error {
@@ -279,6 +283,20 @@ export class DeviceEvents {
     const started = this.work.run(() => this.fetch(device, entry));
     if (!started) return;
     await this.track(entry, started);
+  }
+
+  /**
+   * The terminal's latest event number now — the border of a known terminal's
+   * catch-up, read by the adoption after its work on the terminal (step 221).
+   * Through the lane, outside a transaction; the device need not be adopted.
+   */
+  async newestSerialNoOf(device: RuntimeDevice): Promise<bigint> {
+    return this.newestSerialNo({
+      device,
+      client: this.clients.clientOf(device),
+      lane: this.lanes.laneOf(device.id),
+      pageSize: device.capabilities?.eventPageSize ?? FALLBACK_PAGE_SIZE,
+    });
   }
 
   /** No search running and none due by a signal, retry or hole check (tests). */
@@ -511,7 +529,12 @@ export class DeviceEvents {
       return;
     }
 
-    const position: Position = { epoch: row.epoch, lastSerialNo: row.lastSerialNo, lastEventAt: row.lastEventAt };
+    const position: Position = {
+      epoch: row.epoch,
+      lastSerialNo: row.lastSerialNo,
+      lastEventAt: row.lastEventAt,
+      catchUpUntil: row.catchUpUntilSerialNo,
+    };
 
     if (row.resumeFrom !== null) {
       // A replaced terminal: its first event since the replacement was detected.
@@ -653,15 +676,17 @@ export class DeviceEvents {
     let committed: readonly TerminalEventRow[] = [];
     await this.db(() =>
       this.transaction(audit, async (tx) => {
-        const rows = await this.toRows(tx, device, stored);
+        const rows = await this.toRows(tx, device, stored, position.catchUpUntil);
         await this.repository.insertEvents(tx, rows);
-        const next = { lastSerialNo: cursor, ...(lastEventAt && { lastEventAt }) };
+        const catchUpDone = position.catchUpUntil !== null && cursor >= position.catchUpUntil;
+        const next = { lastSerialNo: cursor, ...(lastEventAt && { lastEventAt }), ...(catchUpDone && { catchUpDone }) };
         if (!(await this.repository.moveCursor(tx, device.id, position, next))) throw new CursorMovedError();
         committed = rows;
       }),
     );
     position.lastSerialNo = cursor;
     position.lastEventAt = lastEventAt;
+    if (position.catchUpUntil !== null && cursor >= position.catchUpUntil) position.catchUpUntil = null;
     this.noteStorageAlarms(device, entry, events);
     // Step 164: the notification rules see what was committed — after the
     // commit, so a rolled-back page sends nothing. A page read twice gives
@@ -687,17 +712,25 @@ export class DeviceEvents {
     }
   }
 
+  /**
+   * The log was reset. During the catch-up of a known terminal (step 221) the
+   * reset happened while it was out of the system: the new log up to the
+   * adoption may be another site's, with its own people under our numbers —
+   * the cursor starts at the adoption's border, nothing before it is loaded.
+   */
   private async resetEpoch(device: RuntimeDevice, position: Position): Promise<void> {
+    const startAt = position.catchUpUntil ?? 0n;
     await this.db(() =>
       this.transaction(
         { type: 'device.eventLogReset', actor: null, target: { device }, params: { name: device.name } },
         async (tx) => {
-          if (!(await this.repository.beginResetEpoch(tx, device.id, position))) throw new CursorMovedError();
+          if (!(await this.repository.beginResetEpoch(tx, device.id, position, startAt))) throw new CursorMovedError();
         },
       ),
     );
     position.epoch += 1;
-    position.lastSerialNo = 0n;
+    position.lastSerialNo = startAt;
+    position.catchUpUntil = null;
   }
 
   /**
@@ -722,22 +755,38 @@ export class DeviceEvents {
    * not yet erased from the terminal is theirs) and the department they are
    * in now — the department at the time of the passage (ADR-0015, п. 8). The
    * name from the device is kept only for someone we do not know.
+   *
+   * The catch-up of a known terminal (step 221, `catchUpUntil`): up to the
+   * border the passages happened while the terminal was out of the system —
+   * somebody else may have stood under our number then. Such a passage is the
+   * employee's only when the name in the event is the one the system writes
+   * (`formatTerminalName`, as the adoption's own check): the terminal puts its
+   * `UserInfo.name` into the event (recon samples users/search.json and
+   * behavior/acsEvent-*.json, deterministic masking). Otherwise — somebody we
+   * do not know, with the terminal's name.
    */
   private async toRows(
     tx: TransactionClient,
     device: RuntimeDevice,
     events: readonly NormalizedAcsEvent[],
+    catchUpUntil: bigint | null,
   ): Promise<TerminalEventRow[]> {
     const terminalNos = events.flatMap((event) => {
       const no = terminalNoOf(event.employeeNo);
       return no === null ? [] : [no];
     });
     const personas = await this.personas.findIdsByTerminalNosIncludingDeleted(tx, terminalNos);
+    // No name limit — nothing to compare with: a catch-up passage is nobody's.
+    const nameMaxBytes = device.capabilities?.nameMaxBytes ?? null;
     // Размещение на момент приёма, не события: истории нет (ADR-0025, п. 6).
     const placement = await this.repository.findPlacement(tx, device.id);
     return events.map((event) => {
       const no = terminalNoOf(event.employeeNo);
-      const persona = no === null ? undefined : personas.get(no);
+      const found = no === null ? undefined : personas.get(no);
+      const persona =
+        found !== undefined && catchUpUntil !== null && event.serialNo <= catchUpUntil && !sameName(found, event, nameMaxBytes)
+          ? undefined
+          : found;
       const movement = eventMovement(event.major, event.minor, placement);
       return {
         deviceId: device.id,
@@ -876,6 +925,11 @@ function toCommittedRow(row: TerminalEventRow): CommittedTerminalRow {
     receivedAt: row.receivedAt,
     photoKey: passagePhotoKeyOfRow({ deviceId: row.deviceId, serialNo: row.serialNo, occurredAt, deviceReportedAt }),
   };
+}
+
+/** The event's name is the one the system writes for this persona on this terminal (step 221). */
+function sameName(persona: TerminalNoPersona, event: NormalizedAcsEvent, nameMaxBytes: number | null): boolean {
+  return nameMaxBytes !== null && event.deviceUserName !== null && formatTerminalName(persona, nameMaxBytes) === event.deviceUserName;
 }
 
 function terminalNoOf(employeeNo: string | null): number | null {

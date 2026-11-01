@@ -108,7 +108,7 @@ type Candidate = {
   readonly cards: boolean;
   readonly face: boolean;
   readonly cost: number;
-  /** `UserInfo` only, to put the person on its template (`standsOnUnknownTemplate`). */
+  /** `UserInfo` and cards first, the face later (`standsOnUnknownTemplate`). */
   readonly retemplate: boolean;
 };
 
@@ -119,6 +119,17 @@ type Candidate = {
  *   excepted. Without it a person the terminal keeps refusing — its card still
  *   held by someone further down the list (class b) — would take the head of
  *   every round, and the one who holds the card would never be reached.
+ * @param refused employees the terminal refused for their data (class a). A
+ *   person kept at adoption among them is taken off the terminal: it stands
+ *   there with another program's data, and its refusal must not hold the
+ *   templates of everybody (`holdTemplates`). Off the terminal, it is an `add`
+ *   whose refusal keeps it off.
+ * @param holdTemplates people kept at adoption are not rewritten yet (step 221,
+ *   `countKeptPending`): no template is written. Until its `UserInfo` and cards
+ *   are the system's, a kept person must not pass — not on another group's
+ *   template under its old number, not with a term, pin or card revoked while
+ *   the terminal was away. The templates come in the round after the last of
+ *   them (ADR-0044, п. 12).
  */
 export function planRound(
   input: {
@@ -126,7 +137,9 @@ export function planRound(
     readonly templates: readonly TemplateDivergence[];
     readonly hot: readonly string[];
     readonly backoff?: ReadonlySet<string>;
+    readonly refused?: ReadonlySet<string>;
     readonly writable?: WritableParts;
+    readonly holdTemplates?: boolean;
   },
   budget: RoundBudget,
 ): RoundPlan {
@@ -139,6 +152,8 @@ export function planRound(
   for (const divergence of input.personas) {
     if (divergence.kind === 'delete') {
       deletes.push({ personaId: divergence.personaId, terminalNo: divergence.terminalNo });
+    } else if (divergence.kind === 'change' && standsOnUnknownTemplate(divergence) && input.refused?.has(divergence.personaId)) {
+      deletes.push({ personaId: divergence.personaId, terminalNo: divergence.desired.terminalNo });
     } else {
       const candidate = candidateOf(divergence, budget, writable);
       // Only parts nobody can write yet differ — nothing to do, nothing to wait for.
@@ -156,6 +171,7 @@ export function planRound(
   const retire: RoundRetire[] = [];
   for (const template of input.templates) {
     if (template.kind === 'write') {
+      if (input.holdTemplates) continue;
       templates.push({
         templateNo: template.templateNo,
         accessGroupId: template.accessGroupId,
@@ -232,9 +248,12 @@ function candidateOf(
   let face: boolean;
   let trim: RoundTrim | null = null;
   if (divergence.kind === 'change' && standsOnUnknownTemplate(divergence)) {
-    // Kept at adoption (step 221): `UserInfo` alone, cards and the face in a
-    // later round — as a `change` against `REWRITE_MARK`, once this is written.
-    return { divergence, trim: null, user: true, cards: false, face: false, cost: 1, retemplate: true };
+    // Kept at adoption (step 221): `UserInfo` and the cards — whatever cards the
+    // terminal holds go off, the system's go on. The face in a later round, as
+    // a `change` against `REWRITE_MARK`: faces are what takes hours.
+    const cards = writable.cards;
+    const trim = cards ? { personaId: divergence.personaId, terminalNo: divergence.desired.terminalNo, cards, face: false } : null;
+    return { divergence, trim, user: true, cards, face: false, cost: 1 + (cards ? 2 : 0), retemplate: true };
   }
   if (divergence.kind === 'change') {
     user = divergence.user;
@@ -271,13 +290,13 @@ function standsOnUnknownTemplate(divergence: Extract<PersonaDivergence, { kind: 
 
 /**
  * Who goes this round: hot people in the order of the signals, then people
- * kept at adoption (`retemplate` — `UserInfo` of all of them before any face:
- * until it is written, one stands on a number another group's template may
- * hold, ADR-0044, п. 12), then changes, then additions (the reconcile order —
- * by id — within each). Whole people: half a person on the terminal (a user
- * without its cards) is a state nobody planned — the kept ones have theirs
- * already. The first one always goes, even over the budget, or a person with
- * a face could never be written.
+ * kept at adoption (`retemplate` — `UserInfo` and cards of all of them before
+ * any face: the templates wait for them, `holdTemplates`, and so does
+ * everybody's access on the terminal), then changes, then additions (the
+ * reconcile order — by id — within each). Whole people: half a person on the
+ * terminal (a user without its cards) is a state nobody planned — the kept
+ * ones have their face already. The first one always goes, even over the
+ * budget, or a person with a face could never be written.
  */
 function select(candidates: readonly Candidate[], hot: readonly string[], budget: RoundBudget): Candidate[] {
   const byId = new Map(candidates.map((candidate) => [candidate.divergence.personaId, candidate]));

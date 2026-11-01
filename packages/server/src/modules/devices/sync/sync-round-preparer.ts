@@ -89,7 +89,13 @@ export class SyncRoundPreparer {
       if (settled.length > 0) await this.sync.clearPersonaErrors(tx, deviceId, settled);
       const backoff = waitingPersonas(personas, failures, now, this.pins.keyId);
 
-      const planned = planRound({ personas, templates, hot: request.hot, backoff, writable: options.writable }, this.budget);
+      // Step 221: while people kept at adoption are not rewritten, no template is written (`holdTemplates`).
+      const holdTemplates = (await this.sync.countKeptPending(tx, deviceId)) > 0;
+      const refused = new Set(failures.filter((failure) => failure.errorClass === 'data').map((failure) => failure.personaId));
+      const planned = planRound(
+        { personas, templates, hot: request.hot, backoff, refused, writable: options.writable, holdTemplates },
+        this.budget,
+      );
       // Уходят все записанные — mode: all (разведка В22). Считается по всем строкам устройства, а не по
       // области запроса: «все» — только если на терминале не остаётся никого из записанных.
       const leaving = planned.deletes.map((item) => item.personaId);

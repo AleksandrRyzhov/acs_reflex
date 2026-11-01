@@ -18,6 +18,8 @@ import { SyncTrigger } from '../sync/sync-trigger';
 const MINUTE = 60_000;
 const SERIAL = 'DS-KEEP-0221';
 const PASS: FakeAcsEventInput = { major: 5, minor: 0x4b, doorNo: 1, currentVerifyMode: 'cardOrFace' };
+/** A card of our own the system revoked while the terminal was out of it. */
+const STALE_CARD = '5550999';
 
 /**
  * Step 221: adoption «Оставить сотрудников системы» and a terminal the system
@@ -126,8 +128,11 @@ describe('Принятие «Оставить сотрудников систе�
     await e2e.prisma.personaCard.create({ data: { personaId: own.id, slot: 1, number: '5550221' } });
 
     // The terminal as the system left it before it was deleted — and somebody's own people.
+    // While the terminal was away the system revoked one of its cards and ended its term.
+    await e2e.prisma.persona.update({ where: { id: own.id }, data: { validUntil: new Date('2026-01-31T00:00:00Z') } });
     fake.accessRights.addUser(String(own.terminalNo), { name: 'Свой Иван' });
     fake.accessRights.addCard(String(own.terminalNo), '5550221');
+    fake.accessRights.addCard(String(own.terminalNo), STALE_CARD);
     fake.accessRights.addFace(String(own.terminalNo), face);
     fake.accessRights.addUser(String(renamed.terminalNo), { name: 'Чужой Человек' });
     fake.accessRights.addUser(String(elsewhere.terminalNo), { name: 'Офисный Иван' });
@@ -221,7 +226,7 @@ describe('Принятие «Оставить сотрудников систе�
     }
   });
 
-  it('«Оставить»: свои остаются с картой и лицом, остальные удалены, планы стёрты, журнал; раунд пишет шаблоны и UserInfo раньше лиц', async () => {
+  it('«Оставить»: свои остаются с картой и лицом, остальные удалены, планы стёрты, журнал; до переписи своих шаблоны не пишутся, лица — после', async () => {
     const seen = (await inspect()).body;
     fake.clearJournal();
     const res = await adopt(seen, 'keepOwn');
@@ -255,13 +260,25 @@ describe('Принятие «Оставить сотрудников систе�
     expect(fake.accessRights.template(templateNo)).toMatchObject({ enable: true, weekPlanNo: templateNo });
     expect(fake.accessRights.cardHolder('5550221')).toBe(ownNo);
     expect(fake.accessRights.faceOf(ownNo)).toEqual(face);
+    // What the system has, not what the terminal kept: the revoked card off, the term as it is now.
+    expect(fake.accessRights.cardHolder(STALE_CARD)).toBeUndefined();
+    expect(fake.accessRights.user(ownNo)!.Valid.endTime).toStartWith('2026-01-31');
 
-    const writes = fake.journal.filter((r) => r.auth === 'ok').map((r) => r.path);
-    const lastOf = (prefix: string) => writes.findLastIndex((path) => path.startsWith(prefix));
-    const firstFace = writes.findIndex((path) => path.startsWith('/ISAPI/Intelligent/FDLib/FDSetUp'));
-    expect(firstFace).toBeGreaterThan(-1);
-    expect(lastOf('/ISAPI/AccessControl/UserRightPlanTemplate/')).toBeLessThan(firstFace);
-    expect(lastOf('/ISAPI/AccessControl/UserInfo/SetUp')).toBeLessThan(firstFace);
+    const writes = fake.journal.filter((r) => r.auth === 'ok').map((r) => ({ path: r.path, body: new TextDecoder().decode(r.body) }));
+    const index = (prefix: string, about?: string) =>
+      writes.flatMap((write, at) => (write.path.startsWith(prefix) && (about === undefined || write.body.includes(about)) ? [at] : []));
+    const ownUserInfo = index('/ISAPI/AccessControl/UserInfo/SetUp', `"employeeNo":"${ownNo}"`);
+    const ownCards = index('/ISAPI/AccessControl/CardInfo/', `"employeeNo":"${ownNo}"`);
+    const templates = index('/ISAPI/AccessControl/UserRightPlanTemplate/');
+    const faces = index('/ISAPI/Intelligent/FDLib/FDSetUp');
+    expect(ownUserInfo).toHaveLength(1);
+    expect(ownCards.length).toBeGreaterThan(0);
+    expect(templates.length).toBeGreaterThan(0);
+    expect(faces.length).toBeGreaterThan(0);
+    // Until our own one has its UserInfo and cards, no template exists: it passes neither under
+    // its old number nor with the revoked card or the ended term. Faces — only after.
+    expect(Math.max(...ownUserInfo, ...ownCards)).toBeLessThan(Math.min(...templates));
+    expect(Math.max(...templates)).toBeLessThan(Math.min(...faces));
     expect(await e2e.prisma.devicePersona.count({ where: { deviceId, appliedTemplateNo: null } })).toBe(0);
   });
 
@@ -277,8 +294,14 @@ describe('Принятие «Оставить сотрудников систе�
     const retirement = await e2e.prisma.deviceRetirement.findFirstOrThrow({ where: { deviceId } });
     expect(retirement).toMatchObject({ name: 'Склад', serialNumber: SERIAL, lastSerialNo: BigInt(before.at(-1)!) });
 
-    // Passages while the terminal is out of the system.
-    const away = fake.addEvents(PASS, PASS, PASS);
+    // Passages while the terminal is out of the system: our own one, and somebody else
+    // who stood under its number then and was taken off before the adoption.
+    const ownNo = String(own.terminalNo);
+    const away = fake.addEvents(
+      PASS,
+      { ...PASS, employeeNoString: ownNo, name: 'Свой Иван' },
+      { ...PASS, employeeNoString: ownNo, name: 'Посторонний Пётр' },
+    );
 
     const again = await connectedDevice('Склад снова');
     await grantDeviceAccess(e2e.prisma, { accessGroupId: ownGroupId, deviceId: again, scheduleId });
@@ -288,13 +311,24 @@ describe('Принятие «Оставить сотрудников систе�
     expect(await e2e.prisma.deviceEventCursor.findUniqueOrThrow({ where: { deviceId: again } })).toMatchObject({
       epoch: 1,
       lastSerialNo: BigInt(before.at(-1)!),
+      catchUpUntilSerialNo: BigInt(away.at(-1)!),
     });
+    // After the adoption — ours whatever the name: the terminal holds only the system's people now.
+    const [afterAdoption] = fake.addEvents({ ...PASS, employeeNoString: ownNo, name: 'Свой И.' });
 
     await tick();
     await e2e.get(DeviceEvents).fetchOnce(again);
-    // Exactly the passages of the time away, under the new device; the old ones stay under the old.
-    expect(await serials(again)).toEqual(away);
+    // Exactly the passages of the time away (and after), under the new device; the old ones stay under the old.
+    expect(await serials(again)).toEqual([...away, afterAdoption!]);
     expect(await serials(deviceId)).toEqual(before);
+    const bySerial = new Map((await terminalEventsOf(e2e.prisma, again)).map((row) => [Number(row.serialNo), row]));
+    // The name of the event is the system's — the passage is the employee's.
+    expect(bySerial.get(away[1]!)).toMatchObject({ personaId: own.id, deviceUserName: null });
+    // Our number under another name while away — somebody we do not know, not our employee.
+    expect(bySerial.get(away[2]!)).toMatchObject({ personaId: null, employeeNo: ownNo, deviceUserName: 'Посторонний Пётр' });
+    expect(bySerial.get(afterAdoption!)).toMatchObject({ personaId: own.id });
+    // The catch-up is over: the border is gone.
+    expect((await e2e.prisma.deviceEventCursor.findUniqueOrThrow({ where: { deviceId: again } })).catchUpUntilSerialNo).toBeNull();
     deviceId = again;
     await settled();
   });
@@ -318,10 +352,11 @@ describe('Принятие «Оставить сотрудников систе�
     await settled();
   });
 
-  it('журнал терминала сброшен, пока его не было, — «Оставить» начинает новую эпоху и читает журнал с начала', async () => {
+  it('журнал терминала сброшен, пока его не было, — новая эпоха, история до принятия не загружается: она может быть чужого объекта', async () => {
     expect((await remove(deviceId)).status).toBe(204);
     fake.clearEventLog();
-    const fresh = fake.addEvents(PASS, PASS);
+    // The terminal at another site: its own people under our numbers, our names even.
+    fake.addEvents({ ...PASS, employeeNoString: String(own.terminalNo), name: 'Свой Иван' }, PASS);
 
     const back = await connectedDevice('Склад после сброса');
     await grantDeviceAccess(e2e.prisma, { accessGroupId: ownGroupId, deviceId: back, scheduleId });
@@ -329,10 +364,15 @@ describe('Принятие «Оставить сотрудников систе�
     expect(seen.body.own).toBeGreaterThan(0);
     expect(seen.body.retired?.name).toBe('Склад с чистого листа');
     expect((await adopt(seen.body, 'keepOwn', back)).status).toBe(200);
+    const fresh = fake.addEvents(PASS);
 
     await tick();
     await e2e.get(DeviceEvents).fetchOnce(back);
-    expect((await e2e.prisma.deviceEventCursor.findUniqueOrThrow({ where: { deviceId: back } })).epoch).toBe(2);
+    expect(await e2e.prisma.deviceEventCursor.findUniqueOrThrow({ where: { deviceId: back } })).toMatchObject({
+      epoch: 2,
+      catchUpUntilSerialNo: null,
+    });
+    // Only what happened after the adoption.
     expect(await serials(back)).toEqual(fresh);
     expect(await journal(back, 'device.eventLogReset')).toHaveLength(1);
   });

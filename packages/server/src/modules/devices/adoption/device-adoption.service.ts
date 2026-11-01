@@ -26,6 +26,7 @@ import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
 import { DevicesService } from '../devices.service';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits } from '../driver/driver-limits';
+import { DeviceEvents } from '../events/device-events';
 import { DeviceEventsRepository } from '../events/device-events.repository';
 import { IsapiError } from '../isapi/isapi-errors';
 import type { TerminalPayloadProfile } from '../payload/payload-profile';
@@ -70,9 +71,12 @@ type TerminalPeople = {
  *   deleted, plans and templates cleared (`clearPlans`: nobody gets another
  *   group's schedule — a kept person is refused until its group's template is
  *   written, recon В32 (г)), the kept people recorded as «on the terminal,
- *   rewrite» (`recordKeptPersons`), and a terminal the system knew continues
- *   its event cursor from the deletion — passages of the time it was away
- *   are loaded (`device_retirements`).
+ *   rewrite» (`recordKeptPersons`) — the round writes no template until their
+ *   `UserInfo` and cards are the system's. A terminal the system knew
+ *   continues its event cursor from the deletion (`device_retirements`):
+ *   passages of the time it was away are loaded, each one the employee's only
+ *   when the name in the event is the system's (`catchUpUntil`, DeviceEvents);
+ *   a log reset meanwhile loads nothing of that time.
  *
  * 1. `inspect` — the people on the terminal in three classes (own, ours not
  *    for this door, strangers). A replaced terminal is the second half of a
@@ -106,6 +110,7 @@ export class DeviceAdoptionService {
     private readonly sync: DeviceSyncRepository,
     private readonly personas: PersonasRepository,
     private readonly events: DeviceEventsRepository,
+    private readonly ingestion: DeviceEvents,
     private readonly devices: DevicesService,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
@@ -182,6 +187,10 @@ export class DeviceAdoptionService {
         await target.driver.clearPlans({ signal });
       }),
     );
+    // The border of the catch-up: the terminal's latest event once only our
+    // own are on it. Passages up to it are checked by name (DeviceEvents.toRows).
+    const retired = dto.mode === 'keepOwn' ? await this.historyToLoad(this.prisma, device, identity) : null;
+    const catchUpUntil = retired ? await this.deviceCall(target.label, () => this.ingestion.newestSerialNoOf(device)) : null;
 
     let adopted: boolean;
     try {
@@ -210,9 +219,12 @@ export class DeviceAdoptionService {
         }
 
         await this.sync.recordKeptPersons(tx, id, people.own.map((person) => person.personaId));
-        const retired = await this.historyToLoad(tx, device, identity);
-        if (retired) {
-          await this.events.continueCursor(tx, id, { lastSerialNo: retired.lastSerialNo!, lastEventAt: retired.lastEventAt });
+        if (retired && catchUpUntil !== null) {
+          await this.events.continueCursor(tx, id, {
+            lastSerialNo: retired.lastSerialNo!,
+            lastEventAt: retired.lastEventAt,
+            catchUpUntil,
+          });
         }
         await this.audit.write(tx, {
           type: 'device.adoptedKeepingOwn',

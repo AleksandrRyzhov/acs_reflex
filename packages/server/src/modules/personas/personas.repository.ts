@@ -122,6 +122,15 @@ export interface PersonaTerminalFields {
   readonly hasPin: boolean;
 }
 
+/** Сотрудник прохода по номеру терминала (шаг 91); ФИО — для сверки догона известного терминала (шаг 221). */
+export interface TerminalNoPersona {
+  readonly id: string;
+  readonly departmentId: string;
+  readonly lastName: string;
+  readonly firstName: string;
+  readonly middleName: string | null;
+}
+
 /** Сотрудник по номеру терминала — для принятия (шаг 221). */
 export interface TerminalPerson {
   readonly id: string;
@@ -241,13 +250,13 @@ export class PersonasRepository {
   async findIdsByTerminalNosIncludingDeleted(
     db: PrismaLike,
     terminalNos: readonly number[],
-  ): Promise<Map<number, { id: string; departmentId: string }>> {
+  ): Promise<Map<number, TerminalNoPersona>> {
     if (terminalNos.length === 0) return new Map();
     const rows = await db.persona.findMany({
       where: { terminalNo: { in: [...new Set(terminalNos)] } },
-      select: { id: true, terminalNo: true, departmentId: true },
+      select: { id: true, terminalNo: true, departmentId: true, lastName: true, firstName: true, middleName: true },
     });
-    return new Map(rows.map((row) => [row.terminalNo, { id: row.id, departmentId: row.departmentId }]));
+    return new Map(rows.map(({ terminalNo, ...persona }) => [terminalNo, persona]));
   }
 
   /**

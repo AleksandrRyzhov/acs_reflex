@@ -710,6 +710,22 @@ export class DeviceSyncRepository {
   }
 
   /**
+   * Свои, оставленные при принятии и ещё не переписанные (шаг 221): пока они
+   * есть, раунд не пишет шаблоны (`planRound`, `holdTemplates`). Отказ по данным
+   * (класс a) не держит: такого человека раунд снимает с терминала.
+   */
+  async countKeptPending(db: PrismaLike, deviceId: string): Promise<number> {
+    return db.devicePersona.count({
+      where: {
+        deviceId,
+        appliedUserHash: { not: null },
+        appliedTemplateNo: null,
+        OR: [{ errorClass: null }, { errorClass: { not: 'data' } }],
+      },
+    });
+  }
+
+  /**
    * Принятие «Оставить сотрудников системы» (шаг 221, ADR-0044, п. 12): свои
    * на терминале — с картами и лицами, но с шаблоном, которого там уже нет
    * (`ClearPlansCfg`), и номером шаблона из чужой раздачи. Строка «записано
