@@ -39,6 +39,9 @@ const PERSONAL_KEYS = new Set([
   'personname',
   // Streaming/channels: the terminal names the channel after its serial number (step 173).
   'channelname',
+  // SADP (step 220): the same serial number and MAC under their own names.
+  'devicesn',
+  'mac',
 ]);
 
 const LATIN_LOWER = 'abcdefghijklmnopqrstuvwxyz';
@@ -59,12 +62,12 @@ export class ReconSanitizer {
   pseudonym(key: string, value: string): string {
     if (value === '') return value;
     const lower = key.toLowerCase();
-    if (lower === 'macaddress') return this.maskMac(value);
+    if (lower === 'macaddress' || lower === 'mac') return this.maskMac(value);
     const cacheKey = `${lower === 'employeenostring' ? 'employeeno' : lower}\u0000${value}`;
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
     let keep = 0;
-    if (lower === 'serialnumber' || lower === 'shortserialnumber') {
+    if (lower === 'serialnumber' || lower === 'shortserialnumber' || lower === 'devicesn') {
       // "F-KD-3323PMC20260101V044840ENGF1234567": model + build date + fw — keep
       // everything but the trailing unit number (last 7 characters).
       keep = Math.max(0, value.length - 7);

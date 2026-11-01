@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProbeMatch>
+  <Uuid>D471077D-141C-4C33-85AB-108656E6C454</Uuid>
+  <Types>inquiry</Types>
+  <DeviceType>852098</DeviceType>
+  <DeviceDescription>F-KD-3323PMC</DeviceDescription>
+  <DeviceSN>F-KD-3323PMC20260629V044840ENGF5887433</DeviceSN>
+  <CommandPort>8000</CommandPort>
+  <HttpPort>80</HttpPort>
+  <MAC>88-de-39-00-00-00</MAC>
+  <IPv4Address>192.168.0.125</IPv4Address>
+  <IPv4SubnetMask>255.255.255.0</IPv4SubnetMask>
+  <IPv4Gateway>192.168.0.1</IPv4Gateway>
+  <DHCP>false</DHCP>
+  <AnalogChannelNum>1</AnalogChannelNum>
+  <DigitalChannelNum>0</DigitalChannelNum>
+  <SoftwareVersion>V4.48.40build 260629</SoftwareVersion>
+  <DSPVersion>V0.0, build 000000</DSPVersion>
+  <BootTime>2026-11-01 11:38:53</BootTime>
+  <OEMCode>false</OEMCode>
+  <OEMInfo>N/A</OEMInfo>
+  <Encrypt>true</Encrypt>
+  <Activated>true</Activated>
+  <PasswordResetAbility>true</PasswordResetAbility>
+  <PasswordResetModeSecond>true</PasswordResetModeSecond>
+  <DeviceLock>true</DeviceLock>
+  <SupportGUID>false</SupportGUID>
+  <SupportSecurityQuestion>true</SupportSecurityQuestion>
+  <SupportHCPlatform>true</SupportHCPlatform>
+  <HCPlatformEnable>false</HCPlatformEnable>
+  <IsModifyVerificationCode>true</IsModifyVerificationCode>
+  <Salt>&lt;64 chars&gt;</Salt>
+  <SupportRestoreInactive>false</SupportRestoreInactive>
+  <SupportMailBox>false</SupportMailBox>
+  <EhomeVer>5.0</EhomeVer>
+  <SpecificDeviceType>HIK</SpecificDeviceType>
+  <DHCPAbility>true</DHCPAbility>
+  <SDKServerStatus>true</SDKServerStatus>
+  <SDKOverTlsServerStatus>false</SDKOverTlsServerStatus>
+  <UserName>admin</UserName>
+  <supportIPv6>false</supportIPv6>
+  <supportModifyIPv6>false</supportModifyIPv6>
+  <supportEzvizUnbind>true</supportEzvizUnbind>
+  <supportEzvizUserToken>false</supportEzvizUserToken>
+  <SADPVersion>3.0,3.1.1</SADPVersion>
+</ProbeMatch>

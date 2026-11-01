@@ -41,6 +41,16 @@
  *   sip-probe                this PC as the terminal's SIP station (recon-sip.ts); SIP settings restored
  *   phonebook-probe          PhoneNumberRecords: edit, duplicates, limits, bulk timing (recon-phonebook.ts)
  *
+ * Discovery, activation, overwrite (step 220, recon-discovery.ts; options in its header):
+ *   sadp-search              SADP inquiry on every IPv4 interface (no change)
+ *   identify --host <ip>     anonymous TCP/HTTP(S) probes, as a range scan would (no change)
+ *   sadp-exchange            key requests over SADP (no change)
+ *   sadp-update              network parameters over SADP (CHANGES the address)
+ *   sadp-activate            activation over SADP (CHANGES the terminal)
+ *   isapi-activate           activation over ISAPI §3.2 (CHANGES the terminal)
+ *   factory-reset --yes-reset                      WIPES the terminal
+ *   overwrite-probe          В32, someone at the terminal; only `recon…` persons
+ *
  * Pictures of people (faces, pass frames) are never written to the samples.
  * Every command stops at the first refused login (AuthRefusedError): on
  * 2026-09-27 a burst of refusals locked the recon IP out of the terminal.
@@ -58,6 +68,16 @@ import { connect } from 'node:tls';
 
 import { client, json, kind, option, type Recorder, recorder, sleep, status } from './recon-common';
 import { AuthRefusedError, DigestContext, ReconClient, type ReconResponse } from './recon-http';
+import {
+  commandFactoryReset,
+  commandIdentify,
+  commandIsapiActivate,
+  commandOverwriteProbe,
+  commandSadpActivate,
+  commandSadpExchange,
+  commandSadpSearch,
+  commandSadpUpdate,
+} from './recon-discovery';
 import { commandIntercomCall, commandIntercomRead, commandIntercomTalk, commandRtspProbe } from './recon-intercom';
 import { commandPhonebookProbe } from './recon-phonebook';
 import { commandSipProbe } from './recon-sip';
@@ -778,6 +798,14 @@ const commands: Record<string, () => Promise<void>> = {
   'rtsp-probe': commandRtspProbe,
   'sip-probe': commandSipProbe,
   'phonebook-probe': commandPhonebookProbe,
+  'sadp-search': commandSadpSearch,
+  identify: commandIdentify,
+  'sadp-exchange': commandSadpExchange,
+  'sadp-update': commandSadpUpdate,
+  'sadp-activate': commandSadpActivate,
+  'isapi-activate': commandIsapiActivate,
+  'factory-reset': commandFactoryReset,
+  'overwrite-probe': commandOverwriteProbe,
 };
 
 const name = process.argv[2] ?? '';

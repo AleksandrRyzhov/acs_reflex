@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProbeMatch>
+  <Uuid>B31811D8-1B29-46B2-9E15-2CE8E5CEC29E</Uuid>
+  <MAC>88-de-39-00-00-00</MAC>
+  <Types>exchangecode</Types>
+  <Result>success</Result>
+  <Code>&lt;344 chars&gt;</Code>
+</ProbeMatch>

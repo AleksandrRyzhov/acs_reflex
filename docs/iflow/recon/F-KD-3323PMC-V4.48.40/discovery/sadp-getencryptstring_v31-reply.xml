@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProbeMatch>
+  <Uuid>E858591F-944F-4CDB-AEBE-1855BFA7DE20</Uuid>
+  <MAC>88-de-39-00-00-00</MAC>
+  <Types>getencryptstring_v31</Types>
+  <Result>success</Result>
+  <EncryptString>&lt;587 chars&gt;</EncryptString>
+</ProbeMatch>

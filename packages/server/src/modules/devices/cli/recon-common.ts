@@ -80,6 +80,11 @@ export class Recorder {
   }
 }
 
+/** Recorder without a login: an unactivated terminal has no deviceInfo for us (step 220). */
+export function recorderIn(modelFirmware: string, seed: string): Recorder {
+  return new Recorder(join(REPO_ROOT, 'docs/iflow/recon', modelFirmware), new ReconSanitizer(seed));
+}
+
 export async function recorder(): Promise<Recorder> {
   const id = await deviceIdentity();
   const dir = join(REPO_ROOT, 'docs/iflow/recon', `${id.model}-${id.firmware}`);

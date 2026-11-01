@@ -265,7 +265,9 @@ export class ReconClient {
         context.challenge = null;
         continue;
       }
-      if (!sentCredentials && challenge) {
+      // A cached nonce can also be refused WITH a new challenge (step 220: an AcsEvent
+      // poll every 2 s hit it) — one retry on that fresh challenge, a second refusal is real.
+      if ((!sentCredentials || !freshChallenge) && challenge) {
         await res.arrayBuffer().catch(() => undefined);
         challenges += 1;
         freshChallenge = true;
