@@ -3,6 +3,7 @@ import type {
   ChangeDeviceNetworkDto,
   CopyDeviceDto,
   CreateDeviceDto,
+  DeviceDiscoveryResult,
   DeviceNetworkChangeStatus,
   DeviceNetworkView,
   DeviceAdoptionInspection,
@@ -34,6 +35,8 @@ export const devicesApi = {
   list: () => api.get<DeviceItem[]>('/devices'),
   get: (id: string) => api.get<DeviceItem>(`/devices/${id}`),
   create: (dto: CreateDeviceDto) => api.post<DeviceItem>('/devices', dto),
+  // Поиск в подсети сервера (шаг 222): рассылка SADP, ~3 с; ответ — подсказка для мастера добавления.
+  discover: () => api.post<DeviceDiscoveryResult>('/devices/discovery/search', {}),
   update: (id: string, dto: SaveDeviceDto) => api.put<DeviceItem>(`/devices/${id}`, dto),
   // Копия: своё название, адрес и пароль, остальное — образца.
   copy: (id: string, dto: CopyDeviceDto) => api.post<DeviceItem>(`/devices/${id}/copy`, dto),

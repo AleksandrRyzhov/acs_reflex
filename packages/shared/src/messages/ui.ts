@@ -808,8 +808,60 @@ export const UI_MESSAGES = {
         `Устройство заведено как ${expected}, а сообщает о себе ${actual}. Синхронизация идёт, но модель ${actual} ` +
         'с системой не проверена — замените устройство в системе',
     },
+    /** Мастер добавления (шаги 225–226, ADR-0044, п. 10): найти → подключить → дверь → принять. */
+    add: {
+      title: 'Добавить устройство',
+      steps: { find: 'Найти', connect: 'Подключить', door: 'Дверь', adopt: 'Принять' },
+      back: 'Назад',
+      next: 'Далее',
+      connect: 'Подключить',
+      // Шаг «Найти»: поиск в подсети сервера (шаг 222).
+      searching: 'Ищем терминалы в сети…',
+      searchAgain: 'Искать снова',
+      enterManually: 'Ввести адрес вручную',
+      enterManuallyShort: 'Ввести вручную',
+      listHint:
+        'Показаны терминалы в подсети сервера. Терминал не в списке — проверьте, что на его экране задан адрес из этой подсети, или введите адрес вручную',
+      columnModel: 'Модель',
+      columnAddress: 'Адрес',
+      columnState: 'Состояние',
+      modelUndetected: 'Модель не определена',
+      selectRow: (label: string) => `Выбрать: ${label}`,
+      states: {
+        available: 'Новый',
+        notActivated: 'Не активирован',
+        notSupported: 'Не поддерживается',
+        manualOnly: 'Только вручную',
+        inSystem: (name: string) => `Уже в системе: ${name}`,
+        retired: (name: string) => `Был в системе: ${name}`,
+        notAllowed: 'Вне разрешённых сетей',
+        otherSubnet: 'Другая подсеть',
+      },
+      hints: {
+        notActivated: 'Задайте пароль и адрес на экране терминала, затем «Искать снова»',
+        notSupported: (model: string) =>
+          `${model}: эта модель не проверена с системой. Добавляются только модели из справочника`,
+        modelUndetected: 'Терминал не сообщил модель — введите его адрес вручную и выберите модель',
+        inSystem: (name: string) => `«${name}» — открыть страницу устройства`,
+        retired: (date: string) => `удалён ${date}; проходы можно будет загрузить`,
+        notAllowed:
+          'Адрес не входит в разрешённые сети устройств (DEVICE_ALLOWED_NETWORKS) — это настройка сервера, обратитесь к администратору',
+        otherSubnet: 'Сервер может не достучаться — проверка связи покажет',
+      },
+      emptyTitle: 'Терминалы в сети не найдены',
+      emptyDescription:
+        'Проверьте, что терминал включён и подключён к сети, а на его экране задан пароль и адрес из подсети сервера. Знаете адрес — введите его вручную.',
+      // Шаг «Подключить».
+      target: (model: string, host: string) => `${model} · ${host}`,
+      passwordLockHint: 'После 3–5 неверных попыток терминал заблокирует сервер примерно на 30 минут',
+      /** Название-заготовка: на шаге «Дверь» (226) оператор задаёт своё. */
+      draftName: (catalogName: string, host: string, attempt = 1) =>
+        attempt > 1 ? `${catalogName} ${host} (${attempt})` : `${catalogName} ${host}`,
+      personsCounting: 'Считаем людей на терминале…',
+      personsNow: (count: number) => `На терминале сейчас: ${count} ${pluralForm(count, 'человек', 'человека', 'человек')}`,
+      leftUnadopted: (name: string) => `Устройство «${name}» добавлено, но не принято — закончите на его странице`,
+    },
     create: 'Добавить устройство',
-    createTitle: 'Новое устройство',
     editTitle: 'Изменение устройства',
     confirmDeleteTitle: 'Удаление устройства',
     columnName: 'Название',
@@ -817,7 +869,6 @@ export const UI_MESSAGES = {
     columnUpdatedAt: 'Изменено',
     empty: 'Устройств пока нет',
     name: 'Название',
-    created: 'Устройство создано',
     updated: 'Устройство изменено',
     deleted: 'Устройство удалено',
     confirmDeleteMessage: (name: string) => `Устройство «${name}» будет удалено`,

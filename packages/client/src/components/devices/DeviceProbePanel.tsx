@@ -1,5 +1,6 @@
-import { Alert, Badge, Button, Center, Code, Group, Loader, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import { UI_MESSAGES, type DeviceCapabilitySummary, type DeviceIdentity, type DeviceProbeResult } from '@reflex/shared';
+import { Alert, Button, Center, Code, Group, Loader, Stack, Text, Title } from '@mantine/core';
+import { UI_MESSAGES, type DeviceProbeResult } from '@reflex/shared';
+import { Capabilities, IdentityTable } from './DeviceIdentity';
 import type { useDeviceProbe } from './useDeviceProbe';
 
 export interface DeviceProbePanelProps {
@@ -99,66 +100,6 @@ function Connected({
         <Button variant="light" onClick={onRetry}>
           {UI_MESSAGES.devices.probeRetry}
         </Button>
-      </Group>
-    </Stack>
-  );
-}
-
-function IdentityTable({ identity }: { identity: DeviceIdentity }) {
-  const rows: Array<[string, string | null]> = [
-    [UI_MESSAGES.devices.model, identity.model],
-    [UI_MESSAGES.devices.serialNumber, identity.serialNumber],
-    [UI_MESSAGES.devices.macAddress, identity.macAddress],
-    [UI_MESSAGES.devices.firmwareVersion, identity.firmwareVersion],
-  ];
-  return (
-    <Table withRowBorders={false} verticalSpacing={4}>
-      <Table.Tbody>
-        {rows.map(([label, value]) => (
-          <Table.Tr key={label}>
-            <Table.Td c="dimmed" w="40%">
-              {label}
-            </Table.Td>
-            <Table.Td style={{ wordBreak: 'break-all' }}>{value ?? '—'}</Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
-  );
-}
-
-function Capabilities({ capabilities }: { capabilities: DeviceCapabilitySummary }) {
-  const capacity: Array<[string, number | null]> = [
-    [UI_MESSAGES.devices.maxPersons, capabilities.maxPersons],
-    [UI_MESSAGES.devices.maxCards, capabilities.maxCards],
-    [UI_MESSAGES.devices.maxFaces, capabilities.maxFaces],
-  ];
-  const features: Array<[string, boolean]> = [
-    [UI_MESSAGES.devices.capabilityCards, capabilities.cards],
-    [UI_MESSAGES.devices.capabilityFaces, capabilities.faces],
-    [UI_MESSAGES.devices.capabilityEvents, capabilities.events],
-    [UI_MESSAGES.devices.capabilityCaptureFace, capabilities.captureFace],
-    [UI_MESSAGES.devices.capabilityCaptureCard, capabilities.captureCard],
-    [UI_MESSAGES.devices.capabilityDoorControl, capabilities.doorControl],
-  ];
-  return (
-    <Stack gap="sm">
-      <SimpleGrid cols={3}>
-        {capacity.map(([label, value]) => (
-          <Stack key={label} gap={0}>
-            <Text size="xs" c="dimmed">
-              {label}
-            </Text>
-            <Text fw={500}>{value ?? UI_MESSAGES.devices.capacityUnknown}</Text>
-          </Stack>
-        ))}
-      </SimpleGrid>
-      <Group gap="xs">
-        {features.map(([label, supported]) => (
-          <Badge key={label} variant="light" color={supported ? 'green' : 'gray'}>
-            {UI_MESSAGES.devices.capabilityState(label, supported)}
-          </Badge>
-        ))}
       </Group>
     </Stack>
   );

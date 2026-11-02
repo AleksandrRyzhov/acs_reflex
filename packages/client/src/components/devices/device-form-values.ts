@@ -7,10 +7,7 @@ import type { DeviceSettingsReading, SaveDeviceConnectionDto, SaveDeviceDto } fr
  */
 export type DeviceParameterValues = DeviceSettingsReading['values'];
 
-/**
- * Всё, что задаётся формой устройства: на сервере это три запроса к трём владельцам.
- * Модель (`catalogModel`) — только при создании: потом она не меняется.
- */
-export type DeviceFormValues = SaveDeviceDto & { catalogModel: string } & SaveDeviceConnectionDto & DeviceParameterValues;
+/** Всё, что задаётся формой устройства: на сервере это три запроса к трём владельцам. */
+export type DeviceFormValues = SaveDeviceDto & SaveDeviceConnectionDto & DeviceParameterValues;
 
 export type DeviceFormApi = UseFormReturnType<DeviceFormValues>;

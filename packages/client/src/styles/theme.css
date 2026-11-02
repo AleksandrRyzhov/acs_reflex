@@ -992,6 +992,30 @@ table.rx-table .rx-col-text {
   }
 }
 
+/* ── Выбор строки списка (найденные устройства в мастере добавления) ──── */
+
+/* Строка таблицы и карточка узкого экрана: вся кликабельна, выбранная — приподнята; недоступная — без курсора. */
+.rx-pick-row,
+.rx-pick-card {
+  cursor: pointer;
+
+  &[data-selected] {
+    background: var(--rx-surface-muted);
+  }
+
+  &[data-disabled] {
+    cursor: default;
+  }
+}
+
+.rx-pick-card {
+  transition: border-color 120ms ease;
+
+  &[data-selected] {
+    border-color: var(--mantine-color-brand-filled);
+  }
+}
+
 /* ── Форма в шторке: разделы и прилипающие кнопки ─────────────────────── */
 
 .rx-form-section + .rx-form-section {

@@ -27,6 +27,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
 | `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника; ссылка «Табель за месяц» → `/reports/timesheetDays?personas=<id>&period=thisMonth` под `reports.timesheet`, шаг 154) |
 | `components/intercom/`, `lib/intercom/` | Окно разговора с терминалом (шаг 177) — [ниже](#окно-разговора-шаг-177) |
+| `components/devices/add/` | Мастер «Добавить устройство» (шаг 225): `DeviceAddWizard` (окно, `Stepper`, `useReducer` — `wizard-state.ts`), `FindStep` (поиск в подсети, ввод вручную; почему строку не выбрать — `discovered-state.ts`), `ConnectStep` (пароль → черновик → проверка связи → карточка терминала) — [devices.md](devices.md#мастер-добавления) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
 | `components/<экран>/` | Компоненты конкретных экранов |

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Center, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Center, Group, Loader, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type DeviceItem } from '@reflex/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -8,8 +8,8 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
+import { DeviceAddWizard } from '../components/devices/add/DeviceAddWizard';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
-import { DeviceForm } from '../components/devices/DeviceForm';
 import { catalogModelLabelOf } from '../components/devices/DeviceModelSelect';
 import { DeviceStatusBadge } from '../components/devices/DeviceStatusBadge';
 import { formatAddress } from '../components/devices/format-address';
@@ -24,7 +24,7 @@ import { IconFaceId } from '../components/icons';
 /**
  * Список устройств. Начинался как справочник (шаг 45); с этапа 2 здесь
  * подключение (шаг 92) и живой статус (шаг 96), поэтому эталон экрана
- * справочника — должности (docs/PATTERNS.md). Название и подключение — одна форма.
+ * справочника — должности (docs/PATTERNS.md). Добавление — мастер (шаг 225).
  */
 function DevicesPage() {
   const queryClient = useQueryClient();
@@ -191,17 +191,16 @@ function DevicesPage() {
         </Table.ScrollContainer>
       )}
 
-      <Modal opened={creating} onClose={() => setCreating(false)} title={UI_MESSAGES.devices.createTitle}>
-        {creating && (
-          <DeviceForm
-            onCreated={(created) => {
-              setCreating(false);
-              // Параметры терминала — на странице устройства: там они читаются с него.
-              void navigate({ to: '/devices/$deviceId', params: { deviceId: created.id } });
-            }}
-          />
-        )}
-      </Modal>
+      {creating && (
+        <DeviceAddWizard
+          onClose={() => setCreating(false)}
+          onAdded={(added) => {
+            setCreating(false);
+            // Дверь и принятие — на странице устройства, пока в мастере нет их шагов (226).
+            void navigate({ to: '/devices/$deviceId', params: { deviceId: added.id } });
+          }}
+        />
+      )}
 
       <ConfirmModal
         opened={deleting !== null}

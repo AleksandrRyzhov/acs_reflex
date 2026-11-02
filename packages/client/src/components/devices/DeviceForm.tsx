@@ -3,7 +3,6 @@ import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
   formatErrorMessage,
-  createDeviceSchema,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
   PASSAGE_CONFIRMATION_MODES,
@@ -22,7 +21,6 @@ import { FormSection } from '../common/FormSection';
 import { OptionCards } from '../common/OptionCards';
 import { IconAlertTriangle, IconKey, IconNetwork, IconNote } from '../icons';
 import type { DeviceFormApi, DeviceFormValues } from './device-form-values';
-import { DeviceModelSelect, defaultCatalogModel } from './DeviceModelSelect';
 import { DeviceNetworkChangeButton } from './DeviceNetworkChange';
 import {
   DeviceTerminalParameterFields,
@@ -37,18 +35,15 @@ import { useDeviceProbe } from './useDeviceProbe';
 const T = UI_MESSAGES.devices;
 
 export interface DeviceFormProps {
-  /** Отсутствует — форма создания (в окне списка), задано — изменение (на странице устройства). */
-  device?: DeviceItem;
+  device: DeviceItem;
   /** Состояние связи: параметры читаются только на связи, «пароль принят» — пока нет отказа. */
   status?: DeviceStatus | null;
-  /** После создания и проверки связи — созданное устройство. */
-  onCreated?: (device: DeviceItem) => void;
 }
 
 /**
- * Устройство целиком — одна форма на создание и изменение. Создание: название
- * и подключение. Изменение — ещё параметры терминала, кадры и направление,
- * прямо на странице устройства, без окна.
+ * Устройство целиком — название, подключение, параметры терминала, кадры и
+ * направление, прямо на странице устройства, без окна. Создание — мастер
+ * добавления (`add/DeviceAddWizard`, шаг 225).
  *
  * Параметры показываются ПРОЧИТАННЫМИ С ТЕРМИНАЛА (четыре запроса к нему —
  * поэтому лоадер), а не из базы: что терминал делает на самом деле.
@@ -68,61 +63,49 @@ export interface DeviceFormProps {
  * так оператор узнаёт о неверном пароле при вводе, а по HTTPS здесь же
  * подтверждает сертификат — без этого пароль терминалу не отправляется.
  */
-export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps) {
+export function DeviceForm({ device, status = null }: DeviceFormProps) {
   const queryClient = useQueryClient();
-  const isEdit = device !== undefined;
-  // Созданное устройство: если подключение не сохранилось (адрес вне разрешённых
-  // сетей), повторное сохранение изменяет его, а не создаёт второе.
-  const [saved, setSaved] = useState<DeviceItem | undefined>(device);
   const [probing, setProbing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  const current = device ?? saved;
   const online = status?.state === 'online';
 
   const reading = useQuery({
-    queryKey: [...queryKeys.deviceSettingsReading(device?.id ?? ''), online],
-    queryFn: () => devicesApi.readSettings(device!.id),
-    enabled: isEdit && online,
+    queryKey: [...queryKeys.deviceSettingsReading(device.id), online],
+    queryFn: () => devicesApi.readSettings(device.id),
+    enabled: online,
     // Каждый заход на страницу — свежее чтение: «точно как на терминале», а не из кэша.
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
   });
-  const adopted = device?.adoptionState === 'adopted';
+  const adopted = device.adoptionState === 'adopted';
 
   const probe = useDeviceProbe({
     onConnected: () => {
       notify.success(T.probeConnected);
       setProbing(false);
-      if (!isEdit && saved) onCreated?.(saved);
     },
   });
 
   const form = useForm<DeviceFormValues>({
     initialValues: {
-      name: device?.name ?? '',
-      catalogModel: device?.catalogModel ?? defaultCatalogModel(),
-      passageConfirmation: device?.passageConfirmation ?? 'presentation',
-      passageKind: device?.passageKind ?? 'door',
-      host: device?.host ?? '',
+      name: device.name,
+      passageConfirmation: device.passageConfirmation,
+      passageKind: device.passageKind,
+      host: device.host ?? '',
       // Порт и протокол — без полей: стандартный порт, HTTPS (см. выше).
-      port: device?.port ?? null,
-      scheme: device?.scheme ?? 'https',
-      login: device?.login ?? 'admin',
+      port: device.port,
+      scheme: device.scheme ?? 'https',
+      login: device.login ?? 'admin',
       password: '',
       ...emptyParameterValues(),
     },
     validate: (values) => {
       const errors = zodFormValidator(saveDeviceSchema)(values);
-      // Пустой выбор — «Выберите модель», а не текст схемы о неподдерживаемой модели.
-      if (!isEdit) {
-        if (values.catalogModel === '') errors.catalogModel = T.catalog.modelRequired;
-        else Object.assign(errors, zodFormValidator(createDeviceSchema)(values));
-      }
       if (!skipsConnection(values)) {
         Object.assign(errors, zodFormValidator(saveDeviceConnectionSchema)(values));
-        // Сервер ответил бы тем же, но уже после создания устройства.
-        if (values.password === '' && !current?.hasPassword) {
+        // Сервер ответил бы тем же, но уже после запроса.
+        if (values.password === '' && !device.hasPassword) {
           errors.password ??= formatErrorMessage('device.passwordRequired');
         }
       }
@@ -146,22 +129,18 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
   // Ненастроенное устройство: параметры и название сохраняются и без подключения —
   // пустой адрес и пароль у него «подключение пока не задаю», а не ошибка.
   const skipsConnection = (values: DeviceFormValues) =>
-    isEdit && current?.host == null && values.host.trim() === '' && values.password === '';
+    device.host === null && values.host.trim() === '' && values.password === '';
 
   const submit = useMutation({
     mutationFn: async (values: DeviceFormValues) => {
-      const { name, catalogModel, passageConfirmation, passageKind } = values;
-      let result = current;
-      if (result === undefined) {
-        result = await devicesApi.create({ name, catalogModel, passageConfirmation, passageKind });
-        setSaved(result);
-      } else if (
+      const { name, passageConfirmation, passageKind } = values;
+      let result = device;
+      if (
         result.name !== name.trim() ||
         result.passageConfirmation !== passageConfirmation ||
         result.passageKind !== passageKind
       ) {
         result = await devicesApi.update(result.id, { name, passageConfirmation, passageKind });
-        setSaved(result);
       }
 
       // Раньше подключения: терминал ещё отвечает по прежнему адресу.
@@ -182,15 +161,12 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
           result.port !== connection.port ||
           result.scheme !== connection.scheme ||
           result.login !== connection.login.trim());
-      if (connectionChanged) {
-        result = await devicesApi.updateConnection(result.id, connection);
-        setSaved(result);
-      }
+      if (connectionChanged) result = await devicesApi.updateConnection(result.id, connection);
       return { device: result, connectionChanged, parametersSaved };
     },
     onSuccess: ({ device: result, connectionChanged, parametersSaved }, values) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
-      notify.success(isEdit ? T.updated : T.created);
+      notify.success(T.updated);
       // Сохранённое — новая точка отсчёта для «Отмены»; пароль снова пустой и спрятан.
       const savedValues = { ...values, password: '' };
       form.setInitialValues(savedValues);
@@ -206,12 +182,10 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
         setProbing(true);
         probe.reset();
         probe.mutate({ deviceId: result.id });
-        return;
       }
-      if (!isEdit) onCreated?.(result);
     },
     onError: (error) => {
-      // Устройство могло создаться до ошибки подключения.
+      // Название могло сохраниться до ошибки подключения.
       queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
       // Поля (name, host, password, параметры) подсвечиваются, остальное — нотификацией.
       if (!applyServerFieldErrors(form, error)) notify.error(error);
@@ -223,18 +197,16 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
     setChangingPassword(false);
   };
 
-  if (probing && current) {
+  if (probing) {
     return (
       <Stack gap="md">
-        <DeviceProbePanel deviceId={current.id} probe={probe} />
-        {/* Окна нет — вернуться к форме своей кнопкой; на создании закрывает крестик окна. */}
-        {isEdit && (
-          <Group>
-            <Button variant="default" onClick={() => setProbing(false)}>
-              {T.backToSettings}
-            </Button>
-          </Group>
-        )}
+        <DeviceProbePanel deviceId={device.id} probe={probe} />
+        {/* Окна нет — вернуться к форме своей кнопкой. */}
+        <Group>
+          <Button variant="default" onClick={() => setProbing(false)}>
+            {T.backToSettings}
+          </Button>
+        </Group>
       </Stack>
     );
   }
@@ -243,31 +215,12 @@ export function DeviceForm({ device, status = null, onCreated }: DeviceFormProps
   const connection = (
     <ConnectionFields
       form={form}
-      device={current}
+      device={device}
       status={status}
-      isEdit={isEdit}
       changingPassword={changingPassword}
       onChangePassword={setChangingPassword}
     />
   );
-
-  if (!isEdit) {
-    return (
-      <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted), revealFormErrors)}>
-        <Stack gap="md">
-          {/* Модель — первой: от неё зависит, каким кодом сервер говорит с устройством (ADR-0046). */}
-          <DeviceModelSelect {...form.getInputProps('catalogModel')} />
-          <TextInput label={T.name} data-autofocus {...form.getInputProps('name')} />
-          {connection}
-          <Group justify="flex-end" mt="xs">
-            <Button type="submit" loading={submit.isPending}>
-              {UI_MESSAGES.common.save}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    );
-  }
 
   return (
     <form onSubmit={form.onSubmit((submitted) => submit.mutate(submitted), revealFormErrors)}>
@@ -369,23 +322,20 @@ function ConnectionFields({
   form,
   device,
   status,
-  isEdit,
   changingPassword,
   onChangePassword,
 }: {
   form: DeviceFormApi;
-  device: DeviceItem | undefined;
+  device: DeviceItem;
   status: DeviceStatus | null;
-  isEdit: boolean;
   changingPassword: boolean;
   onChangePassword: (changing: boolean) => void;
 }) {
   const online = status?.state === 'online';
   // Адрес на связи меняется на терминале — кнопкой; поле только показывает его.
-  const hostByTerminal =
-    isEdit && device !== undefined && device.configured && online && device.adoptionState !== 'replaced';
+  const hostByTerminal = device.configured && online && device.adoptionState !== 'replaced';
   // Пароль задан и терминал его не отверг — поля нет, только «Сменить пароль».
-  const passwordAccepted = isEdit && device?.hasPassword === true && status?.state !== 'authFailed';
+  const passwordAccepted = device.hasPassword && status?.state !== 'authFailed';
   const showPassword = !passwordAccepted || changingPassword;
 
   return (
@@ -409,7 +359,7 @@ function ConnectionFields({
         <TextInput
           label={T.host}
           placeholder={T.hostPlaceholder}
-          description={isEdit && device?.configured ? T.hostManualHint : undefined}
+          description={device.configured ? T.hostManualHint : undefined}
           inputWrapperOrder={['label', 'input', 'description']}
           {...form.getInputProps('host')}
         />

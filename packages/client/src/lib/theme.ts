@@ -21,6 +21,7 @@ import {
   Radio,
   Spoiler,
   SegmentedControl,
+  Stepper,
   Table,
   Tabs,
   Timeline,
@@ -321,6 +322,9 @@ export const theme = createTheme({
     }),
     Timeline: Timeline.extend({
       vars: (_t, props) => (onBrand(props.color) ? { root: { '--tl-icon-color': BRAND_CONTRAST } } : { root: {} }),
+    }),
+    Stepper: Stepper.extend({
+      vars: (_t, props) => (onBrand(props.color) ? { root: { '--stepper-icon-color': BRAND_CONTRAST } } : { root: {} }),
     }),
   },
 });

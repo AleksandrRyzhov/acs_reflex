@@ -60,8 +60,9 @@ export const notify = {
     });
   },
 
+  /** Сведение, не успех и не ошибка: серое. */
   info(message: string): void {
-    notifications.show({ message, autoClose: 4000 });
+    notifications.show({ message, color: 'gray', autoClose: 4000 });
   },
 
   /**

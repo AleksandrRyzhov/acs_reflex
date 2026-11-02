@@ -99,6 +99,8 @@ export const queryKeys = {
   deviceNetwork: (id: string) => ['deviceNetwork', id] as const,
   // Не под 'devices' по той же причине: чтение параметров — четыре запроса к терминалу.
   deviceSettingsReading: (id: string) => ['deviceSettingsReading', id] as const,
+  // Не под 'devices' по той же причине: люди на терминале — постраничное чтение с него (мастер добавления, шаг 225).
+  deviceAdoptionInspection: (id: string) => ['deviceAdoptionInspection', id] as const,
   // Недавние неизвестные карты (шаг 124): перечитываются при каждом открытии диалога.
   unknownCards: ['unknownCards'] as const,
   positions: {
