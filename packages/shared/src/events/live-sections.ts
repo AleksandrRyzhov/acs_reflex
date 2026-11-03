@@ -25,6 +25,8 @@ export const LIVE_SECTIONS = {
   workTime: ['workTime'],
   notifications: ['notifications'],
   system: ['system'],
+  // Экран справочника — шаг 212; до него раздел ни на одной вкладке не открыт.
+  intercom: ['intercom'],
   journal: [],
   photoControl: [],
   presence: [],

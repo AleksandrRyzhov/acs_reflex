@@ -972,6 +972,24 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.conflict,
     template: 'Устройство «{name}» не открыло разговор: канал звука занят. Попробуйте позже',
   },
+  // Справочник номеров (шаг 211). {numberId} — занявший номер, по нему ссылка.
+  'intercom.numberTaken': {
+    status: ErrorStatus.conflict,
+    template: 'Номер {number} уже занят: «{name}»',
+  },
+  'intercom.numberNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Номер домофона не найден',
+  },
+  // Учётной записи нет (удалена). Деактивированная остаётся адресатом — это не ошибка.
+  'intercom.recipientNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Учётная запись не найдена',
+  },
+  'intercom.deviceNotTerminal': {
+    status: ErrorStatus.unprocessable,
+    template: 'Выбранное устройство не является терминалом',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

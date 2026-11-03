@@ -23,6 +23,7 @@
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
 | Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189); `notification_missed_events` (список под кнопкой «Показать пропущенные», шаг 218) | notifications |
+| Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая) | intercom |
 
 ## Связи
 
@@ -76,6 +77,15 @@ erDiagram
   notification_outbox |o--o{ notification_fold_items : "outbox_id, Cascade"
   notification_rules ||--o{ notification_missed_events : "Cascade"
   notification_recipients ||--o{ notification_missed_events : "Cascade"
+  intercom_numbers ||--o{ intercom_number_recipients : "slot 1..16, Cascade"
+  users ||--o{ intercom_number_recipients : "Cascade"
+  intercom_numbers ||--o{ intercom_number_devices : "Cascade"
+  devices ||--o{ intercom_number_devices : "Cascade"
+  intercom_numbers ||--o{ intercom_number_territories : "Cascade"
+  intercom_number_territories }o--|| territories : "Restrict"
+  intercom_settings |o--o| intercom_numbers : "center, SetNull"
+  devices ||--o| intercom_device_settings : "Cascade"
+  intercom_device_settings |o--o| intercom_numbers : "center, SetNull"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -119,6 +129,7 @@ erDiagram
 | Неотправленное сообщение рассылки (шаг 183): приоритет `alarm`/`normal`/`bulk`, источник `rule`/`delivery`/`system`/`test`; ключ кадра — три колонки вместе или ни одной; позиция строки ≥ 0; адрес проверки документа — только при номере; документ со ссылками не удаляется | CHECK `notification_outbox_priority`, `_source_kind`, `_photo_key`, `notification_outbox_lines_position`, `notification_outbox_documents_verification`; FK `recipient_id` `Cascade`, `document_id` `Restrict` |
 | Накопленное для сводки (шаг 189): вид `digest`/`burst`/`stale`, приоритет `alarm`/`normal`/`bulk`; `device_id` задан ⇔ вид `stale`; ключ кадра — три колонки вместе или ни одной | CHECK `notification_fold_items_kind`, `_priority`, `_device`, `_photo_key`; FK `rule_id`, `recipient_id`, `outbox_id` — `Cascade` |
 | Накопленное для сводки «за время без связи» (шаг 218): номер события `serial_no` и `trigger` — вместе и только у `stale` (у строк до шага 218 — NULL). Список под кнопкой «Показать пропущенные»: ключ строки — (`batch_id`, `occurred_at`, `serial_no`), устройство без FK; уходит с правилом и получателем; `notification_outbox.missed_batch_id` — без FK (список живёт дольше сообщения) | CHECK `notification_fold_items_event_key`; PK `notification_missed_events (batch_id, occurred_at, serial_no)`; FK `rule_id`, `recipient_id` — `Cascade` |
+| Номер домофона (шаг 211): 1–4 цифры без ведущего нуля и не `0`; название 1–64 после `trim`; адресатов ≤ 16 (`slot`); пара «номер — учётка» одна. Зону с номером не удалить. Кнопка «Центр» — одна общая строка; удаление номера обнуляет ссылки, строка терминала остаётся | CHECK `intercom_numbers_number_format`, `_name_trimmed`, `intercom_number_recipients_slot`, `intercom_settings_single_row`; unique `number`, `(number_id, user_id)`; FK адресата и терминала Cascade, зоны Restrict, номера «Центра» SetNull |
 
 ## Ключевые сущности
 
@@ -145,6 +156,12 @@ erDiagram
 - Не удаляется физически — `deleted_at` (скрыта); имя уникально среди нескрытых — частичный unique
   `territories_name_active_key` (`WHERE deleted_at IS NULL`, только в миграции).
 - Плоский список: ни `parent_id`, ни ручного порядка.
+
+**`intercom_numbers`** — номер домофона (шаг 211, [ADR-0042](adr/0042-intercom-numbers-sip-station.md)).
+- `number` — строка 1–4 цифры без ведущего нуля: `05` и `5` терминал не различает, `0` не принимает (шаг 210).
+- Адресаты — учётные записи, лимит слотом 1–16, не `COUNT` в коде. Пустой список после каскада удаления учётки допустим.
+- «Откуда» — `all_terminals` или строки устройств и зон. Зона терминала — `devices.territory_id`.
+- `intercom_settings` — одна строка, кнопка «Центр». `intercom_device_settings` есть только у терминала со своей заменой.
 
 **`devices.catalog_model`** (`TEXT NOT NULL`, шаг 230, [ADR-0046](adr/0046-device-catalog.md), п. 5) — ключ записи
 справочника устройств (`shared/src/devices/catalog.ts`). Задаётся при создании и не меняется: другая модель — другое

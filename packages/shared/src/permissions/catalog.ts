@@ -165,6 +165,13 @@ export const PERMISSION_CATALOG = {
   // разговора — по-прежнему devices.control; ответить на вызов — адресат номера
   // без права (ADR-0042, п. 4).
   'intercom.use': { group: 'intercom', title: 'Видео и разговор с терминалом', implies: ['devices.view'] },
+  // Справочник номеров (шаг 211, ADR-0042). Быть адресатом права не требует.
+  // implies — чтобы выбрать адресатов и терминалы, не выдавая лишнего.
+  'intercom.manage': {
+    group: 'intercom',
+    title: 'Справочник номеров домофона',
+    implies: ['users.view', 'devices.view'],
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSION_CATALOG;

@@ -2,6 +2,10 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { DevicesModule } from '../devices/devices.module';
+import { IntercomNumbersController } from './numbers/intercom-numbers.controller';
+import { IntercomNumbersRepository } from './numbers/intercom-numbers.repository';
+import { IntercomNumbersService } from './numbers/intercom-numbers.service';
+import { UserIntercomNumbersController } from './numbers/user-intercom-numbers.controller';
 import { IntercomDevices } from './intercom-devices';
 import { IntercomMediaService } from './intercom-media.service';
 import { IntercomController } from './intercom.controller';
@@ -10,11 +14,13 @@ import { DEFAULT_INTERCOM_MEDIA_SETTINGS, INTERCOM_MEDIA_SETTINGS } from './medi
 import { DEFAULT_INTERCOM_TALK_SETTINGS, INTERCOM_TALK_SETTINGS } from './talk/intercom-talk.settings';
 import { IntercomTalks } from './talk/intercom-talks';
 
-// Домофония (этап 6, ADR-0033): видео и звук терминала в браузер (шаг 175), голос оператора на терминал (шаг 176).
+// Домофония (этап 6): видео и звук (шаг 175), голос оператора (шаг 176), справочник номеров (шаг 211).
 @Module({
   imports: [DevicesModule, AuditModule, AuthModule],
-  controllers: [IntercomController],
+  controllers: [IntercomNumbersController, UserIntercomNumbersController, IntercomController],
   providers: [
+    IntercomNumbersRepository,
+    IntercomNumbersService,
     IntercomDevices,
     IntercomMediaHub,
     IntercomMediaService,

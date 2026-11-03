@@ -93,6 +93,9 @@ model User {
   /// Правила рассылки, созданные оператором (шаг 163).
   createdNotificationRules NotificationRule[] @relation("NotificationRuleCreatedBy")
 
+  /// Адресат номеров домофона (шаг 211): удаление учётной записи убирает её из номеров.
+  intercomNumbers IntercomNumberRecipient[]
+
   @@map("users")
 }
 
@@ -194,6 +197,9 @@ model Territory {
 
   /// Области правил рассылки (шаг 163): строка уходит каскадом.
   notificationRules NotificationRuleTerritory[]
+
+  /// Номера домофона, которые можно набрать с терминалов зоны (шаг 211). Restrict: зону с номером не удалить.
+  intercomNumbers IntercomNumberTerritory[]
 
   @@map("territories")
 }
@@ -387,6 +393,11 @@ model Device {
 
   /// Области правил рассылки (шаг 163): строка уходит каскадом.
   notificationRules NotificationRuleDevice[]
+
+  /// Номера, которые можно набрать с этого терминала (шаг 211), когда не «со всех».
+  intercomNumbers IntercomNumberDevice[]
+  /// Свой номер кнопки «Центр»; строки нет — действует общая настройка.
+  intercomCenter   IntercomDeviceSettings?
 
   @@index([territoryId])
   @@index([outerTerritoryId])
@@ -2015,4 +2026,98 @@ model NotificationMissedEvent {
   @@index([ruleId])
   @@index([recipientId])
   @@map("notification_missed_events")
+}
+
+/// Номер домофона (шаг 211, ADR-0042): «5 — Начальник производства».
+/// Номер — строка, не число: ведущий ноль терминал не отличает от числа (шаг 210),
+/// поэтому CHECK не пускает ни `0`, ни `05`. Адресатов не меньше одного требует схема API,
+/// не БД: удалённая учётная запись уходит каскадом, и номер может остаться без адресатов.
+model IntercomNumber {
+  id   String @id @default(uuid()) @db.Uuid
+  /// 1–4 цифры без ведущего нуля. Уникален.
+  number String @unique @db.VarChar(4)
+  name   String @db.VarChar(64)
+
+  /// Адресат с этим флагом может открыть дверь звонящего терминала.
+  canOpenDoor Boolean @default(false) @map("can_open_door")
+  /// true — номер можно набрать с любого терминала. Иначе — список устройств и зон.
+  allTerminals Boolean @default(true) @map("all_terminals")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  recipients   IntercomNumberRecipient[]
+  devices      IntercomNumberDevice[]
+  territories  IntercomNumberTerritory[]
+  centerFor    IntercomSettings[]       @relation("IntercomCenter")
+  deviceCenter IntercomDeviceSettings[] @relation("IntercomDeviceCenter")
+
+  @@map("intercom_numbers")
+}
+
+/// Адресат номера — учётная запись. Лимит 16 держит slot + CHECK + unique, не COUNT в коде.
+model IntercomNumberRecipient {
+  numberId String         @map("number_id") @db.Uuid
+  number   IntercomNumber @relation(fields: [numberId], references: [id], onDelete: Cascade)
+
+  /// 1..16. Наружу не выходит.
+  slot Int @db.SmallInt
+
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([numberId, slot])
+  @@unique([numberId, userId])
+  @@index([userId])
+  @@map("intercom_number_recipients")
+}
+
+/// Терминал, с которого номер можно набрать (при all_terminals = false).
+model IntercomNumberDevice {
+  numberId String         @map("number_id") @db.Uuid
+  number   IntercomNumber @relation(fields: [numberId], references: [id], onDelete: Cascade)
+
+  deviceId String @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([numberId, deviceId])
+  @@index([deviceId])
+  @@map("intercom_number_devices")
+}
+
+/// Зона, с терминалов которой номер можно набрать. Терминал в зоне — devices.territory_id.
+/// Зону с номером не удалить (Restrict); номер удалён — строка уходит.
+model IntercomNumberTerritory {
+  numberId String         @map("number_id") @db.Uuid
+  number   IntercomNumber @relation(fields: [numberId], references: [id], onDelete: Cascade)
+
+  territoryId Int       @map("territory_id")
+  territory   Territory @relation(fields: [territoryId], references: [id], onDelete: Restrict)
+
+  @@id([numberId, territoryId])
+  @@index([territoryId])
+  @@map("intercom_number_territories")
+}
+
+/// Общая настройка «кнопка „Центр“ звонит на номер». Ровно одна строка (CHECK id = 1).
+model IntercomSettings {
+  id Int @id @default(1) @db.SmallInt
+
+  centerNumberId String?         @map("center_number_id") @db.Uuid
+  centerNumber   IntercomNumber? @relation("IntercomCenter", fields: [centerNumberId], references: [id], onDelete: SetNull)
+
+  @@map("intercom_settings")
+}
+
+/// Замена номера «Центра» у одного терминала. Строки нет — действует общая настройка.
+/// Удаление номера обнуляет ссылку (SetNull), строка остаётся.
+model IntercomDeviceSettings {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  centerNumberId String?         @map("center_number_id") @db.Uuid
+  centerNumber   IntercomNumber? @relation("IntercomDeviceCenter", fields: [centerNumberId], references: [id], onDelete: SetNull)
+
+  @@index([centerNumberId])
+  @@map("intercom_device_settings")
 }

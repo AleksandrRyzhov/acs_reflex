@@ -493,6 +493,33 @@ export const EVENT_CATALOG = {
     template: 'Изменился разговор через терминал',
     transient: true,
   },
+  // Справочник номеров (шаг 211). {changes} — что изменилось: адресаты, флаг, «откуда».
+  'intercom.numberCreated': {
+    group: 'intercom',
+    title: 'Создание номера домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Создан номер {number} «{name}»',
+  },
+  'intercom.numberUpdated': {
+    group: 'intercom',
+    title: 'Изменение номера домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Изменён номер {number} «{name}»: {changes}',
+  },
+  // {count} — сколько привязок кнопки «Центр» обнулилось (общая и у терминалов).
+  'intercom.numberDeleted': {
+    group: 'intercom',
+    title: 'Удаление номера домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Удалён номер {number} «{name}». Кнопка «Центр» сброшена: {count}',
+  },
+  // Общая настройка или замена у терминала. {where} и {call} — UI_MESSAGES.intercom.
+  'intercom.centerChanged': {
+    group: 'intercom',
+    title: 'Кнопка «Центр»',
+    requiredPermission: 'intercom.manage',
+    template: 'Кнопка «Центр» {where}: {call}',
+  },
 
   // --- Журнал ---
   // Сигнал «в журнал записаны события терминала» (шаги 100, 103; ADR-0023):

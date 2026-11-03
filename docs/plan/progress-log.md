@@ -2059,3 +2059,26 @@
   «Открытые хвосты»), покрытие server 98,4 % / 97,3 %, shared 99,1 % / 96,3 %; новые unit-тесты клиента —
   `discovered-state.spec.ts`, `wizard-state.spec.ts`; grep кириллицы — только продолжения JSX-комментариев в
   `pages/device.tsx` (были и раньше). `test:load` не гонял: сервер и запросы не менялись.
+
+### Шаг 211 (2026-11-04). Справочник номеров домофона (сервер)
+
+- Таблицы `intercom_numbers`, `intercom_number_recipients` (слот 1–16), `intercom_number_devices`,
+  `intercom_number_territories`, `intercom_settings` (одна строка), `intercom_device_settings`. Миграция
+  `20261103230946_intercom_numbers`. CHECK номера `^[1-9][0-9]{0,3}$` (шаг 210: `05` хранится как `5`, `0` не
+  принимается), CHECK названия и слота, CHECK `intercom_settings.id = 1` — дописаны в `migration.sql` руками.
+- API под `intercom.manage`: CRUD `/api/intercom/numbers`, настройки «Центра», замена у терминала
+  (`inherit` удаляет строку). `GET /api/users/:id/intercom-numbers` — `users.view`, узкий ответ без списков
+  терминалов. Схемы — `shared/src/intercom/numbers.ts`. «Можно набрать с» — `numbersAllowedOn` в
+  `number-scope.sql.ts`.
+- Аудит `intercom.numberCreated` / `numberUpdated` / `numberDeleted` / `centerChanged`. Пустое изменение журнала
+  не пишет. `SYNC_RULES`: номера — `'all'` (сигнал сверки не несёт список терминалов; старое «откуда» ∪ новое
+  может задеть ушедший терминал — как у групп доступа), «Центр» — `'none'`.
+- **Мои решения:** при `allTerminals` списки устройств и зон очищаются; скрытая зона — `common.notFound`; в счётчик
+  терминалов входят выключенные и непринятые `faceTerminal`; `deviceIds` / `territoryIds` не длиннее 500;
+  `SetNull` при удалении номера оставляет строку терминала с пустым «Центром» (это явный «не задан», не «как у
+  всех»); DELETE — 204, число сброшенных привязок только в аудите; живой раздел `intercom` в `LIVE_SECTIONS` без
+  пункта меню (экран — шаг 212).
+- `bun run typecheck`; `bun run test` — 3277 из 3277, покрытие server 98.4% lines / 97.2% funcs, shared 99.1% lines /
+  96.3% funcs. Первый полный прогон уронил известный плавающий SSE-тест (файл не трогал); отдельно он прошёл.
+  Кириллица в клиенте и отчётах — только два продолжения JSX-комментария в `pages/device.tsx` (были раньше).
+  `test:load` не гонял: запросы журнала, списков и синхронизации не менялись. Коммит не делал.

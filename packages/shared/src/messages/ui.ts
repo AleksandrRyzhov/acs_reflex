@@ -3053,6 +3053,25 @@ export const UI_MESSAGES = {
       const rest = whole % 60;
       return minutes === 0 ? `${rest} с` : `${minutes} мин ${String(rest).padStart(2, '0')} с`;
     },
+    /** {changes} записи `intercom.numberUpdated` (шаг 211). */
+    numberChangeSummary: (p: { renamed: boolean; recipients: boolean; door: boolean; scope: boolean }): string => {
+      const parts = [
+        p.renamed ? 'номер или название' : null,
+        p.recipients ? 'адресаты' : null,
+        p.door ? 'открытие двери' : null,
+        p.scope ? 'откуда можно набрать' : null,
+      ].filter((part): part is string => part !== null);
+      return parts.join(', ');
+    },
+    /** {where} записи `intercom.centerChanged`: общая настройка или имя терминала. */
+    centerWhere: (deviceName: string | null): string =>
+      deviceName === null ? 'для всех терминалов' : `устройства «${deviceName}»`,
+    /** {call} записи `intercom.centerChanged`. `inherit` — строка терминала удалена. */
+    centerCall: (p: { inherit: boolean; number: { number: string; name: string } | null }): string => {
+      if (p.inherit) return 'как у всех';
+      if (p.number === null) return 'не назначена';
+      return `номер ${p.number.number} «${p.number.name}»`;
+    },
 
     // Окно разговора (шаг 177).
     sectionTitle: 'Видео и разговор',

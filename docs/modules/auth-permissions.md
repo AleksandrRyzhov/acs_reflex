@@ -84,7 +84,7 @@
 | Рабочее время | `workTime.view` — графики работы (позже праздники, назначения, отсутствия); `workTime.manage` (→ view) — их изменение (ADR-0031, п. 8). Табель и опоздания — не здесь: `reports.timesheet` (группа «Отчёты») |
 | Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера, ключ подписи документов `reportSigningKey`) |
 | Рассылки | `notifications.view`, `notifications.manage` (→ view) — Telegram-бот ([notifications](notifications.md)) |
-| Домофония | `intercom.use` (→ `devices.view`) — видео и звук терминала (`GET /api/intercom/:deviceId/media`, шаг 175), дальше — разговор с терминалом (шаг 176); дверь из разговора — по-прежнему `devices.control` ([intercom](intercom.md)) |
+| Домофония | `intercom.use` (→ `devices.view`) — видео и звук терминала (`GET /api/intercom/:deviceId/media`, шаг 175), разговор с терминалом (шаг 176); дверь из разговора — по-прежнему `devices.control`. `intercom.manage` (→ `users.view`, `devices.view`) — справочник номеров и кнопка «Центр» (шаг 211); быть адресатом права не требует ([intercom](intercom.md#справочник-номеров-шаг-211)) |
 
 ## API
 
