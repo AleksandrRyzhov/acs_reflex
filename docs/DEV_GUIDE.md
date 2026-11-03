@@ -89,6 +89,12 @@ Playwright; разовой проверке окна с микрофоном н�
 Токен хранится зашифрованным ключом от `PIN_MASTER_KEY`: сменили ключ или восстановили базу без `.env` — статус
 `keyMismatch`, токен вводится заново. Отозвать токен — `/revoke` у @BotFather.
 
+**Итог задачи Claude Code в Telegram (только разработка).** [`scripts/dev-tg-notify.ts`](../scripts/dev-tg-notify.ts)
+шлёт последний ответ Claude через этого же бота; токен берёт из базы разработки. Включается локально: в `.env` —
+`DEV_NOTIFY_TG_CHAT_ID=<id чата>` (у бота должен быть нажат «Start»), в `.claude/settings.local.json` — Stop-хук
+`cd "$CLAUDE_PROJECT_DIR" && bun scripts/dev-tg-notify.ts` с `"async": true`. Свой текст:
+`echo "текст" | bun scripts/dev-tg-notify.ts`.
+
 ## Почта (SMTP)
 
 Тесты ходят в фейк (`testing/fake-smtp.ts`), настоящий ящик — только руками:
