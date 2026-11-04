@@ -203,7 +203,8 @@ async function launch(options: SchedulerOptions, task: TaskDetail, prompt: strin
     if (running?.status !== 'running') return;
     const code = result.exitCode ?? 1;
     if (code !== 0) {
-      const hooked = running.startedAt ? store.hasHookSince(running.startedAt) : false;
+      // Итог хука есть только у Claude: хук другой сессии не отменяет сообщение о падении Grok.
+      const hooked = task.kind === 'claude' && running.startedAt ? store.hasHookSince(running.startedAt) : false;
       store.finishIfRunning(task.id, 'failed', code);
       if (!hooked) notifyFailure(options, task, code, sessionId);
       return;

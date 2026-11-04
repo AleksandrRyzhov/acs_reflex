@@ -64,10 +64,11 @@ if (process.argv.includes('--sleep')) {
       process.stdout.write('{"type":"result","subtype":"success","usage":{"input_tokens":2,"cache_creation_input_tokens":12000,"cache_read_input_tokens":34000,"output_tokens":150}}\\n');
     }
     appendFileSync(join(cwd, 'runs.log'), stdin + '\\n');
-    if (mode === 'hold') {
+    if (mode === 'hold' || mode === 'hold-fail') {
       const name = stdin.trim();
       while (!existsSync(join(cwd, 'go-' + name))) await Bun.sleep(20);
     }
+    if (mode === 'hold-fail') process.exitCode = 1;
     if (mode !== 'junk' && mode !== 'flood' && mode !== 'claude-usage') {
       process.stdout.write('{"type":"system","subtype":"init","session_id":"s1"}\\n');
     }
@@ -262,9 +263,9 @@ async function git(cwd: string, args: string[]): Promise<void> {
   if (code !== 0) throw new Error(`git ${args.join(' ')} → ${code} ${stderr}`);
 }
 
-async function initRepo(dir: string): Promise<void> {
+async function initRepo(dir: string, mode = 'argv'): Promise<void> {
   mkdirSync(dir, { recursive: true });
-  await setModeAt(dir, 'argv');
+  await setModeAt(dir, mode);
   await Bun.write(join(dir, 'file.txt'), 'a\n');
   await git(dir, ['init', '-b', 'main']);
   await git(dir, ['config', 'user.email', 'dev@example.com']);
@@ -777,6 +778,23 @@ it('выход ≠ 0 без итога — сообщение и кнопка П
   expect(sent?.text).toContain('сбой');
   expect(sent?.button?.text).toBe(LABEL_CONTINUE);
   expect(taskByBody('fail-body')?.status).toBe('failed');
+});
+
+it('упавший Grok сообщает о себе, даже если за это время сработал Stop-хук Claude', async () => {
+  const clone = join(h.dir, 'clone');
+  await initRepo(clone, 'hold-fail');
+  submitGrokJob(h.store, { title: 'чужой хук', body: 'grok-hook', model: 'grok-test', workspace: clone });
+  start();
+  await waitFor(() => existsSync(join(clone, 'stdin.txt')));
+  enqueueOutgoing(h.store, {
+    chatId: h.chatId,
+    text: 'Итог другой сессии',
+    envFile: h.envFile,
+    session: { source: 'hook', sessionKey: 'sess-other', transcriptPath: null },
+  });
+  writeFileSync(join(clone, 'go-grok-hook'), '1');
+  await waitFor(() => h.store.outboxBodies().some((body) => body.includes('упал') && body.includes('Grok')));
+  expect(taskByBody('grok-hook')?.status).toBe('failed');
 });
 
 it('код 0 и итог Stop-хука — без второго сообщения', async () => {
