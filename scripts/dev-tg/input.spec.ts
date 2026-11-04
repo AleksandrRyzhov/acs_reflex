@@ -223,7 +223,11 @@ it('приглашение истекло', async () => {
   await untilPolling();
   invite(new Date(Date.now() - 60_000).toISOString());
   textUpdate('поздняя задача', 4242, 4242);
-  await waitFor(() => h.store.auditLines().some((line) => line.includes('invite_expired')));
+  await waitFor(
+    () =>
+      h.store.auditLines().some((line) => line.includes('invite_expired')) &&
+      h.fake.sent.some((message) => message.text.includes('истекло')),
+  );
   expect(h.store.listTasks()).toEqual([]);
   expect(h.fake.sent.some((message) => message.text.includes('истекло'))).toBe(true);
 });
@@ -497,8 +501,8 @@ it('прогресс считает выполненные и открытые �
   expect(text).toContain('открыто 1');
   expect(text).toContain('Очередь: 1');
   expect(text).toContain('Короткий шаг');
-  expect(text).toContain('Claude вход 10, выход 2');
-  expect(text).toContain('Grok вход 7, выход 1');
+  expect(text).toContain('Claude вход 10, кеш 0, выход 2');
+  expect(text).toContain('Grok вход 7, кеш 0, выход 1');
   expect(text).not.toContain('99991');
   expect(text).not.toContain('88882');
   expect(text).not.toContain('|');

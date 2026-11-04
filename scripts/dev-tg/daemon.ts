@@ -7,11 +7,13 @@
  *   bun run dev:tg:uninstall
  */
 import { rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findClaudeBin } from './claude-runner';
 import { enqueueOutgoing, startOutboxSender } from './outbox';
 import { discardStartupUpdates, startPoller } from './poller';
+import { interruptRunning, startScheduler } from './scheduler';
 import { type StartupTasks, type TaskBrief, envFilePath, openStore, repoRoot, statePath, type DevTgStore } from './store';
 import { DevTelegram } from './telegram';
 
@@ -38,7 +40,7 @@ function taskLine(empty: string, label: string, items: TaskBrief[]): string {
   return `${label}: ${items.map((item) => `#${item.id} ${item.title}`).join('; ')}`;
 }
 
-/** Статусы не меняет: running → interrupted делает шаг 234. Здесь только текст. */
+/** Текст старта. running → interrupted делает interruptRunning до этого вызова. */
 export function formatStartup(tasks: StartupTasks, skipped = 0): string {
   const lines = [
     'Мост запущен.',
@@ -46,6 +48,7 @@ export function formatStartup(tasks: StartupTasks, skipped = 0): string {
     taskLine('Очередь пуста.', 'В очереди', tasks.queued),
   ];
   if (tasks.running.length > 0) lines.push(taskLine('', 'Ещё числятся выполняемыми', tasks.running));
+  if (tasks.interrupted.length > 0) lines.push('🔁 Повторить');
   if (skipped > 0) {
     lines.push(`Не выполнено сообщений, присланных пока мост был выключен: ${skipped}`);
   }
@@ -160,6 +163,7 @@ async function runDaemon(): Promise<number> {
     console.log(`dev-tg: listening 127.0.0.1:${server.port}`);
 
     store = openStore(statePath());
+    await interruptRunning(store);
     const token = process.env.DEV_TG_BOT_TOKEN ?? '';
     const chatId = process.env.DEV_NOTIFY_TG_CHAT_ID ?? '';
     if (!token || !chatId) {
@@ -205,6 +209,18 @@ async function runDaemon(): Promise<number> {
       console.error('dev-tg: startup message was not queued');
     }
     const polling = startPoller({ ...pollingOptions, discardOnStart: false }).done;
+    const scheduler = startScheduler({
+      store,
+      signal: controller.signal,
+      chatId,
+      envFile: envFilePath(),
+      workspace: repoRoot(),
+      grokDir: process.env.DEV_TG_GROK_DIR || process.env.DEV_TG_CLONE_DIR || repoRoot(),
+      logDir: process.env.DEV_TG_LOG_DIR || join(repoRoot(), '.cache', 'dev-tg', 'logs'),
+      claudeBin: process.env.DEV_TG_CLAUDE_BIN || findClaudeBin(homedir()) || '',
+      agentBin: process.env.DEV_TG_AGENT_BIN || '',
+      promptPath: fileURLToPath(new URL('./conductor-prompt.md', import.meta.url)),
+    }).done;
     await Promise.all([
       startOutboxSender({
         store,
@@ -215,6 +231,7 @@ async function runDaemon(): Promise<number> {
         pollMs: intEnv('DEV_TG_POLL_MS', 250),
       }).done,
       polling,
+      scheduler,
     ]);
     return exitCode;
   } finally {

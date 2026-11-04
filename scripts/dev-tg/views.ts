@@ -29,8 +29,10 @@ export interface CloneSnapshot {
 
 export interface DayTokens {
   claudeIn: number;
+  claudeCache: number;
   claudeOut: number;
   grokIn: number;
+  grokCache: number;
   grokOut: number;
 }
 
@@ -55,7 +57,7 @@ export function readSteps(path: string): StepCounts {
 
 export function dayTokenTotals(sessions: SessionView[], nowMs: number): DayTokens {
   const day = localDay(nowMs);
-  const totals: DayTokens = { claudeIn: 0, claudeOut: 0, grokIn: 0, grokOut: 0 };
+  const totals: DayTokens = { claudeIn: 0, claudeCache: 0, claudeOut: 0, grokIn: 0, grokCache: 0, grokOut: 0 };
   for (const session of sessions) {
     const at = Date.parse(session.createdAt);
     if (Number.isNaN(at) || localDay(at) !== day) continue;
@@ -63,9 +65,11 @@ export function dayTokenTotals(sessions: SessionView[], nowMs: number): DayToken
     if (model !== 'claude' && model !== 'grok') continue;
     if (model === 'claude') {
       totals.claudeIn += session.inputTokens ?? 0;
+      totals.claudeCache += session.cacheTokens ?? 0;
       totals.claudeOut += session.outputTokens ?? 0;
     } else {
       totals.grokIn += session.inputTokens ?? 0;
+      totals.grokCache += session.cacheTokens ?? 0;
       totals.grokOut += session.outputTokens ?? 0;
     }
   }
@@ -137,6 +141,8 @@ export function renderProgress(input: {
   steps: StepCounts;
   tokens: DayTokens;
   clone: CloneSnapshot;
+  nowMs: number;
+  tool: string | null;
 }): string {
   const running = input.tasks.filter((task) => task.status === 'running');
   const queued = input.tasks.filter((task) => task.status === 'queued');
@@ -144,6 +150,14 @@ export function renderProgress(input: {
   const current = running[0];
   if (!current) lines.push('Задача: нет');
   else lines.push(`Задача: #${current.id} ${clip(current.title, 60)}`);
+  if (current?.startedAt) {
+    const started = Date.parse(current.startedAt);
+    if (!Number.isNaN(started)) {
+      const mins = Math.max(0, Math.floor((input.nowMs - started) / 60_000));
+      lines.push(`Идёт ${mins} мин`);
+    }
+  }
+  if (input.tool) lines.push(`Инструмент: ${clip(input.tool, 40)}`);
   if (running.length > 1) lines.push(`Ещё выполняется: ${running.length - 1}`);
   lines.push(`Очередь: ${queued.length}`);
   for (const task of queued.slice(0, 3)) lines.push(`#${task.id} ${clip(task.title, 60)}`);
@@ -151,17 +165,21 @@ export function renderProgress(input: {
   lines.push(cloneLine(input.clone));
   lines.push(`Шаги: выполнено ${input.steps.done}, открыто ${input.steps.open}`);
   lines.push('Токены сегодня');
-  lines.push(`Claude вход ${input.tokens.claudeIn}, выход ${input.tokens.claudeOut}`);
-  lines.push(`Grok вход ${input.tokens.grokIn}, выход ${input.tokens.grokOut}`);
+  lines.push(tokenLine('Claude', input.tokens.claudeIn, input.tokens.claudeCache, input.tokens.claudeOut));
+  lines.push(tokenLine('Grok', input.tokens.grokIn, input.tokens.grokCache, input.tokens.grokOut));
   return lines.join('\n');
 }
 
 export function collectProgress(store: DevTgStore, progressFile: string, cloneDir: string, nowMs: number): string {
+  const tasks = store.listTasks();
+  const running = tasks.find((task) => task.status === 'running');
   return renderProgress({
-    tasks: store.listTasks(),
+    tasks,
     steps: readSteps(progressFile),
     tokens: dayTokenTotals(store.listSessionViews(), nowMs),
     clone: cloneSnapshot(cloneDir),
+    nowMs,
+    tool: running ? store.getKv(`tool:${running.id}`) : null,
   });
 }
 
@@ -199,6 +217,10 @@ function cloneLine(clone: CloneSnapshot): string {
   if (clone.files === 0) return 'Клон: нет изменений';
   const when = clone.latestMs === null ? '' : `, последнее ${formatStamp(clone.latestMs)}`;
   return `Клон: ${pluralFiles(clone.files)}${when}`;
+}
+
+function tokenLine(name: string, input: number, cache: number, output: number): string {
+  return `${name} вход ${input}, кеш ${cache}, выход ${output}`;
 }
 
 function tokenLabel(session: SessionView): string {

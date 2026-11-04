@@ -203,7 +203,7 @@ it('итог из хука доставлен', async () => {
   expect(code).toBe(0);
   expect(elapsed).toBeLessThan(1000);
   expect(h.fake.calls).toHaveLength(0);
-  expect(h.store.schemaVersion()).toBe(3);
+  expect(h.store.schemaVersion()).toBe(4);
   expect(h.store.journalMode()).toBe('wal');
   expect(h.store.sessions()).toEqual([
     { source: 'hook', title: 'Итог работы: всё зелёное', sessionKey: 'sess-hook-1' },
@@ -656,7 +656,7 @@ it('схема версии 1 дополняется', () => {
   db.close();
   const store = openStore(path);
   try {
-    expect(store.schemaVersion()).toBe(3);
+    expect(store.schemaVersion()).toBe(4);
     expect(store.outboxBodies()).toEqual(['старое']);
     expect(store.outboxSessionId('старое')).toBeNull();
     const id = store.insertOutbox('1', 'новое');
@@ -664,6 +664,7 @@ it('схема версии 1 дополняется', () => {
     expect(store.outboxMeta('новое')).toEqual({ status: 'failed', failReason: '400 chat not found' });
     expect(store.listSessionViews()[0]?.title).toBe('старая');
     expect(store.listSessionViews()[0]?.model).toBeNull();
+    expect(store.listSessionViews()[0]?.cacheTokens).toBeNull();
     const sessionId = store.insertSession({
       source: 'manual',
       sessionKey: 'key-1',
@@ -714,7 +715,7 @@ CREATE INDEX outbox_pending ON outbox (id) WHERE status = 'pending';
   db2.close();
   const upgraded = openStore(current);
   try {
-    expect(upgraded.schemaVersion()).toBe(3);
+    expect(upgraded.schemaVersion()).toBe(4);
     expect(upgraded.outboxBodies()).toEqual(['из-второй']);
     expect(upgraded.outboxSessionId('из-второй')).toBeNull();
     const sessionId = upgraded.insertSession({

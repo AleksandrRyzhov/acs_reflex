@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const SCHEMA = `
 CREATE TABLE tasks (
@@ -44,6 +44,7 @@ CREATE TABLE sessions (
   title TEXT NOT NULL,
   created_at TEXT NOT NULL,
   input_tokens INTEGER,
+  cache_tokens INTEGER,
   output_tokens INTEGER,
   transcript_path TEXT,
   source TEXT NOT NULL CHECK (source IN ('hook', 'manual')),
@@ -106,6 +107,7 @@ export interface SessionDraft {
   title: string;
   createdAt?: string;
   inputTokens?: number | null;
+  cacheTokens?: number | null;
   outputTokens?: number | null;
   model?: string | null;
 }
@@ -117,6 +119,7 @@ export interface SessionView {
   sessionKey: string | null;
   createdAt: string;
   inputTokens: number | null;
+  cacheTokens: number | null;
   outputTokens: number | null;
   model: string | null;
 }
@@ -128,6 +131,28 @@ export interface TaskView {
   title: string;
   body: string;
   sessionKey: string | null;
+  startedAt: string | null;
+}
+
+export interface TaskDetail {
+  id: number;
+  kind: string;
+  status: string;
+  title: string;
+  body: string;
+  workspace: string | null;
+  sessionKey: string | null;
+  pid: number | null;
+  model: string | null;
+  startedAt: string | null;
+}
+
+/** Сессия вместе с путём журнала: по времени файла видно, открыта ли она в редакторе. */
+export interface SessionFile {
+  id: number;
+  sessionKey: string | null;
+  title: string;
+  transcriptPath: string | null;
 }
 
 export interface PendingDraft {
@@ -191,6 +216,7 @@ interface SessionViewSql {
   session_key: string | null;
   created_at: string;
   input_tokens: number | null;
+  cache_tokens: number | null;
   output_tokens: number | null;
   model: string | null;
 }
@@ -202,7 +228,30 @@ interface TaskViewSql {
   title: string;
   body: string;
   session_key: string | null;
+  started_at: string | null;
 }
+
+interface TaskSql {
+  id: number;
+  kind: string;
+  status: string;
+  title: string;
+  body: string;
+  workspace: string | null;
+  session_key: string | null;
+  pid: number | null;
+  model: string | null;
+  started_at: string | null;
+}
+
+interface SessionFileSql {
+  id: number;
+  session_key: string | null;
+  title: string;
+  transcript_path: string | null;
+}
+
+const TASK_COLUMNS = `id, kind, status, title, body, workspace, session_key, pid, model, started_at`;
 
 interface PendingSql {
   id: number;
@@ -288,14 +337,15 @@ export class DevTgStore {
   insertSession(session: SessionDraft): number {
     const result = this.db
       .query(
-        `INSERT INTO sessions (session_key, title, created_at, input_tokens, output_tokens, transcript_path, source, model)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sessions (session_key, title, created_at, input_tokens, cache_tokens, output_tokens, transcript_path, source, model)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.sessionKey,
         session.title,
         session.createdAt ?? nowIso(),
         session.inputTokens ?? null,
+        session.cacheTokens ?? null,
         session.outputTokens ?? null,
         session.transcriptPath,
         session.source,
@@ -415,20 +465,50 @@ export class DevTgStore {
     this.setKv('foreign_count', String(this.foreignCount() + 1));
   }
 
-  insertQueuedTask(task: { kind: string; title: string; body: string; sessionKey: string | null }): number {
+  insertQueuedTask(task: {
+    kind: string;
+    title: string;
+    body: string;
+    sessionKey: string | null;
+    workspace?: string | null;
+    model?: string | null;
+  }): number {
     const result = this.db
       .query(
-        `INSERT INTO tasks (kind, status, title, body, workspace, created_at, session_key, gate_rounds)
-         VALUES (?, 'queued', ?, ?, NULL, ?, ?, 0)`,
+        `INSERT INTO tasks (kind, status, title, body, workspace, created_at, session_key, model, gate_rounds)
+         VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, 0)`,
       )
-      .run(task.kind, task.title, task.body, nowIso(), task.sessionKey);
+      .run(
+        task.kind,
+        task.title,
+        task.body,
+        task.workspace ?? null,
+        nowIso(),
+        task.sessionKey,
+        task.model ?? null,
+      );
     return Number(result.lastInsertRowid);
+  }
+
+  /** Место среди ещё не законченных задач, считая эту. 1 — сейчас её возьмут первой. */
+  queueNumber(id: number): number {
+    const row = this.db
+      .query<{ n: number }, [number]>(
+        `SELECT COUNT(*) AS n FROM tasks WHERE status IN ('queued', 'running') AND id <= ?`,
+      )
+      .get(id);
+    return Number(row?.n ?? 0);
+  }
+
+  taskById(id: number): TaskDetail | null {
+    const row = this.db.query<TaskSql, [number]>(`SELECT ${TASK_COLUMNS} FROM tasks WHERE id = ?`).get(id);
+    return row ? mapTask(row) : null;
   }
 
   listTasks(): TaskView[] {
     return this.db
       .query<TaskViewSql, []>(
-        'SELECT id, kind, status, title, body, session_key FROM tasks ORDER BY id',
+        'SELECT id, kind, status, title, body, session_key, started_at FROM tasks ORDER BY id',
       )
       .all()
       .map((row) => ({
@@ -438,7 +518,170 @@ export class DevTgStore {
         title: row.title,
         body: row.body,
         sessionKey: row.session_key,
+        startedAt: row.started_at,
       }));
+  }
+
+  runningProcesses(): { id: number; pid: number | null }[] {
+    return this.db
+      .query<{ id: number; pid: number | null }, []>(`SELECT id, pid FROM tasks WHERE status = 'running' ORDER BY id`)
+      .all();
+  }
+
+  /** queued → running и строка в task_runs. false — задачу уже забрали. */
+  beginRun(id: number): boolean {
+    const now = nowIso();
+    const updated = this.db
+      .query(`UPDATE tasks SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`)
+      .run(now, id);
+    if (Number(updated.changes) !== 1) return false;
+    this.db.query(`INSERT INTO task_runs (task_id, status, started_at, pid) VALUES (?, 'running', ?, NULL)`).run(id, now);
+    return true;
+  }
+
+  /** false — задачу уже остановили, процесс запускать нельзя. */
+  setPidIfRunning(id: number, pid: number): boolean {
+    const updated = this.db.query(`UPDATE tasks SET pid = ? WHERE id = ? AND status = 'running'`).run(pid, id);
+    if (Number(updated.changes) !== 1) return false;
+    this.db.query(`UPDATE task_runs SET pid = ? WHERE task_id = ? AND finished_at IS NULL`).run(pid, id);
+    return true;
+  }
+
+  setTaskSessionKey(id: number, sessionKey: string): void {
+    this.db.query(`UPDATE tasks SET session_key = ? WHERE id = ?`).run(sessionKey, id);
+  }
+
+  finishIfRunning(id: number, status: 'done' | 'failed', exitCode: number | null): boolean {
+    const now = nowIso();
+    const updated = this.db
+      .query(`UPDATE tasks SET status = ?, finished_at = ?, pid = NULL WHERE id = ? AND status = 'running'`)
+      .run(status, now, id);
+    this.db
+      .query(
+        `UPDATE task_runs SET status = ?, finished_at = ?, exit_code = ? WHERE task_id = ? AND finished_at IS NULL`,
+      )
+      .run(status, now, exitCode, id);
+    return Number(updated.changes) === 1;
+  }
+
+  markInterrupted(id: number): void {
+    const now = nowIso();
+    this.db
+      .query(`UPDATE tasks SET status = 'interrupted', finished_at = ?, pid = NULL WHERE id = ? AND status = 'running'`)
+      .run(now, id);
+    this.db
+      .query(`UPDATE task_runs SET status = 'interrupted', finished_at = ? WHERE task_id = ? AND finished_at IS NULL`)
+      .run(now, id);
+  }
+
+  /** true — задача снова в очереди. Повторный вызов ничего не ставит. */
+  requeueInterrupted(id: number): boolean {
+    const updated = this.db
+      .query(
+        `UPDATE tasks SET status = 'queued', started_at = NULL, finished_at = NULL, pid = NULL
+         WHERE id = ? AND status = 'interrupted'`,
+      )
+      .run(id);
+    return Number(updated.changes) === 1;
+  }
+
+  cancelIfQueued(id: number): boolean {
+    const updated = this.db
+      .query(`UPDATE tasks SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'`)
+      .run(nowIso(), id);
+    return Number(updated.changes) === 1;
+  }
+
+  /** Все running → cancelled. PID возвращаются те, что были до очистки колонки. */
+  cancelRunning(): { id: number; pid: number | null }[] {
+    const rows = this.runningProcesses();
+    const now = nowIso();
+    for (const row of rows) {
+      this.db
+        .query(`UPDATE tasks SET status = 'cancelled', finished_at = ?, pid = NULL WHERE id = ? AND status = 'running'`)
+        .run(now, row.id);
+      this.db
+        .query(`UPDATE task_runs SET status = 'cancelled', finished_at = ? WHERE task_id = ? AND finished_at IS NULL`)
+        .run(now, row.id);
+    }
+    return rows;
+  }
+
+  /** Один Claude, пока нет другого running. blocked — задачи, которые ждут подтверждения. */
+  claimClaude(blocked: number[]): TaskDetail | null {
+    return this.transaction(() => {
+      const busy = this.db
+        .query<{ id: number }, []>(
+          `SELECT id FROM tasks WHERE status = 'running' AND kind IN ('claude', 'resume') LIMIT 1`,
+        )
+        .get();
+      if (busy) return null;
+      const rows = this.db
+        .query<TaskSql, []>(
+          `SELECT ${TASK_COLUMNS} FROM tasks WHERE status = 'queued' AND kind IN ('claude', 'resume') ORDER BY id`,
+        )
+        .all();
+      const skip = new Set(blocked);
+      for (const row of rows) {
+        if (skip.has(row.id)) continue;
+        if (!this.beginRun(row.id)) continue;
+        return this.taskById(row.id);
+      }
+      return null;
+    });
+  }
+
+  /** По одной задаче Grok на каталог, самые старые из очереди. */
+  claimGroks(): TaskDetail[] {
+    return this.transaction(() => {
+      const running = this.db
+        .query<{ workspace: string | null }, []>(
+          `SELECT workspace FROM tasks WHERE status = 'running' AND kind = 'grok'`,
+        )
+        .all();
+      const taken = new Set(running.map((row) => row.workspace ?? ''));
+      const rows = this.db
+        .query<TaskSql, []>(`SELECT ${TASK_COLUMNS} FROM tasks WHERE status = 'queued' AND kind = 'grok' ORDER BY id`)
+        .all();
+      const claimed: TaskDetail[] = [];
+      for (const row of rows) {
+        const key = row.workspace ?? '';
+        if (taken.has(key)) continue;
+        if (!this.beginRun(row.id)) continue;
+        taken.add(key);
+        const task = this.taskById(row.id);
+        if (task) claimed.push(task);
+      }
+      return claimed;
+    });
+  }
+
+  sessionByKey(sessionKey: string): SessionFile | null {
+    const row = this.db
+      .query<SessionFileSql, [string]>(
+        `SELECT id, session_key, title, transcript_path FROM sessions
+         WHERE session_key = ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(sessionKey);
+    if (!row) return null;
+    return {
+      id: row.id,
+      sessionKey: row.session_key,
+      title: row.title,
+      transcriptPath: row.transcript_path,
+    };
+  }
+
+  openForTask(chatId: string, action: string, taskId: number): PendingRow | null {
+    const row = this.db
+      .query<PendingSql, [string, string, number]>(
+        `SELECT id, chat_id, token, action, task_id, session_id, expires_at, consumed_at
+         FROM pending_inputs
+         WHERE chat_id = ? AND action = ? AND task_id = ? AND consumed_at IS NULL
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(chatId, action, taskId);
+    return row ? mapPending(row) : null;
   }
 
   insertPending(draft: PendingDraft): number {
@@ -491,7 +734,7 @@ export class DevTgStore {
   listSessionViews(): SessionView[] {
     return this.db
       .query<SessionViewSql, []>(
-        `SELECT id, source, title, session_key, created_at, input_tokens, output_tokens, model
+        `SELECT id, source, title, session_key, created_at, input_tokens, cache_tokens, output_tokens, model
          FROM sessions ORDER BY id DESC`,
       )
       .all()
@@ -502,6 +745,7 @@ export class DevTgStore {
         sessionKey: row.session_key,
         createdAt: row.created_at,
         inputTokens: row.input_tokens,
+        cacheTokens: row.cache_tokens,
         outputTokens: row.output_tokens,
         model: row.model,
       }));
@@ -510,7 +754,7 @@ export class DevTgStore {
   sessionById(id: number): SessionView | null {
     const row = this.db
       .query<SessionViewSql, [number]>(
-        `SELECT id, source, title, session_key, created_at, input_tokens, output_tokens, model
+        `SELECT id, source, title, session_key, created_at, input_tokens, cache_tokens, output_tokens, model
          FROM sessions WHERE id = ?`,
       )
       .get(id);
@@ -522,6 +766,7 @@ export class DevTgStore {
       sessionKey: row.session_key,
       createdAt: row.created_at,
       inputTokens: row.input_tokens,
+      cacheTokens: row.cache_tokens,
       outputTokens: row.output_tokens,
       model: row.model,
     };
@@ -540,6 +785,21 @@ export class DevTgStore {
       .all()
       .map((row) => ({ source: row.source, title: row.title, sessionKey: row.session_key }));
   }
+}
+
+function mapTask(row: TaskSql): TaskDetail {
+  return {
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    title: row.title,
+    body: row.body,
+    workspace: row.workspace,
+    sessionKey: row.session_key,
+    pid: row.pid,
+    model: row.model,
+    startedAt: row.started_at,
+  };
 }
 
 function mapPending(row: PendingSql): PendingRow {
@@ -581,15 +841,23 @@ const MIGRATE_V2 = `
 ALTER TABLE outbox ADD COLUMN session_id INTEGER REFERENCES sessions (id);
 `;
 
+/** Кеш токенов отдельно от входа: в прогрессе видны оба числа. */
+const MIGRATE_V3 = `
+ALTER TABLE sessions ADD COLUMN cache_tokens INTEGER;
+`;
+
 function migrate(db: Database): void {
   const version = db.query<VersionSql, []>('PRAGMA user_version').get()?.user_version ?? 0;
   if (version === SCHEMA_VERSION) return;
-  if (version !== 0 && version !== 1 && version !== 2) throw new Error(`dev-tg: unsupported schema version ${version}`);
+  if (version !== 0 && version !== 1 && version !== 2 && version !== 3) {
+    throw new Error(`dev-tg: unsupported schema version ${version}`);
+  }
   db.exec('BEGIN IMMEDIATE');
   try {
     if (version === 0) db.exec(SCHEMA);
     if (version === 1) db.exec(MIGRATE_V1);
     if (version === 1 || version === 2) db.exec(MIGRATE_V2);
+    if (version === 1 || version === 2 || version === 3) db.exec(MIGRATE_V3);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (error) {

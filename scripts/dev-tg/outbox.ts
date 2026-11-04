@@ -8,7 +8,17 @@
  * если у сессии есть ключ. Остальные сообщения очереди несут постоянную клавиатуру.
  */
 import { markdownToHtml, splitForHtml } from './format';
-import { CONTINUE_MS, LABEL_CONTINUE, REPLY_ROWS, allocateInput } from './menu';
+import {
+  CONTINUE_MS,
+  LABEL_CONTINUE,
+  LABEL_NO,
+  LABEL_RETRY,
+  LABEL_YES,
+  REPLY_ROWS,
+  allocateInput,
+  editorTaskId,
+  retryTaskIds,
+} from './menu';
 import { RedactError, redactText } from './redact';
 import { type DevTgStore, type OutboxRow, type SessionDraft } from './store';
 import { DevTelegram, DevTelegramError, type TgMarkup } from './telegram';
@@ -113,6 +123,70 @@ function replyKeyboard(): TgMarkup {
   return { reply: REPLY_ROWS };
 }
 
+function messageMarkup(store: DevTgStore, row: OutboxRow): TgMarkup {
+  const editor = editorMarkup(store, row);
+  if (editor) return editor;
+  const retry = retryMarkup(store, row);
+  if (retry) return retry;
+  return continueMarkup(store, row);
+}
+
+function editorMarkup(store: DevTgStore, row: OutboxRow): TgMarkup | null {
+  const taskId = editorTaskId(row.body);
+  if (taskId === null) return null;
+  const task = store.taskById(taskId);
+  if (!task || task.status !== 'queued') return null;
+  const yes = store.openForTask(row.chatId, 'vscode_yes', taskId);
+  const no = store.openForTask(row.chatId, 'vscode_no', taskId);
+  if (!yes || !no) return null;
+  return {
+    inline: [
+      [
+        { text: LABEL_YES, data: yes.token },
+        { text: LABEL_NO, data: no.token },
+      ],
+    ],
+  };
+}
+
+function retryMarkup(store: DevTgStore, row: OutboxRow): TgMarkup | null {
+  const ids = retryTaskIds(row.body);
+  if (ids.length === 0) return null;
+  const buttons: { text: string; data: string }[] = [];
+  for (const taskId of ids) {
+    const token = retryToken(store, row, taskId);
+    if (!token) continue;
+    buttons.push({
+      text: ids.length === 1 ? LABEL_RETRY : `${LABEL_RETRY} #${taskId}`,
+      data: token,
+    });
+  }
+  if (buttons.length === 0) return null;
+  return { inline: buttons.map((button) => [button]) };
+}
+
+/** Один токен на сообщение и задачу: повторная отправка не создаёт вторую кнопку. */
+function retryToken(store: DevTgStore, row: OutboxRow, taskId: number): string | null {
+  const task = store.taskById(taskId);
+  if (!task || task.status !== 'interrupted') return null;
+  const key = `outbox_retry_${row.id}_${taskId}`;
+  const saved = store.getKv(key);
+  if (saved) {
+    const pending = store.findPending(saved);
+    if (!pending || pending.consumedAt) return null;
+    return saved;
+  }
+  const token = allocateInput(store, {
+    chatId: row.chatId,
+    action: 'retry',
+    taskId,
+    sessionId: null,
+    expiresAt: new Date(Date.now() + CONTINUE_MS).toISOString(),
+  });
+  store.setKv(key, token);
+  return token;
+}
+
 /** Токен кнопки живёт сутки и при повторе той же части не создаётся заново. */
 function continueMarkup(store: DevTgStore, row: OutboxRow): TgMarkup {
   if (row.sessionId === null) return replyKeyboard();
@@ -158,7 +232,7 @@ async function deliverRow(store: DevTgStore, telegram: DevTelegram, row: OutboxR
     } else {
       const chunk = chunks[part];
       if (chunk === undefined) throw new DevTelegramError('sendMessage', 'api', null);
-      await sendChunk(telegram, row.chatId, chunk, signal, withButton ? continueMarkup(store, row) : replyKeyboard());
+      await sendChunk(telegram, row.chatId, chunk, signal, withButton ? messageMarkup(store, row) : replyKeyboard());
     }
     part += 1;
     store.setSentParts(row.id, part);

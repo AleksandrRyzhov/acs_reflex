@@ -1,7 +1,7 @@
 /**
  * Меню, приглашение на задачу и разбор нажатий (ADR-0047, п. 3 и 6).
  * `callback_data` — id строки `pending_inputs`, не ключ сессии.
- * Постановка задачи пишет `tasks` со статусом `queued`; запуск — шаг 234.
+ * Постановка задачи пишет `tasks` со статусом `queued`. Запуск — scheduler.
  */
 import { callbackTooLong } from './access';
 import type { DevTgStore, PendingDraft, PendingRow } from './store';
@@ -12,6 +12,7 @@ export const LABEL_SESSIONS = '🗂 Сессии';
 export const LABEL_PROGRESS = '📊 Прогресс';
 export const LABEL_STOP = '⛔ Стоп';
 export const LABEL_CONTINUE = '▶️ Продолжить';
+export const LABEL_RETRY = '🔁 Повторить';
 export const LABEL_YES = 'Да';
 export const LABEL_NO = 'Нет';
 
@@ -49,9 +50,36 @@ export const TEXT = {
   rejected: 'Нельзя',
   redactFailed: 'Текст не принят.',
   noSessions: 'Сессий нет.',
-  queued: (id: number) => `В очереди #${id}`,
+  queued: (id: number, position: number) => `В очереди #${id}, номер ${position}`,
   resumeAsk: (title: string) => `Продолжить «${title}»?`,
+  retryNo: 'Повтор не выполнен.',
+  idleWarn: (id: number) => `Нет событий от задачи #${id}. Нажмите «⛔ Стоп», если её пора остановить.`,
+  hardStop: (id: number) => `Задача #${id} остановлена: жёсткий предел времени.`,
+  dirtyClone: (id: number) => `Задача #${id}: клон грязный — заявка не запущена.`,
+  behindClone: (id: number) => `Задача #${id}: клон отстал от main — заявка не запущена.`,
+  unequalClone: (id: number) => `Задача #${id}: клон не равен main — заявка не запущена.`,
+  noRunner: (id: number) => `Задача #${id}: исполнитель не найден.`,
+  badModel: (id: number) => `Задача #${id}: модель не принята.`,
+  noPrompt: (id: number) => `Задача #${id}: нет системного текста.`,
+  editorAsk: (id: number) => `Сессия открыта в редакторе. Продолжить задачу #${id}?`,
+  editorYes: 'Продолжение подтверждено.',
+  editorNo: 'Продолжение отменено.',
 };
+
+/** Id прерванных задач из сообщения старта. Чужой текст с решёткой сюда не попадает. */
+export function retryTaskIds(body: string): number[] {
+  if (!body.includes(LABEL_RETRY)) return [];
+  const line = body.split('\n').find((item) => item.startsWith('Прервано:'));
+  if (!line) return [];
+  const ids: number[] = [];
+  for (const match of line.matchAll(/#(\d+)\b/g)) ids.push(Number(match[1]));
+  return ids;
+}
+
+export function editorTaskId(body: string): number | null {
+  const match = /^Сессия открыта в редакторе\. Продолжить задачу #(\d+)\?/.exec(body);
+  return match ? Number(match[1]) : null;
+}
 
 export type CommandName = 'task' | 'sessions' | 'progress' | 'stop' | 'hello';
 
@@ -61,6 +89,8 @@ export interface BridgeReply {
   callbackId?: string;
   callbackNote?: string | null;
   progress?: boolean;
+  /** PID деревьев, которые надо погасить уже после коммита транзакции. */
+  killPids?: number[];
 }
 
 const BUTTONS: Record<string, CommandName> = {
@@ -146,7 +176,7 @@ export function textReply(
   });
   store.consumeInput(invite.id);
   store.audit('command', `queued id=${id}`);
-  store.insertOutbox(chatId, TEXT.queued(id));
+  store.insertOutbox(chatId, TEXT.queued(id, store.queueNumber(id)));
   return null;
 }
 
@@ -196,15 +226,31 @@ export function callbackReply(
   }
   if (row.action === 'stop') {
     store.consumeInput(row.id);
-    store.audit('command', 'stop_confirmed');
-    const running = store.listTasks().some((task) => task.status === 'running');
-    store.insertOutbox(chatId, running ? TEXT.stopYes : TEXT.stopIdle);
-    return { callbackId, callbackNote: null };
+    const running = store.cancelRunning();
+    store.audit('command', running.length > 0 ? 'stop_confirmed' : 'stop_idle');
+    store.insertOutbox(chatId, running.length > 0 ? TEXT.stopYes : TEXT.stopIdle);
+    const killPids = running.flatMap((item) => (item.pid === null ? [] : [item.pid]));
+    return { callbackId, callbackNote: null, ...(killPids.length > 0 ? { killPids } : {}) };
   }
   if (row.action === 'retry') {
     store.consumeInput(row.id);
-    store.audit('command', 'retry_confirmed');
-    store.insertOutbox(chatId, TEXT.retryYes);
+    const ok = row.taskId !== null && store.requeueInterrupted(row.taskId);
+    store.audit('command', ok ? `retry id=${row.taskId}` : 'retry_ignored');
+    store.insertOutbox(chatId, ok ? TEXT.retryYes : TEXT.retryNo);
+    return { callbackId, callbackNote: null };
+  }
+  if (row.action === 'vscode_yes') {
+    store.consumeInput(row.id);
+    if (row.taskId !== null) store.setKv(`vscode_ok_${row.taskId}`, '1');
+    store.audit('command', `vscode_yes id=${row.taskId ?? ''}`);
+    store.insertOutbox(chatId, TEXT.editorYes);
+    return { callbackId, callbackNote: null };
+  }
+  if (row.action === 'vscode_no') {
+    store.consumeInput(row.id);
+    if (row.taskId !== null) store.cancelIfQueued(row.taskId);
+    store.audit('command', `vscode_no id=${row.taskId ?? ''}`);
+    store.insertOutbox(chatId, TEXT.editorNo);
     return { callbackId, callbackNote: null };
   }
   if (row.action === 'continue') {
@@ -256,7 +302,7 @@ export function callbackReply(
       sessionKey: session.sessionKey,
     });
     store.audit('command', `resume id=${id}`);
-    store.insertOutbox(chatId, TEXT.queued(id));
+    store.insertOutbox(chatId, TEXT.queued(id, store.queueNumber(id)));
     return { callbackId, callbackNote: null };
   }
 
@@ -287,7 +333,7 @@ function queueResume(store: DevTgStore, chatId: string, invite: PendingRow, text
     sessionKey: session.sessionKey,
   });
   store.audit('command', `resume id=${id}`);
-  store.insertOutbox(chatId, TEXT.queued(id));
+  store.insertOutbox(chatId, TEXT.queued(id, store.queueNumber(id)));
 }
 
 function confirmTokens(

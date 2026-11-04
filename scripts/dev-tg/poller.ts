@@ -20,6 +20,7 @@ import { redactText } from './redact';
 import type { DevTgStore } from './store';
 import { DevTelegram, DevTelegramError, type TgMarkup, type TgUpdate } from './telegram';
 import { markdownToHtml } from './format';
+import { killTree } from './runner';
 import { collectProgress, publishProgress, sessionsReply } from './views';
 
 export interface PollerOptions {
@@ -206,6 +207,9 @@ function apply(options: PollerOptions, update: TgUpdate, prepared: PreparedText,
 
 async function deliver(options: PollerOptions, reply: BridgeReply | null): Promise<void> {
   if (!reply) return;
+  if (reply.killPids) {
+    for (const pid of reply.killPids) await killTree(pid);
+  }
   const { telegram, signal, chatId } = options;
   if (reply.callbackId) {
     await telegram.answerCallbackQuery(reply.callbackId, reply.callbackNote ?? null, signal);
