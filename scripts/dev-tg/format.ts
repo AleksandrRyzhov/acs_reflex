@@ -3,11 +3,14 @@
  * без изменения правил: хук больше не шлёт сам, этим занимается отправитель.
  */
 
-/** Предел Telegram — 4096 символов; разметка в счёт не идёт, но оставляем запас. */
+/** Предел `sendMessage` — 4096 символов, и это уже HTML, не исходный Markdown. */
+export const TELEGRAM_TEXT_LIMIT = 4096;
+
+/** Первый рез: по строкам, с запасом. Дальше `splitForHtml` добивает до предела HTML. */
 const MAX_CHUNK = 3800;
 
 /** Режет по строкам; блок кода на границе закрывается и открывается заново, чтобы разметка не ломалась. */
-export function splitIntoChunks(text: string): string[] {
+export function splitIntoChunks(text: string, max = MAX_CHUNK): string[] {
   const chunks: string[] = [];
   let current = '';
   let inFence = false;
@@ -18,17 +21,46 @@ export function splitIntoChunks(text: string): string[] {
   };
   for (const whole of text.split('\n')) {
     let line = whole;
-    while (line.length > MAX_CHUNK) {
+    while (line.length > max) {
       flush();
-      current += `${current ? '\n' : ''}${line.slice(0, MAX_CHUNK)}`;
-      line = line.slice(MAX_CHUNK);
+      current += `${current ? '\n' : ''}${line.slice(0, max)}`;
+      line = line.slice(max);
     }
-    if (current.length + line.length + 1 > MAX_CHUNK) flush();
+    if (current.length + line.length + 1 > max) flush();
     current += `${current ? '\n' : ''}${line}`;
     if (line.trimStart().startsWith('```')) inFence = !inFence;
   }
   flush();
   return chunks;
+}
+
+/** Части, у каждой из которых HTML не длиннее предела Telegram. */
+export function splitForHtml(text: string): string[] {
+  const out: string[] = [];
+  for (const chunk of splitIntoChunks(text)) fitHtml(chunk, out);
+  return out;
+}
+
+function fitHtml(markdown: string, out: string[]): void {
+  if (!markdown.trim()) return;
+  if (markdownToHtml(markdown).length <= TELEGRAM_TEXT_LIMIT) {
+    out.push(markdown);
+    return;
+  }
+  if (markdown.length <= 1) {
+    out.push(markdown);
+    return;
+  }
+  const budget = Math.max(1, Math.floor(markdown.length / 2));
+  const parts = splitIntoChunks(markdown, budget).filter((part) => part.trim());
+  const stuck = parts.length <= 1 || parts.every((part) => part.length >= markdown.length);
+  if (stuck) {
+    const mid = Math.floor(markdown.length / 2);
+    fitHtml(markdown.slice(0, mid), out);
+    fitHtml(markdown.slice(mid), out);
+    return;
+  }
+  for (const part of parts) fitHtml(part, out);
 }
 
 function escapeHtml(text: string): string {
@@ -94,5 +126,6 @@ export function markdownToHtml(markdown: string): string {
       out.push(inlineToHtml(line.replace(/^(\s*)[-*]\s+/, '$1• ')));
     }
   }
+  if (inFence) out.push(`<pre>${escapeHtml(code.join('\n'))}</pre>`);
   return out.join('\n').trim();
 }

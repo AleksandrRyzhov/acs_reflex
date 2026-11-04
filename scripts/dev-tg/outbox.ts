@@ -1,11 +1,17 @@
 /**
  * Исходящая очередь (ADR-0047, п. 2): порядок по id, повтор без срока давности,
  * 429 ждёт retry_after, 400 разметки уходит текстом, длиннее двух частей — файлом.
+ * 400 `chat not found` повторяется, как 403: разработчик мог ещё не нажать Start.
+ * Прочий 400, который не лечится простым текстом, помечает строку failed и не держит очередь.
+ * 401 и 403 тоже повторяются: токен могут починить, бота — запустить.
+ * У последней части итога (у первой, если итог ушёл файлом) — кнопка «Продолжить»,
+ * если у сессии есть ключ. Остальные сообщения очереди несут постоянную клавиатуру.
  */
-import { markdownToHtml, splitIntoChunks } from './format';
+import { markdownToHtml, splitForHtml } from './format';
+import { CONTINUE_MS, LABEL_CONTINUE, REPLY_ROWS, allocateInput } from './menu';
 import { RedactError, redactText } from './redact';
 import { type DevTgStore, type OutboxRow, type SessionDraft } from './store';
-import { DevTelegram, DevTelegramError } from './telegram';
+import { DevTelegram, DevTelegramError, type TgMarkup } from './telegram';
 
 export interface OutgoingNotice {
   chatId: string;
@@ -25,6 +31,14 @@ export interface SenderOptions {
 }
 
 const FILE_CAPTION = 'Полный текст во вложении';
+const LOSS_PREFIX = 'Не доставлено #';
+
+class PermanentSendError extends Error {
+  constructor(readonly reason: string) {
+    super('permanent');
+    this.name = 'PermanentSendError';
+  }
+}
 
 function titleOf(text: string): string {
   const line = text.split('\n').find((item) => item.trim())?.trim() ?? 'без заголовка';
@@ -44,10 +58,8 @@ export function enqueueOutgoing(store: DevTgStore, notice: OutgoingNotice): void
   const body = clean.trim();
   if (!body) return;
   store.transaction(() => {
-    store.insertOutbox(notice.chatId, body);
-    if (notice.session) {
-      store.insertSession({ ...notice.session, title: titleOf(body) });
-    }
+    const sessionId = notice.session ? store.insertSession({ ...notice.session, title: titleOf(body) }) : null;
+    store.insertOutbox(notice.chatId, body, sessionId);
   });
 }
 
@@ -75,20 +87,57 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function sendChunk(telegram: DevTelegram, chatId: string, chunk: string, signal: AbortSignal): Promise<void> {
+async function sendChunk(
+  telegram: DevTelegram,
+  chatId: string,
+  chunk: string,
+  signal: AbortSignal,
+  markup: TgMarkup,
+): Promise<void> {
   try {
-    await telegram.sendMessage(chatId, markdownToHtml(chunk), true, signal);
+    await telegram.sendMessage(chatId, markdownToHtml(chunk), true, signal, markup);
   } catch (error) {
     if (error instanceof DevTelegramError && error.markup) {
-      await telegram.sendMessage(chatId, chunk, false, signal);
-      return;
+      try {
+        await telegram.sendMessage(chatId, chunk, false, signal, markup);
+        return;
+      } catch (plain) {
+        throw permanentIfRejected(plain, true);
+      }
     }
-    throw error;
+    throw permanentIfRejected(error, false);
   }
 }
 
+function replyKeyboard(): TgMarkup {
+  return { reply: REPLY_ROWS };
+}
+
+/** Токен кнопки живёт сутки и при повторе той же части не создаётся заново. */
+function continueMarkup(store: DevTgStore, row: OutboxRow): TgMarkup {
+  if (row.sessionId === null) return replyKeyboard();
+  const session = store.sessionById(row.sessionId);
+  if (!session?.sessionKey) return replyKeyboard();
+  const key = `outbox_continue_${row.id}`;
+  const saved = store.getKv(key);
+  if (saved && store.findPending(saved)) return { inline: [[{ text: LABEL_CONTINUE, data: saved }]] };
+  const token = allocateInput(store, {
+    chatId: row.chatId,
+    action: 'continue',
+    taskId: null,
+    sessionId: session.id,
+    expiresAt: new Date(Date.now() + CONTINUE_MS).toISOString(),
+  });
+  store.setKv(key, token);
+  return { inline: [[{ text: LABEL_CONTINUE, data: token }]] };
+}
+
 async function deliverRow(store: DevTgStore, telegram: DevTelegram, row: OutboxRow, signal: AbortSignal): Promise<void> {
-  const chunks = splitIntoChunks(row.body);
+  const chunks = splitForHtml(row.body);
+  if (chunks.length === 0) {
+    store.markSent(row.id);
+    return;
+  }
   const long = chunks.length > 2;
   const total = long ? 2 : chunks.length;
   if (row.sentParts >= total) {
@@ -98,17 +147,54 @@ async function deliverRow(store: DevTgStore, telegram: DevTelegram, row: OutboxR
   let part = row.sentParts;
   while (part < total) {
     if (signal.aborted) return;
+    // Файл — кнопка на первой части. Иначе — на последней. Без кнопки остаётся клавиатура.
+    const withButton = long ? part === 0 : part === total - 1;
     if (long && part === 1) {
-      await telegram.sendDocument(row.chatId, `itog-${row.id}.md`, row.body, FILE_CAPTION, signal);
+      try {
+        await telegram.sendDocument(row.chatId, `itog-${row.id}.md`, row.body, FILE_CAPTION, signal);
+      } catch (error) {
+        throw permanentIfRejected(error, true);
+      }
     } else {
       const chunk = chunks[part];
       if (chunk === undefined) throw new DevTelegramError('sendMessage', 'api', null);
-      await sendChunk(telegram, row.chatId, chunk, signal);
+      await sendChunk(telegram, row.chatId, chunk, signal, withButton ? continueMarkup(store, row) : replyKeyboard());
     }
     part += 1;
     store.setSentParts(row.id, part);
   }
   store.markSent(row.id);
+}
+
+function isChatNotFound(error: unknown): boolean {
+  return error instanceof DevTelegramError && error.status === 400 && /chat not found/i.test(error.description);
+}
+
+function permanentIfRejected(error: unknown, any400: boolean): unknown {
+  if (error instanceof PermanentSendError) return error;
+  if (isChatNotFound(error)) return error;
+  if (error instanceof DevTelegramError && error.status === 400 && (any400 || !error.markup)) {
+    return new PermanentSendError(safeReason(error));
+  }
+  return error;
+}
+
+function safeReason(error: DevTelegramError): string {
+  const description = error.description.replace(/\d{5,}:[A-Za-z0-9_-]{35}/g, '[скрыто]').replace(/\s+/g, ' ').trim();
+  const clipped = description.length > 160 ? description.slice(0, 160) : description;
+  return `${error.status ?? 'api'}${clipped ? ` ${clipped}` : ''}`;
+}
+
+function quarantine(store: DevTgStore, row: OutboxRow, reason: string): void {
+  const clipped = reason.replace(/\s+/g, ' ').trim().slice(0, 180);
+  const notice = `${LOSS_PREFIX}${row.id}: ${clipped}`;
+  store.transaction(() => {
+    store.markFailed(row.id, clipped);
+    store.audit('outbox_failed', `id=${row.id} ${clipped}`);
+    if (row.body.startsWith(LOSS_PREFIX)) return;
+    if (store.outboxStatus(notice) !== null) return;
+    store.insertOutbox(row.chatId, notice);
+  });
 }
 
 export function startOutboxSender(options: SenderOptions): { done: Promise<void> } {
@@ -119,8 +205,9 @@ async function loop(options: SenderOptions): Promise<void> {
   const { store, telegram, signal } = options;
   let failures = 0;
   while (!signal.aborted) {
+    let row: OutboxRow | null = null;
     try {
-      const row = store.nextPending();
+      row = store.nextPending();
       if (!row) {
         failures = 0;
         await sleep(options.pollMs, signal);
@@ -130,6 +217,12 @@ async function loop(options: SenderOptions): Promise<void> {
       failures = 0;
     } catch (error) {
       if (signal.aborted) break;
+      if (error instanceof PermanentSendError && row) {
+        quarantine(store, row, error.reason);
+        failures = 0;
+        console.error(`dev-tg: outbox ${row.id} rejected`);
+        continue;
+      }
       failures += 1;
       // В журнал — только свой текст: сообщение fetch может содержать URL с токеном.
       console.error(error instanceof DevTelegramError ? `dev-tg: ${error.message}` : 'dev-tg: send failed');

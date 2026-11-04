@@ -407,7 +407,7 @@ QR показывал «Документ выдан… подпись верна
 По запросу заказчика 2026-11-04: задачи с телефона, код пишет Grok, Claude принимает; планка как у продукта — [ADR-0047](../adr/0047-dev-telegram-bridge.md).
 
 - [x] 232. [Хранилище и надёжная доставка](steps/232-dev-bridge-delivery.md)
-- [ ] 233. [Кнопки, сессии, прогресс](steps/233-dev-bridge-input.md)
+- [x] 233. [Кнопки, сессии, прогресс](steps/233-dev-bridge-input.md)
 - [ ] 234. [Очередь и запуск Claude и Grok](steps/234-dev-bridge-runners.md)
 - [ ] 235. [Проверка без модели и принятие](steps/235-dev-bridge-gate.md)
 - [ ] 236. **[GATE]** [Приёмка вживую](steps/236-dev-bridge-acceptance.md)

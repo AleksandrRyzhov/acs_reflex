@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 const SCHEMA = `
 CREATE TABLE tasks (
@@ -38,14 +38,28 @@ CREATE TABLE task_runs (
   exit_code INTEGER
 );
 
+CREATE TABLE sessions (
+  id INTEGER PRIMARY KEY,
+  session_key TEXT,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  transcript_path TEXT,
+  source TEXT NOT NULL CHECK (source IN ('hook', 'manual')),
+  model TEXT
+);
+
 CREATE TABLE outbox (
   id INTEGER PRIMARY KEY,
   chat_id TEXT NOT NULL,
   body TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending', 'sent')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
   sent_parts INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  sent_at TEXT
+  sent_at TEXT,
+  fail_reason TEXT,
+  session_id INTEGER REFERENCES sessions (id)
 );
 CREATE INDEX outbox_pending ON outbox (id) WHERE status = 'pending';
 
@@ -55,20 +69,10 @@ CREATE TABLE pending_inputs (
   token TEXT NOT NULL UNIQUE,
   action TEXT NOT NULL,
   task_id INTEGER,
+  session_id INTEGER,
   created_at TEXT NOT NULL,
   expires_at TEXT,
   consumed_at TEXT
-);
-
-CREATE TABLE sessions (
-  id INTEGER PRIMARY KEY,
-  session_key TEXT,
-  title TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  input_tokens INTEGER,
-  output_tokens INTEGER,
-  transcript_path TEXT,
-  source TEXT NOT NULL CHECK (source IN ('hook', 'manual'))
 );
 
 CREATE TABLE kv (
@@ -91,6 +95,8 @@ export interface OutboxRow {
   status: string;
   sentParts: number;
   createdAt: string;
+  /** Итог сессии. null — служебное сообщение, кнопки «Продолжить» нет. */
+  sessionId: number | null;
 }
 
 export interface SessionDraft {
@@ -98,6 +104,50 @@ export interface SessionDraft {
   sessionKey: string | null;
   transcriptPath: string | null;
   title: string;
+  createdAt?: string;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  model?: string | null;
+}
+
+export interface SessionView {
+  id: number;
+  source: string;
+  title: string;
+  sessionKey: string | null;
+  createdAt: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  model: string | null;
+}
+
+export interface TaskView {
+  id: number;
+  kind: string;
+  status: string;
+  title: string;
+  body: string;
+  sessionKey: string | null;
+}
+
+export interface PendingDraft {
+  chatId: string;
+  token: string;
+  action: string;
+  taskId: number | null;
+  sessionId: number | null;
+  expiresAt: string | null;
+}
+
+export interface PendingRow {
+  id: number;
+  chatId: string;
+  token: string;
+  action: string;
+  taskId: number | null;
+  sessionId: number | null;
+  expiresAt: string | null;
+  consumedAt: string | null;
 }
 
 export interface SessionRow {
@@ -125,12 +175,44 @@ interface OutboxSql {
   status: string;
   sent_parts: number;
   created_at: string;
+  session_id: number | null;
 }
 
 interface SessionSql {
   source: string;
   title: string;
   session_key: string | null;
+}
+
+interface SessionViewSql {
+  id: number;
+  source: string;
+  title: string;
+  session_key: string | null;
+  created_at: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  model: string | null;
+}
+
+interface TaskViewSql {
+  id: number;
+  kind: string;
+  status: string;
+  title: string;
+  body: string;
+  session_key: string | null;
+}
+
+interface PendingSql {
+  id: number;
+  chat_id: string;
+  token: string;
+  action: string;
+  task_id: number | null;
+  session_id: number | null;
+  expires_at: string | null;
+  consumed_at: string | null;
 }
 
 interface AuditSql {
@@ -193,26 +275,39 @@ export class DevTgStore {
     }
   }
 
-  insertOutbox(chatId: string, body: string): number {
+  insertOutbox(chatId: string, body: string, sessionId: number | null = null): number {
     const result = this.db
-      .query('INSERT INTO outbox (chat_id, body, status, sent_parts, created_at) VALUES (?, ?, \'pending\', 0, ?)')
-      .run(chatId, body, nowIso());
+      .query(
+        `INSERT INTO outbox (chat_id, body, status, sent_parts, created_at, session_id)
+         VALUES (?, ?, 'pending', 0, ?, ?)`,
+      )
+      .run(chatId, body, nowIso(), sessionId);
     return Number(result.lastInsertRowid);
   }
 
-  insertSession(session: SessionDraft): void {
-    this.db
+  insertSession(session: SessionDraft): number {
+    const result = this.db
       .query(
-        `INSERT INTO sessions (session_key, title, created_at, input_tokens, output_tokens, transcript_path, source)
-         VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
+        `INSERT INTO sessions (session_key, title, created_at, input_tokens, output_tokens, transcript_path, source, model)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(session.sessionKey, session.title, nowIso(), session.transcriptPath, session.source);
+      .run(
+        session.sessionKey,
+        session.title,
+        session.createdAt ?? nowIso(),
+        session.inputTokens ?? null,
+        session.outputTokens ?? null,
+        session.transcriptPath,
+        session.source,
+        session.model ?? null,
+      );
+    return Number(result.lastInsertRowid);
   }
 
   nextPending(): OutboxRow | null {
     const row = this.db
       .query<OutboxSql, []>(
-        `SELECT id, chat_id, body, status, sent_parts, created_at
+        `SELECT id, chat_id, body, status, sent_parts, created_at, session_id
          FROM outbox WHERE status = 'pending' ORDER BY id LIMIT 1`,
       )
       .get();
@@ -224,6 +319,7 @@ export class DevTgStore {
       status: row.status,
       sentParts: row.sent_parts,
       createdAt: row.created_at,
+      sessionId: row.session_id,
     };
   }
 
@@ -233,6 +329,11 @@ export class DevTgStore {
 
   markSent(id: number): void {
     this.db.query(`UPDATE outbox SET status = 'sent', sent_at = ? WHERE id = ?`).run(nowIso(), id);
+  }
+
+  /** Сообщение Telegram больше не повторяем: статус и короткая причина, без текста. */
+  markFailed(id: number, reason: string): void {
+    this.db.query(`UPDATE outbox SET status = 'failed', fail_reason = ? WHERE id = ?`).run(reason, id);
   }
 
   /** Причина без текста сообщения: в тексте могли остаться секреты. */
@@ -265,6 +366,167 @@ export class DevTgStore {
     return this.db.query<{ status: string }, [string]>('SELECT status FROM outbox WHERE body = ?').get(body)?.status ?? null;
   }
 
+  /** Связь исходящего с сессией. null — служебное или строки нет. */
+  outboxSessionId(body: string): number | null {
+    return (
+      this.db
+        .query<{ session_id: number | null }, [string]>('SELECT session_id FROM outbox WHERE body = ?')
+        .get(body)?.session_id ?? null
+    );
+  }
+
+  outboxMeta(body: string): { status: string; failReason: string | null } | null {
+    const row = this.db
+      .query<{ status: string; fail_reason: string | null }, [string]>('SELECT status, fail_reason FROM outbox WHERE body = ?')
+      .get(body);
+    if (!row) return null;
+    return { status: row.status, failReason: row.fail_reason };
+  }
+
+  getKv(key: string): string | null {
+    return this.db.query<{ value: string }, [string]>('SELECT value FROM kv WHERE key = ?').get(key)?.value ?? null;
+  }
+
+  setKv(key: string, value: string): void {
+    this.db
+      .query('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(key, value);
+  }
+
+  /** Следующий `update_id`, который ещё не подтверждён. 0 — опрос ещё не вёл смещение. */
+  offset(): number {
+    const raw = this.getKv('tg_offset');
+    if (raw === null) return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }
+
+  setOffset(value: number): void {
+    this.setKv('tg_offset', String(value));
+  }
+
+  foreignCount(): number {
+    const raw = this.getKv('foreign_count');
+    const value = raw === null ? 0 : Number(raw);
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  bumpForeign(): void {
+    this.setKv('foreign_count', String(this.foreignCount() + 1));
+  }
+
+  insertQueuedTask(task: { kind: string; title: string; body: string; sessionKey: string | null }): number {
+    const result = this.db
+      .query(
+        `INSERT INTO tasks (kind, status, title, body, workspace, created_at, session_key, gate_rounds)
+         VALUES (?, 'queued', ?, ?, NULL, ?, ?, 0)`,
+      )
+      .run(task.kind, task.title, task.body, nowIso(), task.sessionKey);
+    return Number(result.lastInsertRowid);
+  }
+
+  listTasks(): TaskView[] {
+    return this.db
+      .query<TaskViewSql, []>(
+        'SELECT id, kind, status, title, body, session_key FROM tasks ORDER BY id',
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        title: row.title,
+        body: row.body,
+        sessionKey: row.session_key,
+      }));
+  }
+
+  insertPending(draft: PendingDraft): number {
+    const result = this.db
+      .query(
+        `INSERT INTO pending_inputs (chat_id, token, action, task_id, session_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(draft.chatId, draft.token, draft.action, draft.taskId, draft.sessionId, nowIso(), draft.expiresAt);
+    return Number(result.lastInsertRowid);
+  }
+
+  setPendingToken(id: number, token: string): void {
+    this.db.query('UPDATE pending_inputs SET token = ? WHERE id = ?').run(token, id);
+  }
+
+  findPending(token: string): PendingRow | null {
+    const row = this.db
+      .query<PendingSql, [string]>(
+        `SELECT id, chat_id, token, action, task_id, session_id, expires_at, consumed_at
+         FROM pending_inputs WHERE token = ?`,
+      )
+      .get(token);
+    return row ? mapPending(row) : null;
+  }
+
+  /** Последнее непринятое приглашение или подтверждение этого чата, в том числе просроченное. */
+  openInput(chatId: string, action: string): PendingRow | null {
+    const row = this.db
+      .query<PendingSql, [string, string]>(
+        `SELECT id, chat_id, token, action, task_id, session_id, expires_at, consumed_at
+         FROM pending_inputs
+         WHERE chat_id = ? AND action = ? AND consumed_at IS NULL
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(chatId, action);
+    return row ? mapPending(row) : null;
+  }
+
+  consumeInput(id: number): void {
+    this.db.query('UPDATE pending_inputs SET consumed_at = ? WHERE id = ?').run(nowIso(), id);
+  }
+
+  consumeOpen(chatId: string, action: string): void {
+    this.db
+      .query('UPDATE pending_inputs SET consumed_at = ? WHERE chat_id = ? AND action = ? AND consumed_at IS NULL')
+      .run(nowIso(), chatId, action);
+  }
+
+  listSessionViews(): SessionView[] {
+    return this.db
+      .query<SessionViewSql, []>(
+        `SELECT id, source, title, session_key, created_at, input_tokens, output_tokens, model
+         FROM sessions ORDER BY id DESC`,
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        source: row.source,
+        title: row.title,
+        sessionKey: row.session_key,
+        createdAt: row.created_at,
+        inputTokens: row.input_tokens,
+        outputTokens: row.output_tokens,
+        model: row.model,
+      }));
+  }
+
+  sessionById(id: number): SessionView | null {
+    const row = this.db
+      .query<SessionViewSql, [number]>(
+        `SELECT id, source, title, session_key, created_at, input_tokens, output_tokens, model
+         FROM sessions WHERE id = ?`,
+      )
+      .get(id);
+    if (!row) return null;
+    return {
+      id: row.id,
+      source: row.source,
+      title: row.title,
+      sessionKey: row.session_key,
+      createdAt: row.created_at,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+      model: row.model,
+    };
+  }
+
   auditLines(): string[] {
     return this.db
       .query<AuditSql, []>('SELECT kind, detail FROM audit ORDER BY id')
@@ -280,13 +542,54 @@ export class DevTgStore {
   }
 }
 
+function mapPending(row: PendingSql): PendingRow {
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    token: row.token,
+    action: row.action,
+    taskId: row.task_id,
+    sessionId: row.session_id,
+    expiresAt: row.expires_at,
+    consumedAt: row.consumed_at,
+  };
+}
+
+const MIGRATE_V1 = `
+ALTER TABLE sessions ADD COLUMN model TEXT;
+ALTER TABLE pending_inputs ADD COLUMN session_id INTEGER;
+
+CREATE TABLE outbox_v2 (
+  id INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
+  sent_parts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  fail_reason TEXT
+);
+INSERT INTO outbox_v2 (id, chat_id, body, status, sent_parts, created_at, sent_at, fail_reason)
+SELECT id, chat_id, body, status, sent_parts, created_at, sent_at, NULL FROM outbox;
+DROP TABLE outbox;
+ALTER TABLE outbox_v2 RENAME TO outbox;
+CREATE INDEX outbox_pending ON outbox (id) WHERE status = 'pending';
+`;
+
+/** Кнопка «Продолжить» — ссылка на сессию, не JSON. */
+const MIGRATE_V2 = `
+ALTER TABLE outbox ADD COLUMN session_id INTEGER REFERENCES sessions (id);
+`;
+
 function migrate(db: Database): void {
   const version = db.query<VersionSql, []>('PRAGMA user_version').get()?.user_version ?? 0;
   if (version === SCHEMA_VERSION) return;
-  if (version !== 0) throw new Error(`dev-tg: unsupported schema version ${version}`);
+  if (version !== 0 && version !== 1 && version !== 2) throw new Error(`dev-tg: unsupported schema version ${version}`);
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(SCHEMA);
+    if (version === 0) db.exec(SCHEMA);
+    if (version === 1) db.exec(MIGRATE_V1);
+    if (version === 1 || version === 2) db.exec(MIGRATE_V2);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');
   } catch (error) {

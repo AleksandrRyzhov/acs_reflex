@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -5,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../packages/server/src/testing/fake-telegram';
-import { splitIntoChunks } from './format';
+import { markdownToHtml, splitForHtml, splitIntoChunks, TELEGRAM_TEXT_LIMIT } from './format';
+import { REPLY_ROWS } from './menu';
 import { enqueueOutgoing, startOutboxSender } from './outbox';
 import { RedactError } from './redact';
 import { openStore, repoRoot, type DevTgStore } from './store';
@@ -201,7 +203,7 @@ it('итог из хука доставлен', async () => {
   expect(code).toBe(0);
   expect(elapsed).toBeLessThan(1000);
   expect(h.fake.calls).toHaveLength(0);
-  expect(h.store.schemaVersion()).toBe(1);
+  expect(h.store.schemaVersion()).toBe(3);
   expect(h.store.journalMode()).toBe('wal');
   expect(h.store.sessions()).toEqual([
     { source: 'hook', title: 'Итог работы: всё зелёное', sessionKey: 'sess-hook-1' },
@@ -375,8 +377,11 @@ it('перезапуск не шлёт отправленное повторно
   spawnDaemon(env);
   await waitFor(() => existsSync(ready));
   await waitFor(() => h.fake.sent.filter((message) => message.text.includes('Мост запущен')).length >= 2);
-  await Bun.sleep(250);
   expect(h.fake.sent.filter((message) => message.text === marker)).toHaveLength(1);
+  const startup = h.fake.sent.find((message) => message.text.includes('Мост запущен'));
+  expect(startup?.text).not.toContain('Не выполнено');
+  expect(startup?.button).toBeNull();
+  expect(startup?.reply).toEqual(REPLY_ROWS.flat());
 });
 
 it('второй процесс не запускается', async () => {
@@ -453,4 +458,274 @@ it('токен не попадает в ошибку сети', async () => {
   }
   expect(logged.join('\n')).not.toContain(token);
   expect(h.fake.sent.some((message) => message.text.includes(token))).toBe(false);
+});
+
+it('отвергнутое навсегда не блокирует следующие', async () => {
+  for (const sample of ['&'.repeat(20_000), '<'.repeat(20_000)]) {
+    const parts = splitForHtml(sample);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) expect(markdownToHtml(part).length).toBeLessThanOrEqual(TELEGRAM_TEXT_LIMIT);
+  }
+
+  const blocked = 'BLOCK-THIS-BODY';
+  h.fake.failNext({ code: 400, description: 'Bad Request: message is too long' }, 'sendMessage');
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: blocked, envFile: h.envFile, session: null });
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'следующее', envFile: h.envFile, session: null });
+  startSender();
+  await waitFor(
+    () =>
+      h.store.outboxMeta(blocked)?.status === 'failed' &&
+      h.store.outboxStatus('следующее') === 'sent' &&
+      h.fake.sent.some((message) => message.text.startsWith('Не доставлено #')),
+  );
+  expect(h.store.outboxMeta(blocked)?.status).toBe('failed');
+  expect(h.store.outboxMeta(blocked)?.failReason ?? '').toContain('too long');
+  expect(h.store.auditLines().join('\n')).toContain('outbox_failed');
+  expect(h.store.auditLines().join('\n')).not.toContain(blocked);
+  expect(h.fake.sent.some((message) => message.text.includes(blocked))).toBe(false);
+  expect(h.fake.sent.filter((message) => message.text.startsWith('Не доставлено #'))).toHaveLength(1);
+  const afterBlock = h.fake.calls.filter((call) => call.method === 'sendMessage').length;
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'контрольное', envFile: h.envFile, session: null });
+  await waitFor(() => h.store.outboxStatus('контрольное') === 'sent');
+  expect(h.fake.calls.filter((call) => call.method === 'sendMessage').length).toBe(afterBlock + 1);
+  expect(h.store.outboxMeta(blocked)?.status).toBe('failed');
+  expect(h.fake.sent.filter((message) => message.text.startsWith('Не доставлено #'))).toHaveLength(1);
+
+  const beforeMissing = h.fake.calls.filter((call) => call.method === 'sendMessage').length;
+  h.fake.failNext({ code: 400, description: 'Bad Request: chat not found' }, 'sendMessage');
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'до-старта', envFile: h.envFile, session: null });
+  await waitFor(() => h.store.outboxStatus('до-старта') === 'sent');
+  expect(h.fake.calls.filter((call) => call.method === 'sendMessage').length).toBeGreaterThanOrEqual(beforeMissing + 2);
+  expect(h.fake.sent.filter((message) => message.text.startsWith('Не доставлено #'))).toHaveLength(1);
+
+  const beforePlain = h.fake.calls.filter((call) => call.method === 'sendMessage').length;
+  h.fake.failNext({ code: 400, description: "Bad Request: can't parse entities" }, 'sendMessage');
+  h.fake.failNext({ code: 400, description: 'Bad Request: chat not found' }, 'sendMessage');
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'PLAIN-RETRY', envFile: h.envFile, session: null });
+  await waitFor(() => h.store.outboxStatus('PLAIN-RETRY') === 'sent');
+  expect(h.fake.calls.filter((call) => call.method === 'sendMessage').length).toBeGreaterThanOrEqual(beforePlain + 3);
+  expect(h.fake.sent.filter((message) => message.text.startsWith('Не доставлено #'))).toHaveLength(1);
+
+  const before401 = h.fake.calls.filter((call) => call.method === 'sendMessage').length;
+  h.fake.failNext({ code: 401, description: 'Unauthorized' }, 'sendMessage');
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'после-401', envFile: h.envFile, session: null });
+  await waitFor(() => h.store.outboxStatus('после-401') === 'sent');
+  expect(h.fake.calls.filter((call) => call.method === 'sendMessage').length).toBeGreaterThanOrEqual(before401 + 2);
+
+  const before403 = h.fake.calls.filter((call) => call.method === 'sendMessage').length;
+  h.fake.failNext({ code: 403, description: 'Forbidden: bot was blocked by the user' }, 'sendMessage');
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'после-403', envFile: h.envFile, session: null });
+  await waitFor(() => h.store.outboxStatus('после-403') === 'sent');
+  expect(h.fake.calls.filter((call) => call.method === 'sendMessage').length).toBeGreaterThanOrEqual(before403 + 2);
+});
+
+it('постоянная клавиатура у сообщений очереди', async () => {
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'Мост запущен.', envFile: h.envFile, session: null });
+  enqueueOutgoing(h.store, { chatId: h.chatId, text: 'служебное', envFile: h.envFile, session: null });
+  startSender();
+  await waitFor(() => h.fake.sent.length >= 2);
+  expect(h.fake.sent.map((message) => message.text)).toEqual(['Мост запущен.', 'служебное']);
+  for (const message of h.fake.sent) {
+    expect(message.button).toBeNull();
+    expect(message.reply).toEqual(REPLY_ROWS.flat());
+  }
+  expect(h.store.outboxSessionId('Мост запущен.')).toBeNull();
+  expect(h.store.outboxSessionId('служебное')).toBeNull();
+});
+
+it('в старте сказано сколько сообщений пропущено', async () => {
+  h.store.close();
+  h.fake.pushUpdate({
+    message: {
+      message_id: 1,
+      date: 1,
+      chat: { id: Number(h.chatId), type: 'private' },
+      from: { id: Number(h.chatId), is_bot: false, first_name: 'Dev' },
+      text: 'пока-выключен-1',
+    },
+  });
+  h.fake.pushUpdate({
+    message: {
+      message_id: 2,
+      date: 1,
+      chat: { id: Number(h.chatId), type: 'private' },
+      from: { id: Number(h.chatId), is_bot: false, first_name: 'Dev' },
+      text: 'пока-выключен-2',
+    },
+  });
+  const port = await freePort();
+  const ready = join(h.dir, 'ready-skip');
+  spawnDaemon(bridgeEnv({ DEV_TG_PORT: String(port), DEV_TG_READY_FILE: ready }));
+  await waitFor(() => existsSync(ready));
+  await waitFor(() => h.fake.sent.some((message) => message.text.includes('Не выполнено сообщений, присланных пока мост был выключен: 2')));
+  const startup = h.fake.sent.find((message) => message.text.includes('Мост запущен'));
+  expect(startup?.text).toContain('Не выполнено сообщений, присланных пока мост был выключен: 2');
+  expect(startup?.button).toBeNull();
+  expect(startup?.reply).toEqual(REPLY_ROWS.flat());
+  expect(h.fake.sent.some((message) => message.text.includes('пока-выключен'))).toBe(false);
+  const watch = openStore(h.statePath);
+  try {
+    expect(watch.listTasks()).toEqual([]);
+    expect(watch.outboxBodies().join('\n')).not.toContain('пока-выключен');
+    expect(watch.auditLines().some((line) => line.includes('startup_discard') && line.includes('count=2'))).toBe(true);
+  } finally {
+    watch.close();
+  }
+});
+
+const SCHEMA_V1 = `
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'interrupted', 'cancelled')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  workspace TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  session_key TEXT,
+  pid INTEGER,
+  model TEXT,
+  gate_rounds INTEGER NOT NULL DEFAULT 0,
+  tree_hash TEXT
+);
+CREATE INDEX tasks_status ON tasks (status);
+CREATE TABLE task_runs (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks (id),
+  status TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  pid INTEGER,
+  exit_code INTEGER
+);
+CREATE TABLE outbox (
+  id INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sent')),
+  sent_parts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE INDEX outbox_pending ON outbox (id) WHERE status = 'pending';
+CREATE TABLE pending_inputs (
+  id INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  action TEXT NOT NULL,
+  task_id INTEGER,
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  consumed_at TEXT
+);
+CREATE TABLE sessions (
+  id INTEGER PRIMARY KEY,
+  session_key TEXT,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  transcript_path TEXT,
+  source TEXT NOT NULL CHECK (source IN ('hook', 'manual'))
+);
+CREATE TABLE kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+`;
+
+it('схема версии 1 дополняется', () => {
+  const path = join(h.dir, 'v1.db');
+  const db = new Database(path, { create: true, strict: true });
+  db.exec(SCHEMA_V1);
+  db.exec('PRAGMA user_version = 1');
+  db.exec(
+    `INSERT INTO outbox (chat_id, body, status, sent_parts, created_at) VALUES ('1', 'старое', 'pending', 0, '2020-01-01T00:00:00.000Z')`,
+  );
+  db.exec(
+    `INSERT INTO sessions (session_key, title, created_at, transcript_path, source) VALUES (NULL, 'старая', '2020-01-01T00:00:00.000Z', NULL, 'manual')`,
+  );
+  db.close();
+  const store = openStore(path);
+  try {
+    expect(store.schemaVersion()).toBe(3);
+    expect(store.outboxBodies()).toEqual(['старое']);
+    expect(store.outboxSessionId('старое')).toBeNull();
+    const id = store.insertOutbox('1', 'новое');
+    store.markFailed(id, '400 chat not found');
+    expect(store.outboxMeta('новое')).toEqual({ status: 'failed', failReason: '400 chat not found' });
+    expect(store.listSessionViews()[0]?.title).toBe('старая');
+    expect(store.listSessionViews()[0]?.model).toBeNull();
+    const sessionId = store.insertSession({
+      source: 'manual',
+      sessionKey: 'key-1',
+      transcriptPath: null,
+      title: 'связь',
+    });
+    store.insertOutbox('1', 'связано', sessionId);
+    expect(store.outboxSessionId('связано')).toBe(sessionId);
+    store.insertPending({
+      chatId: '1',
+      token: '1',
+      action: 'task',
+      taskId: null,
+      sessionId: 7,
+      expiresAt: null,
+    });
+    expect(store.findPending('1')?.sessionId).toBe(7);
+  } finally {
+    store.close();
+  }
+
+  const current = join(h.dir, 'v2.db');
+  const db2 = new Database(current, { create: true, strict: true });
+  db2.exec(SCHEMA_V1);
+  db2.exec('ALTER TABLE sessions ADD COLUMN model TEXT');
+  db2.exec('ALTER TABLE pending_inputs ADD COLUMN session_id INTEGER');
+  db2.exec(`
+CREATE TABLE outbox_v2 (
+  id INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
+  sent_parts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  fail_reason TEXT
+);
+INSERT INTO outbox_v2 (id, chat_id, body, status, sent_parts, created_at, sent_at, fail_reason)
+SELECT id, chat_id, body, status, sent_parts, created_at, sent_at, NULL FROM outbox;
+DROP TABLE outbox;
+ALTER TABLE outbox_v2 RENAME TO outbox;
+CREATE INDEX outbox_pending ON outbox (id) WHERE status = 'pending';
+`);
+  db2.exec(
+    `INSERT INTO outbox (chat_id, body, status, sent_parts, created_at) VALUES ('1', 'из-второй', 'pending', 0, '2020-01-01T00:00:00.000Z')`,
+  );
+  db2.exec('PRAGMA user_version = 2');
+  db2.close();
+  const upgraded = openStore(current);
+  try {
+    expect(upgraded.schemaVersion()).toBe(3);
+    expect(upgraded.outboxBodies()).toEqual(['из-второй']);
+    expect(upgraded.outboxSessionId('из-второй')).toBeNull();
+    const sessionId = upgraded.insertSession({
+      source: 'hook',
+      sessionKey: 'key-2',
+      transcriptPath: null,
+      title: 'вторая',
+    });
+    upgraded.insertOutbox('1', 'новая-связь', sessionId);
+    expect(upgraded.outboxSessionId('новая-связь')).toBe(sessionId);
+  } finally {
+    upgraded.close();
+  }
 });

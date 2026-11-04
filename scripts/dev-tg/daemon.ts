@@ -1,6 +1,6 @@
 /**
  * Постоянный процесс моста (ADR-0047, п. 3 и 7): один порт на 127.0.0.1,
- * отправитель очереди, сообщение при старте. В production не запускается.
+ * опрос, отправитель очереди, сообщение при старте. В production не запускается.
  *
  *   bun run dev:tg
  *   bun run dev:tg:install
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { enqueueOutgoing, startOutboxSender } from './outbox';
+import { discardStartupUpdates, startPoller } from './poller';
 import { type StartupTasks, type TaskBrief, envFilePath, openStore, repoRoot, statePath, type DevTgStore } from './store';
 import { DevTelegram } from './telegram';
 
@@ -38,13 +39,16 @@ function taskLine(empty: string, label: string, items: TaskBrief[]): string {
 }
 
 /** Статусы не меняет: running → interrupted делает шаг 234. Здесь только текст. */
-export function formatStartup(tasks: StartupTasks): string {
+export function formatStartup(tasks: StartupTasks, skipped = 0): string {
   const lines = [
     'Мост запущен.',
     taskLine('Прерванных задач нет.', 'Прервано', tasks.interrupted),
     taskLine('Очередь пуста.', 'В очереди', tasks.queued),
   ];
   if (tasks.running.length > 0) lines.push(taskLine('', 'Ещё числятся выполняемыми', tasks.running));
+  if (skipped > 0) {
+    lines.push(`Не выполнено сообщений, присланных пока мост был выключен: ${skipped}`);
+  }
   return lines.join('\n');
 }
 
@@ -163,30 +167,56 @@ async function runDaemon(): Promise<number> {
       await abortableWait(controller.signal);
       return 0;
     }
+    const telegram = new DevTelegram({
+      token,
+      baseUrl: process.env.DEV_TG_API_BASE || 'https://api.telegram.org',
+      timeoutMs: intEnv('DEV_TG_TIMEOUT_MS', 15_000),
+    });
+    const retryBaseMs = intEnv('DEV_TG_RETRY_BASE_MS', 1000);
+    const retryMaxMs = intEnv('DEV_TG_RETRY_MAX_MS', 60_000);
+    let exitCode = 0;
+    const pollingOptions = {
+      store,
+      telegram,
+      chatId,
+      signal: controller.signal,
+      envFile: envFilePath(),
+      progressFile: process.env.DEV_TG_PROGRESS_FILE || join(repoRoot(), 'docs', 'plan', 'PROGRESS.md'),
+      cloneDir: process.env.DEV_TG_CLONE_DIR || process.env.DEV_TG_GROK_DIR || repoRoot(),
+      retryBaseMs,
+      retryMaxMs,
+      conflictMs: intEnv('DEV_TG_CONFLICT_MS', 60_000),
+      updatesTimeoutSeconds: intEnv('DEV_TG_UPDATES_TIMEOUT', 25),
+      onStop: () => {
+        exitCode = 1;
+        controller.abort();
+      },
+    };
+    const skipped = await discardStartupUpdates(pollingOptions);
+    if (skipped < 0) return exitCode === 0 ? 1 : exitCode;
     try {
       enqueueOutgoing(store, {
         chatId,
-        text: formatStartup(store.startupTasks()),
+        text: formatStartup(store.startupTasks(), skipped),
         envFile: envFilePath(),
         session: null,
       });
     } catch {
       console.error('dev-tg: startup message was not queued');
     }
-    const telegram = new DevTelegram({
-      token,
-      baseUrl: process.env.DEV_TG_API_BASE || 'https://api.telegram.org',
-      timeoutMs: intEnv('DEV_TG_TIMEOUT_MS', 15_000),
-    });
-    await startOutboxSender({
-      store,
-      telegram,
-      signal: controller.signal,
-      retryBaseMs: intEnv('DEV_TG_RETRY_BASE_MS', 1000),
-      retryMaxMs: intEnv('DEV_TG_RETRY_MAX_MS', 60_000),
-      pollMs: intEnv('DEV_TG_POLL_MS', 250),
-    }).done;
-    return 0;
+    const polling = startPoller({ ...pollingOptions, discardOnStart: false }).done;
+    await Promise.all([
+      startOutboxSender({
+        store,
+        telegram,
+        signal: controller.signal,
+        retryBaseMs,
+        retryMaxMs,
+        pollMs: intEnv('DEV_TG_POLL_MS', 250),
+      }).done,
+      polling,
+    ]);
+    return exitCode;
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
