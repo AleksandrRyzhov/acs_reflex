@@ -189,6 +189,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'intercom.numberUpdated': [queryKeys.intercom.numbers, queryKeys.users.intercomNumbersAll],
   'intercom.numberDeleted': [queryKeys.intercom.numbers, queryKeys.users.intercomNumbersAll, queryKeys.intercom.settings],
   'intercom.centerChanged': [queryKeys.intercom.settings],
+  // Вызов по номеру (шаг 215). Живой список — у адресата; журнал перечитывается сам (appendsToJournal).
+  'intercom.callAnswered': [queryKeys.intercom.calls],
+  'intercom.callEnded': [queryKeys.intercom.calls],
+  'intercom.callMissed': [queryKeys.intercom.calls],
+  'intercom.callDoorOpened': [queryKeys.intercom.calls],
+  'intercom.callForMe': [queryKeys.intercom.calls],
 };
 
 /**

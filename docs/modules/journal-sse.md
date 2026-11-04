@@ -84,20 +84,22 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 | Компонент | Роль |
 |---|---|
 | `SseController` `GET /api/sse` | `@SessionOnly` (без права: события фильтруются по правам внутри потока), регистрирует соединение с эффективными правами, догон по `Last-Event-ID` (или `?lastEventId=`). Отзыв прав или сессии, пока подключение читало права и догон, ловится счётчиком отзывов хаба — всё перечитывается до регистрации; смена прав — без разрыва: `SseConnectionKeeper` закрывает фильтр потоков оператора (`suspendUser`), читает новые права и ставит их на место (`applyPermissions`) с личным кадром `sse.permissionsChanged` — вкладка перечитывает права и данные |
-| `SseHub` | Реестр соединений (≤ 10 на пользователя, ≤ 100 всего), `broadcast` с фильтром по правам. Видимые типы — `Set` при регистрации; кадр кодируется в `Buffer` один раз на всех (шаг 193); соединение с неотправленным > `SSE_MAX_BUFFERED_BYTES` (1 МиБ) закрывается — браузер вернётся с `Last-Event-ID` |
+| `SseHub` | Реестр соединений (≤ 10 на пользователя, ≤ 100 всего), `broadcast` с фильтром по правам. `sendTransientToUsers` (шаг 215) — тот же кадр только перечисленным пользователям, без фильтра по праву: адресата уже выбрал вызов. Видимые типы — `Set` при регистрации; кадр кодируется в `Buffer` один раз на всех (шаг 193); соединение с неотправленным > `SSE_MAX_BUFFERED_BYTES` (1 МиБ) закрывается — браузер вернётся с `Last-Event-ID` |
 | `SseConnectionKeeper` | Один таймер на все потоки: heartbeat (один буфер) и поток не переживает сессию (шаг 192): отзыв (`SessionCacheService.onRevoked` — выход, «закрыть сессию», смена пароля, отключение и удаление) закрывает потоки сессии сразу, истёкшие по сроку — тик раз в интервал heartbeat |
 | `OutboxDispatcher` | Опрос `event_outbox` 500 мс + `poke()`; `replay` ≤ 500, иначе `sse.resyncRequired`; очистка outbox раз в минуту, граница — `event_outbox_cursor`. Пропуски id за курсором (транзакция закоммичена позже соседней с бо́льшим id) ждёт до 90 с и рассылает с опозданием в обход `minBroadcastId`; догон включает такие записи и при id ≤ `Last-Event-ID` |
 | `TransientEventsPublisher` | Транзитные кадры без БД, троттлинг по ключу (последний сигнал в окне обязательно доходит) |
 
 Транзитные типы: `device.statusChanged`, `device.syncProgress`, `journal.appended`, `journal.doorAlarm`, `photoControl.doorAlarm`,
 `journal.passageDecided`, `photoControl.passage`, `intercom.talkChanged` (шаг 176, ключ — устройство, право
-`intercom.use`). Служебные (одному соединению): `sse.heartbeat` (25 с),
+`intercom.use`), `intercom.callForMe` (шаг 215, ключ — вызов; начало звонка без троттлинга, дальше —
+`TransientEventsPublisher`). `callForMe` не рассылается всем: только `sendTransientToUsers` адресатам снимка.
+Служебные (одному соединению): `sse.heartbeat` (25 с),
 `sse.resyncRequired`.
 
 Кадр — тип и `SseFrameData` (`shared/src/events/sse-frame.ts`, шаг 194, ADR-0036): `ids` сущностей, у записи аудита
 от оператора — `actor` `{ id, name }` и `summary` (строка журнала, ≤ 300 символов), у кадра догона — `replayed: true`.
-Транзитные — `{ ids: { deviceId } }`. Видимость та же, что у строки журнала: кадр уходит только соединениям с
-`requiredPermission`; адрес и user-agent в кадр не попадают. Данные экрана клиент перечитывает сам
+Транзитные — `{ ids: { deviceId } }`, у `intercom.callForMe` — `{ ids: { callId } }` (`callId` в кадре есть, колонки журнала нет). Обычный кадр уходит только соединениям с
+`requiredPermission`. `callForMe` — исключение: право соединения не смотрится, список пользователей задаёт вызов. Адрес и user-agent в кадр не попадают. Данные экрана клиент перечитывает сам
 (`SSE_INVALIDATION_MAP`), из кадра — только решение об уведомлении.
 
 **Клиент** (`SseProvider`, шаг 195): ключи кадров копятся 100 мс (`InvalidationBatcher`) и уходят одним

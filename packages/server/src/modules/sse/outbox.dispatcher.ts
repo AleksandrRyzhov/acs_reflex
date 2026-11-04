@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import {
   isEventType,
-  SSE_FRAME_ID_FIELDS,
+  SSE_JOURNAL_ID_FIELDS,
   truncateSummary,
   visibleEventTypes,
   type EventType,
@@ -35,7 +35,8 @@ export type ReplayResult =
 
 /**
  * Колонки строки журнала, нужные кадру (шаги 193–194): ключ для сопоставления,
- * идентификаторы сущностей (`SSE_FRAME_ID_FIELDS`), оператор и строка журнала.
+ * идентификаторы сущностей (`SSE_JOURNAL_ID_FIELDS`), оператор и строка журнала.
+ * `callId` в журнале нет — его несёт только адресный кадр.
  * Остальные три десятка колонок (адрес, user-agent, снимки имён) на каждую
  * рассылку не читаются, и в кадр не попадает ничего сверх этого списка.
  */
@@ -52,7 +53,7 @@ const EVENT_FRAME_SELECT = {
   actorNameSnapshot: true,
   actorLoginSnapshot: true,
   summary: true,
-} as const satisfies Record<'id' | SseFrameIdField | 'actorUserId' | 'actorNameSnapshot' | 'actorLoginSnapshot' | 'summary', true>;
+} as const satisfies Record<'id' | (typeof SSE_JOURNAL_ID_FIELDS)[number] | 'actorUserId' | 'actorNameSnapshot' | 'actorLoginSnapshot' | 'summary', true>;
 
 type FrameRow = { readonly [K in keyof typeof EVENT_FRAME_SELECT]: K extends 'id' ? bigint : string | null };
 
@@ -369,7 +370,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private toFrameData(row: FrameRow | undefined, options: { readonly replayed?: boolean } = {}): SseFrameData {
     const ids: Partial<Record<SseFrameIdField, string>> = {};
     if (row) {
-      for (const field of SSE_FRAME_ID_FIELDS) {
+      for (const field of SSE_JOURNAL_ID_FIELDS) {
         const value = row[field];
         if (value !== null) ids[field] = value;
       }

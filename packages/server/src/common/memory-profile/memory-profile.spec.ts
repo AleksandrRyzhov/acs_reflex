@@ -30,6 +30,12 @@ describe('профиль памяти (ADR-0039)', () => {
     expect(pickMemoryProfile(7900 * MIB)).toBe('large');
   });
 
+  it('одновременных вызовов домофона — 2, 4 и 8 по платам', () => {
+    expect(MEMORY_PROFILES.small.intercomCalls).toBe(2);
+    expect(MEMORY_PROFILES.medium.intercomCalls).toBe(4);
+    expect(MEMORY_PROFILES.large.intercomCalls).toBe(8);
+  });
+
   it('устройства берут из пула меньше соединений, чем в нём есть: интерфейсу всегда остаётся', () => {
     for (const name of MEMORY_PROFILE_NAMES) {
       const profile = MEMORY_PROFILES[name];

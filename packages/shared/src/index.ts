@@ -20,6 +20,7 @@ export * from './events/sse-timing';
 export * from './events/sse-frame';
 export * from './events/live-sections';
 export * from './intercom/media-frame';
+export * from './intercom/calls';
 export * from './intercom/numbers';
 export * from './intercom/talk';
 export * from './lang/assert-never';

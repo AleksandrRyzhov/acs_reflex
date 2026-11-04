@@ -34,6 +34,12 @@ import {
 } from './intercom-talk.settings';
 import { TalkAudioSink, type TalkSinkCloseReason } from './talk-audio-sink';
 
+/** Куда писать голос оператора. `TalkAudioSink` — канал терминала; у SIP-вызова приёмник свой (шаг 216). */
+export interface TalkChannel {
+  write(chunk: Uint8Array): void;
+  close(): void;
+}
+
 const AUDIO_DATA_PATH = (sessionId: string | null) =>
   `/ISAPI/System/TwoWayAudio/channels/1/audioData${sessionId === null ? '' : `?sessionId=${encodeURIComponent(sessionId)}`}`;
 
@@ -44,7 +50,9 @@ interface Talk {
   /** Сессия, из которой начат разговор: её отзыв (выход) закрывает разговор. */
   readonly sessionTokenHash: string;
   readonly sessionId: string | null;
-  readonly sink: TalkAudioSink;
+  readonly sink: TalkChannel;
+  /** `false` — канал TwoWayAudio не открывали (SIP-вызов, шаг 215): закрывать его нечем. */
+  readonly ownsChannel: boolean;
   readonly startedAt: Date;
   /** `performance.now()` начала и последнего куска. */
   readonly startedAtMs: number;
@@ -93,6 +101,7 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
   private readonly opening = new Map<string, Opening>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private ticker: ReturnType<typeof setInterval> | null = null;
+  private endedListener: ((talkId: string, userId: string, reason: IntercomTalkEndReason) => void) | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -132,6 +141,11 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /** Конец разговора (шаг 215): движок вызова кладёт трубку. Не ждать `end` из слушателя — тот ещё не завершился. */
+  onEnded(listener: (talkId: string, userId: string, reason: IntercomTalkEndReason) => void): void {
+    this.endedListener = listener;
+  }
+
   async onModuleDestroy(): Promise<void> {
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
     for (const opening of this.opening.values()) opening.cancelled = 'shutdown';
@@ -165,6 +179,42 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
       throw await this.deviceError(device, error);
     }
 
+    return this.admit(device, user, sessionTokenHash, sessionId, sink, limitMs, true, opening);
+  }
+
+  /**
+   * Разговор без канала TwoWayAudio (шаг 215): звук принимает `sink`.
+   * SIP не открывает TwoWayAudio — это кнопка «Центр» (шаг 178). RTP подставит шаг 216.
+   * Тишина, предел времени, выход и обрыв связи — те же, что у `start`.
+   */
+  async startWithSink(
+    deviceId: string,
+    user: User,
+    sessionTokenHash: string,
+    sink: TalkChannel,
+  ): Promise<IntercomTalkStarted> {
+    const device = await this.devices.available(deviceId);
+    const current = this.talks.get(deviceId);
+    if (current && current.user.id === user.id) await this.end(current, 'operator');
+    else if (current?.ended) await current.ended;
+    this.assertFree(device);
+
+    const opening: Opening = { userId: user.id, userName: user.displayName, sessionTokenHash, cancelled: null };
+    this.opening.set(device.id, opening);
+    const limitMs = Math.min((device.capabilities?.talkTimeSeconds ?? Number.POSITIVE_INFINITY) * 1_000, this.settings.maxTalkMs);
+    return this.admit(device, user, sessionTokenHash, null, sink, limitMs, false, opening);
+  }
+
+  private async admit(
+    device: RuntimeDevice,
+    user: User,
+    sessionTokenHash: string,
+    sessionId: string | null,
+    sink: TalkChannel,
+    limitMs: number,
+    ownsChannel: boolean,
+    opening: Opening,
+  ): Promise<IntercomTalkStarted> {
     const startedAtMs = performance.now();
     const talk: Talk = {
       talkId: randomBytes(16).toString('hex'),
@@ -173,6 +223,7 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
       sessionTokenHash,
       sessionId,
       sink,
+      ownsChannel,
       startedAt: new Date(),
       startedAtMs,
       lastAudioAtMs: startedAtMs,
@@ -367,7 +418,7 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     talk.ended = (async () => {
       this.byId.delete(talk.talkId);
       talk.sink.close();
-      await this.closeChannel(talk.device, talk.sessionId);
+      if (talk.ownsChannel) await this.closeChannel(talk.device, talk.sessionId);
       const seconds = (performance.now() - talk.startedAtMs) / 1_000;
       if (options.journal) {
         try {
@@ -392,6 +443,13 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
       }
       this.transientEvents.publish({ type: 'intercom.talkChanged', deviceId: talk.device.id });
       this.logger.log(`Intercom talk device ${talk.device.id}: ended (${reason})`);
+      try {
+        this.endedListener?.(talk.talkId, talk.user.id, reason);
+      } catch (error) {
+        this.logger.warn(
+          `Intercom talk device ${talk.device.id}: end listener failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     })();
     return talk.ended;
   }

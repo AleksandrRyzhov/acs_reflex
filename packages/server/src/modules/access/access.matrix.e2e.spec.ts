@@ -48,6 +48,13 @@ const SESSION_ONLY_ROUTES = [
   'POST /auth/logout',
   'GET /sse',
   'POST /users/me/password',
+  // Вызов домофона (шаг 215): адресат проверяется в сервисе, право `intercom.use` не требуется.
+  'GET /intercom/calls/mine',
+  'GET /intercom/calls/:callId/media',
+  'POST /intercom/calls/:callId/answer',
+  'POST /intercom/calls/:callId/decline',
+  'POST /intercom/calls/:callId/door',
+  'POST /intercom/calls/:callId/hangup',
 ];
 
 /**

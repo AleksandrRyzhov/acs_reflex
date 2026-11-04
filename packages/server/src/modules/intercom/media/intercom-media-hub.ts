@@ -126,7 +126,7 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
    * Сессии устройства нет — открывается (или переиспользуется, пока живёт после
    * ухода последнего зрителя). Возвращает id зрителя для `detach`.
    */
-  attach(reservation: MediaReservation, userId: string, sink: MediaSink): string {
+  attach(reservation: MediaReservation, userId: string, sink: MediaSink, hearsAudio?: () => boolean): string {
     this.release(reservation);
     const { deviceId } = reservation;
     let session = this.sessions.get(deviceId);
@@ -140,7 +140,7 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
       this.sessions.set(deviceId, session);
       session.start();
     }
-    const viewer = new MediaViewer(randomUUID(), userId, sink, this.settings);
+    const viewer = new MediaViewer(randomUUID(), userId, sink, this.settings, hearsAudio);
     session.add(viewer);
     this.heartbeatTimer ??= setInterval(() => this.heartbeat(), this.settings.heartbeatMs);
     this.logger.log(`Intercom media device ${deviceId}: viewer opened (${session.viewerCount} on device)`);

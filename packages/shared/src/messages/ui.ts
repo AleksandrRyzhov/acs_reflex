@@ -24,6 +24,7 @@ import type { ReportPeriodKind } from '../reports/params';
 import type { DoorCommand } from '../schemas/device';
 import type { PlacementDirection, PlacementImpactGroup } from '../schemas/territory';
 import type { HealthProblem, HealthStatus } from '../schemas/health';
+import type { IntercomCallMissReason } from '../intercom/calls';
 import type { IntercomTalkEndReason } from '../intercom/talk';
 import type { MediaEndReason } from '../intercom/media-frame';
 import { formatTimeOfDay } from '../schedules/intervals';
@@ -3095,6 +3096,21 @@ export const UI_MESSAGES = {
       deviceDropped: 'устройство прервало звук',
       shutdown: 'остановка сервера',
     } satisfies Record<IntercomTalkEndReason, string>,
+    /** {recipients} записи `intercom.callMissed`, когда активных адресатов не осталось. */
+    callNoRecipients: '—',
+    /** {reason} записи `intercom.callMissed` (шаг 215). */
+    callMissReasons: {
+      noAnswer: 'никто не ответил',
+      unavailable: 'никого нет в сети',
+      allDeclined: 'все отклонили',
+      cancelled: 'посетитель положил трубку',
+    } satisfies Record<IntercomCallMissReason, string>,
+    /** {who} записи `intercom.callEnded`, когда трубку положил ответивший. Имя — именительный падеж. */
+    callHungUpByOperator: (name: string): string => `трубку положил ${name}`,
+    /** {who} записи `intercom.callEnded`, когда трубку положил посетитель. */
+    callHungUpByVisitor: 'трубку положил посетитель',
+    /** {who} записи `intercom.callEnded`, когда терминал не прислал ACK на ответ. */
+    callHungUpByTimeout: 'терминал не подтвердил разговор',
     /** {duration} записи `intercom.talkEnded`: «45 с», «1 мин 05 с». */
     talkDuration: (seconds: number): string => {
       const whole = Math.max(0, Math.round(seconds));

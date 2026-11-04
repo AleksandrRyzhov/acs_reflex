@@ -163,6 +163,25 @@ export class SseHub implements OnModuleDestroy {
   }
 
   /**
+   * Транзитный кадр только перечисленным пользователям (шаг 215). Права
+   * соединения не смотрятся: адресата выбрал вызов, а не каталог. Один буфер
+   * на всех, как у `broadcastTransient`. Звонок (`ringing`) шлётся отсюда
+   * напрямую, без троттлинга.
+   */
+  sendTransientToUsers(type: TransientEventType, ids: SseFrameIds, userIds: readonly string[]): void {
+    if (this.connections.size === 0 || userIds.length === 0) return;
+
+    const wanted = new Set(userIds);
+    const data: SseFrameData = { ids };
+    const chunk = Buffer.from(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+
+    for (const entry of [...this.connections.values()]) {
+      if (!wanted.has(entry.connection.userId)) continue;
+      this.send(entry.connection, chunk);
+    }
+  }
+
+  /**
    * Heartbeat во все соединения (ADR-0007) — один таймер и один буфер на все
    * потоки (`SseConnectionKeeper`), а не таймер на соединение.
    */

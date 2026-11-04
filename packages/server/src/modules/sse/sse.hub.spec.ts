@@ -179,6 +179,41 @@ describe('SseHub', () => {
       expect(write.mock.calls[0]?.[0]?.toString()).toBe('event: device.statusChanged\ndata: {"ids":{"deviceId":"d1"}}\n\n');
     });
 
+    it('sendTransientToUsers — только этим пользователям и без проверки права', () => {
+      const hub = new SseHub();
+      const anna = mock((_chunk: Buffer) => true);
+      const stranger = mock((_chunk: Buffer) => true);
+      const annaAgain = mock((_chunk: Buffer) => true);
+      hub.register(
+        fakeConnection({
+          userId: 'anna',
+          permissions: new Set(),
+          response: { write: anna } as unknown as Response,
+        }),
+      );
+      hub.register(
+        fakeConnection({
+          userId: 'stranger',
+          permissions: new Set(['intercom.manage']),
+          response: { write: stranger } as unknown as Response,
+        }),
+      );
+      hub.register(
+        fakeConnection({
+          userId: 'anna',
+          permissions: new Set(),
+          response: { write: annaAgain } as unknown as Response,
+        }),
+      );
+
+      hub.sendTransientToUsers('intercom.callForMe', { callId: 'abc' }, ['anna']);
+
+      const frame = 'event: intercom.callForMe\ndata: {"ids":{"callId":"abc"}}\n\n';
+      expect(anna.mock.calls[0]?.[0]?.toString()).toBe(frame);
+      expect(annaAgain.mock.calls[0]?.[0]?.toString()).toBe(frame);
+      expect(stranger).not.toHaveBeenCalled();
+    });
+
     it('уходит только соединениям с правом из каталога', () => {
       const hub = new SseHub();
       const allowed = mock(() => true);

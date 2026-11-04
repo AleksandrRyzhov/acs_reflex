@@ -9,8 +9,11 @@
  * соединениям с правом на тип события — тем, кто видит эту строку в журнале.
  */
 
-/** Поля идентификаторов сущностей — колонки строки журнала с теми же именами. */
-export const SSE_FRAME_ID_FIELDS = [
+/**
+ * Колонки строки журнала с теми же именами. Догон читает только их:
+ * `callId` в таблице `events` нет.
+ */
+export const SSE_JOURNAL_ID_FIELDS = [
   'userId',
   'personaId',
   'deviceId',
@@ -19,6 +22,9 @@ export const SSE_FRAME_ID_FIELDS = [
   'scheduleId',
   'entityId',
 ] as const;
+
+/** Идентификаторы кадра. `callId` — только адресный `intercom.callForMe` (шаг 215), не колонка журнала. */
+export const SSE_FRAME_ID_FIELDS = [...SSE_JOURNAL_ID_FIELDS, 'callId'] as const;
 
 export type SseFrameIdField = (typeof SSE_FRAME_ID_FIELDS)[number];
 export type SseFrameIds = Partial<Record<SseFrameIdField, string>>;

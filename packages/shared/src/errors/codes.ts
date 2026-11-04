@@ -994,6 +994,20 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.badGateway,
     template: 'Справочник номеров не залит',
   },
+  // Шаг 215: чужой callId и не-адресат неразличимы — не раскрывать, что вызов есть.
+  'intercom.callNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Вызов не найден',
+  },
+  // {name} — кто уже взял трубку, именительный падеж. {userId} — для ссылки.
+  'intercom.callAlreadyAnswered': {
+    status: ErrorStatus.conflict,
+    template: 'На вызов уже ответил {name}',
+  },
+  'intercom.doorNotAllowed': {
+    status: ErrorStatus.forbidden,
+    template: 'Открыть дверь из этого разговора нельзя',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

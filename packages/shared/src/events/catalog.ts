@@ -520,6 +520,44 @@ export const EVENT_CATALOG = {
     requiredPermission: 'intercom.manage',
     template: 'Кнопка «Центр» {where}: {call}',
   },
+  // Вызов по номеру (шаг 215). Кадр адресный (`SseHub.sendTransientToUsers`):
+  // право ниже не проверяется при доставке. `intercom.manage` — чтобы ошибочный
+  // общий broadcast не ушёл операторам без этого права.
+  'intercom.callForMe': {
+    group: 'intercom',
+    title: 'Входящий вызов домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Входящий вызов домофона',
+    transient: true,
+  },
+  // {who} — имя ответившего, именительный. {waited} — talkDuration.
+  'intercom.callAnswered': {
+    group: 'intercom',
+    title: 'Ответ на вызов домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Отвечен вызов с устройства {device}: номер {number} «{name}», ответил {who}, звонило {waited}',
+  },
+  // {duration} — talkDuration. {who} — callHungUpBy* или talkEndReasons.
+  'intercom.callEnded': {
+    group: 'intercom',
+    title: 'Конец вызова домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Завершён вызов с устройства {device}: номер {number} «{name}», длительность {duration}, {who}',
+  },
+  // {reason} — callMissReasons. {recipients} — имена. id адресатов — в params.recipientIds
+  // (шаг 217 положит снимок в ту же транзакцию).
+  'intercom.callMissed': {
+    group: 'intercom',
+    title: 'Пропущенный вызов домофона',
+    requiredPermission: 'intercom.manage',
+    template: 'Пропущенный вызов с устройства {device}: номер {number} «{name}». {reason}. Адресаты: {recipients}',
+  },
+  'intercom.callDoorOpened': {
+    group: 'intercom',
+    title: 'Дверь открыта из разговора',
+    requiredPermission: 'intercom.manage',
+    template: 'Дверь открыта из разговора: номер {number}, {who}',
+  },
 
   // --- Журнал ---
   // Сигнал «в журнал записаны события терминала» (шаги 100, 103; ADR-0023):

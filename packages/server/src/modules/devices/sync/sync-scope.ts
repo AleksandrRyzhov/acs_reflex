@@ -180,6 +180,11 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'intercom.numberUpdated': 'none',
   'intercom.numberDeleted': 'none',
   'intercom.centerChanged': 'none',
+  // Вызов (шаг 215) людей и карты на терминале не меняет.
+  'intercom.callAnswered': 'none',
+  'intercom.callEnded': 'none',
+  'intercom.callMissed': 'none',
+  'intercom.callDoorOpened': 'none',
 };
 
 /** What one committed transaction asks of the devices. */

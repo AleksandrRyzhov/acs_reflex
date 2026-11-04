@@ -49,6 +49,14 @@ function viewer(sink: FakeSink, slowViewerMs = 5_000): MediaViewer {
 }
 
 describe('MediaViewer — что уходит одному зрителю', () => {
+  it('hearsAudio false — превью без звука, видео идёт', () => {
+    const sink = new FakeSink();
+    const v = new MediaViewer('v1', 'u1', sink, { audioBacklogMs: 500, slowViewerMs: 5_000 }, () => false);
+    v.video(KEY, true, INIT);
+    v.audio(audio(160), 160, 8000);
+    expect(sink.types()).toEqual([I, K]);
+  });
+
   it('до ключевого кадра нет ни видео, ни звука; init — перед ключевым кадром', () => {
     const sink = new FakeSink();
     const v = viewer(sink);

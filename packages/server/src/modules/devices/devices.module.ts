@@ -374,6 +374,8 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
     DeviceConnections,
     // Домофония (шаг 176): `TwoWayAudio/open|close` — в очереди устройства с приоритетом двери, клиенты — те же.
     DeviceClients,
+    // Дверь из разговора (шаг 215): та же команда, что у обычной двери, через очередь `door`.
+    DeviceControlService,
     DeviceLanes,
     // Health-check (шаг 81): место на диске тем же способом, что у кадров проходов.
     FREE_DISK_SPACE,

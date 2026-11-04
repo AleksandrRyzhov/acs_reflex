@@ -3,6 +3,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { DevicesModule } from '../devices/devices.module';
+import { PermissionsModule } from '../permissions/permissions.module';
 import { SipAccountsRepository, SipPasswordCipher } from './sip/sip-accounts.repository';
 import { SipDiagnosticsModule } from './sip/sip-diagnostics.module';
 import { SipStation } from './sip/sip-station';
@@ -10,6 +11,9 @@ import { IntercomNumbersController } from './numbers/intercom-numbers.controller
 import { IntercomNumbersRepository } from './numbers/intercom-numbers.repository';
 import { IntercomNumbersService } from './numbers/intercom-numbers.service';
 import { UserIntercomNumbersController } from './numbers/user-intercom-numbers.controller';
+import { IntercomCallsController } from './calls/intercom-calls.controller';
+import { IntercomCalls } from './calls/intercom-calls';
+import { DEFAULT_INTERCOM_CALL_SETTINGS, INTERCOM_CALL_SETTINGS } from './calls/intercom-call.settings';
 import { IntercomDevices } from './intercom-devices';
 import { IntercomMediaService } from './intercom-media.service';
 import { IntercomController } from './intercom.controller';
@@ -19,10 +23,10 @@ import { DEFAULT_INTERCOM_TALK_SETTINGS, INTERCOM_TALK_SETTINGS } from './talk/i
 import { IntercomTalks } from './talk/intercom-talks';
 
 // Домофония (этап 6): видео и звук (шаг 175), голос оператора (шаг 176), справочник номеров (шаг 211),
-// SIP-станция терминалов (шаг 213).
+// SIP-станция терминалов (шаг 213), вызов по номеру (шаг 215).
 @Module({
-  imports: [DevicesModule, AuditModule, AuthModule, SipDiagnosticsModule],
-  controllers: [IntercomNumbersController, UserIntercomNumbersController, IntercomController],
+  imports: [DevicesModule, AuditModule, AuthModule, PermissionsModule, SipDiagnosticsModule],
+  controllers: [IntercomNumbersController, UserIntercomNumbersController, IntercomController, IntercomCallsController],
   providers: [
     IntercomNumbersRepository,
     IntercomNumbersService,
@@ -30,8 +34,10 @@ import { IntercomTalks } from './talk/intercom-talks';
     IntercomMediaHub,
     IntercomMediaService,
     IntercomTalks,
+    IntercomCalls,
     { provide: INTERCOM_MEDIA_SETTINGS, useValue: DEFAULT_INTERCOM_MEDIA_SETTINGS },
     { provide: INTERCOM_TALK_SETTINGS, useValue: DEFAULT_INTERCOM_TALK_SETTINGS },
+    { provide: INTERCOM_CALL_SETTINGS, useValue: DEFAULT_INTERCOM_CALL_SETTINGS },
     {
       provide: SipPasswordCipher,
       useFactory: (config: AppConfigService) => new SipPasswordCipher(config.pinMasterKey),

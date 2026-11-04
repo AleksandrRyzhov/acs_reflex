@@ -37,6 +37,8 @@ export type MemoryProfile = {
   readonly bunFlags: readonly string[];
   /** Соединений в пуле сервера: каждое — процесс Postgres со своей памятью. */
   readonly databasePoolSize: number;
+  /** Одновременных вызовов домофона (шаг 215): набор, звонок, ответ и разговор. */
+  readonly intercomCalls: number;
 };
 
 export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>> = {
@@ -54,6 +56,7 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     systemd: { memoryHigh: '448M', memoryMax: '576M' },
     bunFlags: ['--smol'],
     databasePoolSize: 5,
+    intercomCalls: 2,
   },
   // ~2 ГБ: прежние значения postgresql.pi.conf («рассчитано на 2 ГБ»).
   medium: {
@@ -68,6 +71,7 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     systemd: { memoryHigh: '768M', memoryMax: '1G' },
     bunFlags: [],
     databasePoolSize: 10,
+    intercomCalls: 4,
   },
   // 4 ГБ и больше: целевое железо плана; сервер ~300 МБ на 40 терминалов (шаг 119).
   large: {
@@ -82,6 +86,7 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     systemd: { memoryHigh: '1G', memoryMax: '1536M' },
     bunFlags: [],
     databasePoolSize: 10,
+    intercomCalls: 8,
   },
 };
 

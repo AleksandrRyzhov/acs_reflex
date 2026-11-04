@@ -35,7 +35,8 @@ export interface SipIncomingCall {
   readonly dialed: string;
   readonly offer: string;
   ringing(): void;
-  answer(answerSdp: string): void;
+  /** `false` — 200 не ушёл: вызов уже завершён или ответ уже дан. */
+  answer(answerSdp: string): boolean;
   reject(code: number): void;
   hangUp(): void;
   on(event: 'acked', listener: () => void): void;
@@ -114,11 +115,16 @@ class LiveCall implements SipIncomingCall {
     this.station.record(this.peer, 'INVITE', '180');
   }
 
-  answer(answerSdp: string): void {
-    if (this.phase === 'done' || this.phase === 'answered') return;
+  /**
+   * `false` — 200 не ушёл (CANCEL уже закрыл транзакцию или ответ уже дан).
+   * Движку вызовов (шаг 215) это нужно, чтобы не считать разговор начатым.
+   */
+  answer(answerSdp: string): boolean {
+    if (this.phase === 'done' || this.phase === 'answered') return false;
     this.phase = 'answered';
     this.transaction.respond(200, [['Contact', this.contactHeader()]], answerSdp);
     this.station.record(this.peer, 'INVITE', '200');
+    return true;
   }
 
   reject(code: number): void {

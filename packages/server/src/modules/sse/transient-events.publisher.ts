@@ -31,7 +31,13 @@ export type TransientSignal =
   /** Плановый запуск отчёта записал итог (шаг 166): список рассылок перечитывается целиком. */
   | { readonly type: 'reportDelivery.ran' }
   /** Начался или кончился разговор через терминал (шаг 176): ключ — устройство, окно видео перечитывает статус. */
-  | { readonly type: 'intercom.talkChanged'; readonly deviceId: string };
+  | { readonly type: 'intercom.talkChanged'; readonly deviceId: string }
+  /**
+   * Входящий вызов (шаг 215). Ключ — вызов: звонок соседа не ждёт окно этого.
+   * `ringing` сюда не кладут — его шлёт `SseHub.sendTransientToUsers` сразу.
+   * Остальные смены — этим сигналом, с общим троттлингом, и только `userIds`.
+   */
+  | { readonly type: 'intercom.callForMe'; readonly callId: string; readonly userIds: readonly string[] };
 
 // Компиляция падает, если в TransientSignal попадёт нетранзитный тип.
 type AssertTransient<T extends TransientEventType> = T;
@@ -105,15 +111,21 @@ export class TransientEventsPublisher implements OnModuleDestroy {
   }
 
   private send(signal: TransientSignal): void {
+    if (signal.type === 'intercom.callForMe') {
+      this.hub.sendTransientToUsers(signal.type, { callId: signal.callId }, signal.userIds);
+      return;
+    }
     this.hub.broadcastTransient(signal.type, dataOf(signal));
   }
 }
 
 function throttleKey(signal: TransientSignal): string {
+  if (signal.type === 'intercom.callForMe') return `${signal.type}:${signal.callId}`;
   return 'deviceId' in signal ? `${signal.type}:${signal.deviceId}` : signal.type;
 }
 
 /** Только идентификаторы — клиент инвалидирует запросы, содержимое ему не нужно (как у outbox). */
 function dataOf(signal: TransientSignal): SseFrameIds {
-  return 'deviceId' in signal ? { deviceId: signal.deviceId } : {};
+  if ('deviceId' in signal) return { deviceId: signal.deviceId };
+  return {};
 }

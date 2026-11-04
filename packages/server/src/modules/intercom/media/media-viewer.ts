@@ -40,6 +40,8 @@ export class MediaViewer {
     readonly userId: string,
     private readonly sink: MediaSink,
     private readonly limits: { readonly audioBacklogMs: number; readonly slowViewerMs: number },
+    /** Нет функции — звук слышен. Вызов до ответа передаёт «нет» (шаг 215): превью без звука. */
+    private readonly hearsAudio?: () => boolean,
   ) {
     sink.on('drain', () => this.onDrain());
   }
@@ -69,7 +71,7 @@ export class MediaViewer {
   }
 
   audio(frame: Uint8Array, timestamp8k: number, clockRate: number): void {
-    if (this.ended || this.init === null) return;
+    if (this.ended || this.init === null || (this.hearsAudio !== undefined && !this.hearsAudio())) return;
     if (this.congestedSince === null) {
       this.send(frame);
       return;

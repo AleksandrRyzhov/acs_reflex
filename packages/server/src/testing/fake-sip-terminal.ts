@@ -56,12 +56,15 @@ export async function startFakeSipTerminal(options: {
   username: string;
   password: string;
   respondToBye?: boolean;
+  /** Свой адрес. Станция узнаёт терминал по адресу устройства, поэтому второй терминал — другой loopback. */
+  localAddress?: string;
 }): Promise<FakeSipTerminal> {
   const respondToBye = options.respondToBye !== false;
+  const localAddress = options.localAddress ?? '127.0.0.1';
   const socket = createSocket('udp4');
   await new Promise<void>((resolve, reject) => {
     socket.once('error', reject);
-    socket.bind(0, '127.0.0.1', () => {
+    socket.bind(0, localAddress, () => {
       socket.off('error', reject);
       resolve();
     });
@@ -84,7 +87,7 @@ export async function startFakeSipTerminal(options: {
     if (message.method === 'BYE') {
       byes += 1;
       if (respondToBye) {
-        send(buildSipResponse({ request: message, code: 200, toTag: null, peer: { address: '127.0.0.1', port } }));
+        send(buildSipResponse({ request: message, code: 200, toTag: null, peer: { address: localAddress, port } }));
       }
     }
     const callId = headerValue(message, 'call-id') ?? '';
@@ -100,7 +103,7 @@ export async function startFakeSipTerminal(options: {
           buildSipRequest({
             method: 'ACK',
             uri: invite?.requestUri ?? `sip:${options.station.address}`,
-            via: `SIP/2.0/UDP 127.0.0.1:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
+            via: `SIP/2.0/UDP ${localAddress}:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
             from: headerValue(message, 'from') ?? '',
             to: headerValue(message, 'to') ?? '',
             callId,
@@ -116,8 +119,8 @@ export async function startFakeSipTerminal(options: {
     const text = buildSipRequest({
       method,
       uri,
-      via: `SIP/2.0/UDP 127.0.0.1:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
-      from: `<sip:${options.username}@127.0.0.1>;tag=${fromTag}`,
+      via: `SIP/2.0/UDP ${localAddress}:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
+      from: `<sip:${options.username}@${localAddress}>;tag=${fromTag}`,
       to: method === 'REGISTER' ? `<sip:${options.username}@${options.station.address}>` : `<sip:${uri.split(':')[1]?.split('@')[0] ?? uri}@${options.station.address}>`,
       callId,
       cseq: cseq++,
@@ -152,7 +155,7 @@ export async function startFakeSipTerminal(options: {
       const callId = randomBytes(8).toString('hex');
       calls.set(callId, { responses: [], ack: false, raw: '', to: '' });
       const uri = `sip:${options.station.address}`;
-      const contact = `<sip:${options.username}@127.0.0.1:${port}>`;
+      const contact = `<sip:${options.username}@${localAddress}:${port}>`;
       request('REGISTER', uri, callId, [
         ['Contact', contact],
         ['Expires', String(expires)],
@@ -191,20 +194,20 @@ export async function startFakeSipTerminal(options: {
     async dial(number, dialOptions = {}): Promise<FakeSipCall> {
       const callId = randomBytes(8).toString('hex');
       const uri = `sip:${number}@${options.station.address}`;
-      const sdp = dialOptions.sdp ?? fakeSipOffer(options.username, '127.0.0.1');
+      const sdp = dialOptions.sdp ?? fakeSipOffer(options.username, localAddress);
       const ack = dialOptions.ack !== false;
       const bag = { responses: [] as SipMessage[], ack, raw: '', to: '' };
       calls.set(callId, bag);
       const raw = buildSipRequest({
         method: 'INVITE',
         uri,
-        via: `SIP/2.0/UDP 127.0.0.1:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
-        from: `<sip:${options.username}@127.0.0.1>;tag=${fromTag}`,
+        via: `SIP/2.0/UDP ${localAddress}:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
+        from: `<sip:${options.username}@${localAddress}>;tag=${fromTag}`,
         to: `<sip:${number}@${options.station.address}>`,
         callId,
         cseq: cseq++,
         extra: [
-          ['Contact', `<sip:${options.username}@127.0.0.1:${port}>`],
+          ['Contact', `<sip:${options.username}@${localAddress}:${port}>`],
           ['Content-Type', 'application/sdp'],
         ],
         body: sdp,
@@ -242,8 +245,8 @@ export async function startFakeSipTerminal(options: {
             buildSipRequest({
               method: 'BYE',
               uri: `sip:${options.station.address}:${options.station.port}`,
-              via: `SIP/2.0/UDP 127.0.0.1:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
-              from: `<sip:${options.username}@127.0.0.1>;tag=${fromTag}`,
+              via: `SIP/2.0/UDP ${localAddress}:${port};branch=z9hG4bK${randomBytes(6).toString('hex')};rport`,
+              from: `<sip:${options.username}@${localAddress}>;tag=${fromTag}`,
               to: bag.to || `<sip:${number}@${options.station.address}>`,
               callId,
               cseq: cseq++,

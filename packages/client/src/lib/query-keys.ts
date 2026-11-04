@@ -103,6 +103,8 @@ export const queryKeys = {
     // перечитывает и их (общий ключ без данных кадра), кадр разговора — нет.
     numbers: ['intercom', 'numbers'] as const,
     settings: ['intercom', 'settings'] as const,
+    // Мои вызовы (шаг 215). Экран — шаг 179; ключ нужен, чтобы кадр уже инвалидировал список.
+    calls: ['intercom', 'calls'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.

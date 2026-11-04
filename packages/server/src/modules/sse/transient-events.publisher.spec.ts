@@ -27,6 +27,22 @@ afterEach(() => {
 });
 
 describe('TransientEventsPublisher', () => {
+  it('intercom.callForMe адресован перечисленным и не идёт общим broadcast', () => {
+    const frames: Array<{ type: string; ids: Readonly<Record<string, string>>; userIds: readonly string[] }> = [];
+    const hub = {
+      broadcastTransient: () => {
+        throw new Error('broadcast');
+      },
+      sendTransientToUsers: (type: string, ids: Readonly<Record<string, string>>, userIds: readonly string[]) => {
+        frames.push({ type, ids, userIds });
+      },
+    } as unknown as SseHub;
+    const publisher = new TransientEventsPublisher(hub, WINDOW_MS);
+    created.push(publisher);
+    publisher.publish({ type: 'intercom.callForMe', callId: 'abc', userIds: ['u1', 'u2'] });
+    expect(frames).toEqual([{ type: 'intercom.callForMe', ids: { callId: 'abc' }, userIds: ['u1', 'u2'] }]);
+  });
+
   it('первый сигнал уходит сразу, без ожидания окна', () => {
     const { publisher, frames } = createPublisher();
 
