@@ -23,7 +23,7 @@
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
 | Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189); `notification_missed_events` (список под кнопкой «Показать пропущенные», шаг 218) | notifications |
-| Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая), `intercom_sip_accounts` (учётка терминала на SIP-станции; регистрация в базе не хранится) | intercom |
+| Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая), `intercom_sip_accounts` (учётка терминала на SIP-станции; регистрация в базе не хранится), `intercom_device_phonebook` (хеш залитого справочника, одна строка на устройство) | intercom |
 
 ## Связи
 
@@ -87,6 +87,7 @@ erDiagram
   devices ||--o| intercom_device_settings : "Cascade"
   intercom_device_settings |o--o| intercom_numbers : "center, SetNull"
   devices ||--o| intercom_sip_accounts : "Cascade"
+  devices ||--o| intercom_device_phonebook : "Cascade"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -132,6 +133,7 @@ erDiagram
 | Накопленное для сводки «за время без связи» (шаг 218): номер события `serial_no` и `trigger` — вместе и только у `stale` (у строк до шага 218 — NULL). Список под кнопкой «Показать пропущенные»: ключ строки — (`batch_id`, `occurred_at`, `serial_no`), устройство без FK; уходит с правилом и получателем; `notification_outbox.missed_batch_id` — без FK (список живёт дольше сообщения) | CHECK `notification_fold_items_event_key`; PK `notification_missed_events (batch_id, occurred_at, serial_no)`; FK `rule_id`, `recipient_id` — `Cascade` |
 | Номер домофона (шаг 211): 1–4 цифры без ведущего нуля и не `0`; название 1–64 после `trim`; адресатов ≤ 16 (`slot`); пара «номер — учётка» одна. Зону с номером не удалить. Кнопка «Центр» — одна общая строка; удаление номера обнуляет ссылки, строка терминала остаётся | CHECK `intercom_numbers_number_format`, `_name_trimmed`, `intercom_number_recipients_slot`, `intercom_settings_single_row`; unique `number`, `(number_id, user_id)`; FK адресата и терминала Cascade, зоны Restrict, номера «Центра» SetNull |
 | Учётка SIP терминала (шаг 213): одна на устройство, имя уникально, ≤ 32 символов. Шифртекст пароля — nonce 12 байт и тег 16 байт. Удаление устройства уносит учётку. Регистрация (контакт и срок) в базе не хранится | PK `device_id`; unique `username`; CHECK `intercom_sip_accounts_password_nonce_length`, `_password_tag_length`; FK `devices` Cascade |
+| Хеш справочника на терминале (шаг 214): одна строка на устройство, sha256 hex. Пишется после успешной заливки; тот же хеш строку не переписывает. Удаление устройства уносит строку | PK `device_id`; CHECK `intercom_device_phonebook_hash_hex`; FK `devices` Cascade |
 
 ## Ключевые сущности
 
@@ -169,6 +171,10 @@ erDiagram
 - Одна строка на устройство: PK `device_id` → `devices` (`Cascade`). `username` уникален, до 32 символов.
 - Пароль — AES-256-GCM, как пароль устройства, но ключ HKDF с контекстом `intercom-sip`: `password_nonce` (12 байт), `password_cipher`, `password_tag` (16 байт), `password_key_id`. В API и журнал пароль не отдаётся.
 - Живая регистрация (контакт и срок) в таблице нет: её держит память станции и сбрасывает перезапуск.
+
+**`intercom_device_phonebook`** — хеш справочника, залитого на терминал (шаг 214).
+- Одна строка на устройство: PK `device_id` → `devices` (`Cascade`). `hash` — sha256 hex желаемых записей `{ roomNo, phoneNumbers }`, CHECK `^[0-9a-f]{64}$`.
+- Самих номеров здесь нет: желаемый список каждый раз считается из `intercom_numbers`. `applied_at` двигается только когда хеш сменился и заливка прошла.
 
 **`devices.catalog_model`** (`TEXT NOT NULL`, шаг 230, [ADR-0046](adr/0046-device-catalog.md), п. 5) — ключ записи
 справочника устройств (`shared/src/devices/catalog.ts`). Задаётся при создании и не меняется: другая модель — другое

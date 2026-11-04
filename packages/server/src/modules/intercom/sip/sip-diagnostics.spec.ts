@@ -6,7 +6,13 @@ describe('диагностика SIP', () => {
   it('два экземпляра диагностики не делят состояние', () => {
     const first = new SipDiagnostics();
     const second = new SipDiagnostics();
-    const source: SipDiagnosticsSource = { registration: () => null, dropped: 7, now: () => 0, listening: false };
+    const source: SipDiagnosticsSource = {
+      registration: () => null,
+      dropped: 7,
+      now: () => 0,
+      listening: false,
+      boundPort: 0,
+    };
     first.bind(source);
     expect(first.view('device-1')).toEqual({
       registeredUntil: null,

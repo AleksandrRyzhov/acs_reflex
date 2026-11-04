@@ -400,6 +400,8 @@ model Device {
   intercomCenter   IntercomDeviceSettings?
   /// Учётная запись SIP-станции (шаг 213). Строки нет — терминал к станции не приписан.
   sipAccount       IntercomSipAccount?
+  /// Хеш залитого справочника номеров (шаг 214). Строки нет — на терминал ещё не заливали.
+  phonebook        IntercomDevicePhonebook?
 
   @@index([territoryId])
   @@index([outerTerritoryId])
@@ -2139,4 +2141,18 @@ model IntercomSipAccount {
   passwordKeyId  String @map("password_key_id")
 
   @@map("intercom_sip_accounts")
+}
+
+/// Хеш справочника номеров, залитого на терминал (шаг 214).
+/// Одна строка на устройство, пишется только после успешной заливки — SD не трогаем зря.
+/// Сами номера здесь не хранятся: желаемый справочник каждый раз считается из `intercom_numbers`.
+model IntercomDevicePhonebook {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  /// sha256 желаемого справочника, hex. CHECK в миграции.
+  hash      String   @db.Char(64)
+  appliedAt DateTime @map("applied_at")
+
+  @@map("intercom_device_phonebook")
 }

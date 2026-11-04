@@ -15,6 +15,7 @@ import { DeviceEvents } from '../events/device-events';
 import { DevicePassagePhotos } from '../events/device-passage-photos';
 import { parseXml } from '../isapi/xml';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
+import { IntercomPhonebookSync } from '../intercom/intercom-phonebook-sync';
 import { DeviceTerminalSettings } from './device-terminal-settings';
 
 const MINUTE = 60_000;
@@ -143,6 +144,7 @@ describe('Параметры двери и терминала (e2e)', () => {
     await e2e.get(DeviceEvents).whenIdle();
     await e2e.get(DevicePassagePhotos).whenIdle();
     await terminalSettings().whenIdle();
+    await e2e.get(IntercomPhonebookSync).whenIdle();
   }
 
   /** The settings' own tick at a later moment — the hourly check. */

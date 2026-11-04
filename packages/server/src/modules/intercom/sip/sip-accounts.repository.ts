@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { AppException } from '@reflex/shared';
+import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import type { PrismaLike } from '../../../database/transaction.types';
 
 /**
@@ -68,6 +70,26 @@ export class SipAccountsRepository {
   constructor(private readonly cipher: SipPasswordCipher) {}
 
   /**
+   * Учётка принятого терминала. Нет строки — создаём (`rx` + 6 цифр, пароль 16).
+   * Шифрование — до записи. Пароль возвращается только вызывающему, в лог не попадает.
+   */
+  async ensure(db: PrismaLike, deviceId: string): Promise<{ username: string; password: string }> {
+    const existing = await this.read(db, deviceId);
+    if (existing) return existing;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const username = `rx${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
+      try {
+        return await this.create(db, deviceId, username);
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error;
+        const raced = await this.read(db, deviceId);
+        if (raced) return raced;
+      }
+    }
+    throw new AppException('common.internal');
+  }
+
+  /**
    * Создаёт учётку и возвращает пароль вызывающему (шаг 214 зальёт его на терминал).
    * В журнал, лог и ответ API пароль не кладётся — это делает только вызывающий код,
    * и только на терминал.
@@ -90,6 +112,23 @@ export class SipAccountsRepository {
       },
     });
     return { username, password };
+  }
+
+  private async read(db: PrismaLike, deviceId: string): Promise<{ username: string; password: string } | null> {
+    const row = await db.intercomSipAccount.findUnique({
+      where: { deviceId },
+      select: { username: true, passwordNonce: true, passwordCipher: true, passwordTag: true, passwordKeyId: true },
+    });
+    if (!row) return null;
+    return {
+      username: row.username,
+      password: this.cipher.decrypt(deviceId, {
+        nonce: row.passwordNonce,
+        ciphertext: row.passwordCipher,
+        tag: row.passwordTag,
+        keyId: row.passwordKeyId,
+      }),
+    };
   }
 
   /** Пароль для проверки digest. Нет строки — `null`. Чужой ключ бросает ошибку crypto без текста пароля. */

@@ -18,6 +18,7 @@ const HEALTHY_DEVICES: DevicesHealth = {
   eventsPartitionsAhead: 2,
   passagePhotosLowSpace: false,
   credentialsKeyMismatch: false,
+  sipNotRegistered: false,
 };
 
 interface Stubs {
@@ -151,6 +152,12 @@ describe('HealthService', () => {
 
     expect(result.status).toBe('degraded');
     expect(result.problems).toEqual(['deviceKey.mismatch', 'events.partitionsLow']);
+  });
+
+  it('терминал на связи без SIP-регистрации дольше срока — свой код, сервер работает (шаг 214)', async () => {
+    const result = await createService({ devices: { ...HEALTHY_DEVICES, sipNotRegistered: true } }).service.check();
+    expect(result.status).toBe('degraded');
+    expect(result.problems).toContain('intercom.sipNotRegistered');
   });
 
   it('Telegram-бот: чужой ключ токена и нет связи дольше 15 минут — свои коды, сервер работает (шаг 159)', async () => {

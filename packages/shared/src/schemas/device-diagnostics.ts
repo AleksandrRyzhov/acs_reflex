@@ -101,6 +101,14 @@ export interface DeviceDiagnostics {
     line: string;
     dropped: number;
   };
+  /**
+   * Справочник номеров (шаг 214). Считается из хеша в базе и желаемого списка,
+   * терминал ради строки не спрашивается. `line` — готовый текст.
+   */
+  phonebook: {
+    matches: boolean;
+    line: string;
+  };
 }
 
 /**
@@ -144,4 +152,9 @@ export interface DevicesHealth {
   passagePhotosLowSpace: boolean;
   /** Пароли части устройств зашифрованы другим ключом (ADR-0009): они не подключатся. */
   credentialsKeyMismatch: boolean;
+  /**
+   * Принятый терминал домофона на связи без SIP-регистрации дольше 2×expires
+   * (шаг 214). Без имён и адресов.
+   */
+  sipNotRegistered: boolean;
 }

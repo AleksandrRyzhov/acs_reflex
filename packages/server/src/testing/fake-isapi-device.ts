@@ -41,6 +41,7 @@ import {
 import { parseXml, serializeXml } from '../modules/devices/isapi/xml';
 import { serverUtcOffsetMinutes } from '../modules/devices/runtime/device-time';
 import { FakeAccessRights } from './fake-isapi-access-rights';
+import { FakeIntercomTerminal } from './fake-isapi-intercom';
 
 const SAMPLES_DIR = join(import.meta.dir, '../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40');
 
@@ -481,6 +482,8 @@ export class FakeIsapiDevice {
   readonly journal: FakeIsapiRequestRecord[] = [];
   /** People, week plans and templates on the terminal (step 110). */
   readonly accessRights = new FakeAccessRights();
+  /** SIP, приоритет вызова и справочник номеров (шаг 214). */
+  readonly intercom = new FakeIntercomTerminal();
 
   private server: ReturnType<typeof Bun.serve>;
   /**
@@ -631,6 +634,7 @@ export class FakeIsapiDevice {
     this.route('POST', '/ISAPI/AccessControl/CaptureFaceData', (request) => this.captureFace(request.text(), request.signal));
     this.route('GET', '/ISAPI/AccessControl/CaptureCardInfo', (request) => this.captureCard(request.signal));
     this.accessRights.install(this);
+    this.intercom.install(this);
 
     this.server = this.listen('127.0.0.1', options.port ?? 0);
     this.portState = this.server.port!;
@@ -996,6 +1000,7 @@ export class FakeIsapiDevice {
 
   /** Stops the server and cuts every open connection, streams included. */
   async stop(): Promise<void> {
+    await this.intercom.stop();
     for (const subscriber of [...this.subscribers]) this.dropSubscriber(subscriber);
     for (const release of [...this.heldCaptures]) release();
     this.cutTalkAudio();

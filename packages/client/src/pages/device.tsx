@@ -39,7 +39,7 @@ import { BackButton } from '../components/common/BackButton';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
 import { SectionCard } from '../components/common/SectionCard';
 import { DeviceCenterSelect } from '../components/intercom/CenterSelects';
-import { IconDialpad, IconVideo } from '../components/icons';
+import { IconDialpad, IconPhone, IconVideo } from '../components/icons';
 import { IntercomModal } from '../components/intercom/IntercomModal';
 
 /**
@@ -274,6 +274,8 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
       {/* Домофония — только у модели, где она есть (справочник, ADR-0046). */}
       {catalogEntry?.intercom && <DeviceIntercomSection device={device} status={status} />}
 
+      {catalogEntry?.intercom && device.adoptionState !== 'new' && <DeviceDiagnosticsSection deviceId={device.id} />}
+
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
       <DeviceSettingsPanel device={device} status={status} />
 
@@ -406,6 +408,24 @@ function DevicePlacementSection({ device }: { device: DeviceItem }) {
         </Modal>
       )}
     </Section>
+  );
+}
+
+/** SIP и справочник номеров (шаг 214). Регистрация не пишет журнал — опрос раз в 5 с. */
+function DeviceDiagnosticsSection({ deviceId }: { deviceId: string }) {
+  const diagnostics = useQuery({
+    queryKey: queryKeys.devices.diagnostics(deviceId),
+    queryFn: () => devicesApi.diagnostics(deviceId),
+    refetchInterval: 5_000,
+  });
+  if (!diagnostics.data) return null;
+  return (
+    <SectionCard title={UI_MESSAGES.devices.diagnosticsTitle} icon={<IconPhone size={16} />}>
+      <Stack gap={4}>
+        <Text size="sm">{diagnostics.data.sip.line}</Text>
+        <Text size="sm">{diagnostics.data.phonebook.line}</Text>
+      </Stack>
+    </SectionCard>
   );
 }
 

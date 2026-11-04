@@ -7,6 +7,7 @@ import type {
   DeviceNetworkChangeStatus,
   DeviceNetworkView,
   DeviceAdoptionInspection,
+  DeviceDiagnostics,
   DeviceItem,
   DevicePlacementReference,
   DeviceProbeResult,
@@ -74,6 +75,7 @@ export const devicesApi = {
   reboot: (id: string) => api.post<void>(`/devices/${id}/reboot`, {}),
   // Параметры (шаги 121–122): дверь и терминал; кадры проходов — своим запросом (шаг 102).
   settings: (id: string) => api.get<DeviceSettingsView>(`/devices/${id}/settings`),
+  diagnostics: (id: string) => api.get<DeviceDiagnostics>(`/devices/${id}/diagnostics`),
   saveSettings: (id: string, dto: SaveDeviceSettingsDto) => api.put<DeviceSettingsView>(`/devices/${id}/settings`, dto),
   // Параметры, как их сейчас отдаёт терминал: страница показывает их, а не базу.
   readSettings: (id: string) => api.post<DeviceSettingsReading>(`/devices/${id}/settings/read`, {}),

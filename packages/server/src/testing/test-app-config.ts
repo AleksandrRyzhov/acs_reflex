@@ -74,6 +74,7 @@ export function createTestAppConfig(
     // Станция на свободном порту и только loopback: e2e не занимает 5060 и не слушает сеть.
     intercomSipPort: 0,
     intercomSipBind: '127.0.0.1',
+    intercomSipAdvertisedHost: null,
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,

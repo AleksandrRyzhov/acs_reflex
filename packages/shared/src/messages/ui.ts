@@ -202,6 +202,7 @@ export const UI_MESSAGES = {
       'mail.unreachable': 'Почтовый сервер недоступен больше 30 минут — письма не уходят',
       'mail.authFailed': 'Почтовый сервер не принимает логин или пароль — письма не уходят',
       'mail.keyMismatch': 'Пароль почты зашифрован другим ключом — введите пароль заново',
+      'intercom.sipNotRegistered': 'Терминал на связи, но не зарегистрирован на SIP-станции',
     } satisfies Record<HealthProblem, string>,
     lastBackup: 'Последняя резервная копия',
     version: 'Версия',
@@ -965,6 +966,7 @@ export const UI_MESSAGES = {
     backToList: 'К устройствам',
     notFound: 'Устройство не найдено — возможно, его удалили',
     statusTitle: 'Связь',
+    diagnosticsTitle: 'Диагностика',
     statusSince: 'В этом состоянии с',
     nextAttempt: 'Следующая попытка',
     lastSeen: 'Последний ответ терминала',
@@ -3077,6 +3079,10 @@ export const UI_MESSAGES = {
     sipRegisteredUntil: (time: string) => `SIP: зарегистрирован до ${time}`,
     sipNotRegistered: 'нет регистрации',
     sipNotListening: 'SIP: станция не слушает',
+    /** Диагностика устройства (шаг 214): справочник номеров на терминале. */
+    phonebookMatches: (count: number) => `Номеров на терминале: ${count} (совпадает)`,
+    phonebookUnchecked: 'Номеров на терминале: не проверялись',
+    phonebookDiffers: 'Номеров на терминале: не совпадает',
     /** {reason} записи `intercom.talkEnded` (шаг 176). */
     talkEndReasons: {
       operator: 'завершил оператор',

@@ -1,5 +1,19 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
+import { AppConfigService } from '../../../config/app-config.service';
+import { PrismaService } from '../../../database/prisma.service';
+import { isIntercomModel } from '../../intercom/intercom-catalog';
+import { SipAccountsRepository } from '../../intercom/sip/sip-accounts.repository';
+import { localAddressToward } from '../../intercom/sip/sip-advertised-host';
+import { SipDiagnostics } from '../../intercom/sip/sip-diagnostics';
+import {
+  CALL_PRIORITY_PATH,
+  planCallPriority,
+  planSip,
+  SIP_SETTINGS_PATH,
+  sipDisplayName,
+  type SipDesired,
+} from '../../intercom/sip/sip-terminal-settings';
 import {
   formatErrorMessage,
   type DeviceSettingsReading,
@@ -19,11 +33,13 @@ import type { RuntimeDevice, SupervisedDevice } from '../devices.repository';
 import { fetchable } from '../events/device-events';
 import type { IsapiClient } from '../isapi/isapi-client';
 import { IsapiError } from '../isapi/isapi-errors';
+import type { XmlElement } from '../isapi/xml';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { recognitionOfRow, SETTINGS_DOOR_NO } from './device-settings.repository';
 import { readRecognition } from './recognition-settings';
 import {
   cardSettingsResources,
+  FIXED_TERMINAL_SETTINGS_VERSION,
   planJsonListResource,
   planJsonResource,
   planXmlResource,
@@ -102,7 +118,9 @@ export function wantedSettingsOf(device: SupervisedDevice): WantedTerminalSettin
  *
  * A changed setting reaches the terminal on the next tick: the supervisor
  * reads the settings with the devices, the target here includes them. No
- * call from the service (CLAUDE.md, «Устройства», п. 3), no database here.
+ * call from the service (CLAUDE.md, «Устройства», п. 3). The SIP account is
+ * created here — encrypted before the insert — and the terminal write stays
+ * outside that insert.
  *
  * Every exchange goes through the device's lane at the `settings` priority,
  * outside a transaction; the read and the write of one object are ONE lane
@@ -121,6 +139,10 @@ export class DeviceTerminalSettings {
     private readonly connections: DeviceConnections,
     private readonly clients: DeviceClients,
     private readonly lanes: DeviceLanes,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly accounts: SipAccountsRepository,
+    private readonly sip: SipDiagnostics,
     @Inject(DEVICE_SETTINGS_TIMING) private readonly timing: DeviceSettingsTiming,
   ) {}
 
@@ -139,7 +161,10 @@ export class DeviceTerminalSettings {
         if (resources.length === 0) entry.error = null;
         continue;
       }
-      const target = `${onlineSince}:${JSON.stringify(resources)}`;
+      const intercom = isIntercomModel(device.catalogModel);
+      const advertised = intercom ? (this.config.intercomSipAdvertisedHost ?? '') : '';
+      const sipPort = intercom ? this.sip.boundPort : 0;
+      const target = `${onlineSince}:v${FIXED_TERMINAL_SETTINGS_VERSION}:${intercom ? device.name : ''}:${advertised}:${sipPort}:${JSON.stringify(resources)}`;
       if (entry.target !== target) {
         entry.target = target;
         entry.nextAt = 0;
@@ -276,6 +301,7 @@ export class DeviceTerminalSettings {
     const lane = this.lanes.laneOf(device.id);
     const unsupported: string[] = [];
     let wrote = false;
+    let retrySoon = false;
     try {
       for (const resource of resources) {
         // Between resources the connection may be gone or quarantined (another
@@ -292,6 +318,11 @@ export class DeviceTerminalSettings {
           // Our own write takes the terminal off the line: not an accident (plan, «Ожидаемый простой»).
           this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
         }
+      }
+      if (isIntercomModel(device.catalogModel) && this.connections.onlineSince(device.id) === onlineSince) {
+        const extra = await this.bringIntercom(device, client, lane, onlineSince);
+        if (extra.wrote) wrote = true;
+        retrySoon = extra.retrySoon;
       }
     } catch (error) {
       if (!(error instanceof IsapiError)) throw error;
@@ -314,7 +345,8 @@ export class DeviceTerminalSettings {
     entry.checkedAt = now;
     if (wrote) entry.writtenAt = now;
     // Unsupported fields are not retried sooner: only a new firmware (a new connection) changes that.
-    entry.nextAt = now + this.timing.recheckMs;
+    // Станция ещё не слушает или адрес интерфейса не узнали — SIP перезальём раньше часа.
+    entry.nextAt = now + (retrySoon ? this.timing.retryMs : this.timing.recheckMs);
     if (unsupported.length > 0) {
       this.fail(device, entry, { code: 'device.notSupported', params: { name: device.name, deviceId: device.id } });
       return;
@@ -355,6 +387,77 @@ export class DeviceTerminalSettings {
       signal,
     });
     return { wrote: true, rebootRequired: written.rebootRequired, unsupported: plan.unsupported };
+  }
+
+  /**
+   * Приоритет вызова и SIP/1 — постоянные настройки домофона (шаг 214).
+   * 404 — прошивки без объекта, не ошибка. Пароль в лог не попадает: пишем имена полей.
+   * Станция ещё не слушает — вернёмся раньше часа, учётку до этого не создаём.
+   */
+  private async bringIntercom(
+    device: SupervisedDevice,
+    client: IsapiClient,
+    lane: ReturnType<DeviceLanes['laneOf']>,
+    onlineSince: number,
+  ): Promise<{ wrote: boolean; retrySoon: boolean }> {
+    const priority = await lane.run('settings', ({ signal }) => this.bringCallPriority(client, device.id, signal));
+    if (!this.sip.listening || this.sip.boundPort === 0 || !device.host) return { wrote: priority.wrote, retrySoon: true };
+    const registrar = this.config.intercomSipAdvertisedHost ?? (await localAddressToward(device.host));
+    if (!registrar) return { wrote: priority.wrote, retrySoon: true };
+    if (this.connections.onlineSince(device.id) !== onlineSince) return { wrote: priority.wrote, retrySoon: false };
+
+    const tree = await lane.run('settings', ({ signal }) => this.readSip(client, signal));
+    if (tree === null) return { wrote: priority.wrote, retrySoon: false };
+
+    const account = await this.accounts.ensure(this.prisma, device.id);
+    const desired: SipDesired = {
+      registrar,
+      port: this.sip.boundPort,
+      username: account.username,
+      password: account.password,
+      displayName: sipDisplayName(device.name),
+    };
+    const update = planSip(tree, desired);
+    if (update === null) return { wrote: priority.wrote, retrySoon: false };
+    await this.sip.accountReady(device.id);
+    if (this.connections.onlineSince(device.id) !== onlineSince) return { wrote: priority.wrote, retrySoon: false };
+    const written = await lane.run('settings', ({ signal }) =>
+      client.request({
+        method: 'PUT',
+        path: SIP_SETTINGS_PATH,
+        body: update,
+        contentType: 'application/xml',
+        signal,
+      }),
+    );
+    this.logger.log(`Device ${device.id}: ${SIP_SETTINGS_PATH} written (enabled, registrar, userName, authID, displayName, expires)`);
+    if (written.rebootRequired) this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
+    return { wrote: true, retrySoon: false };
+  }
+
+  private async bringCallPriority(client: IsapiClient, deviceId: string, signal: AbortSignal): Promise<{ wrote: boolean }> {
+    try {
+      const current = await client.request({ method: 'GET', path: CALL_PRIORITY_PATH, signal });
+      const update = planCallPriority(current.json());
+      if (update === null) return { wrote: false };
+      await client.request({ method: 'PUT', path: CALL_PRIORITY_PATH, body: update, contentType: 'application/json', signal });
+      this.logger.log(`Device ${deviceId}: ${CALL_PRIORITY_PATH.split('?')[0]} written (priority, timeout)`);
+      return { wrote: true };
+    } catch (error) {
+      if (error instanceof IsapiError && error.kind === 'status' && error.httpStatus === 404) return { wrote: false };
+      throw error;
+    }
+  }
+
+  /** `null` — объекта SIP нет (404). Пароль из ответа не читаем: терминал его не отдаёт. */
+  private async readSip(client: IsapiClient, signal: AbortSignal): Promise<XmlElement | null> {
+    try {
+      const current = await client.request({ method: 'GET', path: SIP_SETTINGS_PATH, signal });
+      return current.xml();
+    } catch (error) {
+      if (error instanceof IsapiError && error.kind === 'status' && error.httpStatus === 404) return null;
+      throw error;
+    }
   }
 
   private fail(device: SupervisedDevice, entry: Entry, error: StatusError): void {

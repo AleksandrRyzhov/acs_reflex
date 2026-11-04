@@ -58,6 +58,12 @@ export const SETTINGS_PATHS = {
  * where it does not; brought on adoption, on each connection and hourly, as
  * the rest — кроме карт: те только на подключение (cardSettingsResources).
  */
+/**
+ * 1 — прежний набор постоянных настроек. 2 — шаг 214, приоритет вызова.
+ * Смена заставляет уже принятый терминал перезалить их на следующем проходе.
+ */
+export const FIXED_TERMINAL_SETTINGS_VERSION = 2;
+
 export const FIXED_TERMINAL_SETTINGS = {
   acsCfg: { faceDuplicateCheckEnabled: true },
   identityTerminal: { showMode: 'intercom' },

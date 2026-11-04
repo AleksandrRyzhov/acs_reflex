@@ -12,7 +12,11 @@ export interface SipDiagnosticsSource {
   now(): number;
   /** Сокет слушает. Ложь — привязка не удалась, сервер при этом работает. */
   readonly listening: boolean;
+  /** Порт, который занял сокет. `0` — станция не слушает. Терминалу пишем его, а не `INTERCOM_SIP_PORT`, если тот был `0`. */
+  readonly boundPort: number;
 }
+
+export type SipAccountListener = (deviceId: string) => Promise<void>;
 
 export interface SipDiagnosticsView {
   registeredUntil: string | null;
@@ -23,9 +27,34 @@ export interface SipDiagnosticsView {
 @Injectable()
 export class SipDiagnostics {
   private source: SipDiagnosticsSource | null = null;
+  private accountListener: SipAccountListener | null = null;
 
   bind(next: SipDiagnosticsSource | null): void {
     this.source = next;
+  }
+
+  /** Станция подписывается, чтобы подхватить учётку до PUT SIP/1. `null` — снять. */
+  onAccount(listener: SipAccountListener | null): void {
+    this.accountListener = listener;
+  }
+
+  /** Дождаться, пока станция увидит учётку. Слушателя нет — нечего ждать. */
+  accountReady(deviceId: string): Promise<void> {
+    return this.accountListener?.(deviceId) ?? Promise.resolve();
+  }
+
+  get listening(): boolean {
+    return this.source?.listening ?? false;
+  }
+
+  get boundPort(): number {
+    return this.source?.boundPort ?? 0;
+  }
+
+  registered(deviceId: string): boolean {
+    if (!this.source?.listening) return false;
+    const expiresAt = this.source.registration(deviceId)?.expiresAt ?? null;
+    return expiresAt !== null && expiresAt > this.source.now();
   }
 
   boundTo(candidate: SipDiagnosticsSource): boolean {

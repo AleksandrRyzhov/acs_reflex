@@ -314,7 +314,16 @@ export class SipStation implements OnModuleInit, OnModuleDestroy, SipDiagnostics
       this.listening = false;
       this.logger.error('SIP station failed to bind');
     }
-    await this.reload(null);
+    this.diagnostics.onAccount((deviceId) => {
+      const run = this.reloadChain.then(() => this.reload(deviceId));
+      this.reloadChain = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    });
+    this.reloadChain = this.reloadChain.then(() => this.reload(null));
+    await this.reloadChain;
     this.unsubscribe = this.domainEvents.on('audit.committed', ({ entries }) => this.onAudit(entries));
     this.diagnostics.bind(this);
   }
@@ -322,6 +331,7 @@ export class SipStation implements OnModuleInit, OnModuleDestroy, SipDiagnostics
   async close(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.diagnostics.onAccount(null);
     if (this.diagnostics.boundTo(this)) this.diagnostics.bind(null);
     this.transactions.dispose();
     await this.transport.close();

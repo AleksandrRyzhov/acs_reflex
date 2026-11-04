@@ -122,6 +122,11 @@ export class AppConfigService {
     return this.config.get('INTERCOM_SIP_BIND', { infer: true });
   }
 
+  /** Адрес станции для терминала. `null` — вычислить по интерфейсу к терминалу. */
+  get intercomSipAdvertisedHost(): string | null {
+    return this.config.get('INTERCOM_SIP_ADVERTISED_HOST', { infer: true }) ?? null;
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

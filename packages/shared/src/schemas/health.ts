@@ -27,6 +27,7 @@ export const HEALTH_PROBLEMS = [
   'mail.unreachable',
   'mail.authFailed',
   'mail.keyMismatch',
+  'intercom.sipNotRegistered',
 ] as const;
 export type HealthProblem = (typeof HEALTH_PROBLEMS)[number];
 

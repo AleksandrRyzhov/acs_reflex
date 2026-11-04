@@ -185,6 +185,17 @@ export const envSchema = z.object({
 
   /** Адрес, на котором станция слушает UDP. По умолчанию все интерфейсы: терминалы не на loopback. */
   INTERCOM_SIP_BIND: z.string().trim().min(1).default('0.0.0.0'),
+
+  /**
+   * Адрес станции, который пишем терминалу (шаг 214). Пусто — интерфейс, с
+   * которого сервер видит терминал (UDP connect без отправки). Нужен за NAT
+   * и когда интерфейсов несколько, а выбранный ядром терминалу не виден.
+   */
+  INTERCOM_SIP_ADVERTISED_HOST: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined)),
 });
 
 /**

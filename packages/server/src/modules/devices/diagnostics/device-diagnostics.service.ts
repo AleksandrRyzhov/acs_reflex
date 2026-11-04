@@ -17,7 +17,10 @@ import { DevicePassagePhotos } from '../events/device-passage-photos';
 import { PassagePhotoStorage } from '../events/passage-photo-storage';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSyncExecutor } from '../sync/sync-executor';
+import { isIntercomModel } from '../../intercom/intercom-catalog';
 import { SipDiagnostics } from '../../intercom/sip/sip-diagnostics';
+import { SipRegistrationWatch, SIP_REGISTRATION_GRACE_MS } from '../../intercom/sip/sip-registration-watch';
+import { IntercomPhonebookSync } from '../intercom/intercom-phonebook-sync';
 import { DeviceExchangeLog } from './device-exchange-log';
 
 /**
@@ -47,7 +50,10 @@ export class DeviceDiagnosticsService {
     private readonly secretKeyCheck: DeviceSecretKeyCheckService,
     private readonly partitions: EventsPartitionService,
     private readonly sip: SipDiagnostics,
+    private readonly phonebook: IntercomPhonebookSync,
   ) {}
+
+  private readonly watch = new SipRegistrationWatch();
 
   async diagnostics(deviceId: string): Promise<DeviceDiagnostics> {
     const device = await this.devices.findRuntimeDevice(this.prisma, deviceId);
@@ -65,6 +71,7 @@ export class DeviceDiagnosticsService {
       events: this.events.statusOf(deviceId),
       passagePhotos: this.passagePhotos.statusOf(deviceId),
       sip: this.sip.view(deviceId),
+      phonebook: await this.phonebook.lineOf(deviceId),
     };
   }
 
@@ -100,6 +107,19 @@ export class DeviceDiagnosticsService {
       }
     }
 
+    const online = new Set(statuses.filter((status) => status.state === 'online').map((status) => status.deviceId));
+    const adopted = await this.prisma.device.findMany({
+      where: { enabled: true, adoptionState: 'adopted' },
+      select: { id: true, catalogModel: true },
+    });
+    const watching: string[] = [];
+    for (const device of adopted) {
+      if (!isIntercomModel(device.catalogModel)) continue;
+      watching.push(device.id);
+      this.watch.observe(device.id, online.has(device.id) && !this.sip.registered(device.id), now);
+    }
+    this.watch.retain(watching);
+
     return {
       total: statuses.length,
       byState,
@@ -108,6 +128,7 @@ export class DeviceDiagnosticsService {
       eventsPartitionsAhead: this.partitions.monthsAhead(new Date(now)),
       passagePhotosLowSpace: this.passagePhotoStorage.lowSpace() !== null,
       credentialsKeyMismatch: this.secretKeyCheck.mismatch,
+      sipNotRegistered: this.watch.stale(now, SIP_REGISTRATION_GRACE_MS),
     };
   }
 }

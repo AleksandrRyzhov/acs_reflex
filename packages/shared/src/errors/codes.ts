@@ -990,6 +990,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Выбранное устройство не является терминалом',
   },
+  'intercom.phonebookNotApplied': {
+    status: ErrorStatus.badGateway,
+    template: 'Справочник номеров не залит',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

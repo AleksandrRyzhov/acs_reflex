@@ -9,6 +9,7 @@ import type { DeviceEventStreams } from '../events/device-event-streams';
 import type { DeviceEvents } from '../events/device-events';
 import type { DevicePassagePhotos } from '../events/device-passage-photos';
 import type { DeviceNetworkService } from '../settings/device-network.service';
+import type { IntercomPhonebookSync } from '../intercom/intercom-phonebook-sync';
 import type { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 import type { SyncTrigger } from '../sync/sync-trigger';
 import { DeviceLanes } from './device-lanes';
@@ -91,6 +92,7 @@ function makeSupervisor(overrides: Partial<Stubs> = {}, options: { tickMs?: numb
     { maintain: () => undefined, shutdown: async () => true } as unknown as DevicePassagePhotos,
     // Terminal settings too (device-settings.e2e.spec.ts).
     { maintain: () => undefined, shutdown: async () => true } as unknown as DeviceTerminalSettings,
+    { maintain: () => undefined, shutdown: async () => true } as unknown as IntercomPhonebookSync,
     // The sync trigger too (sync-trigger.spec.ts).
     { maintain: () => undefined, shutdown: async () => true } as unknown as SyncTrigger,
     // The IP change too (device-network.e2e.spec.ts).

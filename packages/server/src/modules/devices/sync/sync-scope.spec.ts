@@ -27,8 +27,6 @@ describe('область сигнала audit.committed', () => {
   it('группа доступа и изменение расписания — все устройства', () => {
     expect(syncSignalOf([entry('accessGroup.updated', { accessGroupId: 'g' })]).all).toBe(true);
     expect(syncSignalOf([entry('schedule.updated', { scheduleId: 's' })]).all).toBe(true);
-    expect(syncSignalOf([entry('intercom.numberUpdated')]).all).toBe(true);
-    expect(syncSignalOf([entry('intercom.numberDeleted')]).all).toBe(true);
   });
 
   it('принятие устройства — оно одно, целиком', () => {
@@ -46,6 +44,9 @@ describe('область сигнала audit.committed', () => {
       entry('device.eventsGap', { deviceId: 'd1' }),
       entry('device.connectionRestored', { deviceId: 'd1' }),
       entry('intercom.centerChanged'),
+      entry('intercom.numberCreated'),
+      entry('intercom.numberUpdated'),
+      entry('intercom.numberDeleted'),
     ]);
     expect(isEmptySignal(signal)).toBe(true);
   });

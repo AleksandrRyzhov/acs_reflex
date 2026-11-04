@@ -173,12 +173,12 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   // Разговор (шаг 176) — тоже: канал звука открывается и закрывается мимо сверки.
   'intercom.talkStarted': 'none',
   'intercom.talkEnded': 'none',
-  // Справочник номеров (шаг 211): старое «откуда» ∪ новое может задеть любой
-  // терминал, в том числе тот, который номер только что покинул — как у групп
-  // доступа, сверка всех устройств. Кнопка «Центр» на терминал не пишется.
-  'intercom.numberCreated': 'all',
-  'intercom.numberUpdated': 'all',
-  'intercom.numberDeleted': 'all',
+  // Справочник номеров людей на терминале не меняет (шаг 214): его заливает
+  // IntercomPhonebookSync. Будить сверку людей нельзя — смена адресата не
+  // должна трогать терминал.
+  'intercom.numberCreated': 'none',
+  'intercom.numberUpdated': 'none',
+  'intercom.numberDeleted': 'none',
   'intercom.centerChanged': 'none',
 };
 

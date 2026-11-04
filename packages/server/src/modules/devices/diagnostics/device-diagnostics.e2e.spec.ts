@@ -8,6 +8,7 @@ import { DEFAULT_DEVICE_EVENT_STREAM_SETTINGS, DEVICE_EVENT_STREAM_SETTINGS, Dev
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from '../events/device-events';
 import { DeviceSupervisor } from '../runtime/device-supervisor';
 import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
+import { IntercomPhonebookSync } from '../intercom/intercom-phonebook-sync';
 
 const MINUTE = 60_000;
 const ACS_EVENT = '/ISAPI/AccessControl/AcsEvent';
@@ -106,6 +107,7 @@ describe('Health и диагностика устройств (e2e)', () => {
     // Настройки терминала (с картами — на каждом подключении) идут фоном: иначе их
     // запросы попадут в журнал фейка после clearJournal.
     await e2e.get(DeviceTerminalSettings).whenIdle();
+    await e2e.get(IntercomPhonebookSync).whenIdle();
     return res.body;
   }
 
@@ -176,7 +178,10 @@ describe('Health и диагностика устройств (e2e)', () => {
     expect(view.stream.lastDataAt).not.toBeNull();
     expect(view.events?.lastFetchAt).not.toBeNull();
     expect(view.events?.error).toBeNull();
-    expect(view.sip).toEqual({ registeredUntil: null, line: UI_MESSAGES.intercom.sipNotRegistered, dropped: 0 });
+    expect(view.sip.dropped).toBe(0);
+    expect(view.sip.registeredUntil).not.toBeNull();
+    expect(view.sip.line.startsWith('SIP: зарегистрирован до ')).toBe(true);
+    expect(view.phonebook).toEqual({ matches: true, line: UI_MESSAGES.intercom.phonebookMatches(0) });
   });
 
   it('отказ терминала — в кольце ошибок диагностики (метод, путь, вид, класс, код) и в health как сбой приёма', async () => {

@@ -217,6 +217,7 @@ export const NOTIFICATION_MESSAGES = {
       'mail.unreachable': 'почтовый сервер недоступен больше 30 минут',
       'mail.authFailed': 'почтовый сервер не принимает логин или пароль',
       'mail.keyMismatch': 'пароль почты зашифрован другим ключом',
+      'intercom.sipNotRegistered': 'терминал на связи не зарегистрирован на SIP-станции',
     } satisfies Record<HealthProblem, string>,
   },
   /** Данные примера сообщения: предпросмотр в редакторе правила и «Отправить тест» (шаг 165). */

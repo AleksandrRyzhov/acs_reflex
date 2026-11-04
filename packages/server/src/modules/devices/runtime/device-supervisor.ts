@@ -10,6 +10,7 @@ import { DeviceEventStreams } from '../events/device-event-streams';
 import { DeviceEvents } from '../events/device-events';
 import { DevicePassagePhotos } from '../events/device-passage-photos';
 import { DeviceNetworkService } from '../settings/device-network.service';
+import { IntercomPhonebookSync } from '../intercom/intercom-phonebook-sync';
 import { DeviceTerminalSettings } from '../settings/device-terminal-settings';
 import { SyncTrigger } from '../sync/sync-trigger';
 import { DeviceLanes } from './device-lanes';
@@ -66,6 +67,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     private readonly streams: DeviceEventStreams,
     private readonly photos: DevicePassagePhotos,
     private readonly terminalSettings: DeviceTerminalSettings,
+    private readonly phonebook: IntercomPhonebookSync,
     private readonly sync: SyncTrigger,
     private readonly network: DeviceNetworkService,
     @Inject(DEVICE_SUPERVISOR_TICK_MS) private readonly tickMs: number,
@@ -95,6 +97,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     const photosDrained = this.photos.shutdown(this.shutdownDeadlineMs);
     // Door and terminal settings end with the lanes' abort too.
     const settingsDrained = this.terminalSettings.shutdown(this.shutdownDeadlineMs);
+    const phonebookDrained = this.phonebook.shutdown(this.shutdownDeadlineMs);
     // A round in flight ends with the lanes' abort; rounds due later are dropped.
     const syncDrained = this.sync.shutdown(this.shutdownDeadlineMs);
     // An IP change being followed: its waits end on the abort, its requests with the lanes'.
@@ -108,6 +111,7 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
       streamsDrained,
       photosDrained,
       settingsDrained,
+      phonebookDrained,
       networkDrained,
     ]);
     if (drained.includes(false)) {
@@ -139,6 +143,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     this.photos.maintain(devices);
     // Door and terminal parameters of the online adopted devices (step 121).
     this.terminalSettings.maintain(devices);
+    // Справочник номеров — отдельно от людей: сверка людей от него не просыпается.
+    this.phonebook.maintain(devices);
     // After the events: a signal finds the device's ingestion entry (step 101).
     this.streams.maintain(devices);
     // After the connections: a device that came online is synced in full (step 109).

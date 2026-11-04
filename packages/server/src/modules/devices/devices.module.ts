@@ -1,5 +1,12 @@
 import { Module } from '@nestjs/common';
 import { SipDiagnosticsModule } from '../intercom/sip/sip-diagnostics.module';
+import { SipAccountsRepository, SipPasswordCipher } from '../intercom/sip/sip-accounts.repository';
+import { IntercomPhonebookRepository } from './intercom/intercom-phonebook.repository';
+import {
+  DEFAULT_PHONEBOOK_SYNC_SETTINGS,
+  IntercomPhonebookSync,
+  PHONEBOOK_SYNC_SETTINGS,
+} from './intercom/intercom-phonebook-sync';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -294,6 +301,15 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
     DeviceSettingsRepository,
     DeviceSettingsService,
     DeviceTerminalSettings,
+    {
+      provide: SipPasswordCipher,
+      useFactory: (config: AppConfigService) => new SipPasswordCipher(config.pinMasterKey),
+      inject: [AppConfigService],
+    },
+    SipAccountsRepository,
+    IntercomPhonebookRepository,
+    IntercomPhonebookSync,
+    { provide: PHONEBOOK_SYNC_SETTINGS, useValue: DEFAULT_PHONEBOOK_SYNC_SETTINGS },
     { provide: DEVICE_SETTINGS_TIMING, useValue: DEFAULT_DEVICE_SETTINGS_TIMING },
     { provide: DEVICE_SYNC_TRIGGER_SETTINGS, useValue: DEFAULT_SYNC_TRIGGER_SETTINGS },
     DeviceSyncExecutor,

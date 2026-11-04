@@ -79,6 +79,9 @@ export const queryKeys = {
     // Под 'devices' (шаг 122): статус приведения терминала живёт в памяти
     // сервера и перечитывается вместе со статусом связи.
     settings: (id: string) => ['devices', 'settings', id] as const,
+    // Под 'devices' (шаг 214): SIP-регистрация живёт в памяти станции и не будит
+    // журнал, поэтому страница ещё и опрашивает диагностику сама.
+    diagnostics: (id: string) => ['devices', 'diagnostics', id] as const,
     sync: (id: string) => ['devices', 'sync', id] as const,
     // Под 'devices' (шаг 124): терминалы для снятия — те, что на связи;
     // device.statusChanged обновляет список в открытом диалоге.

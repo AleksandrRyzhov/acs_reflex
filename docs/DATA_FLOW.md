@@ -58,7 +58,7 @@ sequenceDiagram
   participant DB as Postgres
 
   TX->>T: audit.committed {entries: ids затронутых сущностей}
-  T->>T: sync-scope: сотрудник → точечно на всех; устройство (в т. ч. смена зоны двери) → полный раунд его; группа/расписание/номер домофона/bulk → полный везде
+  T->>T: sync-scope: сотрудник → точечно на всех; устройство (в т. ч. смена зоны двери) → полный раунд его; группа/расписание/bulk → полный везде. Номер домофона людей не будит
   T->>T: debounce 500 мс (не позже 2 с от первого сигнала)
   T->>R: раунд устройства
   R->>DB: одна tx: выделить номера шаблонов + SQL-сверка желаемого и применённого (хэши)
@@ -255,3 +255,19 @@ flowchart LR
   E[тишина 10 с · talkTime · видео закрыто<br/>выход · права · связь · устройство изменено] -. "конец" .-> T
   T -- "close · журнал talkStarted/talkEnded · SSE intercom.talkChanged" --> J[(events)]
 ```
+
+## 10. Справочник номеров → терминалы
+
+Номер домофона на терминал людей не пишет. Свой цикл `IntercomPhonebookSync` (шаг 214, [intercom](modules/intercom.md#залив-на-терминал-шаг-214)): желаемый список — номера, которые можно набрать с этой двери, каждая запись — комната и один SIP-номер, равный ей. Адресаты в хеш не входят.
+
+```mermaid
+flowchart LR
+  A[audit.committed<br/>intercom.number* · placement · принятие] --> S[IntercomPhonebookSync<br/>debounce 500 мс]
+  S --> H{хеш = intercom_device_phonebook?}
+  H -- да, не глубокая --> Z[ничего: ни чтения, ни записи]
+  H -- нет или глубокая<br/>подключение · раз в сутки --> L[DeviceLane apply]
+  L --> T[phoneSearch → POST / PUT / DELETE<br/>PhoneNumberRecords]
+  T --> P[(intercom_device_phonebook<br/>только если хеш сменился)]
+```
+
+SIP/1 и `callPriority` идут сверкой постоянных настроек, не этим циклом: учётка создаётся до PUT, пароль в лог и API не попадает.
