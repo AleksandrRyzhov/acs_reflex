@@ -51,3 +51,23 @@ export function parseRtp(packet: Uint8Array): RtpPacket | null {
     payload: packet.subarray(offset, end),
   };
 }
+
+/** Пакет RTP версии 2 без CSRC, расширения и заполнения. Нагрузка копируется. */
+export function encodeRtp(packet: {
+  marker: boolean;
+  payloadType: number;
+  sequence: number;
+  timestamp: number;
+  ssrc: number;
+  payload: Uint8Array;
+}): Uint8Array {
+  const out = new Uint8Array(12 + packet.payload.length);
+  const view = new DataView(out.buffer);
+  out[0] = 0x80;
+  out[1] = (packet.marker ? 0x80 : 0) | (packet.payloadType & 0x7f);
+  view.setUint16(2, packet.sequence & 0xffff);
+  view.setUint32(4, packet.timestamp >>> 0);
+  view.setUint32(8, packet.ssrc >>> 0);
+  out.set(packet.payload, 12);
+  return out;
+}

@@ -148,6 +148,28 @@ export function annexBAccessUnits(data: Uint8Array): Uint8Array[][] {
   return units;
 }
 
+/**
+ * Синтетический кадр: IDR раз в `gopLength` (SPS, PPS и FU-A), иначе один P-NAL.
+ * Тот же генератор шлёт фейковый SIP-терминал (шаг 216).
+ */
+export function syntheticH264Payloads(
+  frame: number,
+  gopLength: number,
+  idrBody: Uint8Array,
+  pFrameBody: Uint8Array,
+): Uint8Array[] {
+  if (frame % gopLength === 0) {
+    const nal = new Uint8Array(1 + idrBody.length);
+    nal[0] = 0x65;
+    nal.set(idrBody, 1);
+    return [FAKE_RTSP_SPS, FAKE_RTSP_PPS, ...packetize(nal)];
+  }
+  const nal = new Uint8Array(1 + pFrameBody.length);
+  nal[0] = 0x41;
+  nal.set(pFrameBody, 1);
+  return packetize(nal);
+}
+
 /** NAL → нагрузки RTP: короткий — как есть, длинный — FU-A (RFC 6184, §5.8) с NRI и типом исходного. */
 function packetize(nal: Uint8Array): Uint8Array[] {
   if (nal.length <= FU_A_FRAGMENT_BYTES) return [nal];
@@ -389,24 +411,8 @@ export class FakeRtspServer {
     const payloads: Uint8Array[] = [];
     if (this.fileUnits) {
       for (const nal of this.fileUnits[frame % this.fileUnits.length]!) payloads.push(...packetize(nal));
-    } else if (frame % this.gopLength === 0) {
-      payloads.push(FAKE_RTSP_SPS, FAKE_RTSP_PPS);
-      // FU-A (RFC 6184, §5.8): индикатор с NRI исходного NAL, заголовок с S/E и типом 5.
-      for (let offset = 0; offset < this.idr.length; offset += FU_A_FRAGMENT_BYTES) {
-        const start = offset === 0 ? 0x80 : 0;
-        const end = offset + FU_A_FRAGMENT_BYTES >= this.idr.length ? 0x40 : 0;
-        const chunk = this.idr.subarray(offset, offset + FU_A_FRAGMENT_BYTES);
-        const payload = new Uint8Array(2 + chunk.length);
-        payload[0] = 0x60 | 28;
-        payload[1] = start | end | 5;
-        payload.set(chunk, 2);
-        payloads.push(payload);
-      }
     } else {
-      const nal = new Uint8Array(1 + this.pFrame.length);
-      nal[0] = 0x41;
-      nal.set(this.pFrame, 1);
-      payloads.push(nal);
+      payloads.push(...syntheticH264Payloads(frame, this.gopLength, this.idr, this.pFrame));
     }
     const state = socket.data;
     const keyframe = payloads.some((payload) => (payload[0]! & 0x1f) === 5 || ((payload[0]! & 0x1f) === 28 && (payload[1]! & 0x1f) === 5));

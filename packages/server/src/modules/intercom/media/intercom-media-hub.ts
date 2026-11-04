@@ -9,6 +9,7 @@ import { connectionGap } from '../../devices/connection/device-clients';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../../devices/credentials/device-secret-cipher';
 import { DevicesRepository } from '../../devices/devices.repository';
 import { DeviceMediaSession } from './device-media-session';
+import type { IntercomMediaSource } from './intercom-media-source';
 import {
   INTERCOM_MEDIA_SETTINGS,
   MAX_VIEWERS,
@@ -70,6 +71,8 @@ export type ViewerLeftListener = (deviceId: string, userId: string) => void;
 export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(IntercomMediaHub.name);
   private readonly sessions = new Map<string, DeviceMediaSession>();
+  /** На время SIP-вызова сессия устройства берёт кадры отсюда, а не из RTSP. */
+  private readonly sources = new Map<string, IntercomMediaSource>();
   private readonly reserved = new Map<string, number>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private readonly viewerLeftListeners = new Set<ViewerLeftListener>();
@@ -129,17 +132,7 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
   attach(reservation: MediaReservation, userId: string, sink: MediaSink, hearsAudio?: () => boolean): string {
     this.release(reservation);
     const { deviceId } = reservation;
-    let session = this.sessions.get(deviceId);
-    if (!session) {
-      session = new DeviceMediaSession(
-        deviceId,
-        { endpoint: () => this.endpointOf(deviceId), ended: (ended) => this.onSessionEnded(ended) },
-        this.settings,
-        this.logger,
-      );
-      this.sessions.set(deviceId, session);
-      session.start();
-    }
+    const session = this.sessionOf(deviceId);
     const viewer = new MediaViewer(randomUUID(), userId, sink, this.settings, hearsAudio);
     session.add(viewer);
     this.heartbeatTimer ??= setInterval(() => this.heartbeat(), this.settings.heartbeatMs);
@@ -166,6 +159,35 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * SIP-вызов подменяет RTSP. Источник кладёт кадры в ту же сессию: один буфер
+   * на всех зрителей, без второй копии.
+   */
+  useSource(deviceId: string, source: IntercomMediaSource): void {
+    const previous = this.sources.get(deviceId);
+    this.sources.set(deviceId, source);
+    if (previous && previous !== source) previous.stop();
+    const session = this.sessionOf(deviceId, false);
+    session.adoptExternal();
+    if (this.sources.get(deviceId) !== source) return;
+    source.start({
+      video: (unit) => session.ingestVideo(unit),
+      audio: (chunk) => session.ingestAudio(chunk),
+    });
+  }
+
+  /** Конец вызова. Зрителей, которые ещё смотрят, закроет движок вызова. */
+  clearSource(deviceId: string): void {
+    const source = this.sources.get(deviceId);
+    if (!source) return;
+    this.sources.delete(deviceId);
+    source.stop();
+    const session = this.sessions.get(deviceId);
+    if (!session) return;
+    session.leaveExternal();
+    if (session.viewerCount === 0) void session.stop(null);
+  }
+
   /** Открытых потоков видео устройства — `GET /intercom/:deviceId/status`. */
   viewersOf(deviceId: string): number {
     return this.sessions.get(deviceId)?.viewerCount ?? 0;
@@ -178,6 +200,21 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
       viewers: this.totalViewers(),
       playing: (deviceId) => this.sessions.get(deviceId)?.playing ?? false,
     };
+  }
+
+  private sessionOf(deviceId: string, startRtsp = true): DeviceMediaSession {
+    let session = this.sessions.get(deviceId);
+    if (!session) {
+      session = new DeviceMediaSession(
+        deviceId,
+        { endpoint: () => this.endpointOf(deviceId), ended: (ended) => this.onSessionEnded(ended) },
+        this.settings,
+        this.logger,
+      );
+      this.sessions.set(deviceId, session);
+      if (startRtsp) session.start();
+    }
+    return session;
   }
 
   private totalViewers(): number {

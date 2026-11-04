@@ -3095,6 +3095,7 @@ export const UI_MESSAGES = {
       deviceOffline: 'устройство недоступно',
       deviceDropped: 'устройство прервало звук',
       shutdown: 'остановка сервера',
+      mediaLost: 'связь с терминалом потеряна',
     } satisfies Record<IntercomTalkEndReason, string>,
     /** {recipients} записи `intercom.callMissed`, когда активных адресатов не осталось. */
     callNoRecipients: '—',

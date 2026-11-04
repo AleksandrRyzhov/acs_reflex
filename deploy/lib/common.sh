@@ -230,30 +230,37 @@ ensure_backup_key() {
   return 0
 }
 
-# Входящий UDP терминалов: ответы поиска SADP (шаг 222) и SIP-станция (шаг 213).
-# Повторный вызов не добавляет то же правило. SIP — только из сетей
-# DEVICE_ALLOWED_NETWORKS, не «from any». Порт — INTERCOM_SIP_PORT, иначе 5060.
+# Входящий UDP терминалов: ответы поиска SADP (шаг 222), SIP (шаг 213) и RTP
+# вызова (шаг 216). Повторный вызов не добавляет то же правило. SIP и RTP —
+# только из сетей DEVICE_ALLOWED_NETWORKS, не «from any»: диапазон RTP лежит
+# внутри временных портов, куда уже пускаются ответы SADP. Порт SIP —
+# INTERCOM_SIP_PORT, иначе 5060. RTP — INTERCOM_RTP_PORTS, иначе 40000-40099.
+# 0 — порт выбирает ОС (тесты), правило заранее не поставить.
 # Нет ufw или REFLEX_SKIP_FIREWALL — ничего не делает (сборка не на плате).
 allow_device_firewall() {
   [[ -n "${REFLEX_SKIP_FIREWALL:-}" ]] && return 0
   command -v ufw >/dev/null 2>&1 || return 0
-  local status nets net port
+  local status nets net port rtp rtp_ufw
   status=$(ufw status 2>/dev/null || true)
   if ! grep -q '37020' <<< "$status"; then
     ufw allow proto udp from any port 37020 to any port 32768:60999 comment 'поиск терминалов (SADP), ответы'
   fi
   port=$(env_get INTERCOM_SIP_PORT)
   [[ -n "$port" ]] || port=5060
-  # 0 — порт выбирает ОС (тесты). Заранее неизвестен, правило файрвола не поставить.
-  [[ "$port" == 0 ]] && return 0
+  rtp=$(env_get INTERCOM_RTP_PORTS)
+  [[ -n "$rtp" ]] || rtp='40000-40099'
+  rtp_ufw=${rtp//-/:}
   nets=$(env_get DEVICE_ALLOWED_NETWORKS)
   [[ -n "$nets" ]] || nets='10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7'
   local IFS=','
   for net in $nets; do
     net=$(printf '%s' "$net" | tr -d '[:space:]')
     [[ -n "$net" ]] || continue
-    if ! grep -F "$net" <<< "$status" | grep -q "$port"; then
+    if [[ "$port" != 0 ]] && ! grep -F "$net" <<< "$status" | grep -q "$port"; then
       ufw allow proto udp from "$net" to any port "$port" comment 'SIP-станция терминалов'
+    fi
+    if [[ "$rtp" != 0 ]] && ! grep -F "$net" <<< "$status" | grep -q "$rtp_ufw"; then
+      ufw allow proto udp from "$net" to any port "$rtp_ufw" comment 'RTP вызова домофона'
     fi
   done
 }

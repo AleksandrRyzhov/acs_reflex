@@ -146,6 +146,13 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     this.endedListener = listener;
   }
 
+  /** Конец не от оператора: нет RTP от терминала (шаг 216) и прочие причины движка. */
+  endTalk(talkId: string, reason: IntercomTalkEndReason): Promise<void> {
+    const talk = this.byId.get(talkId);
+    if (!talk) return Promise.resolve();
+    return this.end(talk, reason);
+  }
+
   async onModuleDestroy(): Promise<void> {
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
     for (const opening of this.opening.values()) opening.cancelled = 'shutdown';
@@ -184,7 +191,7 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Разговор без канала TwoWayAudio (шаг 215): звук принимает `sink`.
-   * SIP не открывает TwoWayAudio — это кнопка «Центр» (шаг 178). RTP подставит шаг 216.
+   * SIP не открывает TwoWayAudio — это кнопка «Центр» (шаг 178). Голос пишет `SipRtpTalkSink`.
    * Тишина, предел времени, выход и обрыв связи — те же, что у `start`.
    */
   async startWithSink(

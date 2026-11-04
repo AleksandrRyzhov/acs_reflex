@@ -44,6 +44,7 @@ export const INTERCOM_TALK_END_REASONS = [
   'deviceOffline',
   'deviceDropped',
   'shutdown',
+  'mediaLost',
 ] as const;
 
 export type IntercomTalkEndReason = (typeof INTERCOM_TALK_END_REASONS)[number];

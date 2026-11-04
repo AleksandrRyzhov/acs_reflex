@@ -25,16 +25,15 @@ import { SseHub } from '../../sse/sse.hub';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { IntercomDevices } from '../intercom-devices';
 import { numbersAllowedOn } from '../numbers/number-scope.sql';
+import { planSdpAnswer } from '../sip/sdp-answer';
+import type { SipCallMedia } from '../sip/sip-call-media';
+import { SipCallMediaService } from '../sip/sip-call-media';
+import type { RtpReservation } from '../sip/rtp-ports';
 import type { SipIncomingCall } from '../sip/sip-station';
 import { SipStation } from '../sip/sip-station';
-import { IntercomTalks, type TalkChannel } from '../talk/intercom-talks';
+import { sipContactHost } from '../sip/sip-transport';
+import { IntercomTalks } from '../talk/intercom-talks';
 import { INTERCOM_CALL_SETTINGS, type IntercomCallSettings } from './intercom-call.settings';
-
-/**
- * Заглушка SDP в `200 OK`. Настоящий ответ собирает шаг 216; фейк терминала
- * проверяет только код 200, тело не читает.
- */
-const PLACEHOLDER_ANSWER_SDP = 'v=0\r\n';
 
 /**
  * Терминал сам ждёт около 60 с и шлёт CANCEL. Раньше — посетитель положил трубку,
@@ -84,19 +83,15 @@ interface CallEntry {
   timer: ReturnType<typeof setTimeout> | null;
   /** Открытые потоки `GET …/media`, по id зрителя. */
   readonly media: Map<string, CallMediaWatch>;
-}
-
-/** Голос оператора до шага 216 никуда не пишется: тишина 10 с всё равно завершит разговор. */
-function silentTalkSink(): TalkChannel {
-  return {
-    write() {},
-    close() {},
-  };
+  /** Два UDP-порта. `null` после освобождения. */
+  rtp: RtpReservation | null;
+  /** Сокеты и SDP. `null` — не успели или вызов уже снят. */
+  mediaReady: Promise<SipCallMedia | null>;
 }
 
 /**
- * Вызов по номеру (шаг 215). Состояние — в памяти. Журнал — `intercom.call*`.
- * Кнопку «Центр» подключает шаг 178 тем же движком; RTP — шаг 216.
+ * Вызов по номеру (шаг 215) и его RTP (шаг 216). Состояние — в памяти.
+ * Журнал — `intercom.call*`. Кнопку «Центр» подключает шаг 178 тем же движком.
  *
  * ringing → answering → talking → ended
  * answering → ringing, если терминал не принял ответ
@@ -115,6 +110,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly station: SipStation,
+    private readonly sipMedia: SipCallMediaService,
     private readonly talks: IntercomTalks,
     private readonly devices: IntercomDevices,
     private readonly control: DeviceControlService,
@@ -177,13 +173,17 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       await this.devices.available(call.deviceId);
       // Отмена могла прийти, пока спрашивали связь: 200 уже нельзя.
       if (call.phase !== 'answering') throw this.unavailable(call);
-      sent = call.transport.answer(PLACEHOLDER_ANSWER_SDP);
+      const media = await call.mediaReady;
+      if (this.phaseOf(call) !== 'answering' || !media || media.isClosed) throw this.unavailable(call);
+      sent = call.transport.answer(media.sdp);
       call.transportAnswered = sent;
       if (!sent) {
         this.revertAnswering(call);
         throw this.unavailable(call);
       }
-      const started = await this.talks.startWithSink(call.deviceId, user, sessionTokenHash, silentTalkSink());
+      // До фазы talking звук превью ещё глушится, а RTSP уже сменён на RTP.
+      media.activate();
+      const started = await this.talks.startWithSink(call.deviceId, user, sessionTokenHash, media.sink);
       if (call.phase !== 'answering') {
         await this.talks.stop(started.talkId, user.id).catch(() => undefined);
         throw this.unavailable(call);
@@ -312,7 +312,18 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       incoming.reject(503);
       return;
     }
+    // 488 до резерва портов: нет ни PCMU, ни PCMA — сокеты не занимаем.
+    if (!planSdpAnswer(incoming.offer)) {
+      incoming.reject(488);
+      return;
+    }
+    const rtp = this.sipMedia.reserve();
+    if (!rtp) {
+      incoming.reject(503);
+      return;
+    }
     const call = this.blank(incoming);
+    call.rtp = rtp;
     this.calls.set(call.callId, call);
     this.byDevice.set(incoming.deviceId, call);
     incoming.on('cancelled', () => this.onVisitor(call, 'cancel'));
@@ -320,7 +331,38 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       if (reason === 'local') return;
       this.onVisitor(call, reason === 'timeout' ? 'timeout' : 'remote');
     });
+    this.openMedia(call);
     void this.route(call);
+  }
+
+  /** Сокеты вне транзакции. Снятый за время bind вызов сокеты не оставляет. */
+  private openMedia(call: CallEntry): void {
+    const rtp = call.rtp;
+    if (!rtp) return;
+    const ip =
+      this.config.intercomSipAdvertisedHost ?? sipContactHost(this.station.bindAddress, call.transport.remoteAddress);
+    call.mediaReady = this.sipMedia
+      .open(rtp, {
+        deviceId: call.deviceId,
+        offer: call.transport.offer,
+        remoteAddress: call.transport.remoteAddress,
+        ip,
+        bindHost: this.station.bindAddress,
+        onLost: () => this.onMediaLost(call),
+      })
+      .then((media) => {
+        if (!media || call.phase === 'done') {
+          media?.close();
+          return null;
+        }
+        return media;
+      });
+  }
+
+  /** 10 с без RTP — та же трубка, что по тишине оператора, с причиной потери связи. */
+  private onMediaLost(call: CallEntry): void {
+    if (this.stopped || call.phase !== 'talking' || !call.talkId || !call.answeredBy) return;
+    void this.talks.endTalk(call.talkId, 'mediaLost');
   }
 
   /** Фазу меняет и отмена, пока метод ждёт. Прямое сравнение после проверки сужает тип и врёт. */
@@ -354,6 +396,8 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       talkId: null,
       timer: null,
       media: new Map(),
+      rtp: null,
+      mediaReady: Promise.resolve(null),
     };
   }
 
@@ -571,6 +615,9 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     if (this.calls.get(call.callId) === call) this.calls.delete(call.callId);
     if (this.byDevice.get(call.deviceId) === call) this.byDevice.delete(call.deviceId);
     if (call.talkId !== null && this.byTalk.get(call.talkId) === call) this.byTalk.delete(call.talkId);
+    const rtp = call.rtp;
+    call.rtp = null;
+    rtp?.release();
   }
 
   private closeMediaOf(call: CallEntry, userId: string): void {

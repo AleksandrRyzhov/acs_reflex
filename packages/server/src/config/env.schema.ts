@@ -196,7 +196,37 @@ export const envSchema = z.object({
     .trim()
     .optional()
     .transform((value) => (value ? value : undefined)),
+
+  /**
+   * UDP-порты RTP вызова: `40000-40099` или `0` (порт назначает ОС, так в тестах).
+   * Диапазон — не меньше двух портов. На плате его пускает файрвол только из сетей устройств.
+   */
+  INTERCOM_RTP_PORTS: z
+    .string()
+    .trim()
+    .default('40000-40099')
+    .transform((value, ctx) => {
+      const parsed = parseRtpPorts(value);
+      if (!parsed) {
+        ctx.addIssue({ code: 'custom', message: 'ожидается 0 или диапазон вроде 40000-40099, не меньше двух портов' });
+        return z.NEVER;
+      }
+      return parsed;
+    }),
 });
+
+/** `0` — эфемерные порты. Иначе включительный диапазон минимум из двух портов. */
+function parseRtpPorts(
+  value: string,
+): { ephemeral: true } | { ephemeral: false; first: number; last: number } | null {
+  if (value === '0') return { ephemeral: true };
+  const match = /^(\d{1,5})-(\d{1,5})$/.exec(value);
+  if (!match) return null;
+  const first = Number(match[1]);
+  const last = Number(match[2]);
+  if (first < 1 || last > 65535 || last < first + 1) return null;
+  return { ephemeral: false, first, last };
+}
 
 /**
  * Строка — каноничный base64 ровно 32 байт. Обратное кодирование обязательно:

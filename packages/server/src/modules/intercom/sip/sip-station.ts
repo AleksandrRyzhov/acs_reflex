@@ -34,6 +34,8 @@ export interface SipIncomingCall {
   readonly deviceId: string;
   readonly dialed: string;
   readonly offer: string;
+  /** Адрес, с которого пришёл INVITE. RTP принимаем только от него. */
+  readonly remoteAddress: string;
   ringing(): void;
   /** `false` — 200 не ушёл: вызов уже завершён или ответ уже дан. */
   answer(answerSdp: string): boolean;
@@ -82,6 +84,7 @@ class LiveCall implements SipIncomingCall {
   readonly deviceId: string;
   readonly dialed: string;
   readonly offer: string;
+  readonly remoteAddress: string;
   private phase: 'open' | 'ringing' | 'answered' | 'done' = 'open';
   private sawAck = false;
   private readonly ackedListeners: Array<() => void> = [];
@@ -99,6 +102,7 @@ class LiveCall implements SipIncomingCall {
     this.deviceId = peer.deviceId;
     this.dialed = sipUser(invite.requestUri ?? '') ?? '';
     this.offer = invite.body;
+    this.remoteAddress = from.address;
     transaction.onAck(() => this.markAcked());
     transaction.onCancel(() => this.cancel());
     // §13.3.1.4: 200 без ACK за 32 с — диалог всё же подтверждён, его рвём BYE.

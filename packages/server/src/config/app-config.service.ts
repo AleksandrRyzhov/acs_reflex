@@ -127,6 +127,11 @@ export class AppConfigService {
     return this.config.get('INTERCOM_SIP_ADVERTISED_HOST', { infer: true }) ?? null;
   }
 
+  /** Диапазон UDP RTP. `ephemeral` — порт назначает ОС (тесты). */
+  get intercomRtpPorts(): Env['INTERCOM_RTP_PORTS'] {
+    return this.config.get('INTERCOM_RTP_PORTS', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }

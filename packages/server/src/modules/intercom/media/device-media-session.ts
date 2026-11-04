@@ -50,6 +50,9 @@ export class DeviceMediaSession {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private lingerTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  /** RTP SIP-вызова вместо RTSP (шаг 216). Поколение отсекает опоздавший `connect`. */
+  private external = false;
+  private generation = 0;
 
   constructor(
     readonly deviceId: string,
@@ -71,6 +74,52 @@ export class DeviceMediaSession {
   /** Идёт ли сейчас сессия RTSP — для тестов. */
   get playing(): boolean {
     return this.rtsp !== null;
+  }
+
+  get isExternal(): boolean {
+    return this.external;
+  }
+
+  /**
+   * На время разговора RTSP закрывается, кадры пишет SIP. Зрители сбрасываются:
+   * картинка и звук пойдут уже из RTP, со своим `init`.
+   */
+  adoptExternal(): void {
+    if (this.stopped) return;
+    this.external = true;
+    this.generation += 1;
+    this.audioClockRate = 8000;
+    this.init = null;
+    this.codec = null;
+    this.gop = null;
+    this.failures = 0;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    for (const viewer of this.viewers.values()) viewer.reset();
+    const rtsp = this.rtsp;
+    this.rtsp = null;
+    void rtsp?.close();
+  }
+
+  /** Конец SIP. RTSP сам не открываем: зрителей закрывает конец вызова. */
+  leaveExternal(): void {
+    if (!this.external || this.stopped) return;
+    this.external = false;
+    this.generation += 1;
+    this.init = null;
+    this.codec = null;
+    this.gop = null;
+    this.audioClockRate = null;
+  }
+
+  ingestVideo(unit: AccessUnit): void {
+    if (this.stopped || !this.external) return;
+    this.deliverVideo(unit);
+  }
+
+  ingestAudio(chunk: AudioChunk): void {
+    if (this.stopped || !this.external) return;
+    this.deliverAudio(chunk);
   }
 
   start(): void {
@@ -130,15 +179,16 @@ export class DeviceMediaSession {
 
   private async connect(): Promise<void> {
     this.retryTimer = null;
+    const generation = this.generation;
     let endpoint: RtspEndpoint | null;
     try {
       endpoint = await this.hooks.endpoint();
     } catch (error) {
       this.logger.warn(`Intercom media device ${this.deviceId}: endpoint failed: ${error instanceof Error ? error.message : String(error)}`);
-      if (!this.stopped) this.retry();
+      if (!this.stopped && !this.external) this.retry();
       return;
     }
-    if (this.stopped) return;
+    if (this.stopped || this.external || generation !== this.generation) return;
     if (endpoint === null) {
       void this.stop('deviceChanged');
       return;
@@ -148,7 +198,7 @@ export class DeviceMediaSession {
         endpoint,
         {
           described: ({ audioClockRate }) => {
-            this.audioClockRate = audioClockRate;
+            if (!this.external) this.audioClockRate = audioClockRate;
           },
           video: (unit) => this.onVideo(unit),
           audio: (chunk) => this.onAudio(chunk),
@@ -156,13 +206,13 @@ export class DeviceMediaSession {
         },
         this.settings.rtspTimeouts,
       );
-      if (this.stopped) {
+      if (this.stopped || this.external || generation !== this.generation) {
         await session.close();
         return;
       }
       this.rtsp = session;
     } catch (error) {
-      if (this.stopped) return;
+      if (this.stopped || this.external) return;
       if (error instanceof RtspAuthError) {
         void this.stop('authFailed');
         return;
@@ -184,7 +234,7 @@ export class DeviceMediaSession {
   }
 
   private onClosed(session: RtspSession, reason: RtspCloseReason): void {
-    if (this.stopped || reason === 'local' || this.rtsp !== session) return;
+    if (this.stopped || this.external || reason === 'local' || this.rtsp !== session) return;
     this.rtsp = null;
     this.gop = null;
     for (const viewer of this.viewers.values()) {
@@ -195,7 +245,11 @@ export class DeviceMediaSession {
   }
 
   private onVideo(unit: AccessUnit): void {
-    if (this.stopped) return;
+    if (this.stopped || this.external) return;
+    this.deliverVideo(unit);
+  }
+
+  private deliverVideo(unit: AccessUnit): void {
     if (unit.keyframe) {
       this.failures = 0;
       const codec = avcCodecStringOfFrame(unit.data);
@@ -235,7 +289,11 @@ export class DeviceMediaSession {
   }
 
   private onAudio(chunk: AudioChunk): void {
-    if (this.stopped) return;
+    if (this.stopped || this.external) return;
+    this.deliverAudio(chunk);
+  }
+
+  private deliverAudio(chunk: AudioChunk): void {
     const frame = encodeMediaFrame(MEDIA_FRAME_TYPES.audio, chunk.timestamp8k, chunk.data);
     const rate = this.audioClockRate ?? 8000;
     for (const viewer of this.viewers.values()) viewer.audio(frame, chunk.timestamp8k, rate);

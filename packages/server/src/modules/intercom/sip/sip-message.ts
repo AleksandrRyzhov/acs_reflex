@@ -43,6 +43,7 @@ const REASON: Record<number, string> = {
   481: 'Call/Transaction Does Not Exist',
   486: 'Busy Here',
   487: 'Request Terminated',
+  488: 'Not Acceptable Here',
   500: 'Server Internal Error',
   501: 'Not Implemented',
   603: 'Decline',

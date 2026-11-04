@@ -152,6 +152,10 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...valid, INTERCOM_SIP_PORT: '0' }).INTERCOM_SIP_PORT).toBe(0);
       expect(() => parseEnv({ ...valid, INTERCOM_SIP_PORT: '70000' })).toThrow(/INTERCOM_SIP_PORT/);
       expect(() => parseEnv({ ...valid, INTERCOM_SIP_BIND: ' ' })).toThrow(/INTERCOM_SIP_BIND/);
+      expect(parseEnv(valid).INTERCOM_RTP_PORTS).toEqual({ ephemeral: false, first: 40000, last: 40099 });
+      expect(parseEnv({ ...valid, INTERCOM_RTP_PORTS: '0' }).INTERCOM_RTP_PORTS).toEqual({ ephemeral: true });
+      expect(() => parseEnv({ ...valid, INTERCOM_RTP_PORTS: '40000' })).toThrow(/INTERCOM_RTP_PORTS/);
+      expect(() => parseEnv({ ...valid, INTERCOM_RTP_PORTS: '40000-40000' })).toThrow(/INTERCOM_RTP_PORTS/);
     });
 
     it('срок хранения кадров — не меньше дня', () => {

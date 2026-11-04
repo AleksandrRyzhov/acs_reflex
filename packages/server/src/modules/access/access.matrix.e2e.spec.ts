@@ -55,6 +55,8 @@ const SESSION_ONLY_ROUTES = [
   'POST /intercom/calls/:callId/decline',
   'POST /intercom/calls/:callId/door',
   'POST /intercom/calls/:callId/hangup',
+  // Голос в разговоре: владелец проверяется в сервисе, право `intercom.use` не требуется (шаг 216).
+  'POST /intercom/talk/:talkId/audio',
 ];
 
 /**

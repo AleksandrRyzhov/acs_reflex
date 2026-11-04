@@ -75,6 +75,8 @@ export function createTestAppConfig(
     intercomSipPort: 0,
     intercomSipBind: '127.0.0.1',
     intercomSipAdvertisedHost: null,
+    // Порт назначает ОС: тесты не занимают 40000–40099 и не слушают сеть.
+    intercomRtpPorts: { ephemeral: true },
     databaseUrl: required.databaseUrl,
     licensePublicKey: required.licensePublicKey,
     ...overrides,

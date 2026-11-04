@@ -6,6 +6,7 @@ import { DevicesModule } from '../devices/devices.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { SipAccountsRepository, SipPasswordCipher } from './sip/sip-accounts.repository';
 import { SipDiagnosticsModule } from './sip/sip-diagnostics.module';
+import { SipCallMediaService } from './sip/sip-call-media';
 import { SipStation } from './sip/sip-station';
 import { IntercomNumbersController } from './numbers/intercom-numbers.controller';
 import { IntercomNumbersRepository } from './numbers/intercom-numbers.repository';
@@ -23,7 +24,7 @@ import { DEFAULT_INTERCOM_TALK_SETTINGS, INTERCOM_TALK_SETTINGS } from './talk/i
 import { IntercomTalks } from './talk/intercom-talks';
 
 // Домофония (этап 6): видео и звук (шаг 175), голос оператора (шаг 176), справочник номеров (шаг 211),
-// SIP-станция терминалов (шаг 213), вызов по номеру (шаг 215).
+// SIP-станция терминалов (шаг 213), вызов по номеру (шаг 215), RTP вызова (шаг 216).
 @Module({
   imports: [DevicesModule, AuditModule, AuthModule, PermissionsModule, SipDiagnosticsModule],
   controllers: [IntercomNumbersController, UserIntercomNumbersController, IntercomController, IntercomCallsController],
@@ -34,6 +35,7 @@ import { IntercomTalks } from './talk/intercom-talks';
     IntercomMediaHub,
     IntercomMediaService,
     IntercomTalks,
+    SipCallMediaService,
     IntercomCalls,
     { provide: INTERCOM_MEDIA_SETTINGS, useValue: DEFAULT_INTERCOM_MEDIA_SETTINGS },
     { provide: INTERCOM_TALK_SETTINGS, useValue: DEFAULT_INTERCOM_TALK_SETTINGS },

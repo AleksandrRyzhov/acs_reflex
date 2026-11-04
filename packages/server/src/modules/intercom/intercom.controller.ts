@@ -14,6 +14,7 @@ import type { Response } from 'express';
 import { readRawBody } from '../../common/http/read-raw-body';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../auth/session.guard';
+import { SessionOnly } from '../access/access.decorators';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
 import { IntercomMediaService } from './intercom-media.service';
 import { IntercomMediaHub } from './media/intercom-media-hub';
@@ -78,10 +79,11 @@ export class IntercomController {
 
   /**
    * Кусок голоса (~10 в секунду): сырое тело µ-law не больше 1600 байт, номер —
-   * в `X-Seq`. Ни журнала, ни БД, ни лога на кусок.
+   * в `X-Seq`. Ни журнала, ни БД, ни лога на кусок. Владельца проверяет сервис:
+   * адресат вызова говорит без права `intercom.use`.
    */
   @Post('talk/:talkId/audio')
-  @RequirePermissions('intercom.use')
+  @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   async audio(
     @Param('talkId', new ZodValidationPipe(intercomTalkIdSchema)) talkId: string,

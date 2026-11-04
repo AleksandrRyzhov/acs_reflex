@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { parseRtp } from './rtp';
+import { encodeRtp, parseRtp } from './rtp';
 
 /** Пакет RTP: фиксированный заголовок + `extra` (CSRC, расширение) + нагрузка + заполнение. */
 function packet(options: {
@@ -24,6 +24,19 @@ function packet(options: {
   for (const id of csrc) bytes.push(id >>> 24, (id >>> 16) & 0xff, (id >>> 8) & 0xff, id & 0xff);
   return Uint8Array.from([...bytes, ...extension, ...payload, ...padding]);
 }
+
+describe('encodeRtp', () => {
+  it('собранный пакет разбирается тем же заголовком и нагрузкой', () => {
+    const payload = Uint8Array.of(1, 2, 3, 4);
+    const rtp = parseRtp(encodeRtp({ marker: true, payloadType: 0, sequence: 7, timestamp: 160, ssrc: 0x11, payload }))!;
+    expect(rtp.marker).toBe(true);
+    expect(rtp.payloadType).toBe(0);
+    expect(rtp.sequence).toBe(7);
+    expect(rtp.timestamp).toBe(160);
+    expect(rtp.ssrc).toBe(0x11);
+    expect([...rtp.payload]).toEqual([1, 2, 3, 4]);
+  });
+});
 
 describe('parseRtp', () => {
   it('заголовок: marker, payload type, seq, метка без знака, ssrc', () => {

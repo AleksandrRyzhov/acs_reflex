@@ -433,6 +433,8 @@ export type FakeIsapiDeviceOptions = {
   streamHeartbeatMs?: number;
   /** Port to listen on; 0 (any free one) by default — tests always take 0, `dev:devices` a fixed one. */
   port?: number;
+  /** Адрес прослушивания. По умолчанию 127.0.0.1; нагрузка SIP сажает терминалы на 127.0.0.2 и дальше. */
+  host?: string;
   /**
    * Фейковый RTSP-сервер терминала (`startFakeRtspServer`, шаг 174): его порт
    * уходит в `Security/adminAccesses` строкой `RTSP` (шаг 175). Без него — 554
@@ -636,7 +638,14 @@ export class FakeIsapiDevice {
     this.accessRights.install(this);
     this.intercom.install(this);
 
-    this.server = this.listen('127.0.0.1', options.port ?? 0);
+    const host = options.host ?? '127.0.0.1';
+    if (host !== '127.0.0.1') {
+      this.hostState = host;
+      this.ipAddressXml = parseXml(
+        sample('system/network-interface1-ipAddress.xml').replace('<ipAddress>192.168.0.125</ipAddress>', `<ipAddress>${host}</ipAddress>`),
+      );
+    }
+    this.server = this.listen(host, options.port ?? 0);
     this.portState = this.server.port!;
   }
 
