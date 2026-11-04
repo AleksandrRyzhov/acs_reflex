@@ -2111,3 +2111,22 @@
   диагностика через `SipDiagnostics` (DI); `logLines` убран; `INTERCOM_SIP_PORT=0` — свободный порт.
   Снимок 180/200 — тело из `docs/iflow/recon/F-KD-3323PMC-V4.48.40/intercom/sip/variants/answer-sdp-1-a.txt`,
   `Server: reflex`. Повторный `bun run test` — 3317 из 3317, покрытие то же. Коммит не делал.
+### Шаг 232 (2026-11-04). Мост разработки: хранилище и надёжная доставка
+
+- `scripts/dev-tg/`: sqlite (WAL, `user_version` 1) с таблицами ADR-0047, очистка, Bot API
+  (`DEV_TG_API_BASE`), очередь и демон. Хук `scripts/dev-tg-notify.ts` только очищает и пишет
+  `outbox` и `sessions`, сеть не трогает. Токен бота — `DEV_TG_BOT_TOKEN` в `.env`, не из базы.
+  `bun run dev:tg` / `dev:tg:install` / `dev:tg:uninstall`. `scripts/tsconfig.json` входит в
+  `bun run typecheck`. Фейк Telegram не менялся: `sendDocument`, `429` и обрыв уже были.
+- **Мои решения:** секрет короче 8 символов не подставляется и очистку не роняет (иначе короткий
+  пароль в `.env` блокировал бы любую доставку); нечитаемый файл окружения — сообщение не пишется,
+  причина в `audit`. Пауза повтора растёт с разбросом и ограничена 60 с, попытки без срока давности.
+  Длинный итог — первая часть и файл `.md` со всем текстом. Задачи `running` в сообщении при старте
+  перечисляются, в `interrupted` не переводятся (это шаг 234). Порт держит HTTP `Bun.serve` на
+  `127.0.0.1:47632`.
+- `bun run typecheck` — зелёный. `bun run test` — 3291 из 3291 (319 файлов, 101 с), покрытие
+  server 98.4% lines / 97.2% funcs, shared 99.1% lines / 96.3% funcs. `scripts/dev-tg/delivery.spec.ts`
+  вошёл в полный прогон сам: `scripts/test.ts` не фильтрует пути, Bun подхватывает `*.spec.ts`.
+  Кириллица — только два продолжения JSX-комментария в `pages/device.tsx` (были раньше).
+  `test:load` не гонял: запросы продукта не менялись. `dev:tg:install` на планировщике не запускал.
+  Коммит не делал.
