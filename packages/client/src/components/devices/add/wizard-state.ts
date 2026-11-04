@@ -11,7 +11,7 @@ export interface ConnectTarget {
 export type ConnectedProbe = Extract<DeviceProbeResult, { outcome: 'connected' }>;
 
 export interface WizardState {
-  step: 'find' | 'connect';
+  step: 'find' | 'connect' | 'door' | 'adopt';
   /** «Найти»: ручной ввод вместо списка. */
   manual: boolean;
   /** MAC выбранной строки поиска. */
@@ -34,7 +34,12 @@ export type WizardAction =
   | { type: 'trusted'; fingerprint: string | null }
   | { type: 'connected'; result: ConnectedProbe }
   /** С «Подключить» на «Найти»; черновик к этому моменту удалён. */
-  | { type: 'back' };
+  | { type: 'back' }
+  | { type: 'toDoor' }
+  | { type: 'toAdopt' }
+  /** С «Двери» на карточку терминала: устройство уже создано, черновик не трогаем. */
+  | { type: 'backToConnect' }
+  | { type: 'backToDoor' };
 
 export function initialWizardState(catalogModel: string): WizardState {
   return {
@@ -68,5 +73,13 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, connected: action.result };
     case 'back':
       return { ...state, step: 'find', target: null, device: null, trustedFingerprint: null, connected: null };
+    case 'toDoor':
+      return { ...state, step: 'door' };
+    case 'toAdopt':
+      return { ...state, step: 'adopt' };
+    case 'backToConnect':
+      return { ...state, step: 'connect' };
+    case 'backToDoor':
+      return { ...state, step: 'door' };
   }
 }

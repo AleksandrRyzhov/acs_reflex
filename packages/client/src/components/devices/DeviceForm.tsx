@@ -5,8 +5,6 @@ import {
   formatErrorMessage,
   saveDeviceConnectionSchema,
   saveDeviceSchema,
-  PASSAGE_CONFIRMATION_MODES,
-  PASSAGE_KINDS,
   type DeviceItem,
   type DeviceSettingsReading,
   type DeviceStatus,
@@ -18,8 +16,8 @@ import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../.
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { FormSection } from '../common/FormSection';
-import { OptionCards } from '../common/OptionCards';
-import { IconAlertTriangle, IconKey, IconNetwork, IconNote } from '../icons';
+import { IconKey, IconNetwork, IconNote } from '../icons';
+import { PassageFields } from './PassageFields';
 import type { DeviceFormApi, DeviceFormValues } from './device-form-values';
 import { DeviceNetworkChangeButton } from './DeviceNetworkChange';
 import {
@@ -424,40 +422,3 @@ function ConnectionFields({
   );
 }
 
-/**
- * Фиксация прохода и тип прохода (ADR-0024). Настройки сервера, а не терминала:
- * доступны и без связи. Варианты — карточками с описанием: разница между ними
- * не читается из двух слов. «По датчику» без подключённого датчика превратит
- * каждый доступ в «не прошёл» — предупреждение рядом с выбором, а не после.
- * Тип прохода важен только при фиксации по датчику — без неё он скрыт.
- */
-function PassageFields({ form }: { form: DeviceFormApi }) {
-  const { passageConfirmation, passageKind } = form.getValues();
-  return (
-    <>
-      <OptionCards
-        label={T.passageConfirmation}
-        value={passageConfirmation}
-        options={PASSAGE_CONFIRMATION_MODES}
-        title={(mode) => T.passageConfirmationValues[mode]}
-        description={(mode) => T.passageConfirmationHints[mode]}
-        onChange={(mode) => form.setFieldValue('passageConfirmation', mode)}
-      />
-      {passageConfirmation === 'doorSensor' && (
-        <>
-          <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={16} />}>
-            {T.passageConfirmationSensorWarning}
-          </Alert>
-          <OptionCards
-            label={T.passageKind}
-            value={passageKind}
-            options={PASSAGE_KINDS}
-            title={(kind) => T.passageKindValues[kind]}
-            description={(kind) => T.passageKindHints[kind]}
-            onChange={(kind) => form.setFieldValue('passageKind', kind)}
-          />
-        </>
-      )}
-    </>
-  );
-}

@@ -1,40 +1,49 @@
 import { Alert, Group, Stack, Text } from '@mantine/core';
-import { UI_MESSAGES, type DeviceAdoptionInspection, type DeviceItem, type DeviceStatus } from '@reflex/shared';
+import { UI_MESSAGES, type DeviceAdoptionInspection, type DeviceAdoptionMode, type DeviceItem, type DeviceStatus } from '@reflex/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { ApiError } from '../../api/client';
 import { devicesApi } from '../../api/devices';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { GatedButton } from '../common/GatedButton';
+import { AdoptionChoice, shownAdoptionMode } from './AdoptionChoice';
 
 const T = UI_MESSAGES.devices;
+const A = T.adoption;
 
 /**
- * Принятие устройства (шаг 116): проверить, что на терминале, и принять —
- * с удалением всех, кого там записала не система.
+ * Принятие устройства (шаги 116, 226): проверить, что на терминале, и принять —
+ * оставить сотрудников системы или очистить терминал. Сводка и выбор — те же,
+ * что в мастере добавления.
  *
  * Проверка — действием оператора, а не при открытии страницы: это запрос к
- * терминалу. Принятие отправляет ровно то, что оператор видел (число людей и
- * серийный номер): если на терминале уже другое, сервер откажет, и проверку
- * нужно повторить — удалять то, чего оператор не видел, нельзя.
+ * терминалу. Принятие отправляет ровно то, что оператор видел. Если на терминале
+ * уже другое (`device.adoptionStale`), выбор не сбрасывается — проверку повторяют.
  */
 export function DeviceAdoptionPanel({ device, status }: { device: DeviceItem; status: DeviceStatus | null }) {
   const queryClient = useQueryClient();
   const [inspection, setInspection] = useState<DeviceAdoptionInspection | null>(null);
+  const [chosen, setChosen] = useState<DeviceAdoptionMode>('keepOwn');
   const [confirming, setConfirming] = useState(false);
+  const [stale, setStale] = useState<string | null>(null);
   const online = status?.state === 'online';
+  const mode = inspection ? shownAdoptionMode(chosen, inspection.own) : 'clear';
+  const destructive = inspection !== null && mode === 'clear' && inspection.persons > 0;
 
   const inspect = useMutation({
     mutationFn: () => devicesApi.inspectForAdoption(device.id),
-    onSuccess: setInspection,
+    onSuccess: (seen) => {
+      setInspection(seen);
+      setStale(null);
+    },
   });
 
   const adopt = useMutation({
     mutationFn: (seen: DeviceAdoptionInspection) =>
-      // Выбор «Оставить сотрудников системы» — в мастере добавления (шаг 226); здесь — очистка, как раньше.
       devicesApi.adopt(device.id, {
-        mode: 'clear',
+        mode: shownAdoptionMode(chosen, seen.own),
         expected: { persons: seen.persons, own: seen.own, ownElsewhere: seen.ownElsewhere, strangers: seen.strangers },
         serialNumber: seen.serialNumber,
       }),
@@ -43,15 +52,25 @@ export function DeviceAdoptionPanel({ device, status }: { device: DeviceItem; st
       notify.success(T.adopted);
       setConfirming(false);
       setInspection(null);
+      setStale(null);
     },
     onError: (error) => {
-      // Увиденное устарело (или отказ по другой причине) — проверять заново.
       setConfirming(false);
+      if (error instanceof ApiError && error.code === 'device.adoptionStale') {
+        setStale(error.message);
+        return;
+      }
+      // Увиденное устарело по другой причине — проверять заново.
       setInspection(null);
-      // Свой onError отключает общий показ ошибок в mutationCache — показываем сами.
       notify.error(error);
     },
   });
+
+  const accept = () => {
+    if (!inspection) return;
+    if (destructive) setConfirming(true);
+    else adopt.mutate(inspection);
+  };
 
   return (
     <Alert color="blue" title={T.adoptionTitle}>
@@ -62,26 +81,38 @@ export function DeviceAdoptionPanel({ device, status }: { device: DeviceItem; st
             {T.adoptionNeedsOnline}
           </Text>
         )}
-        {inspection !== null && (
-          <Text size="sm" fw={500}>
-            {inspection.persons === 0 ? T.adoptionEmpty : T.adoptionStrangers(inspection.persons)}
-          </Text>
+        {stale !== null && (
+          <Alert color="orange" title={stale}>
+            <GatedButton
+              permission="devices.manage"
+              variant="light"
+              disabled={!online}
+              loading={inspect.isPending}
+              onClick={() => inspect.mutate()}
+            >
+              {A.recheck}
+            </GatedButton>
+          </Alert>
         )}
+        {inspection !== null && <AdoptionChoice inspection={inspection} mode={chosen} onMode={setChosen} />}
         <Group gap="xs">
           <GatedButton
             permission="devices.manage"
             variant={inspection === null ? 'filled' : 'light'}
             disabled={!online}
             loading={inspect.isPending}
-            onClick={() => {
-              setInspection(null);
-              inspect.mutate();
-            }}
+            onClick={() => inspect.mutate()}
           >
             {T.inspectTerminal}
           </GatedButton>
           {inspection !== null && (
-            <GatedButton permission="devices.manage" color="red" disabled={!online} onClick={() => setConfirming(true)}>
+            <GatedButton
+              permission="devices.manage"
+              color={destructive ? 'red' : undefined}
+              disabled={!online || stale !== null}
+              loading={adopt.isPending}
+              onClick={accept}
+            >
               {T.adopt}
             </GatedButton>
           )}

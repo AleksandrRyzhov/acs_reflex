@@ -196,7 +196,6 @@ function DevicesPage() {
           onClose={() => setCreating(false)}
           onAdded={(added) => {
             setCreating(false);
-            // Дверь и принятие — на странице устройства, пока в мастере нет их шагов (226).
             void navigate({ to: '/devices/$deviceId', params: { deviceId: added.id } });
           }}
         />

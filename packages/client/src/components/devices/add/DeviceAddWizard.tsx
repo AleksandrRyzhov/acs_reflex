@@ -7,16 +7,18 @@ import { devicesApi } from '../../../api/devices';
 import { notify } from '../../../lib/notify';
 import { queryKeys } from '../../../lib/query-keys';
 import { defaultCatalogModel } from '../DeviceModelSelect';
+import { AdoptStep } from './AdoptStep';
 import { ConnectStep } from './ConnectStep';
+import { DoorStep } from './DoorStep';
 import { FindStep } from './FindStep';
 import { initialWizardState, wizardReducer } from './wizard-state';
 
 const T = UI_MESSAGES.devices.add;
+const STEPS = ['find', 'connect', 'door', 'adopt'] as const;
 
 /**
- * Мастер «Добавить устройство» (шаг 225, ADR-0044, п. 10): найти → подключить
- * → дверь → принять, одно устройство. «Дверь» и «Принять» — шаг 226; до него
- * «Далее» после карточки терминала ведёт на страницу устройства.
+ * Мастер «Добавить устройство» (шаги 225–226, ADR-0044, п. 10): найти →
+ * подключить → дверь → принять, одно устройство.
  *
  * Монтируется на время открытия: состояние (`useReducer`) и поиск — заново при
  * каждом открытии. Устройство создаётся на шаге «Подключить»; закрыли окно
@@ -51,39 +53,51 @@ export function DeviceAddWizard({ onClose, onAdded }: { onClose: () => void; onA
     onError: (error) => notify.error(error),
   });
 
-  const active = state.step === 'find' ? 0 : 1;
+  const active = STEPS.indexOf(state.step);
   // На узком четыре подписи не встают в строку — подписан только текущий шаг.
   const label = (index: number, text: string) => (narrow && index !== active ? undefined : text);
 
+  // «Принять» и «Принять позже» сами открывают страницу: закрытие окна при размонтировании
+  // не должно ещё раз сказать «не принято».
+  const leaving = useRef(false);
   const close = () => {
+    if (leaving.current) return;
     if (state.device) {
       notify.info(T.leftUnadopted(state.device.name));
       void queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
     }
     onClose();
   };
+  const openDevice = (device: DeviceItem) => {
+    leaving.current = true;
+    onAdded(device);
+  };
 
   return (
     <Modal opened onClose={close} size="xl" fullScreen={narrow} title={T.title} closeOnClickOutside={false}>
       <Stack gap="lg">
-        <Stepper active={active} size="sm">
+        <Stepper active={active} size="sm" allowNextStepsSelect={false}>
           <Stepper.Step label={label(0, T.steps.find)} aria-label={T.steps.find} />
           <Stepper.Step label={label(1, T.steps.connect)} aria-label={T.steps.connect} />
-          <Stepper.Step label={label(2, T.steps.door)} aria-label={T.steps.door} disabled />
-          <Stepper.Step label={label(3, T.steps.adopt)} aria-label={T.steps.adopt} disabled />
+          <Stepper.Step label={label(2, T.steps.door)} aria-label={T.steps.door} />
+          <Stepper.Step label={label(3, T.steps.adopt)} aria-label={T.steps.adopt} />
         </Stepper>
         <div>
           {state.step === 'find' ? (
             <FindStep search={search} state={state} dispatch={dispatch} />
-          ) : (
+          ) : state.step === 'connect' ? (
             <ConnectStep
               state={state}
               dispatch={dispatch}
               onBack={() => back.mutate()}
               backPending={back.isPending}
-              onNext={() => state.device && onAdded(state.device)}
+              onNext={() => dispatch({ type: 'toDoor' })}
             />
-          )}
+          ) : state.step === 'door' && state.device ? (
+            <DoorStep device={state.device} dispatch={dispatch} />
+          ) : state.step === 'adopt' && state.device ? (
+            <AdoptStep device={state.device} dispatch={dispatch} onDone={openDevice} onLater={openDevice} />
+          ) : null}
         </div>
       </Stack>
     </Modal>

@@ -860,6 +860,12 @@ export const UI_MESSAGES = {
       personsCounting: 'Считаем людей на терминале…',
       personsNow: (count: number) => `На терминале сейчас: ${count} ${pluralForm(count, 'человек', 'человека', 'человек')}`,
       leftUnadopted: (name: string) => `Устройство «${name}» добавлено, но не принято — закончите на его странице`,
+      // Шаг «Дверь» (226).
+      noZones: 'Зон пока нет — дверь можно разместить позже',
+      noZoneHint: 'Без зоны дверь никого не пускает: доступ выдаётся по зонам',
+      confirmNoZoneTitle: 'Дверь без зоны',
+      confirmNoZoneMessage: 'Дверь без зоны никого не пустит. Продолжить?',
+      confirmNoZoneContinue: 'Продолжить',
     },
     create: 'Добавить устройство',
     editTitle: 'Изменение устройства',
@@ -994,13 +1000,45 @@ export const UI_MESSAGES = {
     // Принятие устройства (шаг 116).
     adoptionTitle: 'Устройство не принято',
     adoptionText:
-      'Система держит связь с терминалом, но не записывает на него сотрудников и не читает проходы, пока устройство не принято. При принятии с терминала удаляются все люди, записанные на нём не этой системой, — дальше на нём будут только сотрудники групп доступа с этим устройством.',
+      'Система держит связь с терминалом, но не записывает на него сотрудников и не читает проходы, пока устройство не принято. После проверки выберите, оставить сотрудников системы или очистить терминал.',
     adoptionNeedsOnline: 'Проверить и принять терминал можно, когда устройство на связи.',
     inspectTerminal: 'Проверить терминал',
-    adoptionEmpty: 'Терминал пуст — людей на нём нет.',
-    adoptionStrangers: (persons: number) =>
-      `На терминале людей: ${persons}. Система их не знает — при принятии они будут удалены вместе с их картами и лицами.`,
     adopt: 'Принять устройство',
+    /**
+     * Сводка и выбор при принятии (шаг 226): мастер и панель на странице устройства.
+     * Числа людей — со склонением; оценка лиц — 1 с на человека (`formatDurationApprox`).
+     */
+    adoption: {
+      own: 'Сотрудники системы, которых пускает эта дверь — останутся',
+      ownElsewhere: 'Сотрудники системы, которых эта дверь не пускает — удалятся',
+      strangers: 'Чужие — удалятся',
+      empty: 'Терминал пуст',
+      keepOwn: 'Оставить сотрудников системы',
+      clear: 'Очистить терминал',
+      choiceLabel: 'Что сделать с людьми на терминале',
+      keepOwnHint: (own: number) => {
+        const people = `${own} ${pluralForm(own, 'человек', 'человека', 'человек')}`;
+        const stay = pluralForm(own, 'остаётся', 'остаются', 'остаются');
+        const pass = own === 1 ? 'он не сможет пройти' : 'они не смогут пройти';
+        return `${people} ${stay} на терминале со своими лицами и картами. Несколько минут, пока система записывает расписания, ${pass}`;
+      },
+      clearHint: (persons: number) => {
+        // Пустой терминал: ни удаления, ни «0 с». Оценка лиц — только когда она больше нуля.
+        if (persons <= 0) return 'Система запишет сотрудников этой двери.';
+        const people = `${persons} ${pluralForm(persons, 'человек', 'человека', 'человек')}`;
+        const removed = persons === 1 ? `С терминала удалится ${people}` : `С терминала удалятся все ${people}`;
+        return (
+          `${removed}. Система запишет сотрудников заново: лица — около ${formatDurationApprox(persons * 1000)} ` +
+          '(по 1 с на человека). Пока лицо не записано, человек не пройдёт по лицу'
+        );
+      },
+      retiredKeep: (name: string, date: string) =>
+        `Терминал был в системе как «${name}», удалён ${date}. Проходы с этого дня будут загружены`,
+      retiredClear: 'Проходы за время, пока терминала не было в системе, загружены не будут',
+      accept: 'Принять',
+      acceptLater: 'Принять позже',
+      recheck: 'Проверить заново',
+    },
     confirmAdoptTitle: 'Принятие устройства',
     confirmAdoptMessage: (name: string, persons: number) =>
       persons === 0
@@ -3441,6 +3479,21 @@ export function welcomeMessage(displayName: string): string {
  * Два старших разряда: «связи не было 2 ч 5 мин 12 с» — лишняя точность.
  * Подставляется в шаблон `device.connectionRestored` ({downtime}, шаг 94).
  */
+/**
+ * Оценка длительности «около …»: секунды, пока их меньше минуты, дальше —
+ * минуты (к ближайшей) и часы, без секунд. Лица при принятии — по 1 с
+ * на человека (шаг 226), поэтому «90 с» читается как «2 мин».
+ */
+export function formatDurationApprox(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds} с`;
+  const minutes = Math.round(totalSeconds / 60);
+  if (minutes < 60) return `${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest > 0 ? `${hours} ч ${rest} мин` : `${hours} ч`;
+}
+
 export function formatDowntime(ms: number): string {
   const totalSeconds = Math.max(0, Math.round(ms / 1000));
   const days = Math.floor(totalSeconds / 86_400);

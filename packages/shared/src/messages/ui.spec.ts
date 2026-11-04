@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { UI_MESSAGES, formatBitsPerSecond, formatBytes, formatDowntime, insideFor, pluralizeMinutes } from './ui';
+import {
+  UI_MESSAGES,
+  formatBitsPerSecond,
+  formatBytes,
+  formatDowntime,
+  formatDurationApprox,
+  insideFor,
+  pluralizeMinutes,
+} from './ui';
 
 describe('formatDowntime', () => {
   it('два старших разряда, без нулевых', () => {
@@ -13,6 +21,45 @@ describe('formatDowntime', () => {
   it('меньше секунды и отрицательное (часы сервера сдвинулись) — «0 с»', () => {
     expect(formatDowntime(300)).toBe('0 с');
     expect(formatDowntime(-5_000)).toBe('0 с');
+  });
+});
+
+describe('formatDurationApprox — оценка «около …»', () => {
+  it('секунды до минуты, дальше минуты и часы без секунд', () => {
+    expect(formatDurationApprox(0)).toBe('0 с');
+    expect(formatDurationApprox(45_000)).toBe('45 с');
+    expect(formatDurationApprox(59_400)).toBe('59 с');
+    expect(formatDurationApprox(60_000)).toBe('1 мин');
+    expect(formatDurationApprox(90_000)).toBe('2 мин');
+    expect(formatDurationApprox(5_000_000)).toBe('1 ч 23 мин');
+    expect(formatDurationApprox(3_600_000)).toBe('1 ч');
+    expect(formatDurationApprox(-5_000)).toBe('0 с');
+  });
+});
+
+describe('принятие — склонение числа людей и оценка лиц', () => {
+  const A = UI_MESSAGES.devices.adoption;
+
+  it('0, 1, 2, 5 и 21: число, «он»/«они» и оценка лиц без «0 с»', () => {
+    expect(A.keepOwnHint(1)).toContain('1 человек остаётся');
+    expect(A.keepOwnHint(1)).toContain('он не сможет пройти');
+    expect(A.keepOwnHint(2)).toContain('2 человека остаются');
+    expect(A.keepOwnHint(2)).toContain('они не смогут пройти');
+    expect(A.keepOwnHint(5)).toContain('5 человек остаются');
+    expect(A.keepOwnHint(5)).toContain('они не смогут пройти');
+    expect(A.keepOwnHint(11)).toContain('11 человек остаются');
+    expect(A.keepOwnHint(21)).toContain('21 человек остаётся');
+    expect(A.keepOwnHint(21)).toContain('они не смогут пройти');
+
+    expect(A.clearHint(0)).toBe('Система запишет сотрудников этой двери.');
+    expect(A.clearHint(1)).toContain('С терминала удалится 1 человек');
+    expect(A.clearHint(1)).not.toContain('все');
+    expect(A.clearHint(1)).toContain('около 1 с');
+    expect(A.clearHint(2)).toContain('удалятся все 2 человека');
+    expect(A.clearHint(5)).toContain('удалятся все 5 человек');
+    expect(A.clearHint(21)).toContain('удалятся все 21 человек');
+    expect(A.clearHint(21)).toContain('около 21 с');
+    expect(A.clearHint(90)).toContain('около 2 мин');
   });
 });
 

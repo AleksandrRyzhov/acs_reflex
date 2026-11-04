@@ -1,10 +1,9 @@
-import { Alert, Button, Group, Modal, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   UI_MESSAGES,
   saveDevicePlacementSchema,
   type DevicePlacement,
-  type PlacementDirection,
   type PlacementImpact,
   type SaveDevicePlacementDto,
   type TerritoryLayout,
@@ -16,25 +15,13 @@ import { applyServerFieldErrors, revealFormErrors, zodFormValidator } from '../.
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
 import { ConfirmModal } from '../common/ConfirmModal';
-import { OptionCards } from '../common/OptionCards';
-import { IconInfoCircle } from '../icons';
-import { lostPersonaCount, PlacementImpactNote, placementPreviewQuery } from './PlacementImpactNote';
+import { DevicePlacementFields, placementFieldsFrom, placementToDto, type PlacementFields } from './DevicePlacementFields';
+import { lostPersonaCount, placementPreviewQuery } from './PlacementImpactNote';
 
 const T = UI_MESSAGES.territories;
 
-/** Вариант направления в форме: `none` — «не учитывать» (`null` в размещении). */
-type DirectionOption = PlacementDirection | 'none';
-const DIRECTION_OPTIONS: readonly DirectionOption[] = ['in', 'out', 'none'];
-
-/** Значение «Второй стороны» для «Снаружи» (`null` в размещении): у Select значения — строки. */
-const OUTSIDE_VALUE = 'outside';
-
-interface PlacementFormValues {
+interface PlacementFormValues extends PlacementFields {
   deviceId: string | null;
-  territoryId: string | null;
-  outerTerritoryId: string;
-  terminalDirection: DirectionOption;
-  buttonDirection: DirectionOption;
 }
 
 export interface DevicePlacementModalProps {
@@ -66,14 +53,10 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
   const form = useForm<PlacementFormValues>({
     initialValues: {
       deviceId: device?.id ?? null,
-      territoryId: toZoneValue(placement?.territory.id ?? initialZoneId ?? null),
-      // Неразмещённая дверь: вторая сторона — снаружи, терминал — вход, кнопка — выход.
-      outerTerritoryId: placement?.outer ? String(placement.outer.id) : OUTSIDE_VALUE,
-      terminalDirection: placement ? toOption(placement.terminalDirection) : 'in',
-      buttonDirection: placement ? toOption(placement.buttonDirection) : 'out',
+      ...placementFieldsFrom(placement, initialZoneId),
     },
     validate: (values) => {
-      const errors = zodFormValidator(saveDevicePlacementSchema)(toDto(values));
+      const errors = zodFormValidator(saveDevicePlacementSchema)(placementToDto(values));
       // Снять с зоны — отдельное действие «Убрать из зоны», здесь зона обязательна.
       if (values.territoryId === null) errors.territoryId ??= T.zonePlaceholder;
       if (values.deviceId === null) errors.deviceId = T.devicePlaceholder;
@@ -98,22 +81,6 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
   });
 
   const values = form.getValues();
-  const zoneName = zones.find((zone) => String(zone.id) === values.territoryId)?.name ?? T.zone;
-  const outerName =
-    values.outerTerritoryId === OUTSIDE_VALUE
-      ? null
-      : (zones.find((zone) => String(zone.id) === values.outerTerritoryId)?.name ?? null);
-
-  // Описания вариантов живые: меняются вместе с выбранными зонами.
-  const directionTitle = (option: DirectionOption) =>
-    option === 'in' ? T.directionIn : option === 'out' ? T.directionOut : T.directionNone;
-  const directionDescription = (option: DirectionOption) =>
-    option === 'in'
-      ? T.movement(outerName, zoneName)
-      : option === 'out'
-        ? T.movement(zoneName, outerName)
-        : T.directionNoneHint;
-
   const doorsById = new Map((doors ?? []).map((door) => [door.deviceId, door]));
   const selectedName = device?.name ?? (values.deviceId ? doorsById.get(values.deviceId)?.deviceName : undefined);
   // Двери, уже стоящие в этой зоне, добавлять незачем.
@@ -138,7 +105,7 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
   const submit = async (submitted: PlacementFormValues) => {
     if (submitted.deviceId === null) return;
     const deviceId = submitted.deviceId;
-    const dto = toDto(submitted);
+    const dto = placementToDto(submitted);
     if (dto.territoryId !== currentZoneOf(deviceId)) {
       // Тот же запрос, что у блока «Доступ»: из кэша, если он свежий.
       let impact;
@@ -156,12 +123,6 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
     }
     save.mutate({ deviceId, dto });
   };
-
-  const zoneOptions = zones.map((zone) => ({ value: String(zone.id), label: zone.name }));
-  const outerOptions = [
-    { value: OUTSIDE_VALUE, label: T.outside },
-    ...zoneOptions.filter((zone) => zone.value !== values.territoryId),
-  ];
 
   return (
     <>
@@ -192,66 +153,12 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
               />
             )}
 
-            <SimpleGrid cols={{ base: 1, xs: 2 }}>
-              <Select
-                label={T.zone}
-                placeholder={T.zonePlaceholder}
-                searchable
-                nothingFoundMessage={T.nothingFound}
-                data={zoneOptions}
-                {...form.getInputProps('territoryId')}
-                onChange={(value) => {
-                  form.setFieldValue('territoryId', value);
-                  // Вторая сторона не может совпасть с зоной двери.
-                  if (value !== null && form.getValues().outerTerritoryId === value) {
-                    form.setFieldValue('outerTerritoryId', OUTSIDE_VALUE);
-                  }
-                }}
-              />
-              <Select
-                label={T.outer}
-                searchable
-                allowDeselect={false}
-                nothingFoundMessage={T.nothingFound}
-                data={outerOptions}
-                {...form.getInputProps('outerTerritoryId')}
-              />
-            </SimpleGrid>
-
-            {/* Минимальная высота — под одно предупреждение: ответ не сдвигает форму. */}
-            <Stack gap={6} mih={82}>
-              <Text size="sm" fw={500}>
-                {T.impactTitle}
-              </Text>
-              <PlacementImpactNote
-                impact={zoneChanged ? preview.data : NO_IMPACT}
-                error={zoneChanged ? preview.error : null}
-              />
-            </Stack>
-
-            <OptionCards
-              label={T.terminal}
-              value={values.terminalDirection}
-              options={DIRECTION_OPTIONS}
-              title={directionTitle}
-              description={directionDescription}
-              onChange={(option) => form.setFieldValue('terminalDirection', option)}
+            <DevicePlacementFields
+              form={form}
+              zones={zones}
+              impact={zoneChanged ? preview.data : NO_IMPACT}
+              impactError={zoneChanged ? preview.error : null}
             />
-
-            <OptionCards
-              label={T.button}
-              value={values.buttonDirection}
-              options={DIRECTION_OPTIONS}
-              title={directionTitle}
-              description={directionDescription}
-              onChange={(option) => form.setFieldValue('buttonDirection', option)}
-            />
-
-            {values.buttonDirection !== 'none' && (
-              <Alert variant="light" color="orange" icon={<IconInfoCircle size={16} />}>
-                {T.buttonHint}
-              </Alert>
-            )}
 
             <Group justify="flex-end" mt="xs">
               <Button variant="default" onClick={onClose}>
@@ -282,19 +189,3 @@ export function DevicePlacementModal({ zones, doors, device, initialZoneId, onCl
 /** Зона не меняется — доступ тоже. */
 const NO_IMPACT: PlacementImpact = { gains: [], losses: [] };
 
-function toZoneValue(id: number | null): string | null {
-  return id === null ? null : String(id);
-}
-
-function toOption(direction: PlacementDirection | null): DirectionOption {
-  return direction ?? 'none';
-}
-
-function toDto(values: PlacementFormValues): SaveDevicePlacementDto {
-  return {
-    territoryId: values.territoryId === null ? null : Number(values.territoryId),
-    outerTerritoryId: values.outerTerritoryId === OUTSIDE_VALUE ? null : Number(values.outerTerritoryId),
-    terminalDirection: values.terminalDirection === 'none' ? null : values.terminalDirection,
-    buttonDirection: values.buttonDirection === 'none' ? null : values.buttonDirection,
-  };
-}
