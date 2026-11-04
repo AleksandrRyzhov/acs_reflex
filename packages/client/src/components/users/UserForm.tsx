@@ -18,6 +18,7 @@ import { ApiError } from '../../api/client';
 import { USERS_KEY, usersApi } from '../../api/users';
 import { notify } from '../../lib/notify';
 import { usePermissions } from '../../hooks/usePermission';
+import { UserIntercomNumbers } from '../intercom/UserIntercomNumbers';
 import { revealFormErrors } from '../../lib/forms';
 
 const PERMISSION_TITLES: Record<Permission, string> = Object.fromEntries(
@@ -142,6 +143,8 @@ export function UserForm({ user, onSuccess }: UserFormProps) {
           label={UI_MESSAGES.users.isActive}
           {...form.getInputProps('isActive', { type: 'checkbox' })}
         />
+
+        {user && <UserIntercomNumbers userId={user.id} />}
 
         <Divider label={UI_MESSAGES.users.permissionsTitle} labelPosition="left" />
 

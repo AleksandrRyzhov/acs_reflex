@@ -8,6 +8,7 @@ import { departmentsRoute } from './routes/departments';
 import { deviceRoute } from './routes/device';
 import { devicesRoute } from './routes/devices';
 import { indexRoute } from './routes/index';
+import { intercomNumbersRoute } from './routes/intercom-numbers';
 import { journalRoute } from './routes/journal';
 import { journalFilterRoute } from './routes/journalFilter';
 import { loginRoute } from './routes/login';
@@ -56,6 +57,7 @@ const routeTree = rootRoute.addChildren([
   remoteRoute,
   devicesRoute,
   deviceRoute,
+  intercomNumbersRoute,
   territoriesRoute,
   positionsRoute,
   departmentsRoute,

@@ -143,6 +143,36 @@ describe('раздел «Рассылки» (шаг 161)', () => {
   });
 });
 
+describe('UI_MESSAGES.intercom.numbers (шаг 212)', () => {
+  const T = UI_MESSAGES.intercom.numbers;
+
+  it('адресаты, терминалы и зоны склоняются', () => {
+    expect(T.recipientsMore(1)).toBe('и ещё 1 адресат');
+    expect(T.recipientsMore(2)).toBe('и ещё 2 адресата');
+    expect(T.recipientsMore(5)).toBe('и ещё 5 адресатов');
+    expect(T.recipientsMore(11)).toBe('и ещё 11 адресатов');
+    expect(T.recipientsMore(21)).toBe('и ещё 21 адресат');
+    expect(T.terminalsCount(1)).toBe('1 терминал');
+    expect(T.terminalsCount(2)).toBe('2 терминала');
+    expect(T.terminalsCount(5)).toBe('5 терминалов');
+    expect(T.zonesCount(1)).toBe('1 зона');
+    expect(T.zonesCount(2)).toBe('2 зоны');
+    expect(T.zonesCount(5)).toBe('5 зон');
+    expect(T.willReceive(0)).toBe('Номер получат 0 терминалов');
+    expect(T.willReceive(1)).toBe('Номер получит 1 терминал');
+    expect(T.willReceive(2)).toBe('Номер получат 2 терминала');
+    expect(T.willReceive(5)).toBe('Номер получат 5 терминалов');
+    expect(T.willReceive(21)).toBe('Номер получит 21 терминал');
+    expect(T.originCounts(2, 1)).toBe('2 терминала, 1 зона');
+    expect(T.originCounts(1, 0)).toBe('1 терминал');
+    expect(T.originCounts(0, 2)).toBe('2 зоны');
+    expect(T.confirmDeleteCenter({ title: '5 — Охрана', global: true, terminals: 1 })).toContain('у 1 терминала');
+    expect(T.confirmDeleteCenter({ title: '5 — Охрана', global: false, terminals: 2 })).toContain('у 2 терминалов');
+    expect(T.deviceCenterInherit('5 — Охрана')).toBe('Как у всех (5 — Охрана)');
+    expect(T.deviceCenterInherit(null)).toBe('Как у всех (никуда)');
+  });
+});
+
 describe('UI_MESSAGES.intercom.talkDuration (шаг 176)', () => {
   it('секунды, а с минуты — минуты и секунды двумя цифрами', () => {
     expect(UI_MESSAGES.intercom.talkDuration(0)).toBe('0 с');

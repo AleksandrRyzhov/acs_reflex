@@ -22,16 +22,18 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'auth.accountLocked': [queryKeys.users.all],
 
   'user.created': [queryKeys.users.all],
-  'user.updated': [queryKeys.users.all, queryKeys.currentUser],
-  'user.deleted': [queryKeys.users.all],
+  // Имена и «отключена» в справочнике номеров (шаг 212).
+  'user.updated': [queryKeys.users.all, queryKeys.currentUser, queryKeys.intercom.numbers],
+  'user.deleted': [queryKeys.users.all, queryKeys.intercom.numbers],
   'user.permissionsChanged': [queryKeys.users.all, queryKeys.currentUser],
   // Смена своего пароля закрывает остальные сессии оператора.
   'user.passwordChanged': [queryKeys.users.all, queryKeys.sessions.all],
-  'user.deactivated': [queryKeys.users.all, queryKeys.currentUser],
+  'user.deactivated': [queryKeys.users.all, queryKeys.currentUser, queryKeys.intercom.numbers],
 
   'device.created': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
-  'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
-  'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices],
+  // Имя терминала в колонке «Откуда»; удаление снимает его с номера.
+  'device.updated': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices, queryKeys.intercom.numbers],
+  'device.deleted': [queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.photoControl.devices, queryKeys.intercom.numbers],
   // Форма подключения и закрепление сертификата (шаг 92) — значок «настроено» и адрес в списке.
   'device.connectionChanged': [queryKeys.devices.all],
   // Транзитный (шаг 95): состояние связи живёт в памяти сервера (шаг 94).
@@ -87,7 +89,7 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // Шаг 132: экран «Территории», размещение в карточке устройства, имена зон в строках журнала (шаг 135)
   // и в форме группы доступа (шаг 137).
   'territory.created': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
-  'territory.updated': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
+  'territory.updated': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all, queryKeys.intercom.numbers],
   'territory.deleted': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
   'territory.restored': [queryKeys.territories.all, queryKeys.devices.all, queryKeys.accessGroups.all, queryKeys.journal.all],
   // Двери строк «все двери» изменились — состав и счётчики групп (шаг 137).
@@ -181,6 +183,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   // сотрудника и переименование графика (выше).
   'workScheduleAssignment.saved': [queryKeys.workScheduleAssignments.all],
   'workScheduleAssignment.deleted': [queryKeys.workScheduleAssignments.all],
+
+  // Справочник номеров (шаг 212). Удаление обнуляет кнопку «Центр».
+  'intercom.numberCreated': [queryKeys.intercom.numbers, queryKeys.users.intercomNumbersAll],
+  'intercom.numberUpdated': [queryKeys.intercom.numbers, queryKeys.users.intercomNumbersAll],
+  'intercom.numberDeleted': [queryKeys.intercom.numbers, queryKeys.users.intercomNumbersAll, queryKeys.intercom.settings],
+  'intercom.centerChanged': [queryKeys.intercom.settings],
 };
 
 /**

@@ -13,6 +13,7 @@ import {
   IconRemote,
   IconReport,
   IconSend,
+  IconDialpad,
   IconSettings,
   IconShieldCheck,
   IconSitemap,
@@ -87,6 +88,8 @@ export const NAV_SECTIONS: NavSection[] = [
       // Шаг 161: бот и получатели; правила и отчёты по расписанию — в шагах 165 и 167.
       { to: '/notifications', label: UI_MESSAGES.nav.notifications, permission: 'notifications.view', icon: IconSend, section: 'notifications' },
       { to: '/devices', label: UI_MESSAGES.nav.devices, permission: 'devices.view', icon: IconFaceId, section: 'devices' },
+      // Кому звонит набор на терминале и кнопка «Центр» (шаг 212).
+      { to: '/intercom/numbers', label: UI_MESSAGES.nav.intercomNumbers, permission: 'intercom.manage', icon: IconDialpad, section: 'intercom' },
       { to: '/users', label: UI_MESSAGES.nav.users, permission: 'users.view', icon: IconUserCircle, section: 'users' },
       { to: '/system', label: UI_MESSAGES.nav.system, permission: 'system.view', icon: IconSettings, section: 'system' },
     ],

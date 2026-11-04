@@ -15,6 +15,9 @@ export const queryKeys = {
   users: {
     all: ['users'] as const,
     detail: (id: string) => ['users', id] as const,
+    /** Номера на карточке учётной записи (шаг 212). Префикс — все карточки, с id — одна. */
+    intercomNumbersAll: ['users', 'intercom-numbers'] as const,
+    intercomNumbers: (id: string) => ['users', 'intercom-numbers', id] as const,
   },
   sessions: {
     all: ['auth', 'sessions'] as const,
@@ -93,6 +96,10 @@ export const queryKeys = {
   intercom: {
     all: ['intercom'] as const,
     status: (deviceId: string) => ['intercom', 'status', deviceId] as const,
+    // Справочник и кнопка «Центр» (шаг 212). Под 'intercom': переподключение
+    // перечитывает и их (общий ключ без данных кадра), кадр разговора — нет.
+    numbers: ['intercom', 'numbers'] as const,
+    settings: ['intercom', 'settings'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.

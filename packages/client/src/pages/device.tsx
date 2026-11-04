@@ -38,7 +38,8 @@ import { queryKeys } from '../lib/query-keys';
 import { BackButton } from '../components/common/BackButton';
 import { DeviceCopyButton } from '../components/devices/DeviceCopyForm';
 import { SectionCard } from '../components/common/SectionCard';
-import { IconVideo } from '../components/icons';
+import { DeviceCenterSelect } from '../components/intercom/CenterSelects';
+import { IconDialpad, IconVideo } from '../components/icons';
 import { IntercomModal } from '../components/intercom/IntercomModal';
 
 /**
@@ -271,11 +272,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
       </SimpleGrid>
 
       {/* Домофония — только у модели, где она есть (справочник, ADR-0046). */}
-      {catalogEntry?.intercom && (
-        <PermissionGate permission="intercom.use">
-          <DeviceIntercomSection device={device} status={status} />
-        </PermissionGate>
-      )}
+      {catalogEntry?.intercom && <DeviceIntercomSection device={device} status={status} />}
 
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
       <DeviceSettingsPanel device={device} status={status} />
@@ -418,19 +415,30 @@ function DevicePlacementSection({ device }: { device: DeviceItem }) {
  * вместо недоступной кнопки причина.
  */
 function DeviceIntercomSection({ device, status }: { device: DeviceItem; status: DeviceStatus | null }) {
+  const canUse = usePermission('intercom.use');
+  const canManage = usePermission('intercom.manage');
   const [opened, setOpened] = useState(false);
+  if (!canUse && !canManage) return null;
   const available = device.enabled && device.adoptionState !== 'new' && status?.state === 'online';
   return (
-    <SectionCard title={UI_MESSAGES.intercom.sectionTitle} icon={<IconVideo size={16} />}>
-      <Group justify="space-between" gap="sm">
-        <Text size="sm" c="dimmed">
-          {available ? UI_MESSAGES.intercom.sectionText : UI_MESSAGES.intercom.sectionNeedsOnline}
-        </Text>
-        <Button variant="default" leftSection={<IconVideo size={18} />} disabled={!available} onClick={() => setOpened(true)}>
-          {UI_MESSAGES.intercom.open}
-        </Button>
-      </Group>
-      <IntercomModal device={device} opened={opened} onClose={() => setOpened(false)} />
+    <SectionCard
+      title={canUse ? UI_MESSAGES.intercom.sectionTitle : UI_MESSAGES.intercom.numbers.deviceSectionTitle}
+      icon={canUse ? <IconVideo size={16} /> : <IconDialpad size={16} />}
+    >
+      <Stack gap="md">
+        {canUse && (
+          <Group justify="space-between" gap="sm">
+            <Text size="sm" c="dimmed">
+              {available ? UI_MESSAGES.intercom.sectionText : UI_MESSAGES.intercom.sectionNeedsOnline}
+            </Text>
+            <Button variant="default" leftSection={<IconVideo size={18} />} disabled={!available} onClick={() => setOpened(true)}>
+              {UI_MESSAGES.intercom.open}
+            </Button>
+          </Group>
+        )}
+        {canManage && <DeviceCenterSelect deviceId={device.id} />}
+      </Stack>
+      {canUse && <IntercomModal device={device} opened={opened} onClose={() => setOpened(false)} />}
     </SectionCard>
   );
 }

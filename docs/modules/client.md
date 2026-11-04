@@ -26,7 +26,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `components/reports/` | Отчёты (шаг 144): `ReportView` — результат любого отчёта, `ReportChart` — раздел-график (шаг 156), `ReportParamsForm`, `report-search.ts` (параметры в URL), `useReportPdf` |
 | `components/presence/` | Табло «Кто на объекте» (шаг 146): `ZoneTiles`, `PresenceList` (таблица / карточки), `presence-time.ts` (`useNow`, `formatSince`, `useFreshKeys`) |
 | `components/work-time/` | Рабочее время (шаг 151): `WorkSchedulesTab`, `WorkScheduleEditor` + `DaysTable` + `schedule-form.ts` (форма ⇄ DTO, шаблоны), `SchedulePreview`, `CalendarMonth` (месяц с раскрашенными днями), `HolidayCalendarTab`, `HolidayModal`; шаг 152 — `WorkScheduleAssignment` (назначение графика подразделению и сотруднику), `AbsencesTab`, `AbsenceModal` (+ `AbsenceDeleteConfirm`), `PersonaWorkTimeBlocks` (блоки карточки сотрудника; ссылка «Табель за месяц» → `/reports/timesheetDays?personas=<id>&period=thisMonth` под `reports.timesheet`, шаг 154) |
-| `components/intercom/`, `lib/intercom/` | Окно разговора с терминалом (шаг 177) — [ниже](#окно-разговора-шаг-177) |
+| `components/intercom/`, `lib/intercom/` | Окно разговора (шаг 177) и справочник номеров (шаг 212) — [окно](#окно-разговора-шаг-177), [справочник](#справочник-номеров-шаг-212) |
 | `components/devices/add/` | Мастер «Добавить устройство» (шаг 225): `DeviceAddWizard` (окно, `Stepper`, `useReducer` — `wizard-state.ts`), `FindStep` (поиск в подсети, ввод вручную; почему строку не выбрать — `discovered-state.ts`), `ConnectStep` (пароль → черновик → проверка связи → карточка терминала) — [devices.md](devices.md#мастер-добавления) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
@@ -52,7 +52,8 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/reports` | Каталог отчётов: разделы по `group`, карточка без права — приглушена с подсказкой | `reports.view` |
 | `/reports/$reportType` | Экран отчёта (общий): параметры в URL (`?period=&from=&to=&departments=&includeNested=0&personas=&territories=&devices=`) | право отчёта из `REPORT_CATALOG` |
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
-| `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть) | `devices.view` |
+| `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть; у модели с домофоном — видео и кнопка «Центр») | `devices.view` |
+| `/intercom/numbers?open=` | Справочник номеров домофона: список, кнопка «Центр», окно номера (`open` — открыть номер) | `intercom.manage` |
 | `/territories?zone=` | Территории: зоны и двери с направлениями, окно размещения (см. ниже) | `territories.view` |
 | `/work-time?tab=schedules\|calendar\|absences` | Рабочее время: графики работы, производственный календарь года, отсутствия (у отсутствий в URL ещё `from`, `to`, `departments`, `personas`; см. ниже) | `workTime.view` |
 | `/work-time/schedules/new`, `/work-time/schedules/$scheduleId` | Редактор графика с предпросмотром на два месяца; без `workTime.manage` — только чтение | `workTime.view` |
@@ -110,6 +111,26 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   подключается снова.
 - Звук и картинка не сводятся по меткам (RTCP терминал не шлёт, часы разные): оба идут с минимальной задержкой.
 - Проверка без железа — `bun run dev:devices` (тестовая таблица по кругу, [DEV_GUIDE](../DEV_GUIDE.md#терминалы-без-железа)).
+
+## Справочник номеров (шаг 212)
+
+`/intercom/numbers` (`pages/intercom-numbers.tsx`), право `intercom.manage`. Пункт меню «Номера домофона»
+(`IconDialpad`, раздел уведомлений `intercom`). Над таблицей — общая кнопка «Центр» (`PUT /intercom/settings`).
+Таблица: номер, название, адресаты (до трёх имён, дальше «и ещё N»; отключённая учётная запись приглушена),
+значок двери, «откуда». Поиск — по номеру, названию и адресату, на клиенте. Сортировка — по номеру.
+
+Окно номера — одна форма на создание и изменение (`IntercomNumberForm`), схема `intercomNumberInputSchema`.
+«Номер получат N терминалов» считается на клиенте по списку устройств (`countReceivingTerminals`, те же правила,
+что `receivingTerminalCountsSql`): до сохранения сервер ещё не знает выбор. Занятый номер — ошибка поля и ссылка
+«открыть» (`params.numberId`). Удаление, если номер — «Центр» (общий или у терминалов), говорит об этом.
+
+На карточке устройства (модель с `intercom`) рядом с видео — «Кнопка «Центр» этого терминала»: «Как у всех (…)»,
+«Никуда» или свой номер (`PUT /intercom/devices/:id/center`). Видно при `intercom.manage`, видео — при `intercom.use`.
+В карточке учётной записи — блок «Номера домофона» (`GET /users/:id/intercom-numbers`); пустой не показывается,
+ссылки в справочник — при `intercom.manage`.
+
+Зоны в окне номера: полный список при `territories.view`. Права `intercom.manage` его не включает — без него зоны
+берутся из размещения терминалов (плюс уже выбранные у номера).
 
 ## Раздел «Рассылки» (шаги 161, 165, 171)
 

@@ -348,6 +348,14 @@ table.rx-table-oneline td {
   text-overflow: ellipsis;
 }
 
+/* Название, адресаты и «откуда»: фраза целиком, с переносом, а не обрезка «и ещё N». */
+table.rx-table-oneline td.rx-cell-wrap {
+  white-space: normal;
+  max-width: 28rem;
+  overflow: visible;
+  text-overflow: unset;
+}
+
 /* Узкий экран: две колонки делят ширину телефона, а не по 180 px с прокруткой вбок. */
 table.rx-table-oneline.rx-table-narrow td {
   max-width: 34vw;

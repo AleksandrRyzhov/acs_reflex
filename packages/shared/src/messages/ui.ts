@@ -710,6 +710,7 @@ export const UI_MESSAGES = {
     users: 'Пользователи',
     personas: 'Сотрудники',
     notifications: 'Рассылки',
+    intercomNumbers: 'Номера домофона',
   },
 
   /** Раздел «Система» (аудит 2026-10): состояние, лицензия, часы сервера. */
@@ -3113,6 +3114,83 @@ export const UI_MESSAGES = {
       if (p.inherit) return 'как у всех';
       if (p.number === null) return 'не назначена';
       return `номер ${p.number.number} «${p.number.name}»`;
+    },
+
+    // Справочник номеров (шаг 212).
+    numbers: {
+      title: 'Номера домофона',
+      create: 'Добавить номер',
+      createTitle: 'Новый номер',
+      editTitle: 'Номер',
+      empty: 'Номеров пока нет',
+      emptyHint: 'Посетитель набирает номер на клавиатуре терминала — звонок приходит выбранным людям',
+      emptySearch: 'Ничего не найдено',
+      search: 'Поиск',
+      searchPlaceholder: 'Номер, название или адресат',
+      columnNumber: 'Номер',
+      columnName: 'Название',
+      columnRecipients: 'Кому звонит',
+      columnDoor: 'Дверь',
+      columnOrigin: 'Откуда',
+      canOpenDoor: 'Можно открыть дверь',
+      nobodyAnswers: 'Никто не ответит: все адресаты отключены',
+      recipientDisabled: 'Учётная запись отключена',
+      recipientsMore: (count: number): string =>
+        `и ещё ${count} ${pluralForm(count, 'адресат', 'адресата', 'адресатов')}`,
+      numberHint: 'Набирается на клавиатуре терминала',
+      recipientsLabel: 'Кому звонит',
+      recipientsHint: 'Звонит у всех сразу, разговаривает первый ответивший',
+      recipientsPlaceholder: 'Учётные записи',
+      recipientOption: (name: string, active: boolean): string => (active ? name : `${name} (отключена)`),
+      doorLabel: 'Адресат может открыть дверь звонящего терминала',
+      doorHint: 'Только во время разговора, даже без права управлять дверями',
+      scopeLabel: 'Можно набрать с',
+      scopeAll: 'Всех терминалов',
+      scopeSelected: 'Выбранных',
+      zonesLabel: 'Зоны',
+      zonesPlaceholder: 'Зоны',
+      terminalsLabel: 'Терминалы',
+      terminalsPlaceholder: 'Терминалы',
+      terminalsCount: (count: number): string => `${count} ${pluralForm(count, 'терминал', 'терминала', 'терминалов')}`,
+      zonesCount: (count: number): string => `${count} ${pluralForm(count, 'зона', 'зоны', 'зон')}`,
+      willReceive: (count: number): string => {
+        const verb = count % 10 === 1 && count % 100 !== 11 ? 'получит' : 'получат';
+        return `Номер ${verb} ${count} ${pluralForm(count, 'терминал', 'терминала', 'терминалов')}`;
+      },
+      originAll: 'Все терминалы',
+      originCounts: (terminals: number, zones: number): string => {
+        const parts: string[] = [];
+        if (terminals > 0) parts.push(`${terminals} ${pluralForm(terminals, 'терминал', 'терминала', 'терминалов')}`);
+        if (zones > 0) parts.push(`${zones} ${pluralForm(zones, 'зона', 'зоны', 'зон')}`);
+        return parts.join(', ');
+      },
+      openTaken: 'открыть',
+      missing: 'Этого номера уже нет',
+      created: 'Номер добавлен',
+      updated: 'Номер изменён',
+      deleted: 'Номер удалён',
+      confirmDeleteTitle: 'Удалить номер',
+      confirmDelete: (title: string): string => `Удалить номер «${title}»?`,
+      confirmDeleteCenter: (p: { title: string; global: boolean; terminals: number }): string => {
+        const places: string[] = [];
+        if (p.global) places.push('в общей настройке');
+        if (p.terminals > 0) {
+          places.push(`у ${p.terminals} ${pluralForm(p.terminals, 'терминала', 'терминалов', 'терминалов')}`);
+        }
+        return (
+          `Номер «${p.title}» — кнопка «Центр» ${places.join(' и ')}. ` +
+          'После удаления там она никуда не позвонит: терминал прозвонит минуту и скажет «нет ответа».'
+        );
+      },
+      numberTitle: (number: string, name: string): string => `${number} — ${name}`,
+      centerLabel: 'Кнопка «Центр» на терминалах звонит на',
+      centerNowhere: 'Никуда — терминал прозвонит минуту и скажет «нет ответа»',
+      centerSaved: 'Кнопка «Центр» сохранена',
+      deviceCenterLabel: 'Кнопка «Центр» этого терминала',
+      deviceCenterInherit: (title: string | null): string =>
+        title === null ? 'Как у всех (никуда)' : `Как у всех (${title})`,
+      deviceSectionTitle: 'Домофон',
+      userBlockTitle: 'Номера домофона',
     },
 
     // Окно разговора (шаг 177).
