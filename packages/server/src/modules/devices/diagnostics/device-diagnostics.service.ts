@@ -17,6 +17,7 @@ import { DevicePassagePhotos } from '../events/device-passage-photos';
 import { PassagePhotoStorage } from '../events/passage-photo-storage';
 import { DeviceLanes } from '../runtime/device-lanes';
 import { DeviceSyncExecutor } from '../sync/sync-executor';
+import { SipDiagnostics } from '../../intercom/sip/sip-diagnostics';
 import { DeviceExchangeLog } from './device-exchange-log';
 
 /**
@@ -45,6 +46,7 @@ export class DeviceDiagnosticsService {
     private readonly exchanges: DeviceExchangeLog,
     private readonly secretKeyCheck: DeviceSecretKeyCheckService,
     private readonly partitions: EventsPartitionService,
+    private readonly sip: SipDiagnostics,
   ) {}
 
   async diagnostics(deviceId: string): Promise<DeviceDiagnostics> {
@@ -62,6 +64,7 @@ export class DeviceDiagnosticsService {
       stream: { ...stream, subscribeSlots: device.capabilities?.subscribeSlots ?? null },
       events: this.events.statusOf(deviceId),
       passagePhotos: this.passagePhotos.statusOf(deviceId),
+      sip: this.sip.view(deviceId),
     };
   }
 

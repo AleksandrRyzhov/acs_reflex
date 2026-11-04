@@ -230,6 +230,34 @@ ensure_backup_key() {
   return 0
 }
 
+# Входящий UDP терминалов: ответы поиска SADP (шаг 222) и SIP-станция (шаг 213).
+# Повторный вызов не добавляет то же правило. SIP — только из сетей
+# DEVICE_ALLOWED_NETWORKS, не «from any». Порт — INTERCOM_SIP_PORT, иначе 5060.
+# Нет ufw или REFLEX_SKIP_FIREWALL — ничего не делает (сборка не на плате).
+allow_device_firewall() {
+  [[ -n "${REFLEX_SKIP_FIREWALL:-}" ]] && return 0
+  command -v ufw >/dev/null 2>&1 || return 0
+  local status nets net port
+  status=$(ufw status 2>/dev/null || true)
+  if ! grep -q '37020' <<< "$status"; then
+    ufw allow proto udp from any port 37020 to any port 32768:60999 comment 'поиск терминалов (SADP), ответы'
+  fi
+  port=$(env_get INTERCOM_SIP_PORT)
+  [[ -n "$port" ]] || port=5060
+  # 0 — порт выбирает ОС (тесты). Заранее неизвестен, правило файрвола не поставить.
+  [[ "$port" == 0 ]] && return 0
+  nets=$(env_get DEVICE_ALLOWED_NETWORKS)
+  [[ -n "$nets" ]] || nets='10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7'
+  local IFS=','
+  for net in $nets; do
+    net=$(printf '%s' "$net" | tr -d '[:space:]')
+    [[ -n "$net" ]] || continue
+    if ! grep -F "$net" <<< "$status" | grep -q "$port"; then
+      ufw allow proto udp from "$net" to any port "$port" comment 'SIP-станция терминалов'
+    fi
+  done
+}
+
 # Откат на версию до аудита 2026-10: её юнит и docker compose берут базу из
 # .env (POSTGRES_*, COMPOSE_FILE), а не из postgres.env.
 restore_legacy_env() {

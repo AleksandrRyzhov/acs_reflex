@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { SipDiagnosticsModule } from '../intercom/sip/sip-diagnostics.module';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuthModule } from '../auth/auth.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -219,7 +220,7 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
 // (тесты шлют фейку на loopback), SERVER_NETWORKS — сети интерфейсов сервера,
 // DEVICE_DISCOVERY_SETTINGS — окно и лимиты.
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule],
+  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, SipDiagnosticsModule],
   controllers: [DevicesController, PersonaDevicesController],
   providers: [
     DevicesRepository,

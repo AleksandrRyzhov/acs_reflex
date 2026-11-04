@@ -338,6 +338,8 @@ echo "  каталог копий: ${backup_dir:-не задан — задай�
 
 echo
 echo "== Запуск =="
+# Сети терминалов могли сузить после сборки образа — обновить SIP и SADP.
+allow_device_firewall
 install_system_files "$APP_DIR"
 nginx -t
 systemctl enable --now nginx reflex-server reflex-backup.timer reflex-healthcheck.timer

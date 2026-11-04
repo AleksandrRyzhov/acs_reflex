@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
-import type { DeviceDiagnostics, DeviceItem, DevicesHealth, SaveDeviceConnectionDto } from '@reflex/shared';
+import { UI_MESSAGES, type DeviceDiagnostics, type DeviceItem, type DevicesHealth, type SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
@@ -176,6 +176,7 @@ describe('Health и диагностика устройств (e2e)', () => {
     expect(view.stream.lastDataAt).not.toBeNull();
     expect(view.events?.lastFetchAt).not.toBeNull();
     expect(view.events?.error).toBeNull();
+    expect(view.sip).toEqual({ registeredUntil: null, line: UI_MESSAGES.intercom.sipNotRegistered, dropped: 0 });
   });
 
   it('отказ терминала — в кольце ошибок диагностики (метод, путь, вид, класс, код) и в health как сбой приёма', async () => {

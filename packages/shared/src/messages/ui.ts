@@ -3034,6 +3034,10 @@ export const UI_MESSAGES = {
   intercom: {
     /** {state} ошибки `intercom.deviceUnavailable` у непринятого устройства (шаг 175); остальные — `devices.states`. */
     stateNotAdopted: 'Не принято',
+    /** Диагностика устройства (шаг 213): регистрация терминала на SIP-станции. */
+    sipRegisteredUntil: (time: string) => `SIP: зарегистрирован до ${time}`,
+    sipNotRegistered: 'нет регистрации',
+    sipNotListening: 'SIP: станция не слушает',
     /** {reason} записи `intercom.talkEnded` (шаг 176). */
     talkEndReasons: {
       operator: 'завершил оператор',

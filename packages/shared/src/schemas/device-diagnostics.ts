@@ -91,6 +91,16 @@ export interface DeviceDiagnostics {
     enabled: boolean | null;
     error: DeviceDiagnosticsError | null;
   } | null;
+  /**
+   * SIP-станция (шаг 213). `line` — готовая строка: «SIP: зарегистрирован до ЧЧ:ММ»
+   * или «нет регистрации». `dropped` — датаграммы, отброшенные станцией с запуска
+   * (чужой адрес, лимит, размер, неразобранное); одно число на всю станцию.
+   */
+  sip: {
+    registeredUntil: string | null;
+    line: string;
+    dropped: number;
+  };
 }
 
 /**

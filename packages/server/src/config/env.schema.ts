@@ -174,6 +174,17 @@ export const envSchema = z.object({
     .trim()
     .optional()
     .transform((value) => (value ? value : undefined)),
+
+  // --- Домофония, SIP-станция (шаг 213, ADR-0042) ---
+
+  /**
+   * UDP-порт SIP-станции. `0` — свободный порт (тесты). Терминал шлёт сюда
+   * REGISTER и INVITE; снаружи порт открыт только для сетей устройств.
+   */
+  INTERCOM_SIP_PORT: z.coerce.number().int().min(0).max(65535).default(5060),
+
+  /** Адрес, на котором станция слушает UDP. По умолчанию все интерфейсы: терминалы не на loopback. */
+  INTERCOM_SIP_BIND: z.string().trim().min(1).default('0.0.0.0'),
 });
 
 /**

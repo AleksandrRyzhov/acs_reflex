@@ -143,6 +143,14 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: ' , ' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
     });
 
+    it('SIP-станция: порт 5060 и все интерфейсы, порт 0 допустим', () => {
+      expect(parseEnv(valid).INTERCOM_SIP_PORT).toBe(5060);
+      expect(parseEnv(valid).INTERCOM_SIP_BIND).toBe('0.0.0.0');
+      expect(parseEnv({ ...valid, INTERCOM_SIP_PORT: '0' }).INTERCOM_SIP_PORT).toBe(0);
+      expect(() => parseEnv({ ...valid, INTERCOM_SIP_PORT: '70000' })).toThrow(/INTERCOM_SIP_PORT/);
+      expect(() => parseEnv({ ...valid, INTERCOM_SIP_BIND: ' ' })).toThrow(/INTERCOM_SIP_BIND/);
+    });
+
     it('срок хранения кадров — не меньше дня', () => {
       expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' })).toThrow();
     });

@@ -167,6 +167,9 @@ if ! ensure_db_app_role; then
 fi
 
 echo "== Запуск =="
+# Уже установленные платы: SADP (шаг 222) и SIP-станция (шаг 213) без дублей.
+# Правило, оставшееся после отката, не мешает — старая версия порт не слушает.
+allow_device_firewall
 sysctl_ start reflex-server
 if ! wait_healthy; then
   roll_back yes

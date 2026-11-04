@@ -398,6 +398,8 @@ model Device {
   intercomNumbers IntercomNumberDevice[]
   /// Свой номер кнопки «Центр»; строки нет — действует общая настройка.
   intercomCenter   IntercomDeviceSettings?
+  /// Учётная запись SIP-станции (шаг 213). Строки нет — терминал к станции не приписан.
+  sipAccount       IntercomSipAccount?
 
   @@index([territoryId])
   @@index([outerTerritoryId])
@@ -2120,4 +2122,21 @@ model IntercomDeviceSettings {
 
   @@index([centerNumberId])
   @@map("intercom_device_settings")
+}
+
+/// Учётная запись терминала на SIP-станции (шаг 213, ADR-0042, п. 8).
+/// Пароль — AES-256-GCM, как пароль устройства, но свой контекст HKDF `intercom-sip`.
+/// Регистрация (контакт и срок) в базе не хранится: её держит память станции.
+model IntercomSipAccount {
+  deviceId String @id @map("device_id") @db.Uuid
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  username String @unique @db.VarChar(32)
+
+  passwordNonce  Bytes  @map("password_nonce")
+  passwordCipher Bytes  @map("password_cipher")
+  passwordTag    Bytes  @map("password_tag")
+  passwordKeyId  String @map("password_key_id")
+
+  @@map("intercom_sip_accounts")
 }

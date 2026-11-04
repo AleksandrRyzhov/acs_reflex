@@ -112,6 +112,16 @@ export class AppConfigService {
     return file ? resolve(file) : null;
   }
 
+  /** UDP-порт SIP-станции; `0` — свободный (тесты). */
+  get intercomSipPort(): number {
+    return this.config.get('INTERCOM_SIP_PORT', { infer: true });
+  }
+
+  /** Адрес привязки SIP-станции. */
+  get intercomSipBind(): string {
+    return this.config.get('INTERCOM_SIP_BIND', { infer: true });
+  }
+
   get isProduction(): boolean {
     return this.nodeEnv === 'production';
   }
