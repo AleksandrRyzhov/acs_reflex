@@ -145,6 +145,8 @@ export interface TaskDetail {
   pid: number | null;
   model: string | null;
   startedAt: string | null;
+  gateRounds: number;
+  treeHash: string | null;
 }
 
 /** Сессия вместе с путём журнала: по времени файла видно, открыта ли она в редакторе. */
@@ -242,6 +244,8 @@ interface TaskSql {
   pid: number | null;
   model: string | null;
   started_at: string | null;
+  gate_rounds: number;
+  tree_hash: string | null;
 }
 
 interface SessionFileSql {
@@ -251,7 +255,7 @@ interface SessionFileSql {
   transcript_path: string | null;
 }
 
-const TASK_COLUMNS = `id, kind, status, title, body, workspace, session_key, pid, model, started_at`;
+const TASK_COLUMNS = `id, kind, status, title, body, workspace, session_key, pid, model, started_at, gate_rounds, tree_hash`;
 
 interface PendingSql {
   id: number;
@@ -551,6 +555,58 @@ export class DevTgStore {
     this.db.query(`UPDATE tasks SET session_key = ? WHERE id = ?`).run(sessionKey, id);
   }
 
+  /** Сессия Stop-хука, записанная не раньше старта задачи. */
+  hasHookSince(sinceIso: string): boolean {
+    const row = this.db
+      .query<{ id: number }, [string]>(`SELECT id FROM sessions WHERE source = 'hook' AND created_at >= ? LIMIT 1`)
+      .get(sinceIso);
+    return row !== null;
+  }
+
+  /** Проверка пройдена: задача done и хеш дерева сохранён. */
+  passGate(id: number, treeHash: string): boolean {
+    const now = nowIso();
+    const updated = this.db
+      .query(`UPDATE tasks SET status = 'done', finished_at = ?, pid = NULL, tree_hash = ? WHERE id = ? AND status = 'running'`)
+      .run(now, treeHash, id);
+    this.db
+      .query(`UPDATE task_runs SET status = 'done', finished_at = ?, exit_code = 0 WHERE task_id = ? AND finished_at IS NULL`)
+      .run(now, id);
+    return Number(updated.changes) === 1;
+  }
+
+  /**
+   * Провал проверки. До limit-1 — снова queued с новым текстом.
+   * На последнем круге — failed. stopped — задачу уже сняли.
+   */
+  failGate(id: number, nextBody: string, limit: number): 'retry' | 'giveup' | 'stopped' {
+    const row = this.db
+      .query<{ status: string; gate_rounds: number }, [number]>('SELECT status, gate_rounds FROM tasks WHERE id = ?')
+      .get(id);
+    if (!row || row.status !== 'running') return 'stopped';
+    const next = row.gate_rounds + 1;
+    const now = nowIso();
+    if (next >= limit) {
+      this.db
+        .query(`UPDATE tasks SET status = 'failed', finished_at = ?, pid = NULL, gate_rounds = ? WHERE id = ? AND status = 'running'`)
+        .run(now, next, id);
+      this.db
+        .query(`UPDATE task_runs SET status = 'failed', finished_at = ?, exit_code = 0 WHERE task_id = ? AND finished_at IS NULL`)
+        .run(now, id);
+      return 'giveup';
+    }
+    this.db
+      .query(
+        `UPDATE tasks SET status = 'queued', body = ?, started_at = NULL, finished_at = NULL, pid = NULL, gate_rounds = ?
+         WHERE id = ? AND status = 'running'`,
+      )
+      .run(nextBody, next, id);
+    this.db
+      .query(`UPDATE task_runs SET status = 'done', finished_at = ?, exit_code = 0 WHERE task_id = ? AND finished_at IS NULL`)
+      .run(now, id);
+    return 'retry';
+  }
+
   finishIfRunning(id: number, status: 'done' | 'failed', exitCode: number | null): boolean {
     const now = nowIso();
     const updated = this.db
@@ -799,6 +855,8 @@ function mapTask(row: TaskSql): TaskDetail {
     pid: row.pid,
     model: row.model,
     startedAt: row.started_at,
+    gateRounds: row.gate_rounds,
+    treeHash: row.tree_hash,
   };
 }
 

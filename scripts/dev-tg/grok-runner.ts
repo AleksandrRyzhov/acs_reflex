@@ -3,18 +3,36 @@
  * `--force` и `--yolo` не добавляются: разрешения берёт cli.json клона.
  * Модель — только фиксированный ASCII: через `cmd.exe` символ оболочки стал бы аргументом.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Модель в argv. Пустая — флага нет. Иначе отказ, процесс не запускаем. */
 export const MODEL_PATTERN = /^[a-z0-9.-]+$/;
 
 export type CloneGate = 'ok' | 'dirty' | 'behind' | 'diverged' | 'unavailable';
 
+const SESSION_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
 /** `--model` только если он есть в заявке. null — модель с символами оболочки, запускать нельзя. */
-export function agentLaunchArgs(model: string | null): string[] | null {
+export function agentLaunchArgs(model: string | null, resume: string | null = null): string[] | null {
   if (model && !MODEL_PATTERN.test(model)) return null;
   const args = ['--print', '--output-format', 'stream-json'];
+  if (resume && SESSION_PATTERN.test(resume)) args.push('--resume', resume);
   if (model) args.push('--model', model);
   return args;
+}
+
+/**
+ * `DEV_TG_AGENT_BIN`, иначе `%LOCALAPPDATA%\\cursor-agent\\agent.cmd`, если файл есть.
+ * Нет ни того ни другого — пустая строка, заявка не стартует.
+ */
+export function resolveAgentBin(env: NodeJS.ProcessEnv, exists: (path: string) => boolean = existsSync): string {
+  const fromEnv = env.DEV_TG_AGENT_BIN?.trim();
+  if (fromEnv) return fromEnv;
+  const base = env.LOCALAPPDATA;
+  if (!base) return '';
+  const candidate = join(base, 'cursor-agent', 'agent.cmd');
+  return exists(candidate) ? candidate : '';
 }
 
 /** Чистое дерево и HEAD == main. Иначе заявку не запускаем. */

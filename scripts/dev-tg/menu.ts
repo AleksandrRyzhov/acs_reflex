@@ -61,6 +61,9 @@ export const TEXT = {
   noRunner: (id: number) => `Задача #${id}: исполнитель не найден.`,
   badModel: (id: number) => `Задача #${id}: модель не принята.`,
   noPrompt: (id: number) => `Задача #${id}: нет системного текста.`,
+  runnerFailed: (id: number, who: string, title: string, code: number) =>
+    `${who} #${id} «${title}» упал, код выхода ${code}.`,
+  grokFinished: (id: number) => `Заявка #${id}: начал и закончил.`,
   editorAsk: (id: number) => `Сессия открыта в редакторе. Продолжить задачу #${id}?`,
   editorYes: 'Продолжение подтверждено.',
   editorNo: 'Продолжение отменено.',

@@ -15,7 +15,7 @@ import { DEFAULT_OUTBOX_STORE_SETTINGS, OutboxStore } from '../delivery/outbox-s
 import { OutboxRepository } from '../delivery/outbox.repository';
 import { MailDigest } from '../mail/mail-digest';
 import { MissedEventsService } from '../missed/missed-events.service';
-import { hhmm } from './format-notification';
+import { formatRangeTime, hhmm } from './format-notification';
 import { NotificationRouter } from './notification-router';
 import { RuleIndex } from './rule-index';
 import {
@@ -288,8 +288,13 @@ describe('Маршрутизатор событий', () => {
     await router().tick(Date.now() + 31_000);
     expect(outbox.sent).toHaveLength(1);
     // Период — от самого старого до самого нового: 9 и 7 часов назад.
+    // Через полночь граница пишется с датой, как в staleSummary.
+    const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const from = new Date(minute - 9 * HOUR);
+    const to = new Date(minute - 7 * HOUR);
+    const endText = zonedDateString(from, TZ) === zonedDateString(to, TZ) ? hhmm(to, TZ) : formatRangeTime(to, TZ);
     expect(outbox.sent[0]!.content.title).toStartWith('Получено 3 события терминала «Склад» за время без связи (');
-    expect(outbox.sent[0]!.content.title).toContain(`${hhmm(new Date(Math.floor(Date.now() / MINUTE) * MINUTE - 7 * HOUR), TZ)})`);
+    expect(outbox.sent[0]!.content.title).toContain(`${endText})`);
     expect(outbox.sent[0]!.recipientId).toBe(recipientA);
   });
 

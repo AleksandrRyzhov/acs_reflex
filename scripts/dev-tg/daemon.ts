@@ -11,6 +11,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findClaudeBin } from './claude-runner';
+import { resolveAgentBin } from './grok-runner';
 import { enqueueOutgoing, startOutboxSender } from './outbox';
 import { discardStartupUpdates, startPoller } from './poller';
 import { interruptRunning, startScheduler } from './scheduler';
@@ -218,7 +219,7 @@ async function runDaemon(): Promise<number> {
       grokDir: process.env.DEV_TG_GROK_DIR || process.env.DEV_TG_CLONE_DIR || repoRoot(),
       logDir: process.env.DEV_TG_LOG_DIR || join(repoRoot(), '.cache', 'dev-tg', 'logs'),
       claudeBin: process.env.DEV_TG_CLAUDE_BIN || findClaudeBin(homedir()) || '',
-      agentBin: process.env.DEV_TG_AGENT_BIN || '',
+      agentBin: resolveAgentBin(process.env),
       promptPath: fileURLToPath(new URL('./conductor-prompt.md', import.meta.url)),
     }).done;
     await Promise.all([

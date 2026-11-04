@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../packages/server/src/testing/fake-telegram';
 import { findClaudeBin, claudeLaunchArgs, readConductorPrompt } from './claude-runner';
 import { formatStartup } from './daemon';
-import { LABEL_RETRY, LABEL_STOP, textReply } from './menu';
+import { LABEL_CONTINUE, LABEL_RETRY, LABEL_STOP, textReply } from './menu';
 import { enqueueOutgoing, startOutboxSender } from './outbox';
 import { startPoller, type PollerOptions } from './poller';
-import { agentLaunchArgs } from './grok-runner';
+import { agentLaunchArgs, resolveAgentBin } from './grok-runner';
 import { submitGrokJob } from './grok-job';
 import { childEnv, LOG_MAX_AGE_MS, openLogSink, parseStreamLine, pruneLogs, withRuntime } from './runner';
 import { interruptRunning, startScheduler, type SchedulerOptions } from './scheduler';
@@ -45,6 +45,9 @@ if (process.argv.includes('--sleep')) {
   } else if (mode === 'silent') {
     writeFileSync(join(cwd, 'pids.txt'), String(process.pid) + '\\n');
     await new Promise(() => {});
+  } else if (mode === 'fail') {
+    process.stdout.write('{"type":"system","subtype":"init","session_id":"sess-fail"}\\n');
+    process.exitCode = 1;
   } else {
     if (mode === 'argv') writeFileSync(join(cwd, 'argv.json'), JSON.stringify(process.argv));
     if (mode === 'env') writeFileSync(join(cwd, 'env.json'), JSON.stringify(process.env));
@@ -157,6 +160,7 @@ function start(extra: Partial<SchedulerOptions> = {}): void {
     idleMs: 60_000,
     claudeHardMs: 60_000,
     grokHardMs: 60_000,
+    gate: async () => ({ ok: true, summary: 'Проверка: пройдена', treeHash: 'abc123', exitCode: 0 }),
     ...extra,
   }).done;
 }
@@ -745,6 +749,108 @@ it('токены Claude и Cursor: вход, кеш и выход', async () => 
   expect(text).toContain('Claude вход 2, кеш 46000, выход 150');
   expect(text).toContain('Grok вход 3, кеш 8100, выход 4');
   expect(text.split('\n').every((line) => line.length <= 80)).toBe(true);
+});
+
+it('DEV_TG_AGENT_BIN не задан — agent.cmd из LOCALAPPDATA', () => {
+  const base = join(h.dir, 'localapp');
+  const bin = join(base, 'cursor-agent', 'agent.cmd');
+  mkdirSync(join(base, 'cursor-agent'), { recursive: true });
+  expect(resolveAgentBin({ LOCALAPPDATA: base }, existsSync)).toBe('');
+  writeFileSync(bin, '');
+  expect(resolveAgentBin({ LOCALAPPDATA: base }, existsSync)).toBe(bin);
+  expect(resolveAgentBin({ LOCALAPPDATA: base, DEV_TG_AGENT_BIN: '' }, existsSync)).toBe(bin);
+  expect(resolveAgentBin({ DEV_TG_AGENT_BIN: 'C:\\Tools\\agent.cmd', LOCALAPPDATA: base }, existsSync)).toBe(
+    'C:\\Tools\\agent.cmd',
+  );
+});
+
+it('выход ≠ 0 без итога — сообщение и кнопка Продолжить', async () => {
+  await setMode('fail');
+  await connect();
+  start();
+  startIo();
+  h.store.insertQueuedTask({ kind: 'claude', title: 'сбой', body: 'fail-body', sessionKey: null });
+  await waitFor(() => h.fake!.sent.some((message) => message.text.includes('упал')));
+  const sent = h.fake!.sent.find((message) => message.text.includes('упал'));
+  expect(sent?.text).toContain('код выхода 1');
+  expect(sent?.text).toContain('Claude');
+  expect(sent?.text).toContain('сбой');
+  expect(sent?.button?.text).toBe(LABEL_CONTINUE);
+  expect(taskByBody('fail-body')?.status).toBe('failed');
+});
+
+it('код 0 и итог Stop-хука — без второго сообщения', async () => {
+  await setMode('hold');
+  start();
+  h.store.insertQueuedTask({ kind: 'claude', title: 'хук', body: 'hook-body', sessionKey: null });
+  await waitFor(() => taskByBody('hook-body')?.status === 'running');
+  enqueueOutgoing(h.store, {
+    chatId: h.chatId,
+    text: 'Итог хука',
+    envFile: h.envFile,
+    session: { source: 'hook', sessionKey: 'sess-hook', transcriptPath: null },
+  });
+  writeFileSync(join(h.dir, 'go-hook-body'), '1');
+  await waitFor(() => taskByBody('hook-body')?.status === 'done');
+  const bodies = h.store.outboxBodies();
+  expect(bodies.filter((body) => body.includes('Итог хука'))).toHaveLength(1);
+  expect(bodies.some((body) => body.includes('упал'))).toBe(false);
+  expect(bodies.some((body) => body.includes('начал и закончил'))).toBe(false);
+  expect(bodies).toHaveLength(1);
+});
+
+it('заявка Grok — короткое начал и закончил', async () => {
+  const clone = join(h.dir, 'clone');
+  await initRepo(clone);
+  submitGrokJob(h.store, { title: 'заявка', body: 'grok-done', model: 'grok-test', workspace: clone });
+  start();
+  await waitFor(() => h.store.outboxBodies().some((body) => body.includes('начал и закончил')));
+  const finished = h.store.outboxBodies().filter((body) => body.includes('начал и закончил'));
+  expect(finished).toHaveLength(1);
+  expect(finished[0]).toContain('начал');
+  expect(finished[0]).toContain('закончил');
+  expect(h.store.outboxBodies().some((body) => body.includes('упал'))).toBe(false);
+});
+
+it('красный тест — возврат Grok без пробуждения Claude', async () => {
+  const clone = join(h.dir, 'clone');
+  await initRepo(clone);
+  const id = submitGrokJob(h.store, { title: 'красный', body: 'red-job', model: 'grok-test', workspace: clone });
+  let calls = 0;
+  start({
+    gate: async () => {
+      calls += 1;
+      await setModeAt(clone, 'silent');
+      return { ok: false, summary: 'Проверка: не пройдена\n- тест: красный (red.spec.ts)', treeHash: null, exitCode: 1 };
+    },
+  });
+  await waitFor(() => calls === 1 && h.store.taskById(id)?.gateRounds === 1 && h.store.taskById(id)?.status === 'running');
+  expect(h.store.listTasks().some((task) => task.kind === 'claude')).toBe(false);
+  await Bun.sleep(400);
+  expect(calls).toBe(1);
+  expect(h.store.listTasks().some((task) => task.kind === 'claude')).toBe(false);
+});
+
+it('третий провал — пробуждение', async () => {
+  const clone = join(h.dir, 'clone');
+  await initRepo(clone);
+  const id = submitGrokJob(h.store, { title: 'три', body: 'third-job', model: 'grok-test', workspace: clone });
+  let calls = 0;
+  start({
+    gate: async () => {
+      calls += 1;
+      return { ok: false, summary: 'Проверка: не пройдена\n- тест: красный (red.spec.ts)', treeHash: null, exitCode: 1 };
+    },
+  });
+  await waitFor(() => calls >= 3 && h.store.listTasks().some((task) => task.kind === 'claude'), 20_000);
+  expect(calls).toBe(3);
+  expect(h.store.taskById(id)?.status).toBe('failed');
+  expect(h.store.taskById(id)?.gateRounds).toBe(3);
+  const claude = h.store.listTasks().find((task) => task.kind === 'claude');
+  expect(claude?.body).toContain('не прошла проверку 3 раза');
+  expect(claude?.body).toContain('красный');
+  await Bun.sleep(400);
+  expect(calls).toBe(3);
 });
 
 it('на тысяче кусков каталог читается дважды', () => {

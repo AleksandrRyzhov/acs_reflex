@@ -409,7 +409,7 @@ QR показывал «Документ выдан… подпись верна
 - [x] 232. [Хранилище и надёжная доставка](steps/232-dev-bridge-delivery.md)
 - [x] 233. [Кнопки, сессии, прогресс](steps/233-dev-bridge-input.md)
 - [x] 234. [Очередь и запуск Claude и Grok](steps/234-dev-bridge-runners.md)
-- [ ] 235. [Проверка без модели и принятие](steps/235-dev-bridge-gate.md)
+- [x] 235. [Проверка без модели и принятие](steps/235-dev-bridge-gate.md)
 - [ ] 236. **[GATE]** [Приёмка вживую](steps/236-dev-bridge-acceptance.md)
 
 ---

@@ -4,6 +4,13 @@
  */
 import { statSync } from 'node:fs';
 import { claudeCommand, readConductorPrompt } from './claude-runner';
+import {
+  GATE_ATTEMPTS,
+  bodyAllowsDeps,
+  gitRev,
+  runGate,
+  type GateResult,
+} from './gate';
 import { agentLaunchArgs, cloneGate, type CloneGate } from './grok-runner';
 import { CONTINUE_MS, TEXT, allocateInput } from './menu';
 import { enqueueOutgoing } from './outbox';
@@ -41,6 +48,8 @@ export interface SchedulerOptions {
   grokHardMs?: number;
   logMaxBytes?: number;
   logMaxAgeMs?: number;
+  /** Подмена проверки в тестах. Без неё — `gate.ts`. */
+  gate?: (request: { dir: string; allowDeps: boolean; base: string | null }) => Promise<GateResult>;
 }
 
 /** Сначала гасим дерево, потом меняем статус: упали между шагами — следующий старт добьёт PID. */
@@ -137,7 +146,7 @@ async function launch(options: SchedulerOptions, task: TaskDetail, prompt: strin
       notify(options, TEXT.badModel(task.id));
       return;
     }
-    if (task.kind === 'grok') {
+    if (task.kind === 'grok' && task.gateRounds === 0) {
       const gate = await cloneGate(task.workspace ?? options.grokDir);
       if (gate !== 'ok') {
         store.finishIfRunning(task.id, 'failed', null);
@@ -145,6 +154,7 @@ async function launch(options: SchedulerOptions, task: TaskDetail, prompt: strin
         return;
       }
     }
+    if (task.kind === 'grok') await rememberJob(store, task, task.workspace ?? options.grokDir);
     const command = commandFor(options, task, prompt);
     if (!command) {
       store.finishIfRunning(task.id, 'failed', null);
@@ -189,9 +199,21 @@ async function launch(options: SchedulerOptions, task: TaskDetail, prompt: strin
       notify(options, TEXT.hardStop(task.id));
       return;
     }
-    if (store.taskById(task.id)?.status === 'running') {
-      store.finishIfRunning(task.id, result.exitCode === 0 ? 'done' : 'failed', result.exitCode);
+    const running = store.taskById(task.id);
+    if (running?.status !== 'running') return;
+    const code = result.exitCode ?? 1;
+    if (code !== 0) {
+      const hooked = running.startedAt ? store.hasHookSince(running.startedAt) : false;
+      store.finishIfRunning(task.id, 'failed', code);
+      if (!hooked) notifyFailure(options, task, code, sessionId);
+      return;
     }
+    if (task.kind === 'grok') {
+      notify(options, TEXT.grokFinished(task.id));
+      await settleGrok(options, task);
+      return;
+    }
+    store.finishIfRunning(task.id, 'done', code);
   } catch {
     console.error('dev-tg: runner failed');
     if (options.signal.aborted) store.markInterrupted(task.id);
@@ -201,7 +223,8 @@ async function launch(options: SchedulerOptions, task: TaskDetail, prompt: strin
 
 function commandFor(options: SchedulerOptions, task: TaskDetail, prompt: string): string[] | null {
   if (task.kind === 'grok') {
-    const args = agentLaunchArgs(task.model);
+    const resume = task.gateRounds > 0 ? task.sessionKey : null;
+    const args = agentLaunchArgs(task.model, resume);
     if (!args) return null;
     return withRuntime(options.agentBin, args);
   }
@@ -221,6 +244,88 @@ function rememberSession(store: DevTgStore, task: TaskDetail, result: RunResult,
     cacheTokens: result.cacheTokens,
     outputTokens: result.outputTokens,
   });
+}
+
+async function rememberJob(store: DevTgStore, task: TaskDetail, dir: string): Promise<void> {
+  if (!store.getKv(`job:${task.id}`)) store.setKv(`job:${task.id}`, task.body);
+  if (store.getKv(`base:${task.id}`)) return;
+  const sha = await gitRev(dir);
+  if (sha) store.setKv(`base:${task.id}`, sha);
+}
+
+async function settleGrok(options: SchedulerOptions, task: TaskDetail): Promise<void> {
+  const store = options.store;
+  const dir = task.workspace ?? options.grokDir;
+  const original = store.getKv(`job:${task.id}`) ?? task.body;
+  let outcome: GateResult;
+  try {
+    const run =
+      options.gate ??
+      ((request: { dir: string; allowDeps: boolean; base: string | null }) =>
+        runGate({
+          dir: request.dir,
+          allowDeps: request.allowDeps,
+          base: request.base ?? undefined,
+          signal: options.signal,
+        }));
+    outcome = await run({ dir, allowDeps: bodyAllowsDeps(original), base: store.getKv(`base:${task.id}`) });
+  } catch {
+    outcome = {
+      ok: false,
+      summary: 'Проверка: не пройдена\n- проверка не запустилась',
+      treeHash: null,
+      exitCode: 1,
+    };
+  }
+  if (options.signal.aborted) {
+    store.markInterrupted(task.id);
+    return;
+  }
+  notify(options, outcome.summary);
+  if (outcome.ok && outcome.treeHash) {
+    if (store.passGate(task.id, outcome.treeHash)) wakeClaude(options, task, outcome.summary, true);
+    return;
+  }
+  const round = store.failGate(task.id, `${original}\n\n${outcome.summary}`, GATE_ATTEMPTS);
+  if (round === 'giveup') wakeClaude(options, task, outcome.summary, false);
+}
+
+function wakeClaude(options: SchedulerOptions, task: TaskDetail, summary: string, passed: boolean): void {
+  const head = passed
+    ? `Задача #${task.id} «${task.title}» прошла проверку.`
+    : `Задача #${task.id} «${task.title}» не прошла проверку 3 раза.`;
+  const tail = passed
+    ? `Каталог: ${task.workspace ?? options.grokDir}\nПринятие: bun scripts/dev-tg/accept.ts ${task.id} <файл сообщения>\nЧитай в первую очередь рискованные файлы из сводки.`
+    : 'Проверка исчерпала 3 круга. Разбери сводку.';
+  options.store.insertQueuedTask({
+    kind: 'claude',
+    title: passed ? `Приёмка #${task.id}` : `Проверка #${task.id}`,
+    body: `${head}\n${summary}\n${tail}`,
+    sessionKey: null,
+    workspace: null,
+  });
+}
+
+function notifyFailure(options: SchedulerOptions, task: TaskDetail, code: number, sessionKey: string | null): void {
+  const who = task.kind === 'grok' ? 'Grok' : 'Claude';
+  const title = (task.title.split('\n')[0] ?? '').slice(0, 80);
+  try {
+    enqueueOutgoing(options.store, {
+      chatId: options.chatId,
+      text: TEXT.runnerFailed(task.id, who, title, code),
+      envFile: options.envFile,
+      session: sessionKey
+        ? {
+            source: 'manual',
+            sessionKey,
+            transcriptPath: null,
+            model: task.kind === 'grok' ? 'grok' : 'claude',
+          }
+        : null,
+    });
+  } catch {
+    console.error('dev-tg: notice was not queued');
+  }
 }
 
 function cloneMessage(gate: CloneGate, id: number): string {
