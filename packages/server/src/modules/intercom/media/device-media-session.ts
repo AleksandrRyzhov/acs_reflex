@@ -35,6 +35,8 @@ const RECONNECTING = encodeMediaFrame(MEDIA_FRAME_TYPES.reconnecting, 0);
  *   `RtspAuthError` — сразу `end(authFailed)`: после 3–5 отказов терминал
  *   блокирует адрес (devices.md, «Ловушки терминала»).
  * - Последний зритель ушёл — сессия живёт ещё `lingerMs` и закрывается с `TEARDOWN`.
+ *   Пока кадры пишет SIP, таймер простоя не ставится и уже идущий снимается:
+ *   сессию закроет конец вызова. Если после вызова зрители остались — снова RTSP.
  *
  * В памяти — только кэш (≤ 1 МБ) и звук заторов; на диск и в лог — ничего из медиа.
  */
@@ -95,13 +97,18 @@ export class DeviceMediaSession {
     this.failures = 0;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
+    if (this.lingerTimer) clearTimeout(this.lingerTimer);
+    this.lingerTimer = null;
     for (const viewer of this.viewers.values()) viewer.reset();
     const rtsp = this.rtsp;
     this.rtsp = null;
     void rtsp?.close();
   }
 
-  /** Конец SIP. RTSP сам не открываем: зрителей закрывает конец вызова. */
+  /**
+   * Конец SIP. Зрители остались — `reconnecting`, сброс и RTSP заново, как после
+   * обрыва; счётчик попыток с нуля. Зрителей нет — сессию остановит хаб.
+   */
   leaveExternal(): void {
     if (!this.external || this.stopped) return;
     this.external = false;
@@ -110,6 +117,13 @@ export class DeviceMediaSession {
     this.codec = null;
     this.gop = null;
     this.audioClockRate = null;
+    this.failures = 0;
+    if (this.viewers.size === 0) return;
+    for (const viewer of this.viewers.values()) {
+      viewer.signal(RECONNECTING);
+      viewer.reset();
+    }
+    this.retry();
   }
 
   ingestVideo(unit: AccessUnit): void {
@@ -133,9 +147,10 @@ export class DeviceMediaSession {
     if (this.init && this.gop) viewer.replay(this.init, this.gop.frames);
   }
 
-  /** Зритель ушёл сам (клиент закрыл соединение). */
+  /** Зритель ушёл сам (клиент закрыл соединение). Во время SIP сессию не гасим. */
   remove(viewerId: string): void {
     if (!this.viewers.delete(viewerId) || this.viewers.size > 0 || this.stopped) return;
+    if (this.external) return;
     this.lingerTimer = setTimeout(() => void this.stop(null), this.settings.lingerMs);
   }
 

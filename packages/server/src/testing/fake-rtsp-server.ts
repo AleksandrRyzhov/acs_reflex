@@ -265,6 +265,11 @@ export class FakeRtspServer {
     this.stalled = true;
   }
 
+  /** Снова отвечать и слать кадры после `stall`. Сокеты, открытые в тишине, сами не оживают. */
+  resume(): void {
+    this.stalled = false;
+  }
+
   /** Через `ms` сервер закрывает все соединения. */
   closeAfter(ms: number): void {
     const timer = setTimeout(() => {

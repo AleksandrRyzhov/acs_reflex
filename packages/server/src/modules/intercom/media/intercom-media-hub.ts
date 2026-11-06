@@ -176,10 +176,12 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Конец вызова. Зрителей, которые ещё смотрят, закроет движок вызова. */
-  clearSource(deviceId: string): void {
-    const source = this.sources.get(deviceId);
-    if (!source) return;
+  /**
+   * Конец подмены. Чужой источник не снимается: в хабе должен лежать именно
+   * этот. Зрителей не осталось — сессия закрывается, иначе снова RTSP.
+   */
+  clearSource(deviceId: string, source: IntercomMediaSource): void {
+    if (this.sources.get(deviceId) !== source) return;
     this.sources.delete(deviceId);
     source.stop();
     const session = this.sessions.get(deviceId);

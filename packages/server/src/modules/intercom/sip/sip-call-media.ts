@@ -88,6 +88,7 @@ export class SipCallMedia implements IntercomMediaSource {
 
   close(): void {
     if (this.closed) return;
+    const activated = this.active;
     this.closed = true;
     this.active = false;
     if (this.idle) clearTimeout(this.idle);
@@ -95,7 +96,7 @@ export class SipCallMedia implements IntercomMediaSource {
     this.out = null;
     this.sink.close();
     this.disarm();
-    this.hub.clearSource(this.input.deviceId);
+    if (activated) this.hub.clearSource(this.input.deviceId, this);
     this.reservation.release();
   }
 
