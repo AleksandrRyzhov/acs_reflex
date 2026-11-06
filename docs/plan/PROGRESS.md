@@ -402,16 +402,6 @@ QR показывал «Документ выдан… подпись верна
 - [x] 228. [CSRF: страница по адресу в сети, причины отказа, восстановление токена](steps/228-csrf-lan-and-recovery.md)
 - [x] 229. [HTTPS dev-клиента: звук и микрофон окна разговора с адреса в сети](steps/229-dev-https-intercom-lan.md)
 
-## Вне плана: мост разработки в Telegram
-
-По запросу заказчика 2026-11-04: задачи с телефона, код пишет Grok, Claude принимает; планка как у продукта — [ADR-0047](../adr/0047-dev-telegram-bridge.md).
-
-- [x] 232. [Хранилище и надёжная доставка](steps/232-dev-bridge-delivery.md)
-- [x] 233. [Кнопки, сессии, прогресс](steps/233-dev-bridge-input.md)
-- [x] 234. [Очередь и запуск Claude и Grok](steps/234-dev-bridge-runners.md)
-- [x] 235. [Проверка без модели и принятие](steps/235-dev-bridge-gate.md)
-- [ ] 236. **[GATE]** [Приёмка вживую](steps/236-dev-bridge-acceptance.md)
-
 ---
 
 # Этап 6 — домофония

@@ -34,16 +34,6 @@ export interface FakeTelegramSent {
   file: { name: string; mime: string; size: number } | null;
   /** Первая инлайн-кнопка `reply_markup` (шаг 218). */
   button: { text: string; data: string } | null;
-  /** Подписи постоянной клавиатуры, если в этом сообщении она есть. */
-  reply: string[] | null;
-}
-
-/** `editMessageText` — правка уже отправленного сообщения. */
-export interface FakeTelegramTextEdit {
-  chatId: string;
-  messageId: number;
-  text: string;
-  parseMode: string | null;
 }
 
 /** `answerCallbackQuery` — ответ на нажатие кнопки. */
@@ -107,9 +97,6 @@ export class FakeTelegram {
   readonly calls: { method: string; token: string }[] = [];
   readonly answers: FakeTelegramAnswer[] = [];
   readonly edits: FakeTelegramEdit[] = [];
-  readonly textEdits: FakeTelegramTextEdit[] = [];
-  /** Последний успешный `setMyCommands`. */
-  readonly commands: { command: string; description: string }[] = [];
 
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly bots = new Map<string, FakeTelegramBot>();
@@ -210,33 +197,6 @@ export class FakeTelegram {
         });
         return json(200, { ok: true, result: true });
       }
-      case 'editMessageText': {
-        const chatId = params.get('chat_id');
-        if (chatId === null) return apiError(400, 'Bad Request: chat_id is empty');
-        const text = params.get('text') ?? '';
-        this.textEdits.push({
-          chatId,
-          messageId: Number(params.get('message_id')),
-          text,
-          parseMode: params.get('parse_mode'),
-        });
-        return json(200, {
-          ok: true,
-          result: { message_id: Number(params.get('message_id')), date: Math.floor(Date.now() / 1000), text },
-        });
-      }
-      case 'setMyCommands': {
-        const raw = params.get('commands');
-        const list = raw ? (JSON.parse(raw) as { command?: string; description?: string }[]) : [];
-        this.commands.splice(
-          0,
-          this.commands.length,
-          ...list.flatMap((item) =>
-            item.command && item.description ? [{ command: item.command, description: item.description }] : [],
-          ),
-        );
-        return json(200, { ok: true, result: true });
-      }
       default:
         return apiError(404, DESCRIPTIONS[404]!);
     }
@@ -290,7 +250,6 @@ export class FakeTelegram {
       parseMode: params.get('parse_mode'),
       file: file ? { name: file.name, mime: file.type, size: file.size } : null,
       button: buttonOf(parseMarkup(params.get('reply_markup'))),
-      reply: parseReply(params.get('reply_markup')),
     });
     return json(200, { ok: true, result: { message_id: this.sent.length, date: Math.floor(Date.now() / 1000) } });
   }
@@ -340,18 +299,6 @@ function parseMarkup(raw: string | null): Keyboard {
 function buttonOf(keyboard: Keyboard): FakeTelegramSent['button'] {
   const first = keyboard[0]?.[0];
   return first ? { text: first.text, data: first.callback_data ?? '' } : null;
-}
-
-function parseReply(raw: string | null): string[] | null {
-  if (raw === null) return null;
-  try {
-    const parsed = JSON.parse(raw) as { keyboard?: { text?: string }[][] };
-    if (!parsed.keyboard) return null;
-    const labels = parsed.keyboard.flat().flatMap((button) => (button.text ? [button.text] : []));
-    return labels.length > 0 ? labels : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function startFakeTelegram(): Promise<FakeTelegram> {
