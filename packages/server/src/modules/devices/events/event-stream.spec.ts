@@ -12,6 +12,9 @@ function part(body: Uint8Array | null, contentType = 'application/json'): Multip
   return { headers: {}, contentType, name: undefined, filename: undefined, contentLength: body?.length, size: body?.length ?? 0, body, skipped: null };
 }
 const recorded = (file: string) => part(readFileSync(join(STREAM, file)));
+// Кнопка «Центр» на живом терминале (шаг 173, Д2–Д3).
+const INTERCOM = join(STREAM, '../intercom');
+const intercom = (file: string) => part(readFileSync(join(INTERCOM, file)));
 
 describe('поток событий терминала: смысл части', () => {
   test('первая часть — ответ на подписку (XML): не сигнал', () => {
@@ -47,6 +50,25 @@ describe('поток событий терминала: смысл части', 
       expect(message.kind).not.toBe('other');
       if (message.kind === 'event') expect(message.serialNo).not.toBeNull();
     }
+  });
+
+  test('voiceTalkEvent «Центра» — сигнал вызова, не событие журнала: request и cancel образцов разведки', () => {
+    expect(parseStreamPart(intercom('call/stream-part-004.json'))).toEqual({ kind: 'call', cmdType: 'request', current: true });
+    expect(parseStreamPart(intercom('call-no-answer/stream-part-006.json'))).toEqual({ kind: 'call', cmdType: 'cancel', current: true });
+    // Строка журнала 5/0x33 после request — обычное событие с номером.
+    expect(parseStreamPart(intercom('call/stream-part-005.json'))).toMatchObject({ kind: 'event', serialNo: 5833n, major: 5, minor: 0x33 });
+  });
+
+  test('voiceTalkEvent: досланный — current false, без поля — null; чужая цель, команда или форма — прочее', () => {
+    const enc = new TextEncoder();
+    const talk = (event: unknown) => part(enc.encode(JSON.stringify({ eventType: 'voiceTalkEvent', VoiceTalkEvent: event })));
+    const center = { communityNumber: '0', unitType: 'center', callType: 'voice' };
+    expect(parseStreamPart(talk({ cmdType: 'request', target: center, currentEvent: false }))).toEqual({ kind: 'call', cmdType: 'request', current: false });
+    expect(parseStreamPart(talk({ cmdType: 'cancel', target: center }))).toEqual({ kind: 'call', cmdType: 'cancel', current: null });
+    expect(parseStreamPart(talk({ cmdType: 'request', target: { ...center, unitType: 'room' } }))).toEqual({ kind: 'other' });
+    expect(parseStreamPart(talk({ cmdType: 'answer', target: center }))).toEqual({ kind: 'other' });
+    expect(parseStreamPart(talk({ cmdType: 'request' }))).toEqual({ kind: 'other' });
+    expect(parseStreamPart(talk('broken'))).toEqual({ kind: 'other' });
   });
 
   test('непригодное — не сигнал и не ошибка: непрочитанная бинарная часть, битый JSON, чужой тип события', () => {

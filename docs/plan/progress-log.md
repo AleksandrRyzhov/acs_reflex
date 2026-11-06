@@ -2244,3 +2244,31 @@
   гасил сессию, и новый поток не получал кадры SIP — пока источник SIP, таймер простоя не ставится; (3) вызов,
   снятый до активации, снимал чужой источник — `clearSource(deviceId, source)` снимает только свой. Три теста в
   `intercom-sip-media.e2e.spec.ts`; модуль `intercom` — 230 из 230, `bun run typecheck` зелёный.
+
+### Шаг 178 (2026-11-06). Кнопка «Центр» → номер «Центра»
+
+- Поток событий: часть `voiceTalkEvent` с `target.unitType: "center"` разбирается в `{ kind: 'call', cmdType:
+  request|cancel, current }` (`event-stream.ts`); курсор и `events` не трогает, сигнал — `DeviceEventStreams.onCenterCall`.
+  Прочие цели и команды — `other`. `DeviceEventStreams` экспортирован из `DevicesModule`.
+- `CenterCallTransport` (`intercom/calls/center-call-transport.ts`) — только вход: `request` → `IntercomCalls.ringCenter`,
+  досланный `request` (`currentEvent: false`) — в лог; `cancel` (и досланный) → `cancelCenter`.
+- Движок 215 один: `CallEntry.transport` стал общим `CallLeg` (`ringing`/`reject`/`hangUp`), SIP-специфика — в
+  `CallEntry.sip`. Ответ — `connectSip` (как было) или `connectCenter`: `callSignal answer` через `IntercomTalks.callSignal`
+  (очередь, `door`), затем `IntercomTalks.start` (`TwoWayAudio`). Драйвер: `IsapiDriver.callSignal('answer' | 'hangUp')`.
+- Каталог: новая категория `intercom` «Домофон» (`acs.intercom` в фильтре журнала), `5/0x33` «Вызов центра» перенесён
+  туда из «Терминал».
+- **Мои решения:** (1) «Центру» отказ не шлётся вовсе — `reject` транспорта пустой; задание говорило `callSignal reject`,
+  но ADR-0042 п. 4 и stage6 это запрещают («линия занята»); строка задания исправлена. Страховка 130 с, все отклонили,
+  остановка сервера — терминалу ничего, ждём его `cancel`. (2) Номер «Центра»: строка терминала, если есть (`null` —
+  «не назначен», как в шаге 211), иначе общий; задание писало `??`, что ломало бы явное «не назначен». (3) Область
+  номера (`numbersAllowedOn`) для «Центра» не проверяется — номер выбран явно. (4) Повторный `request` при живом вызове
+  «Центра» того же терминала — тот же вызов; при разговоре или SIP-вызове — warn. Сверх предела вызовов — warn, терминалу
+  ничего. (5) `origin` в `IncomingCallView` не добавлял — хвост на 179.
+- Фейк: `ring({ current })`, `cancelCall({ current })`, `PUT VideoIntercom/callSignal` (`callSignals`), `GET callStatus` —
+  `idle`. Тесты: `intercom-center-call.e2e.spec.ts` — 12 (все пункты задания + отказ не шлётся, терминал не принял
+  `answer`, повторный `request`); `event-stream.spec.ts` — 2 на образцах разведки. Тесты SIP-вызова не менялись.
+- Живой терминал не трогал. Grok запускался, остановлен по просьбе пользователя, шаг сделан Claude.
+- `bun run typecheck` — зелёный. `bun run test` — 3418 из 3418 (336 файлов, 100.4 с), покрытие server 98.5% lines /
+  97.1% funcs, shared 99.1% / 96.3%. `bun run test:load -- packages/server/src/modules/devices` — 1130 из 1132;
+  оба падения есть и на чистом `main` (хвост). `device-fleet.load`: 40 потоков, 1000 событий за 50/с записаны все,
+  последняя пачка через 805 мс, RSS до 378 МБ. Кириллица — пусто.

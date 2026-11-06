@@ -43,12 +43,13 @@
 
 ## 2. Транспорт «Центра» для движка 215 — `intercom/calls/center-call-transport.ts`
 
-- `ringing(deviceId)`: номер = `intercom_device_settings.center_number_id` ?? `intercom_settings.center_number_id`;
+- `ringing(deviceId)`: номер = строка `intercom_device_settings` терминала, если есть (`null` в ней — «Центр не назначен», шаг 211), иначе `intercom_settings.center_number_id`;
   нет номера или нет адресатов в сети → пропущенный (`unavailable`) сразу, а терминалу **ничего** не шлём: `reject`
   даёт «линия занята», а без ответа терминал сам через ~64 с пишет «нет ответа» (решение заказчика, шаг 210); иначе — вызов движка
   `origin: 'center'` (снимок 217 — так же в начале звонка).
 - Методы транспорта для движка: `answer()` → `callSignal answer` (`DeviceLane`, `door`) → разговор 176 через
-  `TwoWayAudio`; `reject(code)` → `callSignal reject`; `hangUp()` → `callSignal hangUp` + `IntercomTalks.stop`.
+  `TwoWayAudio`; `reject(code)` терминалу **ничего не шлёт** (уточнено при исполнении: `callSignal reject` — «линия занята»,
+  ADR-0042, п. 4; stage6, «То же у «Центра» — без `callSignal reject`»); `hangUp()` → `callSignal hangUp` + `IntercomTalks.stop`.
 - Медиа вызова для адресатов — RTSP-источник хаба 175 (тот же `GET /intercom/calls/:callId/media`).
 - Повторный `request` при `ringing` того же терминала — тот же вызов; при разговоре — в лог и игнор.
 - Перезапуск сервера во время вызова — состояние теряется, терминал сбросит вызов сам (`docs/modules/intercom.md`).

@@ -337,6 +337,15 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Ответ и отбой вызова «Центра» (шаг 178): `PUT VideoIntercom/callSignal` в
+   * очереди устройства, как `TwoWayAudio/open`. Ошибка — вызывающему.
+   */
+  async callSignal(deviceId: string, cmdType: 'answer' | 'hangUp'): Promise<void> {
+    const device = await this.devices.available(deviceId);
+    await this.control(device, (driver, signal) => driver.callSignal(cmdType, { signal }));
+  }
+
   /** Короткая операция — в очереди устройства с приоритетом двери, клиент — по слоту (как у двери). */
   private control<T>(device: RuntimeDevice, call: (driver: IsapiDriver, signal: AbortSignal) => Promise<T>): Promise<T> {
     const main = this.clients.clientOf(device);

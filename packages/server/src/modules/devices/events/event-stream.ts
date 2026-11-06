@@ -47,6 +47,12 @@ export function subscribeEventBody(heartbeatSeconds: number): string {
  *                 with `uploadVerificationPic` the terminal sends it as the
  *                 next part, `name="Picture"`, `Content-Type: image/jpeg`
  *                 (recon `stream-pictures.log.md`). Only when the stream kept it;
+ * - `call`      — the «Центр» button (step 178; recon 173, Д2–Д3): a
+ *                 `voiceTalkEvent` with `target.unitType: "center"`, no
+ *                 `serialNo`. Not a journal event: the cursor and `events` are
+ *                 not touched (its log line `5/0x33` comes as an ordinary
+ *                 event). `current` — `currentEvent`: `false` is re-sent on
+ *                 connect, `null` — absent (not seen on a re-sent part yet);
  * - `other`     — the subscription answer, other event types, parts not
  *                 kept, anything unreadable. Still data for the watchdog.
  */
@@ -54,7 +60,11 @@ export type StreamMessage =
   | { kind: 'heartbeat'; time: string | null }
   | { kind: 'event'; serialNo: bigint | null; major: number | null; minor: number | null; time: string | null }
   | { kind: 'picture'; jpeg: Uint8Array }
+  | { kind: 'call'; cmdType: CenterCallCommand; current: boolean | null }
   | { kind: 'other' };
+
+/** What the terminal says of a «Центр» call: rang, or the visitor gave up / nobody answered in ~60 s. */
+export type CenterCallCommand = 'request' | 'cancel';
 
 /** A picture part: its body is buffered only when the stream's `keep` asks for it. */
 export function isPicturePart(part: Pick<MultipartPart, 'contentType'>): boolean {
@@ -74,6 +84,7 @@ export function parseStreamPart(part: MultipartPart): StreamMessage {
   if (!isRecord(body) || typeof body.eventType !== 'string') return { kind: 'other' };
   const type = body.eventType.toLowerCase();
   if (type === 'heartbeat') return { kind: 'heartbeat', time: typeof body.dateTime === 'string' ? body.dateTime : null };
+  if (type === 'voicetalkevent') return centerCallOf(body.VoiceTalkEvent);
   if (type !== 'accesscontrollerevent') return { kind: 'other' };
   const event = isRecord(body.AccessControllerEvent) ? body.AccessControllerEvent : {};
   const serial = integerOf(event.serialNo);
@@ -84,6 +95,13 @@ export function parseStreamPart(part: MultipartPart): StreamMessage {
     minor: codeOf(event.subEventType),
     time: typeof body.dateTime === 'string' ? body.dateTime : null,
   };
+}
+
+/** Only «Центр» `request`/`cancel`: other targets and commands are not ours (callStatus is always idle, recon 173). */
+function centerCallOf(value: unknown): StreamMessage {
+  if (!isRecord(value) || !isRecord(value.target) || value.target.unitType !== 'center') return { kind: 'other' };
+  if (value.cmdType !== 'request' && value.cmdType !== 'cancel') return { kind: 'other' };
+  return { kind: 'call', cmdType: value.cmdType, current: typeof value.currentEvent === 'boolean' ? value.currentEvent : null };
 }
 
 function integerOf(value: unknown): number | null {

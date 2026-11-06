@@ -41,6 +41,8 @@ const FACE_DELETE_PATH = (fdid: string) => `/ISAPI/Intelligent/FDLib/FDSearch/De
 /** The name of a library the system makes: `FDNameMaxLen` is 48 (faces/fdlib-capabilities.json). */
 const FACE_LIBRARY_NAME = 'reflex';
 // Канал 1 — единственный у F-KD-3323PMC, `G.711ulaw` (разведка 173, Д1, Д5).
+/** Ответ и отбой вызова «Центра» (разведка 173, Д3: `call/callSignal-*.json`). `reject` не шлём: «линия занята» (ADR-0042). */
+const CALL_SIGNAL_PATH = '/ISAPI/VideoIntercom/callSignal?format=json';
 const TALK_OPEN_PATH = '/ISAPI/System/TwoWayAudio/channels/1/open';
 const TALK_CLOSE_PATH = (sessionId: string | null) =>
   `/ISAPI/System/TwoWayAudio/channels/1/close${sessionId === null ? '' : `?sessionId=${encodeURIComponent(sessionId)}`}`;
@@ -343,6 +345,11 @@ export class IsapiDriver implements AccessDeviceDriver {
 
   async closeTalk(sessionId: string | null, options: DriverCallOptions = {}): Promise<void> {
     await this.send('PUT', TALK_CLOSE_PATH(sessionId), undefined, options);
+  }
+
+  /** `answer` до `TwoWayAudio/open`, `hangUp` после `close` — порядок разведки 173. */
+  async callSignal(cmdType: 'answer' | 'hangUp', options: DriverCallOptions = {}): Promise<void> {
+    await this.send('PUT', CALL_SIGNAL_PATH, JSON.stringify({ CallSignal: { cmdType } }), options);
   }
 
   private send(method: IsapiMethod, path: string, body: string | undefined, options: DriverCallOptions) {

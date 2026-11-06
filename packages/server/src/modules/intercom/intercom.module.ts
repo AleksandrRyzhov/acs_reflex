@@ -13,6 +13,7 @@ import { IntercomNumbersRepository } from './numbers/intercom-numbers.repository
 import { IntercomNumbersService } from './numbers/intercom-numbers.service';
 import { UserIntercomNumbersController } from './numbers/user-intercom-numbers.controller';
 import { IntercomCallsController } from './calls/intercom-calls.controller';
+import { CenterCallTransport } from './calls/center-call-transport';
 import { IntercomCalls } from './calls/intercom-calls';
 import { DEFAULT_INTERCOM_CALL_SETTINGS, INTERCOM_CALL_SETTINGS } from './calls/intercom-call.settings';
 import { IntercomDevices } from './intercom-devices';
@@ -24,7 +25,7 @@ import { DEFAULT_INTERCOM_TALK_SETTINGS, INTERCOM_TALK_SETTINGS } from './talk/i
 import { IntercomTalks } from './talk/intercom-talks';
 
 // Домофония (этап 6): видео и звук (шаг 175), голос оператора (шаг 176), справочник номеров (шаг 211),
-// SIP-станция терминалов (шаг 213), вызов по номеру (шаг 215), RTP вызова (шаг 216).
+// SIP-станция терминалов (шаг 213), вызов по номеру (шаг 215), RTP вызова (шаг 216), кнопка «Центр» (шаг 178).
 @Module({
   imports: [DevicesModule, AuditModule, AuthModule, PermissionsModule, SipDiagnosticsModule],
   controllers: [IntercomNumbersController, UserIntercomNumbersController, IntercomController, IntercomCallsController],
@@ -37,6 +38,7 @@ import { IntercomTalks } from './talk/intercom-talks';
     IntercomTalks,
     SipCallMediaService,
     IntercomCalls,
+    CenterCallTransport,
     { provide: INTERCOM_MEDIA_SETTINGS, useValue: DEFAULT_INTERCOM_MEDIA_SETTINGS },
     { provide: INTERCOM_TALK_SETTINGS, useValue: DEFAULT_INTERCOM_TALK_SETTINGS },
     { provide: INTERCOM_CALL_SETTINGS, useValue: DEFAULT_INTERCOM_CALL_SETTINGS },

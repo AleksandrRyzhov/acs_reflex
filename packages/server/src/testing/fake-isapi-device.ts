@@ -531,6 +531,8 @@ export class FakeIsapiDevice {
   private readonly subscribers = new Set<Subscriber>();
   private readonly streamHeartbeatMs: number | undefined;
   private streamsSilent = false;
+  /** Команды `PUT VideoIntercom/callSignal` по порядку (шаг 178): `answer`, `hangUp`, `reject`. */
+  readonly callSignals: string[] = [];
   /** Открытый сеанс `TwoWayAudio` (шаг 176); `null` — канал звука свободен. */
   private talkSessionId: string | null = null;
   /** Принятый звук по порядку прихода — тесты сверяют порядок кусков; в `journal` не попадает. */
@@ -605,6 +607,9 @@ export class FakeIsapiDevice {
     this.route('PUT', '/ISAPI/System/reboot', () => this.reboot());
     this.route('PUT', '/ISAPI/System/TwoWayAudio/channels/1/open', () => this.openTalk());
     this.route('PUT', '/ISAPI/System/TwoWayAudio/channels/1/close', ({ url }) => this.closeTalk(url));
+    this.route('PUT', '/ISAPI/VideoIntercom/callSignal', (request) => this.callSignal(request));
+    // `callStatus` у терминала всегда `idle`, и во время вызова (разведка 173, Д3).
+    this.route('GET', '/ISAPI/VideoIntercom/callStatus', () => jsonResponse(sample('intercom/call/callStatus-first.json')));
     this.route('GET', '/ISAPI/VideoIntercom/operationTime', () => {
       const body = sample('intercom/read/operationTime.xml');
       const seconds = options.talkTimeSeconds;
@@ -1446,6 +1451,50 @@ export class FakeIsapiDevice {
     if (mode === 'move') void moveTo(ip);
     if (mode === 'vanish') void moveTo(null);
     return xmlResponse(rebootRequired ? REBOOT_REQUIRED_XML : OK_XML);
+  }
+
+  /**
+   * Посетитель нажал «Центр» (шаг 178; разведка 173, `intercom/call/stream-part-004..005`):
+   * часть `voiceTalkEvent` `request` без `serialNo`, затем строка журнала `5/0x33`.
+   * `current: false` — досланная при переподключении часть: журнал не трогается.
+   */
+  ring(options: { current?: boolean } = {}): void {
+    const current = options.current ?? true;
+    this.broadcast(this.streamPart('voiceTalkEvent', this.voiceTalkAlert('request', current)));
+    if (current) this.addEvents({ major: 5, minor: 0x33, doorNo: 1 });
+  }
+
+  /** Терминал снял вызов «Центра» (`call-no-answer/stream-part-006`): в журнал не пишется. */
+  cancelCall(options: { current?: boolean } = {}): void {
+    this.broadcast(this.streamPart('voiceTalkEvent', this.voiceTalkAlert('cancel', options.current ?? true)));
+  }
+
+  private voiceTalkAlert(cmdType: 'request' | 'cancel', current: boolean): Record<string, unknown> {
+    const { protocol: _protocol, macAddress: _mac, ...alert } = this.alert('voiceTalkEvent');
+    return {
+      ...alert,
+      eventDescription: 'Voice Talk Interactive Event',
+      VoiceTalkEvent: {
+        deviceName: 'DS-K1T343MX',
+        talkType: 0,
+        cmdType,
+        target: { communityNumber: '0', unitType: 'center', callType: 'voice' },
+        currentEvent: current,
+      },
+    };
+  }
+
+  /** `PUT VideoIntercom/callSignal` — 200 на любую команду (Д3), команда записывается. */
+  private callSignal(request: FakeIsapiRequest): Response {
+    try {
+      const body = request.json<{ CallSignal?: { cmdType?: unknown } }>();
+      const cmdType = body.CallSignal?.cmdType;
+      if (typeof cmdType !== 'string') throw new Error('no cmdType');
+      this.callSignals.push(cmdType);
+    } catch {
+      return jsonResponse(JSON.stringify({ statusCode: 6, statusString: 'Invalid Content', subStatusCode: 'badJsonContent' }), 400);
+    }
+    return jsonResponse(sample('intercom/call/callSignal-answer.json'));
   }
 
   /** Открытый сеанс `TwoWayAudio` (шаг 176); `null` — канал свободен. */

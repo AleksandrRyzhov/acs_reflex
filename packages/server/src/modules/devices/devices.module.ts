@@ -377,6 +377,8 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
     // Дверь из разговора (шаг 215): та же команда, что у обычной двери, через очередь `door`.
     DeviceControlService,
     DeviceLanes,
+    // Кнопка «Центр» (шаг 178): `voiceTalkEvent` из потока событий — сигнал движку вызовов.
+    DeviceEventStreams,
     // Health-check (шаг 81): место на диске тем же способом, что у кадров проходов.
     FREE_DISK_SPACE,
   ],

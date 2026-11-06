@@ -8,6 +8,7 @@ import {
   type IncomingCallView,
   type IntercomCallMissReason,
   type IntercomCallState,
+  type IntercomTalkStarted,
   type IntercomTalkEndReason,
   type PlacementDirection,
 } from '@reflex/shared';
@@ -24,6 +25,7 @@ import { PermissionsService } from '../../permissions/permissions.service';
 import { SseHub } from '../../sse/sse.hub';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { IntercomDevices } from '../intercom-devices';
+import { IntercomNumbersRepository } from '../numbers/intercom-numbers.repository';
 import { numbersAllowedOn } from '../numbers/number-scope.sql';
 import { planSdpAnswer } from '../sip/sdp-answer';
 import type { SipCallMedia } from '../sip/sip-call-media';
@@ -41,6 +43,17 @@ import { INTERCOM_CALL_SETTINGS, type IntercomCallSettings } from './intercom-ca
  */
 const NO_ANSWER_CANCEL_MS = 55_000;
 
+const NUMBER_SELECT = {
+  id: true,
+  number: true,
+  name: true,
+  canOpenDoor: true,
+  recipients: {
+    orderBy: { slot: 'asc' },
+    select: { user: { select: { id: true, displayName: true, isActive: true } } },
+  },
+} as const satisfies Prisma.IntercomNumberSelect;
+
 const LIVE_PHASES: ReadonlySet<string> = new Set(['ringing', 'answering', 'talking']);
 
 type Phase = 'routing' | 'ringing' | 'answering' | 'talking' | 'lingering' | 'closing' | 'done';
@@ -57,9 +70,20 @@ interface CallMediaWatch {
   close: () => void;
 }
 
+/**
+ * Чем вызов говорит с терминалом. SIP (шаг 215) — диалог станции; «Центр» (шаг 178) —
+ * ISAPI `callSignal`: `ringing` и `reject` ему не нужны (отказ терминал объявит
+ * «линия занята» — ADR-0042, п. 4), `hangUp` — команда в очереди устройства.
+ */
+interface CallLeg {
+  ringing(): void;
+  reject(code: number): void;
+  hangUp(): void;
+}
+
 interface CallEntry {
   readonly callId: string;
-  readonly origin: 'sip';
+  readonly origin: 'sip' | 'center';
   readonly deviceId: string;
   deviceName: string;
   placement: DevicePlacement | null;
@@ -73,7 +97,9 @@ interface CallEntry {
   answeredBy: Answerer | null;
   readonly declinedBy: Set<string>;
   readonly hidden: Set<string>;
-  readonly transport: SipIncomingCall;
+  readonly transport: CallLeg;
+  /** Диалог SIP: набранный номер, SDP, адрес RTP. У «Центра» — `null`. */
+  readonly sip: SipIncomingCall | null;
   phase: Phase;
   visitorGone: boolean;
   missed: boolean;
@@ -90,8 +116,9 @@ interface CallEntry {
 }
 
 /**
- * Вызов по номеру (шаг 215) и его RTP (шаг 216). Состояние — в памяти.
- * Журнал — `intercom.call*`. Кнопку «Центр» подключает шаг 178 тем же движком.
+ * Вызов по номеру (шаг 215) и его RTP (шаг 216); кнопка «Центр» (шаг 178) — тот же
+ * движок, другой транспорт (`CenterCallTransport`). Состояние — в памяти.
+ * Журнал — `intercom.call*`.
  *
  * ringing → answering → talking → ended
  * answering → ringing, если терминал не принял ответ
@@ -113,6 +140,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     private readonly sipMedia: SipCallMediaService,
     private readonly talks: IntercomTalks,
     private readonly devices: IntercomDevices,
+    private readonly numbers: IntercomNumbersRepository,
     private readonly control: DeviceControlService,
     private readonly permissions: PermissionsService,
     private readonly sse: SseHub,
@@ -166,25 +194,16 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     call.answeredBy = { id: user.id, login: user.login, name: user.displayName };
     this.closeMediaExcept(call, user.id);
 
-    let sent = false;
     try {
       if (this.settings.admitDelayMs > 0) await Bun.sleep(this.settings.admitDelayMs);
       if (this.stopped || call.phase !== 'answering') throw this.unavailable(call);
       await this.devices.available(call.deviceId);
       // Отмена могла прийти, пока спрашивали связь: 200 уже нельзя.
       if (call.phase !== 'answering') throw this.unavailable(call);
-      const media = await call.mediaReady;
-      if (this.phaseOf(call) !== 'answering' || !media || media.isClosed) throw this.unavailable(call);
-      sent = call.transport.answer(media.sdp);
-      call.transportAnswered = sent;
-      if (!sent) {
-        this.revertAnswering(call);
-        throw this.unavailable(call);
-      }
-      // До фазы talking звук превью ещё глушится, а RTSP уже сменён на RTP.
-      media.activate();
-      const started = await this.talks.startWithSink(call.deviceId, user, sessionTokenHash, media.sink);
-      if (call.phase !== 'answering') {
+      const started = call.sip
+        ? await this.connectSip(call, call.sip, user, sessionTokenHash)
+        : await this.connectCenter(call, user, sessionTokenHash);
+      if (this.phaseOf(call) !== 'answering') {
         await this.talks.stop(started.talkId, user.id).catch(() => undefined);
         throw this.unavailable(call);
       }
@@ -202,6 +221,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       return { talkId: started.talkId };
     } catch (error) {
       const phase = this.phaseOf(call);
+      const sent = call.transportAnswered;
       if (sent && phase !== 'done' && phase !== 'closing') {
         call.phase = 'closing';
         try {
@@ -215,6 +235,80 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       }
       throw error;
     }
+  }
+
+  /** SIP: `200 OK` с SDP, RTP вместо RTSP, голос — в RTP (шаг 216). */
+  private async connectSip(call: CallEntry, sip: SipIncomingCall, user: User, sessionTokenHash: string): Promise<IntercomTalkStarted> {
+    const media = await call.mediaReady;
+    if (this.phaseOf(call) !== 'answering' || !media || media.isClosed) throw this.unavailable(call);
+    call.transportAnswered = sip.answer(media.sdp);
+    if (!call.transportAnswered) {
+      this.revertAnswering(call);
+      throw this.unavailable(call);
+    }
+    // До фазы talking звук превью ещё глушится, а RTSP уже сменён на RTP.
+    media.activate();
+    return this.talks.startWithSink(call.deviceId, user, sessionTokenHash, media.sink);
+  }
+
+  /**
+   * «Центр»: `callSignal answer`, затем `TwoWayAudio` (порядок разведки 173). Видео —
+   * RTSP хаба 175, его не меняем. Терминал не принял ответ — снова звонит, как у SIP.
+   */
+  private async connectCenter(call: CallEntry, user: User, sessionTokenHash: string): Promise<IntercomTalkStarted> {
+    try {
+      await this.talks.callSignal(call.deviceId, 'answer');
+    } catch (error) {
+      this.logger.warn(`Intercom call ${call.callId}: center answer failed: ${safeError(error)}`);
+      this.revertAnswering(call);
+      throw this.unavailable(call);
+    }
+    call.transportAnswered = true;
+    if (this.phaseOf(call) !== 'answering') throw this.unavailable(call);
+    return this.talks.start(call.deviceId, user, sessionTokenHash);
+  }
+
+  /**
+   * Нажат «Центр» (шаг 178). Тот же терминал уже звонит — тот же вызов; идёт
+   * разговор — в лог. Сверх предела — в лог: отказ терминал объявил бы «линия занята»,
+   * а так через ~64 с скажет «нет ответа».
+   */
+  ringCenter(deviceId: string): void {
+    if (this.stopped) return;
+    const current = this.byDevice.get(deviceId);
+    if (current) {
+      if (current.origin !== 'center' || current.phase === 'talking' || current.phase === 'closing') {
+        this.logger.warn(`Intercom call ${current.callId}: center request on device ${deviceId} ignored (${current.origin} ${current.phase})`);
+      }
+      return;
+    }
+    if (this.calls.size >= this.limit()) {
+      this.logger.warn(`Intercom center call on device ${deviceId} ignored: ${this.calls.size} calls already`);
+      return;
+    }
+    const call = this.blank(deviceId, this.centerLeg(deviceId), null);
+    this.calls.set(call.callId, call);
+    this.byDevice.set(deviceId, call);
+    void this.route(call);
+  }
+
+  /** Терминал снял вызов «Центра»: посетитель ушёл или ~60 с без ответа. */
+  cancelCenter(deviceId: string): void {
+    const call = this.byDevice.get(deviceId);
+    if (call?.origin === 'center') this.onVisitor(call, 'cancel');
+  }
+
+  /** Отбой — команда в очереди; ошибка в лог: терминал сам кончит разговор по `talkTime`. */
+  private centerLeg(deviceId: string): CallLeg {
+    return {
+      ringing: () => undefined,
+      reject: () => undefined,
+      hangUp: () => {
+        void this.talks.callSignal(deviceId, 'hangUp').catch((error: unknown) => {
+          this.logger.warn(`Intercom center call on device ${deviceId}: hangUp failed: ${safeError(error)}`);
+        });
+      },
+    };
   }
 
   /** «У меня»: адресат больше не видит звонок. Отклонили все, кто сейчас в сети — пропущенный, терминалу отказа нет. */
@@ -322,7 +416,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       incoming.reject(503);
       return;
     }
-    const call = this.blank(incoming);
+    const call = this.blank(incoming.deviceId, incoming, incoming);
     call.rtp = rtp;
     this.calls.set(call.callId, call);
     this.byDevice.set(incoming.deviceId, call);
@@ -338,14 +432,14 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
   /** Сокеты вне транзакции. Снятый за время bind вызов сокеты не оставляет. */
   private openMedia(call: CallEntry): void {
     const rtp = call.rtp;
-    if (!rtp) return;
-    const ip =
-      this.config.intercomSipAdvertisedHost ?? sipContactHost(this.station.bindAddress, call.transport.remoteAddress);
+    const sip = call.sip;
+    if (!rtp || !sip) return;
+    const ip = this.config.intercomSipAdvertisedHost ?? sipContactHost(this.station.bindAddress, sip.remoteAddress);
     call.mediaReady = this.sipMedia
       .open(rtp, {
         deviceId: call.deviceId,
-        offer: call.transport.offer,
-        remoteAddress: call.transport.remoteAddress,
+        offer: sip.offer,
+        remoteAddress: sip.remoteAddress,
         ip,
         bindHost: this.station.bindAddress,
         onLost: () => this.onMediaLost(call),
@@ -370,11 +464,11 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     return call.phase;
   }
 
-  private blank(incoming: SipIncomingCall): CallEntry {
+  private blank(deviceId: string, transport: CallLeg, sip: SipIncomingCall | null): CallEntry {
     return {
       callId: randomBytes(16).toString('hex'),
-      origin: 'sip',
-      deviceId: incoming.deviceId,
+      origin: sip ? 'sip' : 'center',
+      deviceId,
       deviceName: '',
       placement: null,
       numberValue: '',
@@ -387,7 +481,8 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       answeredBy: null,
       declinedBy: new Set(),
       hidden: new Set(),
-      transport: incoming,
+      transport,
+      sip,
       phase: 'routing',
       visitorGone: false,
       missed: false,
@@ -405,7 +500,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     try {
       if (this.settings.admitDelayMs > 0) await Bun.sleep(this.settings.admitDelayMs);
       if (this.stopped || call.phase === 'done') return;
-      const allowed = await this.lookup(call);
+      const allowed = call.sip ? await this.lookup(call, call.sip) : await this.lookupCenter(call);
       if (this.stopped || this.phaseOf(call) === 'done') return;
       if (call.visitorGone) {
         if (allowed) await this.miss(call, 'cancelled', false);
@@ -440,27 +535,50 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Номер есть и его можно набрать с этого терминала. Иначе оба случая — 404, их не различаем. */
-  private async lookup(call: CallEntry): Promise<boolean> {
-    const dialed = call.transport.dialed.trim();
+  private async lookup(call: CallEntry, sip: SipIncomingCall): Promise<boolean> {
+    const dialed = sip.dialed.trim();
     if (!/^[1-9][0-9]{0,3}$/.test(dialed)) return false;
-    const number = await this.prisma.intercomNumber.findUnique({
-      where: { number: dialed },
-      select: {
-        id: true,
-        number: true,
-        name: true,
-        canOpenDoor: true,
-        recipients: {
-          orderBy: { slot: 'asc' },
-          select: { user: { select: { id: true, displayName: true, isActive: true } } },
-        },
-      },
-    });
+    const number = await this.prisma.intercomNumber.findUnique({ where: { number: dialed }, select: NUMBER_SELECT });
     if (!number) return false;
     const allowed = await this.prisma.$queryRaw<Array<{ id: string }>>(
       Prisma.sql`SELECT id FROM (${numbersAllowedOn(call.deviceId)}) AS allowed WHERE id = ${number.id}::uuid`,
     );
     if (allowed.length === 0) return false;
+    if (!(await this.fillDevice(call))) return false;
+    this.fillNumber(call, number);
+    return true;
+  }
+
+  /**
+   * Номер «Центра»: строка терминала, если есть (`null` в ней — «не назначен»), иначе
+   * общая настройка (шаг 211). Область номера (`numbersAllowedOn`) не проверяется:
+   * номер выбран для «Центра» явно. Номера нет — вызов без адресатов, то есть
+   * пропущенный `unavailable`. `false` — только если терминала нет.
+   */
+  private async lookupCenter(call: CallEntry): Promise<boolean> {
+    if (!(await this.fillDevice(call))) return false;
+    const own = await this.numbers.findDeviceCenter(this.prisma, call.deviceId);
+    const numberId = own !== undefined ? own : (await this.numbers.findSettings(this.prisma)).centerNumberId;
+    const number = numberId
+      ? await this.prisma.intercomNumber.findUnique({ where: { id: numberId }, select: NUMBER_SELECT })
+      : null;
+    if (number) this.fillNumber(call, number);
+    else call.recipients.clear();
+    return true;
+  }
+
+  private fillNumber(call: CallEntry, number: Prisma.IntercomNumberGetPayload<{ select: typeof NUMBER_SELECT }>): void {
+    call.numberValue = number.number;
+    call.numberName = number.name;
+    call.canOpenDoor = number.canOpenDoor;
+    call.recipients.clear();
+    for (const row of number.recipients) {
+      if (!row.user.isActive) continue;
+      call.recipients.set(row.user.id, row.user.displayName);
+    }
+  }
+
+  private async fillDevice(call: CallEntry): Promise<boolean> {
     const device = await this.prisma.device.findUnique({
       where: { id: call.deviceId },
       select: {
@@ -474,14 +592,6 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     if (!device) return false;
     call.deviceName = device.name;
     call.placement = toPlacement(device);
-    call.numberValue = number.number;
-    call.numberName = number.name;
-    call.canOpenDoor = number.canOpenDoor;
-    call.recipients.clear();
-    for (const row of number.recipients) {
-      if (!row.user.isActive) continue;
-      call.recipients.set(row.user.id, row.user.displayName);
-    }
     return true;
   }
 
@@ -802,6 +912,11 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       return { result: undefined };
     });
   }
+}
+
+/** Текст ошибки без тел: `IsapiError` и `AppException` их не несут. */
+function safeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function isTalkEndReason(reason: string): reason is IntercomTalkEndReason {

@@ -13,7 +13,13 @@ import { DEFAULT_MULTIPART_LIMITS, isTextualPart, readMultipart, type MultipartP
 import { DeviceClocks } from '../runtime/device-clocks';
 import { DeviceEvents, fetchable } from './device-events';
 import { DevicePassagePhotos, type StreamEvent } from './device-passage-photos';
-import { isPicturePart, parseStreamPart, subscribeEventBody, SUBSCRIBE_EVENT_PATH } from './event-stream';
+import { isPicturePart, parseStreamPart, subscribeEventBody, SUBSCRIBE_EVENT_PATH, type CenterCallCommand } from './event-stream';
+
+/**
+ * Кнопка «Центр» на терминале (шаг 178): `current` — `currentEvent` части,
+ * `false` — досланная при переподключении, `null` — поля нет.
+ */
+export type CenterCallListener = (deviceId: string, cmdType: CenterCallCommand, current: boolean | null) => void;
 
 /** DI token of the stream's intervals (plan, «Эксплуатация»: constants with DI tokens). */
 export const DEVICE_EVENT_STREAM_SETTINGS = Symbol('DEVICE_EVENT_STREAM_SETTINGS');
@@ -122,6 +128,7 @@ export class DeviceEventStreams {
   private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
+  private readonly callListeners = new Set<CenterCallListener>();
 
   constructor(
     private readonly clients: DeviceClients,
@@ -172,6 +179,12 @@ export class DeviceEventStreams {
       if (now < entry.nextAt) continue;
       this.open(device, entry);
     }
+  }
+
+  /** Подписка на «Центр» (домофония). Поток — только сигнал: ни журнала, ни курсора. */
+  onCenterCall(listener: CenterCallListener): () => void {
+    this.callListeners.add(listener);
+    return () => this.callListeners.delete(listener);
   }
 
   statusOf(deviceId: string): DeviceEventStreamStatus {
@@ -270,6 +283,7 @@ export class DeviceEventStreams {
         if (message.kind === 'event') this.events.signal(device.id, message.serialNo);
         if (message.kind === 'heartbeat' && message.time !== null) this.clocks.noteHeartbeat(device.id, message.time);
         if (message.kind === 'picture' && lastEvent !== null) await this.photos.accept(device.id, lastEvent, message.jpeg);
+        if (message.kind === 'call') this.centerCall(device.id, message.cmdType, message.current);
         lastEvent = message.kind === 'event' ? message : null;
       }
     } catch (error) {
@@ -364,6 +378,17 @@ export class DeviceEventStreams {
     entry.failures += 1;
     entry.nextAt = Date.now() + backoffDelayMs(entry.failures, this.settings);
     this.setState(entry, 'connecting', entry.error, why);
+  }
+
+  /** Ошибка подписчика не рвёт поток событий. */
+  private centerCall(deviceId: string, cmdType: CenterCallCommand, current: boolean | null): void {
+    for (const listener of this.callListeners) {
+      try {
+        listener(deviceId, cmdType, current);
+      } catch (error) {
+        this.logger.warn(`Device ${deviceId}: center call listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 
   private cut(stream: Stream, why: Cut): void {
