@@ -19,13 +19,14 @@
 - Шаг 215 — вызов по номеру: маршрут, адресаты, ответ, дверь ([ниже](#вызов-по-номеру-шаг-215)).
 - Шаг 178 — кнопка «Центр»: тот же движок, вход — `voiceTalkEvent` потока событий, ответ и отбой — `callSignal` ([ниже](#кнопка-центр-шаг-178)).
 - Шаг 216 — медиа SIP-вызова: звук и видео по RTP в тот же поток и тот же `POST` голоса ([ниже](#медиа-sip-вызова-шаг-216)).
+- Шаг 179 — звонок у адресатов в браузере ([client.md, «Звонок у адресата»](client.md#звонок-у-адресата-шаг-179)); сервер — `GET /calls/my-numbers`, `recipientCount` в `IncomingCallView`, `userId` говорящего в статусе.
 
 ## API
 
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
 | `GET /api/intercom/:deviceId/media` | `intercom.use` | — | Поток `application/vnd.reflex.media` ([кадрирование](#кадрирование-потока)); `Cache-Control: no-store`, `X-Accel-Buffering: no` |
-| `GET /api/intercom/:deviceId/status` | `intercom.use` | — | `IntercomStatus` `{ talking: { userName, startedAt } \| null; viewers; online }` |
+| `GET /api/intercom/:deviceId/status` | `intercom.use` | — | `IntercomStatus` `{ talking: { userId, userName, startedAt } \| null; viewers; online }`. `userId` (шаг 179) — окно не пишет «Сейчас говорит» про свой же разговор из другой вкладки || null; viewers; online }` |
 | `POST /api/intercom/:deviceId/talk` | `intercom.use` | — | 201 `{ talkId }` (32 hex) — канал звука терминала открыт |
 | `POST /api/intercom/talk/:talkId/audio` | сессия; владелец разговора в сервисе | сырое тело µ-law ≤ 1600 байт, заголовок `X-Seq` | 204 |
 | `DELETE /api/intercom/talk/:talkId` | `intercom.use` | — | 204 |
@@ -491,7 +492,8 @@ CANCEL из `ringing` или `answering`: раньше 55 с — `cancelled` («
 
 | Метод и путь | Кто | Ответ |
 |---|---|---|
-| `GET /api/intercom/calls/mine` | сессия | `IncomingCallView[]`: `callId`, устройство `{id, name, placement}`, номер `{number, name, canOpenDoor}`, `state` `ringing` \| `answering` \| `talking`, `ringingSeconds`, `answeredBy` `{id, name}` \| `null`. Живые фазы, без отклонивших и скрытых |
+| `GET /api/intercom/calls/mine` | сессия | `IncomingCallView[]`: `callId`, устройство `{id, name, placement}`, номер `{number, name, canOpenDoor}`, `state` `ringing` \| `answering` \| `talking`, `ringingSeconds`, `answeredBy` `{id, name}` \| `null`, `recipientCount` — сколько адресатов ещё видят вызов (шаг 179: подсказка «Отклонить только у меня»). Живые фазы, без отклонивших и скрытых |
+| `GET /api/intercom/calls/my-numbers` | сессия | `UserIntercomNumber[]` — номера, где пользователь адресат (шаг 179): меню показывает звук вызова и уведомления только им. Свои — без `users.view` |
 | `POST /api/intercom/calls/:callId/answer` | адресат | 201 `{ talkId }` |
 | `POST /api/intercom/calls/:callId/decline` | адресат | 204 |
 | `POST /api/intercom/calls/:callId/hangup` | ответивший | 204 |
@@ -512,7 +514,7 @@ CANCEL из `ringing` или `answering`: раньше 55 с — `cancelled` («
 
 Причины пропущенного (`UI_MESSAGES.intercom.callMissReasons`): `noAnswer` «никто не ответил», `unavailable` «никого нет в сети», `allDeclined` «все отклонили», `cancelled` «посетитель положил трубку». Имена адресатов — в тексте; пустой список — «—». Id адресатов передаются в запись (`recipientIds`) для снимка шага 217; текущий `AuditWriter` в строку журнала кладёт только текст.
 
-`intercom.callForMe` уходит только соединениям адресатов снимка, которых не скрыли (`SseHub.sendTransientToUsers`, без фильтра по праву). Отклонивший тоже получает кадр, чтобы вкладка обновилась; в `GET /mine` его вызова уже нет. Начало звонка не троттлится. Дальше — `TransientEventsPublisher`, ключ `intercom.callForMe:<callId>`. В каталоге у типа право `intercom.manage`, чтобы ошибочная общая рассылка не показала чужой вызов. Клиент по этому кадру и по четырём строкам журнала перечитывает `['intercom', 'calls']` (экран — шаг 179).
+`intercom.callForMe` уходит только соединениям адресатов снимка, которых не скрыли (`SseHub.sendTransientToUsers`, без фильтра по праву). Отклонивший тоже получает кадр, чтобы вкладка обновилась; в `GET /mine` его вызова уже нет. Начало звонка не троттлится. Дальше — `TransientEventsPublisher`, ключ `intercom.callForMe:<callId>`. В каталоге у типа право `intercom.manage`, чтобы ошибочная общая рассылка не показала чужой вызов. Клиент по этому кадру и по четырём строкам журнала перечитывает `['intercom', 'calls']` — карточки звонка `IncomingCallDock` (шаг 179); ключ срочный — перечитывается и в свёрнутой вкладке.
 
 Файлы: `calls/intercom-calls.ts`, `calls/intercom-calls.controller.ts`, `calls/intercom-call.settings.ts` (`ringTimeoutMs` 130 с, `admitDelayMs` 0 — пауза только в тестах), типы — `shared/src/intercom/calls.ts`.
 

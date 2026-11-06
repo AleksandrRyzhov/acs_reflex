@@ -103,8 +103,10 @@ export const queryKeys = {
     // перечитывает и их (общий ключ без данных кадра), кадр разговора — нет.
     numbers: ['intercom', 'numbers'] as const,
     settings: ['intercom', 'settings'] as const,
-    // Мои вызовы (шаг 215). Экран — шаг 179; ключ нужен, чтобы кадр уже инвалидировал список.
+    // Мои вызовы (шаг 215): карточки звонка `IncomingCallDock` (шаг 179).
     calls: ['intercom', 'calls'] as const,
+    // Номера, где я адресат (шаг 179). Под 'intercom', 'numbers': правка справочника перечитывает и их.
+    myNumbers: ['intercom', 'numbers', 'mine'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.

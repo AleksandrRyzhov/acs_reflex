@@ -832,6 +832,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       state: call.phase as IntercomCallState,
       ringingSeconds: Math.max(0, Math.round((Date.now() - from) / 1_000)),
       answeredBy: call.answeredBy ? { id: call.answeredBy.id, name: call.answeredBy.name } : null,
+      recipientCount: this.audience(call).filter((id) => !call.declinedBy.has(id)).length,
     };
   }
 

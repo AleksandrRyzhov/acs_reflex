@@ -28,13 +28,19 @@ export interface IntercomAudioSink {
   push(mulaw: Uint8Array): void;
 }
 
+/**
+ * Чей поток: устройства (`GET /intercom/:deviceId/media`, право `intercom.use`)
+ * или вызова (`GET /intercom/calls/:callId/media`, адресат — шаг 179).
+ */
+export type IntercomMediaTarget = { readonly deviceId: string } | { readonly callId: string };
+
 /** Нет ни кадра, ни heartbeat столько времени — соединение мертво (сеть, nginx), переподключаемся. */
 const SILENCE_TIMEOUT_MS = MEDIA_HEARTBEAT_MS * 3;
 /** Паузы между попытками после обрыва сети; дальше — последняя. */
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000];
 
 /**
- * Видео и звук терминала (шаг 177): `GET /api/intercom/:deviceId/media` →
+ * Видео и звук терминала (шаг 177): поток `target` →
  * `MediaFrameReader` → видео в `canvas` (`VideoRenderer`), звук — в `audio`.
  *
  * Не TanStack Query: это не данные с GET, а бесконечный поток — как
@@ -47,7 +53,7 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 5_000];
  * окончательно: `retry()` пробует снова по кнопке.
  */
 export function useIntercomMedia(
-  deviceId: string,
+  target: IntercomMediaTarget,
   enabled: boolean,
   canvasRef: RefObject<HTMLCanvasElement | null>,
   audio: IntercomAudioSink | null,
@@ -57,6 +63,8 @@ export function useIntercomMedia(
   const [attempt, setAttempt] = useState(0);
   const audioRef = useRef(audio);
   audioRef.current = audio;
+  // Строка, а не объект: новый литерал цели на каждой отрисовке не должен рвать поток.
+  const source = 'callId' in target ? `call:${target.callId}` : `device:${target.deviceId}`;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,7 +110,7 @@ export function useIntercomMedia(
           if (controller.signal.aborted) return;
         }
         try {
-          const finished = await readStream(deviceId, controller.signal, handle);
+          const finished = await readStream(source, controller.signal, handle);
           if (finished) return;
           // Кадры шли — счёт пауз начинается заново.
           retry = 0;
@@ -121,7 +129,7 @@ export function useIntercomMedia(
       controller.abort();
       renderer.close();
     };
-  }, [deviceId, enabled, attempt, canvasRef]);
+  }, [source, enabled, attempt, canvasRef]);
 
   return { phase, videoSupport, retry: () => setAttempt((value) => value + 1) };
 }
@@ -131,13 +139,13 @@ export function useIntercomMedia(
  * читать); `false` — поток оборвался или замолчал (переподключиться).
  * Бросает `ApiError`, если сервер отказал до начала потока.
  */
-async function readStream(deviceId: string, outer: AbortSignal, handle: (frame: MediaFrame) => boolean): Promise<boolean> {
+async function readStream(source: string, outer: AbortSignal, handle: (frame: MediaFrame) => boolean): Promise<boolean> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   outer.addEventListener('abort', abort);
   let watchdog = setTimeout(abort, SILENCE_TIMEOUT_MS);
   try {
-    const body = await intercomApi.media(deviceId, controller.signal);
+    const body = await openStream(source, controller.signal);
     const reader = body.getReader();
     const frames = new MediaFrameReader();
     for (;;) {
@@ -160,6 +168,11 @@ async function readStream(deviceId: string, outer: AbortSignal, handle: (frame: 
     clearTimeout(watchdog);
     outer.removeEventListener('abort', abort);
   }
+}
+
+function openStream(source: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const [kind, id] = source.split(':') as ['call' | 'device', string];
+  return kind === 'call' ? intercomApi.callMedia(id, signal) : intercomApi.media(id, signal);
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {

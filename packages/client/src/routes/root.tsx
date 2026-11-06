@@ -3,6 +3,7 @@ import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { DOOR_ALARM_SECTIONS, PHOTO_REJECTION_SECTIONS, UI_MESSAGES, hardwareGraceMessage } from '@reflex/shared';
 import { Outlet, createRootRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { IncomingCallDock } from '../components/intercom/IncomingCallDock';
 import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
@@ -185,6 +186,8 @@ function RootLayout() {
           {isAuthenticated && <ServerClockBanner />}
           {isAuthenticated && <ClockSkewBanner />}
           {isAuthenticated && <LiveNotices meId={currentUser.data.id} />}
+          {/* Звонок домофона адресату (шаг 179) — на любом экране, право не нужно. */}
+          {isAuthenticated && <IncomingCallDock meId={currentUser.data.id} />}
           {/* На «Фотоконтроле» тревога — рамкой у окна двери, а не уведомлением (шаг 198). */}
           {isAuthenticated && alarmsHere && section !== 'photoControl' && (
             <PermissionGate permission="journal.view">

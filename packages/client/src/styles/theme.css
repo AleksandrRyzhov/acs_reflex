@@ -1990,3 +1990,80 @@ table.rx-table.rx-report-sticky-first {
     opacity: 0.35;
   }
 }
+
+/*
+ * Звонок домофона у адресата (шаг 179): карточки стопкой в правом нижнем углу
+ * поверх любого экрана — выше плавающей панели (150), ниже модалок (200): под
+ * окном разговора карточка ещё держит поток превью. На узком экране — во всю
+ * ширину снизу. Карточка сплошная, а не стекло: на ней видео.
+ */
+.rx-call-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 180;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 340px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+@media (max-width: 48em) {
+  .rx-call-dock {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    padding: 8px;
+  }
+}
+
+.rx-call-card {
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--mantine-color-green-filled) 45%, var(--rx-border));
+  background: var(--rx-surface);
+  box-shadow:
+    var(--rx-glass-edge),
+    var(--mantine-shadow-lg);
+  outline: none;
+
+  &:focus-visible {
+    box-shadow:
+      0 0 0 2px var(--mantine-color-brand-filled),
+      var(--mantine-shadow-lg);
+  }
+
+  &:where([data-state='taken'], [data-state='missed']) {
+    border-color: var(--rx-border);
+  }
+
+  /* Браузер не дал звук: рамка мигает, пока человек не нажмёт на карточку (как рамка тревоги, шаг 198). */
+  &[data-attention] {
+    cursor: pointer;
+    animation: rx-call-attention 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes rx-call-attention {
+  from {
+    box-shadow: 0 0 0 2px var(--mantine-color-green-filled);
+  }
+  to {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--mantine-color-green-filled) 30%, transparent);
+  }
+}
+
+.rx-call-timer {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.rx-call-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  background: var(--rx-surface-muted);
+}

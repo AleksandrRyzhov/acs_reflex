@@ -104,7 +104,7 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 
 **Клиент** (`SseProvider`, шаг 195): ключи кадров копятся 100 мс (`InvalidationBatcher`) и уходят одним
 `invalidateQueries` с предикатом; свёрнутая вкладка ничего не перечитывает до возврата, кроме
-`URGENT_INVALIDATION_KEYS` (свежие тревоги). Подписка на кадры — `useSseFrames(listener)`, без перерисовок.
+`URGENT_INVALIDATION_KEYS` (свежие тревоги; с шага 179 — и мои вызовы домофона `intercom.calls`: звонок и уведомление в свёрнутой вкладке). Подписка на кадры — `useSseFrames(listener)`, без перерисовок.
 Поток один на браузер (`shared-stream.ts`, шаг 199): ведущая вкладка (Web Locks, замок `rx-sse:<userId>`) держит
 `EventSource` и пересылает кадры, статус и heartbeat остальным через `BroadcastChannel`; закрылась — замок берёт
 следующая и подключается с `?lastEventId=<последний id>` (сервер принимает id и параметром, заголовок важнее). Без

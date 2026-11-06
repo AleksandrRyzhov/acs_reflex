@@ -253,4 +253,9 @@ export const TRANSIENT_INVALIDATION_KEYS: readonly QueryKey[] = TRANSIENT_EVENT_
  * Свежие тревоги — звук и рамка должны сработать на посту, где окно браузера
  * не в фокусе; остальное ждёт, пока оператор вернётся на вкладку.
  */
-export const URGENT_INVALIDATION_KEYS: readonly QueryKey[] = [queryKeys.journal.doorAlarms, queryKeys.photoControl.doorAlarms];
+export const URGENT_INVALIDATION_KEYS: readonly QueryKey[] = [
+  queryKeys.journal.doorAlarms,
+  queryKeys.photoControl.doorAlarms,
+  // Шаг 179: звонок в свёрнутой вкладке — звук и уведомление браузера.
+  queryKeys.intercom.calls,
+];

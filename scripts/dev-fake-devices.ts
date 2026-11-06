@@ -29,6 +29,10 @@
  * dev-сервера доходит до него петлёй multicast этого же компьютера. Отвечает за
  * все фейки (адрес 127.0.0.1, порт — в HttpPort), за DS-K1T671M и за один
  * неактивированный без HTTP. Одновременно с SADP Tool не запустится: порт 37020 занят.
+ *
+ * Звонок домофона (шаг 179) — команды в консоли скрипта: `ring 1` — посетитель
+ * нажал «Центр» на первом терминале, `cancel 1` — ушёл, не дождавшись. Звонок
+ * придёт адресатам номера «Центра» (справочник номеров домофона).
  */
 import { DEFAULT_CREDENTIALS, startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
 import { loadTestPattern, startFakeRtspServer, type FakeRtspServer } from '../packages/server/src/testing/fake-rtsp-server';
@@ -104,6 +108,7 @@ process.stdout.write(
   `\nВ .env разработки: DEVICE_ALLOWED_NETWORKS=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n` +
     (responder ? `Поиск в сети (SADP): устройств в ответе — ${responder.devices.length}, одно из них не активировано.\n` : '') +
     (intervalSeconds > 0 ? `Событие — раз в ${intervalSeconds} с на случайном терминале.\n` : 'События не создаются (--interval 0).\n') +
+    'Звонок «Центр»: ring N, отмена: cancel N (N — номер терминала по порядку).\n' +
     'Остановка — Ctrl+C.\n',
 );
 
@@ -121,6 +126,23 @@ if (intervalSeconds > 0) {
     }
   }, intervalSeconds * 1000);
 }
+
+// Команды из консоли (шаг 179): «Центр» на терминале и отмена звонка.
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk: string) => {
+  for (const line of chunk.split(/\r?\n/)) {
+    const [command, index] = line.trim().split(/\s+/);
+    if (!command) continue;
+    const device = devices[Number(index ?? 1) - 1];
+    if (!device || (command !== 'ring' && command !== 'cancel')) {
+      process.stdout.write('Команды: ring N, cancel N\n');
+      continue;
+    }
+    if (command === 'ring') device.ring();
+    else device.cancelCall();
+    process.stdout.write(`${command === 'ring' ? 'Звонок «Центр»' : 'Отмена звонка'}: терминал ${device.port}\n`);
+  }
+});
 
 const stop = async (): Promise<void> => {
   await Promise.all([...devices.map((device) => device.stop()), unsupported.stop(), ...cameras.map((camera) => camera.stop()), responder?.stop()]);

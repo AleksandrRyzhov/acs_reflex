@@ -46,6 +46,7 @@ describe('Разговор через терминал: /intercom/…/talk (e2e)
   let manager: E2eClient;
   let talker: E2eClient;
   let talkerName: string;
+  let talkerId: string;
   let other: E2eClient;
   let rtsp: FakeRtspServer;
   let main: FakeIsapiDevice;
@@ -96,7 +97,9 @@ describe('Разговор через терминал: /intercom/…/talk (e2e)
     });
     manager = await e2e.operator(['devices.manage', 'devices.control']);
     talker = await e2e.operator(['intercom.use']);
-    talkerName = (await talker.get<CurrentUser>('/auth/me')).body.displayName;
+    const talkerMe = (await talker.get<CurrentUser>('/auth/me')).body;
+    talkerName = talkerMe.displayName;
+    talkerId = talkerMe.id;
     other = await e2e.operator(['intercom.use']);
     ids.main = await addDevice('Проходная', main);
     ids.short = await addDevice('Цех', short);
@@ -153,6 +156,7 @@ describe('Разговор через терминал: /intercom/…/talk (e2e)
     const sessionId = main.talkSession;
     expect(sessionId).toMatch(/^[a-z0-9]{32}$/);
     expect((await talker.get<IntercomStatus>(`/intercom/${ids.main}/status`)).body.talking?.userName).toBe(talkerName);
+    expect((await talker.get<IntercomStatus>(`/intercom/${ids.main}/status`)).body.talking?.userId).toBe(talkerId);
 
     for (const [seq, mark] of [[0, 1], [1, 2], [1, 9], [2, 3], [0, 9], [4, 5]] as const) {
       expect((await push(talker, talkId, seq, chunk(mark))).status).toBe(204);

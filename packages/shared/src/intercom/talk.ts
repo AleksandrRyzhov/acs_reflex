@@ -24,7 +24,8 @@ export type IntercomTalkStarted = { talkId: string };
 
 /** Ответ `GET /api/intercom/:deviceId/status`: экран показывает «говорит Петров». */
 export type IntercomStatus = {
-  talking: { userName: string; startedAt: string } | null;
+  /** `userId` (шаг 179) — окно не пишет «Сейчас говорит» про свой же разговор из другой вкладки. */
+  talking: { userId: string; userName: string; startedAt: string } | null;
   /** Открытых потоков видео устройства. */
   viewers: number;
   online: boolean;

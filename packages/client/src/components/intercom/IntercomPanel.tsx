@@ -4,6 +4,7 @@ import { UI_MESSAGES, type DevicePlacement } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { devicesApi } from '../../api/devices';
+import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { intercomApi } from '../../api/intercom';
 import { IntercomAudio } from '../../lib/intercom/intercom-audio';
 import { useIntercomMedia, type IntercomMediaPhase } from '../../lib/intercom/use-intercom-media';
@@ -44,13 +45,16 @@ export function IntercomPanel({ device, onClose }: { device: IntercomDevice; onC
   const talk = useIntercomTalk(device.id, audio);
   const talking = talk.state !== 'idle';
   const hiddenTooLong = useHiddenTooLong(talking);
-  const media = useIntercomMedia(device.id, audioReady && !hiddenTooLong, canvasRef, audio);
+  const media = useIntercomMedia({ deviceId: device.id }, audioReady && !hiddenTooLong, canvasRef, audio);
+  const meId = useCurrentUser().data?.id;
 
   const status = useQuery({ queryKey: queryKeys.intercom.status(device.id), queryFn: () => intercomApi.status(device.id) });
   const deviceStatus = useQuery({ queryKey: queryKeys.devices.status(device.id), queryFn: () => devicesApi.status(device.id) });
   const online = deviceStatus.data?.state === 'online';
-  // Свой разговор статус тоже покажет — «занято» только когда говорим не мы.
-  const otherTalker = !talking ? (status.data?.talking?.userName ?? null) : null;
+  // Свой разговор статус тоже покажет — «занято» только когда говорит другой пользователь. Свой же
+  // из другой вкладки сервер заменит новым (шаг 179) — кнопка не гаснет.
+  const talker = status.data?.talking ?? null;
+  const otherTalker = !talking && talker !== null && talker.userId !== meId ? talker.userName : null;
   const canTalk = online && otherTalker === null && !insecure;
 
   const door = useMutation({
@@ -186,7 +190,7 @@ export function IntercomPanel({ device, onClose }: { device: IntercomDevice; onC
 }
 
 /** Поверх видео: подключение, восстановление связи, конец потока с причиной и «Подключиться снова». */
-function StageCover({ phase, onRetry }: { phase: IntercomMediaPhase; onRetry: () => void }) {
+export function StageCover({ phase, onRetry }: { phase: IntercomMediaPhase; onRetry: () => void }) {
   if (phase.kind === 'live') return null;
   if (phase.kind === 'connecting' || phase.kind === 'reconnecting') {
     return (
@@ -209,7 +213,7 @@ function StageCover({ phase, onRetry }: { phase: IntercomMediaPhase; onRetry: ()
 }
 
 /** Полоска уровня микрофона: читает RMS из ворклета 10 раз в секунду — перерисовывается только она. */
-function LevelMeter({ level }: { level: RefObject<number> }) {
+export function LevelMeter({ level }: { level: RefObject<number> }) {
   const [value, setValue] = useState(0);
   useEffect(() => {
     // Корень — речь (RMS 0,05–0,2) заполняет полоску на треть–две трети, тишина почти не видна.
@@ -227,7 +231,7 @@ function LevelMeter({ level }: { level: RefObject<number> }) {
  * `insecure` — страница не по HTTPS и не с `localhost` (шаг 229): ворклетов и
  * микрофона у браузера там нет, окно говорит об этом, а не молчит.
  */
-function useIntercomAudio() {
+export function useIntercomAudio() {
   const [audio, setAudio] = useState<IntercomAudio | null>(null);
   const [ready, setReady] = useState(false);
   const [suspended, setSuspended] = useState(false);

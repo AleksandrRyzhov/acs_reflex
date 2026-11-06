@@ -1,11 +1,12 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, Post, Req, Res } from '@nestjs/common';
-import { MEDIA_CONTENT_TYPE, intercomCallIdSchema, type IncomingCallView } from '@reflex/shared';
+import { MEDIA_CONTENT_TYPE, intercomCallIdSchema, type IncomingCallView, type UserIntercomNumber } from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import { SessionOnly } from '../../access/access.decorators';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { IntercomMediaService } from '../intercom-media.service';
 import { IntercomMediaHub } from '../media/intercom-media-hub';
+import { IntercomNumbersService } from '../numbers/intercom-numbers.service';
 import { IntercomCalls } from './intercom-calls';
 
 /** Вызов по номеру (шаг 215). Адресат проверяется в сервисе: права `intercom.use` не нужны. */
@@ -15,12 +16,23 @@ export class IntercomCallsController {
     private readonly calls: IntercomCalls,
     private readonly mediaService: IntercomMediaService,
     private readonly hub: IntercomMediaHub,
+    private readonly numbers: IntercomNumbersService,
   ) {}
 
   @Get('mine')
   @SessionOnly()
   mine(@Req() request: AuthenticatedRequest): IncomingCallView[] {
     return this.calls.mine(request.user);
+  }
+
+  /**
+   * Номера, где пользователь адресат (шаг 179): меню показывает кнопку
+   * уведомлений о вызовах только им. Свои — без `users.view`.
+   */
+  @Get('my-numbers')
+  @SessionOnly()
+  myNumbers(@Req() request: AuthenticatedRequest): Promise<UserIntercomNumber[]> {
+    return this.numbers.numbersOfUser(request.user.id);
   }
 
   @Post(':callId/answer')

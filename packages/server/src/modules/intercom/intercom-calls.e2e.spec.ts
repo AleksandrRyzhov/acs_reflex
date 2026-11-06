@@ -8,6 +8,7 @@ import {
   type ErrorResponse,
   type IncomingCallView,
   type MediaFrame,
+  type UserIntercomNumber,
 } from '@reflex/shared';
 import { MEMORY_PROFILES } from '../../common/memory-profile/memory-profile';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
@@ -306,6 +307,18 @@ describe('Вызов по номеру (e2e)', () => {
     expect((await boris.get<IncomingCallView[]>('/intercom/calls/mine')).body.map((item) => item.callId)).toContain(view.callId);
   });
 
+  it('свои номера — без users.view: адресат видит свои, не адресат — пусто (шаг 179)', async () => {
+    const numbers = (await anna.get<UserIntercomNumber[]>('/intercom/calls/my-numbers')).body;
+    expect(numbers.map((item) => [item.number, item.name, item.canOpenDoor])).toEqual([
+      ['5', 'Начальник', true],
+      ['6', 'Кладовая', false],
+      ['7', 'Чужой', false],
+    ]);
+    expect((await boris.get<UserIntercomNumber[]>('/intercom/calls/my-numbers')).body.map((item) => item.number)).toEqual(['5']);
+    expect((await stranger.get<UserIntercomNumber[]>('/intercom/calls/my-numbers')).body).toEqual([]);
+    expect((await anna.get(`/users/${borisId}/intercom-numbers`)).status).toBe(403);
+  });
+
   it('номер не разрешён на этом терминале — 404', async () => {
     const sip = await terminal.dial('7');
     tracked.push(sip);
@@ -360,7 +373,9 @@ describe('Вызов по номеру (e2e)', () => {
     const { sip, view } = await ring('5');
     expect((await anna.post(`/intercom/calls/${view.callId}/decline`)).status).toBe(204);
     expect((await anna.get<IncomingCallView[]>('/intercom/calls/mine')).body).toEqual([]);
-    expect((await boris.get<IncomingCallView[]>('/intercom/calls/mine')).body.map((item) => item.callId)).toContain(view.callId);
+    const left = (await boris.get<IncomingCallView[]>('/intercom/calls/mine')).body.find((item) => item.callId === view.callId);
+    // Отказ одного — у остальных на адресата меньше (шаг 179: подсказка «только у меня»).
+    expect(left?.recipientCount).toBe(view.recipientCount - 1);
     expect(sip.responses.every((message) => (message.status ?? 0) < 300)).toBe(true);
     expect((await boris.post(`/intercom/calls/${view.callId}/decline`)).status).toBe(204);
     await until(async () => (await summaries('intercom.callMissed')).length === before + 1);

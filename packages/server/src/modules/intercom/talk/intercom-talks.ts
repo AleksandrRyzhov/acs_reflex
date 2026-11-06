@@ -283,7 +283,7 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     const device = await this.devices.find(deviceId);
     const talk = this.talks.get(device.id);
     return {
-      talking: talk && !talk.ended ? { userName: talk.user.displayName, startedAt: talk.startedAt.toISOString() } : null,
+      talking: talk && !talk.ended ? { userId: talk.user.id, userName: talk.user.displayName, startedAt: talk.startedAt.toISOString() } : null,
       viewers: this.hub.viewersOf(device.id),
       online: this.devices.online(device.id),
     };

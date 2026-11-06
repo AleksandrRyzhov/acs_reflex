@@ -30,4 +30,6 @@ export interface IncomingCallView {
   /** Сколько секунд звонит (с `180 Ringing`). */
   ringingSeconds: number;
   answeredBy: { id: string; name: string } | null;
+  /** Сколько адресатов ещё видят вызов (шаг 179): больше одного — «Отклонить» гасит только у себя. */
+  recipientCount: number;
 }

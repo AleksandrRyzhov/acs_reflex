@@ -8,6 +8,7 @@ import { csrfStorage } from '../../api/csrf';
 import { CURRENT_USER_KEY } from '../../hooks/useCurrentUser';
 import { notify } from '../../lib/notify';
 import { IconDeviceLaptop, IconKey, IconLogout, IconSelector } from '../icons';
+import { CallMenuItems } from '../intercom/CallMenuItems';
 import { ChangeOwnPasswordModal } from '../users/ChangeOwnPasswordModal';
 
 export interface UserMenuProps {
@@ -20,7 +21,7 @@ export interface UserMenuProps {
   placement: 'navbar' | 'header';
 }
 
-/** Меню текущего пользователя: сессии, смена своего пароля и выход. */
+/** Меню текущего пользователя: звонки домофона (адресатам, шаг 179), сессии, смена своего пароля и выход. */
 export function UserMenu({ displayName, login, placement }: UserMenuProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -78,6 +79,7 @@ export function UserMenu({ displayName, login, placement }: UserMenuProps) {
               <Menu.Divider />
             </>
           )}
+          <CallMenuItems />
           <Menu.Item leftSection={<IconDeviceLaptop size={16} />} onClick={() => void navigate({ to: '/sessions' })}>
             {UI_MESSAGES.header.mySessions}
           </Menu.Item>

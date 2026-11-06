@@ -3258,6 +3258,41 @@ export const UI_MESSAGES = {
     micDeniedHow: 'Нажмите значок замка слева в адресной строке → «Микрофон» → «Разрешить» и снова нажмите «Говорить».',
     micNotFound: 'Микрофон не найден. Подключите микрофон или гарнитуру.',
     micFailed: 'Не удалось включить микрофон: он занят другой программой или недоступен.',
+
+    // Звонок у адресатов поверх любого экрана (шаг 179).
+    calls: {
+      /** Заголовок карточки: «Вызов на 5 · Начальник производства». */
+      cardTitle: (number: string, name: string): string => `Вызов на ${number} · ${name}`,
+      fromDevice: (deviceName: string): string => `с терминала «${deviceName}»`,
+      /** «звонит 0:12». */
+      ringingFor: (seconds: number): string => {
+        const whole = Math.max(0, Math.floor(seconds));
+        return `звонит ${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+      },
+      answer: 'Ответить',
+      decline: 'Отклонить',
+      declineOnlyMine: 'Отклонить только у меня — у остальных адресатов продолжит звонить',
+      keyboardHint: 'Enter — ответить, Esc — отклонить',
+      connecting: 'Соединяем…',
+      /** Род учётной записи неизвестен — «Ответил(а)». Имя — именительный падеж. */
+      answeredBy: (name: string): string => `Ответил(а) ${name}`,
+      missed: 'Пропущенный вызов',
+      ended: 'Вызов завершён',
+      /** Для экранного диктора (`aria-live`) и уведомления браузера. */
+      announce: (number: string, deviceName: string): string => `Вызов на номер ${number} с терминала «${deviceName}»`,
+      notificationTitle: (number: string, deviceName: string): string => `Вызов на номер ${number} с «${deviceName}»`,
+      soundBlocked: 'Нажмите, чтобы включить звук вызова',
+      /** Подзаголовок окна разговора: номер, на который звонили. */
+      callNumber: (number: string, name: string): string => `Номер ${number} · ${name}`,
+      hangUp: 'Завершить',
+      noMicrophone: 'Микрофон не включился — посетитель вас не слышит. Видео, звук терминала и дверь работают.',
+      // Меню пользователя — только у адресатов хотя бы одного номера.
+      ringSoundOn: 'Звук вызова: включён',
+      ringSoundOff: 'Звук вызова: выключен',
+      notificationsEnable: 'Уведомлять о вызовах, когда вкладка свёрнута',
+      notificationsOn: 'Уведомления о вызовах включены',
+      notificationsDenied: 'Уведомления о вызовах запрещены в настройках браузера',
+    },
   },
 } as const;
 

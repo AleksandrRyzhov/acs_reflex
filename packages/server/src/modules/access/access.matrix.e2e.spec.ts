@@ -50,6 +50,8 @@ const SESSION_ONLY_ROUTES = [
   'POST /users/me/password',
   // Вызов домофона (шаг 215): адресат проверяется в сервисе, право `intercom.use` не требуется.
   'GET /intercom/calls/mine',
+  // Свои номера (шаг 179): кнопка уведомлений о вызовах — только у адресатов.
+  'GET /intercom/calls/my-numbers',
   'GET /intercom/calls/:callId/media',
   'POST /intercom/calls/:callId/answer',
   'POST /intercom/calls/:callId/decline',
