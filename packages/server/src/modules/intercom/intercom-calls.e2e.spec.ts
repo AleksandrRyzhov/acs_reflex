@@ -468,6 +468,8 @@ describe('Вызов по номеру (e2e)', () => {
   it('адресат без intercom.use получает поток', async () => {
     await listen(anna, annaId);
     const { view } = await ring('5');
+    const opened = () => e2e.prisma.event.count({ where: { type: 'intercom.videoOpened', deviceId } });
+    const before = await opened();
     const stream = await preview(anna, view.callId);
     expect(stream.status).toBe(200);
     expect(stream.headers.get('content-type')).toBe(MEDIA_CONTENT_TYPE);
@@ -475,6 +477,8 @@ describe('Вызов по номеру (e2e)', () => {
     stream.close();
     await stream.done;
     await until(() => e2e.get(IntercomMediaHub).state.viewers === 0);
+    // Превью вызова «Открыто видео» в журнал не пишет: у вызова свои строки (решение 2026-11-08).
+    expect(await opened()).toBe(before);
     expect(engine().state.calls).toBe(1);
   });
 

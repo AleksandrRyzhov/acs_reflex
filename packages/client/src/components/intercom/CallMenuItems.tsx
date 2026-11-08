@@ -3,31 +3,22 @@ import { UI_MESSAGES } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { intercomApi } from '../../api/intercom';
-import { isCallRingEnabled, playCallRingOnce, setCallRingEnabled } from '../../lib/call-ring';
 import { queryKeys } from '../../lib/query-keys';
 import { IconBell, IconBellOff, IconCheck } from '../icons';
 
 const T = UI_MESSAGES.intercom.calls;
 
 /**
- * Пункты меню пользователя о звонках домофона (шаг 179): звук вызова и
- * уведомления браузера, пока вкладка свёрнута. Только у адресатов хотя бы
- * одного номера — остальным звонить некому.
+ * Пункт меню пользователя об уведомлениях браузера о звонках домофона, пока
+ * вкладка свёрнута (шаг 179). Только у адресатов хотя бы одного номера —
+ * остальным звонить некому. Звук вызова — свой значок рядом с колокольчиком
+ * тревог (`CallRingToggle`). Браузер без уведомлений — пункта нет.
  */
 export function CallMenuItems() {
   const numbers = useQuery({ queryKey: queryKeys.intercom.myNumbers, queryFn: intercomApi.myNumbers });
-  const [ring, setRing] = useState(isCallRingEnabled);
   const [permission, setPermission] = useState(notificationPermission);
 
-  if (!numbers.data || numbers.data.length === 0) return null;
-
-  const toggleRing = () => {
-    const next = !ring;
-    setCallRingEnabled(next);
-    setRing(next);
-    // Включили — сразу слышно, как звучит; заодно браузер получает жест и не глушит звонок.
-    if (next) playCallRingOnce();
-  };
+  if (!numbers.data || numbers.data.length === 0 || permission === null) return null;
 
   const askPermission = () => {
     void Notification.requestPermission().then(setPermission, () => setPermission(notificationPermission()));
@@ -35,14 +26,6 @@ export function CallMenuItems() {
 
   return (
     <>
-      <Menu.Item
-        closeMenuOnClick={false}
-        leftSection={ring ? <IconBell size={16} /> : <IconBellOff size={16} />}
-        onClick={toggleRing}
-        aria-pressed={ring}
-      >
-        {ring ? T.ringSoundOn : T.ringSoundOff}
-      </Menu.Item>
       {permission === 'default' && (
         <Menu.Item leftSection={<IconBell size={16} />} onClick={askPermission}>
           {T.notificationsEnable}

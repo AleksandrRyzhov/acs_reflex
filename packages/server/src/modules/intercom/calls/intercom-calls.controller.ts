@@ -83,7 +83,7 @@ export class IntercomCallsController {
     @Res() response: Response,
   ): Promise<void> {
     const opened = this.calls.prepareMedia(callId, request.user);
-    const reservation = await this.mediaService.admit(opened.deviceId, request.user);
+    const reservation = await this.mediaService.admit(opened.deviceId, request.user, { journal: false });
     if (request.destroyed || response.destroyed) {
       this.hub.release(reservation);
       return;

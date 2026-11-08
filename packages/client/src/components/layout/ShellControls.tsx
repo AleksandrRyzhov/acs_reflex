@@ -2,6 +2,7 @@ import { Group, Stack } from '@mantine/core';
 import type { Permission } from '@reflex/shared';
 import { PermissionGate } from '../PermissionGate';
 import { AlarmSoundToggle } from './AlarmSoundToggle';
+import { CallRingToggle } from './CallRingToggle';
 import { ColorSchemeMenu } from './ColorSchemeMenu';
 import { SseStatusIndicator } from './SseStatusIndicator';
 import { UserMenu } from './UserMenu';
@@ -14,8 +15,8 @@ export interface ShellControlsProps {
 }
 
 /**
- * Служебные элементы каркаса: связь с сервером обновлений, звук тревог,
- * оформление, меню пользователя.
+ * Служебные элементы каркаса: связь с сервером обновлений, звук тревог, звук
+ * вызова домофона (адресатам, шаг 179), оформление, меню пользователя.
  *
  * На компьютере — внизу бокового меню (`navbar`): отдельная шапка ради трёх
  * значков съедала 60 px высоты на каждом экране. На телефоне меню спрятано
@@ -33,6 +34,7 @@ export function ShellControls({ placement, user, alarmPermission }: ShellControl
       <Group gap="xs" wrap="nowrap">
         <SseStatusIndicator />
         {alarm}
+        <CallRingToggle />
         <ColorSchemeMenu position="bottom-end" />
         <UserMenu placement="header" {...user} />
       </Group>
@@ -47,6 +49,7 @@ export function ShellControls({ placement, user, alarmPermission }: ShellControl
           <UserMenu placement="navbar" {...user} />
         </div>
         {alarm}
+        <CallRingToggle />
         <ColorSchemeMenu position="top-end" />
       </Group>
     </Stack>
