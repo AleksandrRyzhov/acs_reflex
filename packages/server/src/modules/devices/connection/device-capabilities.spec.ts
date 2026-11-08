@@ -32,6 +32,7 @@ function recon(): CapabilityResources {
     language: xml('system/deviceLanguage-capabilities.xml'),
     adminAccesses: xml('intercom/read/adminAccesses.xml'),
     operationTime: xml('intercom/read/operationTime.xml'),
+    streamingChannels: xml('intercom/read/streaming-channels.xml'),
   };
 }
 
@@ -90,6 +91,8 @@ describe('parseDeviceCapabilities', () => {
       rtspPort: 554,
       // talkTime 90 из образца разведки 173.
       talkTimeSeconds: 90,
+      // Основной канал 101 из образца разведки 173.
+      videoChannel: 101,
       // Of the ~80 verify modes the terminal lists, only the shared ones (step 121).
       options: [
         ...(['face', 'card', 'Pw', 'cardOrFace', 'cardOrPw', 'faceOrPw', 'cardOrfaceOrPw', 'faceAndCard', 'faceAndPw', 'cardAndPw', 'faceAndCardAndPw'] as const).map(
@@ -205,6 +208,21 @@ describe('parseDeviceCapabilities', () => {
     expect(talkTime('<talkTime>4000</talkTime>')).toBeNull();
     expect(talkTime('<talkTime>x</talkTime>')).toBeNull();
     expect(parseDeviceCapabilities('', NOTHING).talkTimeSeconds).toBeNull();
+  });
+
+  it('канал видео: первый включённый H.264; выключенный, без видео, другой кодек, не число — пропуск (шаг 217)', () => {
+    const channel = (body: string) =>
+      parseDeviceCapabilities('', { ...NOTHING, streamingChannels: parseXml(`<StreamingChannelList>${body}</StreamingChannelList>`) })
+        .videoChannel;
+    const item = (id: string, extra = '', video = '<enabled>true</enabled><videoCodecType>H.264</videoCodecType>') =>
+      `<StreamingChannel><id>${id}</id>${extra}<Video>${video}</Video></StreamingChannel>`;
+    expect(channel(item('201') + item('202'))).toBe(201);
+    expect(channel(item('101', '<enabled>false</enabled>') + item('102'))).toBe(102);
+    expect(channel(item('101', '', '<enabled>false</enabled><videoCodecType>H.264</videoCodecType>') + item('102'))).toBe(102);
+    expect(channel(item('101', '', '<enabled>true</enabled><videoCodecType>H.265</videoCodecType>'))).toBeNull();
+    expect(channel(item('x') + item('0') + item('70000'))).toBeNull();
+    expect(channel('<StreamingChannel><id>101</id></StreamingChannel>')).toBeNull();
+    expect(parseDeviceCapabilities('', NOTHING).videoChannel).toBeNull();
   });
 
   it('поиск по номеру — только когда есть и beginSerialNo, и endSerialNo (ADR-0011, п. 7)', () => {

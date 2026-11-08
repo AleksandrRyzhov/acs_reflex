@@ -35,9 +35,10 @@ import {
  * contact and the face distance came with version 2, `auto` distance — 3 (ADR-0024),
  * face recognition, eco mode and mask — 4 (recon В19); список удаления — из
  * `UserInfo.UserInfoDelCond` (30), а не `UserInfoDetail` (1500) — 5 (разведка В22);
- * порт RTSP для домофонии — 6 (шаг 175); предел разговора `talkTime` — 7 (шаг 176).
+ * порт RTSP для домофонии — 6 (шаг 175); предел разговора `talkTime` — 7 (шаг 176);
+ * канал видео `Streaming/channels` — 8 (шаг 217).
  */
-export const CAPABILITIES_READ_VERSION = 7;
+export const CAPABILITIES_READ_VERSION = 8;
 
 /** A value of an enumerated setting the terminal offers — a row of `device_capability_options`. */
 export type CapabilityOption =
@@ -82,6 +83,8 @@ export type DeviceCapabilitiesRow = {
   rtspPort: number | null;
   /** Предел разговора, секунды (`VideoIntercom/operationTime`, `talkTime`, шаг 176); `null` — не сообщил. */
   talkTimeSeconds: number | null;
+  /** Канал видео (`Streaming/channels`, шаг 217): RTSP и снимок звонящего; `null` — берётся 101. */
+  videoChannel: number | null;
   /** `device_capability_options` — stored with the row, replaced with it. */
   options: CapabilityOption[];
   /** `device_capability_ranges` — the recognition numbers' bounds, stored and replaced the same way. */
@@ -130,6 +133,8 @@ export type CapabilityResources = {
   adminAccesses?: XmlElement | null;
   /** `/ISAPI/VideoIntercom/operationTime` (XML) — `talkTime`, предел разговора. */
   operationTime?: XmlElement | null;
+  /** `/ISAPI/Streaming/channels` (XML) — каналы видео, среди них основной для домофонии. */
+  streamingChannels?: XmlElement | null;
 };
 
 /**
@@ -212,6 +217,7 @@ export function parseDeviceCapabilities(firmwareVersion: string, sources: Capabi
     supportsShowName: sources.acsCfg === null ? null : at(sources.acsCfg, 'AcsCfg', 'showName') !== undefined,
     rtspPort: rtspPort(sources.adminAccesses ?? null),
     talkTimeSeconds: talkTimeSeconds(sources.operationTime ?? null),
+    videoChannel: videoChannel(sources.streamingChannels ?? null),
     options: [...settingOptions(sources), ...recognition.options],
     ranges: recognition.ranges,
   };
@@ -337,6 +343,27 @@ function talkTimeSeconds(operationTime: XmlElement | null): number | null {
   return seconds >= 1 && seconds <= 3600 ? seconds : null;
 }
 
+/**
+ * Первый включённый канал с включённым видео H.264 (разведка 173,
+ * `intercom/read/streaming-channels.xml`: 101 и 102, оба 1280×720 со звуком —
+ * берётся 101, основной). Хаб не перекодирует: другой кодек браузеру не отдать.
+ * Номер вне 1…65535 или не число — пропуск.
+ */
+function videoChannel(list: XmlElement | null): number | null {
+  for (const channel of list?.childrenNamed('StreamingChannel') ?? []) {
+    const id = channel.childText('id')?.trim();
+    if (id === undefined || !/^\d{1,5}$/.test(id)) continue;
+    const number = Number(id);
+    if (number < 1 || number > 65535) continue;
+    if (channel.childText('enabled')?.trim() === 'false') continue;
+    const video = channel.child('Video');
+    if (!video || video.childText('enabled')?.trim() === 'false') continue;
+    if (video.childText('videoCodecType')?.trim().toUpperCase() !== 'H.264') continue;
+    return number;
+  }
+  return null;
+}
+
 /** `<openDuration min="1" max="255"/>`. */
 function xmlRange(element: XmlElement | undefined): { min: number | null; max: number | null } {
   const parse = (text: string | undefined): number | null => {
@@ -417,6 +444,7 @@ export async function readDeviceCapabilities(
   const maskDetection = await json('/ISAPI/AccessControl/maskDetection/capabilities?format=json');
   const adminAccesses = await xml('/ISAPI/Security/adminAccesses');
   const operationTime = await xml('/ISAPI/VideoIntercom/operationTime');
+  const streamingChannels = await xml('/ISAPI/Streaming/channels');
 
   return parseDeviceCapabilities(firmwareVersion, {
     accessControl,
@@ -439,6 +467,7 @@ export async function readDeviceCapabilities(
     maskDetection,
     adminAccesses,
     operationTime,
+    streamingChannels,
   });
 }
 

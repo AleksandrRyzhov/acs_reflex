@@ -590,6 +590,8 @@ export class FakeIsapiDevice {
       const rtsp = options.rtsp;
       return xmlResponse(rtsp ? body.replace(/(<protocol>RTSP<\/protocol>\s*<portNo>)\d+/, `$1${rtsp.port}`) : body);
     });
+    // Каналы видео (шаг 217): основной 101 — как у живого терминала.
+    this.route('GET', '/ISAPI/Streaming/channels', () => xmlResponse(sample('intercom/read/streaming-channels.xml')));
     this.route('GET', '/ISAPI/System/deviceInfo', ({ url }) => {
       const body = this.deviceInfo();
       return new Response(body, { headers: { 'Content-Type': lyingContentType(body, url) } });

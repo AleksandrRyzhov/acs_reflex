@@ -2360,3 +2360,14 @@
   Живой терминал не трогал.
 - `bun run typecheck` — зелёный. `bun run test` — 3437 из 3437 (339 файлов, 98.2 с), покрытие server 98.5% lines /
   97.1% funcs, shared 99.1% / 96.3%. `bun run test:load -- intercom journal` — 282 из 282. Кириллица — пусто.
+- **Хвосты закрыты (2026-11-08, тестовый терминал 192.168.0.125).**
+  1. Канал видео — из возможностей: `readDeviceCapabilities` читает `/ISAPI/Streaming/channels`, берёт первый включённый
+     канал с включённым видео H.264 → `device_capabilities.video_channel` (миграция `capabilities_video_channel`, CHECK
+     1…65535, `CAPABILITIES_READ_VERSION` 8 — строки перечитываются при подключении). RTSP хаба и снимок звонящего — через
+     `videoChannelOf(device)`, не сообщил — 101. Фейк отдаёт образец разведки `streaming-channels.xml`. Unit на разбор.
+  2. Живой терминал, разовый скрипт (боевые `IsapiClient`, `IsapiDriver.picture`, `RtspSession`; печатались только
+     время, размеры и счётчики): `Streaming/channels` → 101; `picture` без видео — 75–130 мс, 37,8 КБ; под идущим RTSP —
+     80–144 мс, видео до / во время / после — 24–26 к/с, не просело. Dev-сервер перечитал возможности (`video_channel`
+     101, версия 8); «Центр» на терминале (человек у двери, адресаты не в сети) — пропущенный `unavailable`, файл
+     38 КБ (`FF D8 … FF D9`), два адресата, запись журнала с `entity_type = intercomMissedCall`, ошибок в логе нет.
+     Кадр в репозиторий не попал (`data/` в `.gitignore`).

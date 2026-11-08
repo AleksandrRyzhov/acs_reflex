@@ -289,7 +289,8 @@ erDiagram
 **`device_capabilities`** — лимиты и форматы терминала. Код берёт лимиты отсюда, не из констант. `rtsp_port`
 (шаг 175, CHECK 1…65535) — порт RTSP из `Security/adminAccesses` для видео домофонии; `NULL` — берётся 554.
 `talk_time_seconds` (шаг 176, CHECK 1…3600) — `talkTime` из `VideoIntercom/operationTime`, предел разговора через
-терминал (у F-KD-3323PMC 90 при допустимых 30–300); `NULL` — не сообщил, предел — 300 с.
+терминал (у F-KD-3323PMC 90 при допустимых 30–300); `NULL` — не сообщил, предел — 300 с. `video_channel` (шаг 217,
+CHECK 1…65535) — первый включённый H.264-канал `Streaming/channels`: RTSP хаба и снимок звонящего; `NULL` — берётся 101.
 
 ## Секреты в БД
 

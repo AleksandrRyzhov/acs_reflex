@@ -3,13 +3,13 @@ import { DeviceClients } from '../../devices/connection/device-clients';
 import { IsapiDriver } from '../../devices/driver/isapi-driver';
 import { DeviceLanes } from '../../devices/runtime/device-lanes';
 import { IntercomDevices } from '../intercom-devices';
-import { MAIN_STREAM_CHANNEL } from '../media/rtsp-session';
+import { videoChannelOf } from '../media/rtsp-session';
 import { INTERCOM_SNAPSHOT_SETTINGS, IntercomSnapshotStore, type IntercomSnapshotSettings } from './intercom-snapshot-store';
 
 /**
  * Снимок звонящего в начале звонка (шаг 217): `GET Streaming/channels/<канал>/picture`
  * в очереди устройства с приоритетом двери. Канал — тот же, что у видео хаба
- * (`MAIN_STREAM_CHANNEL`, разведка 173 Д6 и Д13), чтобы снимок и видео шли с одной камеры.
+ * (`device_capabilities.video_channel`, не сообщил — 101), чтобы снимок и видео шли с одной камеры.
  * Кадр живёт в памяти до итога вызова; ответили — его просто бросают.
  */
 @Injectable()
@@ -47,11 +47,12 @@ export class IntercomCallSnapshots {
     const device = await this.devices.available(deviceId);
     const main = this.clients.clientOf(device);
     const reserved = this.clients.doorClientOf(device);
+    const channel = videoChannelOf(device);
     return this.lanes
       .laneOf(device.id)
       .run(
         'door',
-        ({ signal, slot }) => new IsapiDriver(slot === 'reserved' ? reserved : main, null).picture(MAIN_STREAM_CHANNEL, { signal }),
+        ({ signal, slot }) => new IsapiDriver(slot === 'reserved' ? reserved : main, null).picture(channel, { signal }),
         { signal: deadline },
       );
   }

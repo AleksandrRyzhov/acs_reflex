@@ -17,7 +17,7 @@ import {
   type IntercomMediaSettings,
 } from './intercom-media.settings';
 import { MediaViewer, type MediaSink } from './media-viewer';
-import { DEFAULT_RTSP_PORT, rtspEndpointOf, type RtspEndpoint } from './rtsp-session';
+import { DEFAULT_RTSP_PORT, rtspEndpointOf, videoChannelOf, type RtspEndpoint } from './rtsp-session';
 
 /**
  * Записи журнала, после которых видео устройства закрывается: выключено,
@@ -247,12 +247,12 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Свежая строка устройства на каждое подключение: порт RTSP — из возможностей
-   * терминала (`Security/adminAccesses`), не прочитан — 554.
+   * Свежая строка устройства на каждое подключение: порт RTSP и канал — из возможностей
+   * терминала (`Security/adminAccesses`, `Streaming/channels`), не прочитаны — 554 и 101.
    */
   private async endpointOf(deviceId: string): Promise<RtspEndpoint | null> {
     const device = await this.devices.findRuntimeDevice(this.prisma, deviceId);
     if (!device || !device.enabled || connectionGap(device) !== null) return null;
-    return rtspEndpointOf(device, this.cipher, device.capabilities?.rtspPort ?? DEFAULT_RTSP_PORT);
+    return rtspEndpointOf(device, this.cipher, device.capabilities?.rtspPort ?? DEFAULT_RTSP_PORT, videoChannelOf(device));
   }
 }

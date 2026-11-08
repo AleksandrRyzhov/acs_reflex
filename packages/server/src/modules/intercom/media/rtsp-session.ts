@@ -22,7 +22,10 @@ import { parseSdp, resolveControlUrl, spropParameterSets } from './sdp';
 
 /** Порт RTSP по умолчанию; свой порт терминала — из его возможностей (шаг 175). */
 export const DEFAULT_RTSP_PORT = 554;
-/** Основной поток: H.264 1280×720 и звук G.711µ (разведка 173, Д6). */
+/**
+ * Основной поток: H.264 1280×720 и звук G.711µ (разведка 173, Д6). Свой канал терминала —
+ * `device_capabilities.video_channel` (шаг 217); этот — если терминал его не сообщил.
+ */
 export const MAIN_STREAM_CHANNEL = '101';
 
 export interface RtspEndpoint {
@@ -52,6 +55,12 @@ export function rtspEndpointOf(
     keyId: device.passwordKeyId!,
   });
   return { deviceId: device.id, host: device.host!, port, channel, credentials: { login: device.login!, password } };
+}
+
+/** Канал видео устройства: из возможностей (шаг 217), не сообщил — основной 101. */
+export function videoChannelOf(device: { capabilities: { videoChannel: number | null } | null }): string {
+  const channel = device.capabilities?.videoChannel;
+  return channel === null || channel === undefined ? MAIN_STREAM_CHANNEL : String(channel);
 }
 
 export function rtspUrl(endpoint: Pick<RtspEndpoint, 'host' | 'port' | 'channel'>): string {
