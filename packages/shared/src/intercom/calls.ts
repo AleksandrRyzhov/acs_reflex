@@ -33,3 +33,48 @@ export interface IncomingCallView {
   /** Сколько адресатов ещё видят вызов (шаг 179): больше одного — «Отклонить» гасит только у себя. */
   recipientCount: number;
 }
+
+// ------------------------------------------------- пропущенные вызовы (шаг 217)
+
+export const INTERCOM_CALL_ORIGINS = ['sip', 'center'] as const;
+export type IntercomCallOrigin = (typeof INTERCOM_CALL_ORIGINS)[number];
+
+/** Сколько дней назад отдаёт `GET /intercom/calls/missed`: старше — только журнал. */
+export const MISSED_CALLS_MAX_DAYS = 7;
+
+/** Больше строк за раз не отдаётся (`all=1` у администратора за неделю). */
+export const MISSED_CALLS_LIMIT = 200;
+
+/**
+ * `since` — не раньше `MISSED_CALLS_MAX_DAYS` назад (раньше — обрезается);
+ * `all=1` — все пропущенные, только с `intercom.manage`.
+ */
+export const missedCallsQuerySchema = z.object({
+  since: z.iso.datetime({ offset: true }).optional(),
+  all: z.enum(['0', '1']).optional(),
+});
+export type MissedCallsQueryDto = z.infer<typeof missedCallsQuerySchema>;
+
+export const missedCallIdSchema = z.uuid();
+
+/** Пропущенный вызов (`GET /api/intercom/calls/missed`). Имена — снимки на момент вызова. */
+export interface MissedCallView {
+  id: string;
+  /** Начало вызова. */
+  occurredAt: string;
+  /** `id` — `null`, если устройства уже нет. */
+  device: { id: string | null; name: string };
+  /** `number` пуст — у «Центра» не было номера. `id` — `null`, если номер удалён. */
+  number: { id: string | null; number: string; name: string };
+  origin: IntercomCallOrigin;
+  reason: IntercomCallMissReason;
+  /** Сколько секунд звонил. */
+  ringSeconds: number;
+  /** Снимок звонящего снят и ещё в сроке хранения: `GET …/missed/:id/snapshot`. */
+  hasSnapshot: boolean;
+}
+
+/** Адрес снимка звонящего — его отдаёт и журнал (`photoUrl` записи `intercom.callMissed`). */
+export function missedCallSnapshotUrl(id: string): string {
+  return `/api/intercom/calls/missed/${id}/snapshot`;
+}

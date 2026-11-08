@@ -1008,6 +1008,11 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.forbidden,
     template: 'Открыть дверь из этого разговора нельзя',
   },
+  // Шаг 217: чужой пропущенный, удалённый по сроку и не снятый снимок неразличимы.
+  'intercom.snapshotNotFound': {
+    status: ErrorStatus.notFound,
+    template: 'Снимка нет: он не снялся или удалён по сроку хранения',
+  },
 
   // --- Фото сотрудника ---
   'photo.tooLarge': {

@@ -69,6 +69,9 @@ export function createTestAppConfig(
     // со своим каталогом через mkdtemp, остальные e2e ничего не пишут на диск.
     reportOriginalsDir: join(tmpdir(), 'reflex-test-report-originals'),
     reportOriginalsRetentionDays: 0,
+    // Снимки пропущенных вызовов (шаг 217) выключены: их тест задаёт свой каталог и срок.
+    intercomSnapshotsDir: join(tmpdir(), 'reflex-test-intercom-snapshots'),
+    intercomSnapshotRetentionDays: 0,
     // Бэкап в тестах не ведётся; тест health задаёт файл сам.
     backupStatusFile: null,
     // Станция на свободном порту и только loopback: e2e не занимает 5060 и не слушает сеть.

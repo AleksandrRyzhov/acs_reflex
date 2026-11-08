@@ -105,6 +105,9 @@ export const queryKeys = {
     settings: ['intercom', 'settings'] as const,
     // Мои вызовы (шаг 215): карточки звонка `IncomingCallDock` (шаг 179).
     calls: ['intercom', 'calls'] as const,
+    // Мои пропущенные на главной (шаг 217). Под 'intercom', 'calls': адресный кадр
+    // intercom.callForMe после пропущенного перечитывает и их.
+    missed: ['intercom', 'calls', 'missed'] as const,
     // Номера, где я адресат (шаг 179). Под 'intercom', 'numbers': правка справочника перечитывает и их.
     myNumbers: ['intercom', 'numbers', 'mine'] as const,
   },

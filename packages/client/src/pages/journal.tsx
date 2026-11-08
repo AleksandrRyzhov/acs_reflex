@@ -191,7 +191,7 @@ function JournalPage() {
       )}
 
       <Modal opened={photo !== null} onClose={() => setPhoto(null)} title={T.photoTitle} size="lg" centered>
-        {photo?.kind === 'access' && photo.photoUrl && (
+        {photo?.photoUrl && (
           <Stack gap="xs">
             <Image src={photo.photoUrl} alt={T.photoTitle} radius="sm" mah="70vh" fit="contain" />
             <Text size="sm" c="dimmed">

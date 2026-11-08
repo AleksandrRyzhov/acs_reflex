@@ -12,6 +12,7 @@ import {
   isAcsJournalType,
   isEventType,
   journalEventTypes,
+  missedCallSnapshotUrl,
   personaFullName,
   type AccessEventCategory,
   type AccessJournalEntry,
@@ -30,6 +31,9 @@ import { DepartmentsRepository } from '../departments/departments.repository';
 import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
 import { PassageOutcomesRepository, passageKeyString } from '../devices/passages/passage-outcomes.repository';
+import { AUDIT_ENTITY_TYPES } from '../audit/audit.writer';
+import { IntercomMissedCallsRepository } from '../intercom/missed/intercom-missed-calls.repository';
+import { IntercomSnapshotStore } from '../intercom/missed/intercom-snapshot-store';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { movementTerritoryIds, toTerritoryMovement } from '../territories/territory-movement';
@@ -84,6 +88,8 @@ export class JournalService {
     private readonly photos: PassagePhotoStorage,
     private readonly outcomes: PassageOutcomesRepository,
     private readonly territories: TerritoriesRepository,
+    private readonly missedCalls: IntercomMissedCallsRepository,
+    private readonly snapshots: IntercomSnapshotStore,
   ) {}
 
   async getPage(query: JournalQueryDto, operatorPermissions: ReadonlySet<Permission>): Promise<JournalPage> {
@@ -151,7 +157,7 @@ export class JournalService {
 
   private async toEntries(rows: readonly Event[]): Promise<JournalEntry[]> {
     const ids = (pick: (row: Event) => string | null) => rows.flatMap((row) => pick(row) ?? []);
-    const [personas, departments, devices, photos, outcomes, territories] = await Promise.all([
+    const [personas, departments, devices, photos, outcomes, territories, snapshots] = await Promise.all([
       this.personas.findNamesByIdsIncludingDeleted(this.prisma, ids((row) => row.personaId)),
       this.departments.findNamesByIds(this.prisma, ids((row) => row.departmentId)),
       this.devices.findNamesByIds(this.prisma, ids((row) => row.deviceId)),
@@ -164,6 +170,8 @@ export class JournalService {
       ),
       // Hidden zones too: a row refers to its zone forever (ADR-0025, п. 3).
       this.territories.findNamesByIdsIncludingDeleted(this.prisma, movementTerritoryIds(rows)),
+      // Caller snapshots of missed intercom calls (step 217): one query for the page, by the age, no file check.
+      this.snapshotUrls(rows),
     ]);
 
     return rows.map((row, index) => {
@@ -182,7 +190,7 @@ export class JournalService {
         deviceDeleted: row.deviceId !== null && deviceName === undefined,
       };
 
-      if (!isAccessRow(row)) return toAuditEntry(row, common);
+      if (!isAccessRow(row)) return toAuditEntry(row, common, snapshots.get(row.id) ?? null);
 
       const definition = describeAccessEvent(row.major, row.minor);
       const key = passagePhotoKeyOfRow(row);
@@ -216,6 +224,23 @@ export class JournalService {
       return entry;
     });
   }
+
+  private async snapshotUrls(rows: readonly Event[]): Promise<Map<bigint, string>> {
+    const byCall = new Map<string, bigint>();
+    for (const row of rows) {
+      if (row.type === 'intercom.callMissed' && row.entityType === AUDIT_ENTITY_TYPES.intercomMissedCall && row.entityId) {
+        byCall.set(row.entityId, row.id);
+      }
+    }
+    const urls = new Map<bigint, string>();
+    if (byCall.size === 0) return urls;
+    const now = Date.now();
+    for (const call of await this.missedCalls.findWithSnapshot(this.prisma, [...byCall.keys()])) {
+      const rowId = byCall.get(call.id);
+      if (rowId !== undefined && this.snapshots.withinRetention(call.occurredAt, now)) urls.set(rowId, missedCallSnapshotUrl(call.id));
+    }
+    return urls;
+  }
 }
 
 type CommonFields = Omit<AuditJournalEntry, 'kind' | 'type' | 'title' | 'severity' | 'summary' | AuditOnly>;
@@ -229,10 +254,11 @@ type AuditOnly =
   | 'accessGroupName'
   | 'scheduleId'
   | 'scheduleName'
-  | 'affectedCount';
+  | 'affectedCount'
+  | 'photoUrl';
 
 /** A type the catalog no longer has is shown as written, with no severity of its own. */
-function toAuditEntry(row: Event, common: CommonFields): AuditJournalEntry {
+function toAuditEntry(row: Event, common: CommonFields, photoUrl: string | null): AuditJournalEntry {
   const type = row.type!;
   const known = isEventType(type);
   return {
@@ -253,6 +279,7 @@ function toAuditEntry(row: Event, common: CommonFields): AuditJournalEntry {
     scheduleId: row.scheduleId,
     scheduleName: row.scheduleNameSnapshot,
     affectedCount: row.affectedCount,
+    photoUrl,
   };
 }
 

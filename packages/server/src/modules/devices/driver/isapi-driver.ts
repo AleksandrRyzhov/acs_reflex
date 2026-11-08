@@ -46,6 +46,13 @@ const CALL_SIGNAL_PATH = '/ISAPI/VideoIntercom/callSignal?format=json';
 const TALK_OPEN_PATH = '/ISAPI/System/TwoWayAudio/channels/1/open';
 const TALK_CLOSE_PATH = (sessionId: string | null) =>
   `/ISAPI/System/TwoWayAudio/channels/1/close${sessionId === null ? '' : `?sessionId=${encodeURIComponent(sessionId)}`}`;
+/**
+ * Кадр видеоканала JPEG (разведка Д13: `channels/101/picture` ≈34 КБ за ≈0,2 с;
+ * `channels/1/picture` — 404). Снимок звонящего у пропущенного вызова (шаг 217).
+ */
+const PICTURE_PATH = (channel: string) => `/ISAPI/Streaming/channels/${encodeURIComponent(channel)}/picture`;
+/** Кадр 1280×720 — десятки КБ; больше — не кадр, а что-то не то. */
+const PICTURE_MAX_BYTES = 1024 * 1024;
 
 export type IsapiDriverSettings = {
   /** Between `DeleteProcess` polls. Recon В11: two people took ~540 ms, two polls at 500 ms. */
@@ -345,6 +352,18 @@ export class IsapiDriver implements AccessDeviceDriver {
 
   async closeTalk(sessionId: string | null, options: DriverCallOptions = {}): Promise<void> {
     await this.send('PUT', TALK_CLOSE_PATH(sessionId), undefined, options);
+  }
+
+  /**
+   * JPEG канала. Не JPEG (нет `FF D8` в начале) — `badResponse`: тело не
+   * разбирается и никуда не пишется, кроме вызывающего.
+   */
+  async picture(channel: string, options: DriverCallOptions = {}): Promise<Uint8Array> {
+    const path = PICTURE_PATH(channel);
+    const response = await this.client.request({ method: 'GET', path, maxResponseBytes: PICTURE_MAX_BYTES, signal: options.signal });
+    const body = response.body;
+    if (body.length < 4 || body[0] !== 0xff || body[1] !== 0xd8) throw this.badResponse('GET', path);
+    return body;
   }
 
   /** `answer` до `TwoWayAudio/open`, `hangUp` после `close` — порядок разведки 173. */

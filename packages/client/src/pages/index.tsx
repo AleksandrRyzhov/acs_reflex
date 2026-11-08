@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { PageHeader } from '../components/common/PageHeader';
 import { DevicesOverviewCard } from '../components/home/DevicesOverviewCard';
 import { LatestPassagesCard } from '../components/home/LatestPassagesCard';
+import { MissedCallsCard } from '../components/home/MissedCallsCard';
 import { PresenceCard } from '../components/home/PresenceCard';
 import { SystemStatusCard } from '../components/home/SystemStatusCard';
 import { PermissionGate } from '../components/PermissionGate';
@@ -31,6 +32,9 @@ function IndexPage() {
           </PermissionGate>
         }
       />
+
+      {/* Мои пропущенные вызовы домофона за сутки (шаг 217): без права — адресат видит свои; пусто — блока нет. */}
+      <MissedCallsCard />
 
       {/* Карточки одной высоты — ячейки сетки тянутся по самой высокой (шаг 146). */}
       <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="lg">

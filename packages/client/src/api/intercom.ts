@@ -3,6 +3,7 @@ import {
   type IncomingCallView,
   type IntercomStatus,
   type IntercomTalkStarted,
+  type MissedCallView,
   type UserIntercomNumber,
 } from '@reflex/shared';
 import { api, apiRequest, apiStream } from './client';
@@ -44,4 +45,7 @@ export const intercomApi = {
   hangUp: (callId: string) => api.post<void>(`/intercom/calls/${callId}/hangup`),
 
   door: (callId: string) => api.post<void>(`/intercom/calls/${callId}/door`),
+
+  /** Мои пропущенные вызовы с `since` (шаг 217). Снимок — `missedCallSnapshotUrl(id)`. */
+  myMissed: (since: string) => api.get<MissedCallView[]>(`/intercom/calls/missed?since=${encodeURIComponent(since)}`),
 };

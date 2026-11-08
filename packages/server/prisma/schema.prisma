@@ -95,6 +95,8 @@ model User {
 
   /// Адресат номеров домофона (шаг 211): удаление учётной записи убирает её из номеров.
   intercomNumbers IntercomNumberRecipient[]
+  /// Пропущенные вызовы, где учётная запись была адресатом (шаг 217).
+  intercomMissedCalls IntercomMissedCallRecipient[]
 
   @@map("users")
 }
@@ -398,6 +400,8 @@ model Device {
   intercomNumbers IntercomNumberDevice[]
   /// Свой номер кнопки «Центр»; строки нет — действует общая настройка.
   intercomCenter   IntercomDeviceSettings?
+  /// Пропущенные вызовы с этого терминала (шаг 217): удаление устройства обнуляет ссылку.
+  intercomMissedCalls IntercomMissedCall[]
   /// Учётная запись SIP-станции (шаг 213). Строки нет — терминал к станции не приписан.
   sipAccount       IntercomSipAccount?
   /// Хеш залитого справочника номеров (шаг 214). Строки нет — на терминал ещё не заливали.
@@ -2055,6 +2059,7 @@ model IntercomNumber {
   territories  IntercomNumberTerritory[]
   centerFor    IntercomSettings[]       @relation("IntercomCenter")
   deviceCenter IntercomDeviceSettings[] @relation("IntercomDeviceCenter")
+  missedCalls  IntercomMissedCall[]
 
   @@map("intercom_numbers")
 }
@@ -2155,4 +2160,50 @@ model IntercomDevicePhonebook {
   appliedAt DateTime @map("applied_at")
 
   @@map("intercom_device_phonebook")
+}
+
+/// Пропущенный вызов домофона (шаг 217, ADR-0042, п. 6). Только INSERT (CLAUDE.md, запрет 4):
+/// снимки устройства и номера остаются, когда их уже нет. Снимок звонящего — файл
+/// `INTERCOM_SNAPSHOTS_DIR/ГГГГ/ММ/ДД/<id>.jpg`, удаляется по сроку; `has_snapshot` при этом
+/// не меняется — API отвечает 404, если файла уже нет.
+model IntercomMissedCall {
+  id         String   @id @db.Uuid
+  occurredAt DateTime @map("occurred_at")
+
+  deviceId           String? @map("device_id") @db.Uuid
+  device             Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceNameSnapshot String  @map("device_name_snapshot")
+
+  numberId           String?         @map("number_id") @db.Uuid
+  number             IntercomNumber? @relation(fields: [numberId], references: [id], onDelete: SetNull)
+  /// Пусто — у «Центра» не было номера (вызов без адресатов).
+  numberSnapshot     String          @map("number_snapshot") @db.VarChar(4)
+  numberNameSnapshot String          @map("number_name_snapshot")
+
+  /// `sip` / `center` — CHECK в миграции.
+  origin      String
+  /// INTERCOM_CALL_MISS_REASONS — CHECK в миграции.
+  reason      String
+  ringSeconds Int     @map("ring_seconds") @db.SmallInt
+  hasSnapshot Boolean @map("has_snapshot")
+
+  recipients IntercomMissedCallRecipient[]
+
+  @@index([occurredAt])
+  @@index([deviceId])
+  @@index([numberId])
+  @@map("intercom_missed_calls")
+}
+
+/// Кому звонил пропущенный вызов. Удаление учётной записи убирает её отсюда (Cascade).
+model IntercomMissedCallRecipient {
+  missedCallId String             @map("missed_call_id") @db.Uuid
+  missedCall   IntercomMissedCall @relation(fields: [missedCallId], references: [id], onDelete: Cascade)
+
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([missedCallId, userId])
+  @@index([userId])
+  @@map("intercom_missed_call_recipients")
 }

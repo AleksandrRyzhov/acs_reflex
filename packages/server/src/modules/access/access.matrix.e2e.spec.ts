@@ -57,6 +57,9 @@ const SESSION_ONLY_ROUTES = [
   'POST /intercom/calls/:callId/decline',
   'POST /intercom/calls/:callId/door',
   'POST /intercom/calls/:callId/hangup',
+  // Пропущенные вызовы (шаг 217): свои — адресату, all=1 и чужой снимок — по intercom.manage в сервисе.
+  'GET /intercom/calls/missed',
+  'GET /intercom/calls/missed/:id/snapshot',
   // Голос в разговоре: владелец проверяется в сервисе, право `intercom.use` не требуется (шаг 216).
   'POST /intercom/talk/:talkId/audio',
 ];

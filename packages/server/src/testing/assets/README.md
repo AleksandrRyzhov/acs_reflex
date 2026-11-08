@@ -20,3 +20,13 @@ ffmpeg -f lavfi -i testsrc2=size=640x360:rate=25 -t 4 -c:v libx264 -profile:v ma
   imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"` печатает путь к `ffmpeg` (так файл и собран, ffmpeg 7.1).
 
 После пересборки поправить тест `rtsp-session.e2e.spec.ts` «тестовая таблица», если изменились число кадров или кодек.
+
+## `caller-snapshot.jpg` — снимок звонящего для пропущенных вызовов (шаг 217)
+
+640×360, JPEG ~7 КБ: градиент и условный силуэт, лица нет. Его отдаёт `GET /ISAPI/Streaming/channels/101/picture`
+у терминалов `bun run dev:devices` — на главной у пропущенного вызова видна миниатюра. Тесты сервера его не читают:
+у них свои байты `FF D8 … FF D9`.
+
+Собран Pillow, которой в зависимостях проекта нет:
+`uv run --no-project --with pillow python -I <скрипт>` — `Image.new('RGB', (640, 360))`, градиент, эллипс и
+скруглённый прямоугольник, `save(..., 'JPEG', quality=70)`.

@@ -164,6 +164,12 @@ export const envSchema = z.object({
   /** Срок хранения оригиналов в днях (ADR-0041, п. 3); `0` — оригиналы не хранятся. */
   REPORT_ORIGINALS_RETENTION_DAYS: z.coerce.number().int().min(0).default(365),
 
+  /** Снимки звонящего у пропущенных вызовов домофона (шаг 217); путь — как у PASSAGE_PHOTOS_DIR. */
+  INTERCOM_SNAPSHOTS_DIR: z.string().trim().min(1).default('data/intercom-snapshots'),
+
+  /** Срок хранения снимков пропущенных вызовов в днях; `0` — снимки не хранятся. */
+  INTERCOM_SNAPSHOT_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
+
   /**
    * Файл состояния резервного копирования (шаг 83): его пишет
    * deploy/backup/reflex-backup.sh, читают health и раздел «Система». Пусто —

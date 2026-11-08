@@ -29,6 +29,7 @@ export const AUDIT_ENTITY_TYPES = {
   notificationRule: 'notificationRule',
   reportDelivery: 'reportDelivery',
   intercomNumber: 'intercomNumber',
+  intercomMissedCall: 'intercomMissedCall',
 } as const;
 
 /** Кто совершил действие. `null` — системное событие (запуск, ротация, неудачный вход без учётной записи). */
@@ -77,6 +78,8 @@ export interface AuditTarget {
   readonly reportDelivery?: { id: string; name: string };
   /** Номер домофона (шаг 211) — тоже в entityType/entityId. */
   readonly intercomNumber?: { id: string; number: string; name: string };
+  /** Пропущенный вызов (шаг 217): журнал по нему ведёт к снимку звонящего. */
+  readonly intercomMissedCall?: { id: string };
 }
 
 export interface AuditWriteInput {
@@ -198,6 +201,9 @@ function auditEntity(target: AuditTarget | undefined): { entityType: string | nu
   }
   if (target?.intercomNumber) {
     return { entityType: AUDIT_ENTITY_TYPES.intercomNumber, entityId: target.intercomNumber.id };
+  }
+  if (target?.intercomMissedCall) {
+    return { entityType: AUDIT_ENTITY_TYPES.intercomMissedCall, entityId: target.intercomMissedCall.id };
   }
   return { entityType: null, entityId: null };
 }

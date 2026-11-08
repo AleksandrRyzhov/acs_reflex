@@ -33,7 +33,11 @@
  * Звонок домофона (шаг 179) — команды в консоли скрипта: `ring 1` — посетитель
  * нажал «Центр» на первом терминале, `cancel 1` — ушёл, не дождавшись. Звонок
  * придёт адресатам номера «Центра» (справочник номеров домофона).
+ *
+ * Снимок звонящего (шаг 217): `Streaming/channels/101/picture` отдаёт
+ * `testing/assets/caller-snapshot.jpg` — у пропущенного вызова на главной миниатюра.
  */
+import { fileURLToPath } from 'node:url';
 import { DEFAULT_CREDENTIALS, startFakeIsapiDevice, type FakeIsapiDevice } from '../packages/server/src/testing/fake-isapi-device';
 import { loadTestPattern, startFakeRtspServer, type FakeRtspServer } from '../packages/server/src/testing/fake-rtsp-server';
 import { startFakeSadpResponder, type FakeSadpDevice, type FakeSadpResponder } from '../packages/server/src/testing/fake-sadp-responder';
@@ -52,6 +56,7 @@ if (!Number.isInteger(count) || count < 1 || count > 20) fail('--count: от 1 �
 if (!Number.isFinite(intervalSeconds) || intervalSeconds < 0) fail('--interval: секунды, 0 — без событий');
 
 const video = await loadTestPattern();
+const snapshot = await Bun.file(fileURLToPath(new URL('../packages/server/src/testing/assets/caller-snapshot.jpg', import.meta.url))).bytes();
 const devices: FakeIsapiDevice[] = [];
 const cameras: FakeRtspServer[] = [];
 for (let index = 0; index < count; index += 1) {
@@ -66,6 +71,9 @@ for (let index = 0; index < count; index += 1) {
       // Свой серийный номер и MAC у каждого: сервер узнаёт терминал по ним.
       identity: { serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}` },
     }),
+  );
+  devices.at(-1)!.route('GET', '/ISAPI/Streaming/channels/101/picture', () =>
+    new Response(snapshot, { headers: { 'Content-Type': 'image/jpeg' } }),
   );
   sadpAnswers.push({ serialNumber: `DEVFAKE0000${suffix}`, macAddress: `02:00:00:00:00:${suffix}`, httpPort: FIRST_PORT + index, ...loopbackAnswer });
 }

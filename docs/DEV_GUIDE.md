@@ -235,6 +235,8 @@ bun run ui:check -- --headed                       # видимый браузе
 | `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
 | `REPORT_ORIGINALS_DIR` | путь, умолч. `data/report-originals` | Зашифрованные оригиналы документов отчётов (ADR-0041) |
 | `REPORT_ORIGINALS_RETENTION_DAYS` | целое ≥ 0, умолч. `365` | Срок хранения оригиналов; `0` — не хранить |
+| `INTERCOM_SNAPSHOTS_DIR` | путь, умолч. `data/intercom-snapshots` | Снимки звонящего у пропущенных вызовов домофона (шаг 217) |
+| `INTERCOM_SNAPSHOT_RETENTION_DAYS` | целое ≥ 0, умолч. `30` | Срок хранения снимков; `0` — не снимать и не хранить |
 | `BACKUP_STATUS_FILE` | путь, умолч. пусто; на устройстве `data/backup-status.json` | Итог резервного копирования для health и раздела «Система»; пусто — копии не ведутся (разработка) |
 | `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` | строки; порт — стандартный для схемы | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
 

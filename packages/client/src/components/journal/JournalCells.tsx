@@ -234,7 +234,8 @@ export function SourceCell({ entry, link }: { entry: JournalEntry; link: boolean
 }
 
 /**
- * Миниатюра кадра прохода; щелчок открывает кадр целиком. Картинка в DOM
+ * Миниатюра кадра прохода или снимка звонящего у пропущенного вызова домофона
+ * (шаг 217); щелчок открывает кадр целиком. Картинка в DOM
  * только пока строка рядом с экраном и вкладка открыта: строки далеко за
  * экраном (лента — сотни строк) не держат в памяти раскодированные кадры, а
  * уход со страницы или из вкладки снимает недогруженные запросы. Возврат к
@@ -245,7 +246,6 @@ export function PhotoCell({ entry, onPhoto }: { entry: JournalEntry; onPhoto: (e
   const pageVisible = usePageVisible();
   const [loaded, setLoaded] = useState(false);
 
-  if (entry.kind !== 'access') return null;
   if (entry.photoUrl) {
     // Загруженный кадр не снимается из-за свёрнутой вкладки: он уже в памяти.
     const mounted = near && (pageVisible || loaded);
@@ -266,7 +266,7 @@ export function PhotoCell({ entry, onPhoto }: { entry: JournalEntry; onPhoto: (e
       </UnstyledButton>
     );
   }
-  if (entry.photoExpired) {
+  if (entry.kind === 'access' && entry.photoExpired) {
     return (
       <Box className="rx-thumb" data-empty title={T.photoExpired} aria-label={T.photoExpired}>
         <IconCamera size={16} />

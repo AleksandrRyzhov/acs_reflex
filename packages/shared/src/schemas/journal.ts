@@ -201,6 +201,8 @@ export interface AuditJournalEntry extends JournalEntryBase {
   scheduleId: string | null;
   scheduleName: string | null;
   affectedCount: number | null;
+  /** Снимок звонящего у `intercom.callMissed` (шаг 217), пока он в сроке хранения; иначе `null`. */
+  photoUrl: string | null;
 }
 
 /**

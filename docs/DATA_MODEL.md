@@ -23,7 +23,7 @@
 | Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
 | Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189); `notification_missed_events` (список под кнопкой «Показать пропущенные», шаг 218) | notifications |
-| Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая), `intercom_sip_accounts` (учётка терминала на SIP-станции; регистрация в базе не хранится), `intercom_device_phonebook` (хеш залитого справочника, одна строка на устройство) | intercom |
+| Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая), `intercom_sip_accounts` (учётка терминала на SIP-станции; регистрация в базе не хранится), `intercom_device_phonebook` (хеш залитого справочника, одна строка на устройство), `intercom_missed_calls` и `intercom_missed_call_recipients` (пропущенные вызовы, только `INSERT`) | intercom |
 
 ## Связи
 
@@ -88,6 +88,10 @@ erDiagram
   intercom_device_settings |o--o| intercom_numbers : "center, SetNull"
   devices ||--o| intercom_sip_accounts : "Cascade"
   devices ||--o| intercom_device_phonebook : "Cascade"
+  devices |o--o{ intercom_missed_calls : "SetNull"
+  intercom_numbers |o--o{ intercom_missed_calls : "SetNull"
+  intercom_missed_calls ||--o{ intercom_missed_call_recipients : "Cascade"
+  users ||--o{ intercom_missed_call_recipients : "Cascade"
 ```
 
 `events`, `passage_outcomes`, `event_outbox` — **без FK** на что-либо: строки журнала переживают удаление
@@ -123,6 +127,7 @@ erDiagram
 | Отсутствие: вид из `ABSENCE_KINDS`; `date_from ≤ date_to`; примечание ≤ 500. **Пересечение** отсутствий одного сотрудника — не CHECK и не EXCLUDE (нужен `btree_gist`): сервис под `SELECT … FOR UPDATE` строки сотрудника | CHECK `absences_kind_check`, `_dates_check`, `_note_check`; индекс `(persona_id, date_from)` |
 | Назначение графика: одна строка на дату у подразделения и у сотрудника (у сотрудника `work_schedule_id NULL` — «как у подразделения»); назначенный график не удаляется. «`valid_from` не раньше 1-го числа текущего месяца» и «удалить — только ещё не вступившую» — сервис (`localDateString`), не CHECK: «сегодня» меняется | PK `(department_id, valid_from)`, `(persona_id, valid_from)`; FK на `work_schedules` `Restrict` (→ `workSchedule.inUse`); на владельца — `Cascade` |
 | `report_documents` неизменяема (ADR-0030) | только `INSERT` в коде (`ReportDocumentsRepository` без `update`/`delete`) |
+| Пропущенные вызовы неизменяемы (шаг 217): снимки имён устройства и номера остаются, когда тех уже нет; источник и причина — из списков | только `INSERT` (`IntercomMissedCallsRepository`); CHECK `intercom_missed_calls_origin`, `_reason`, `_ring_seconds`, `_number_snapshot`; FK `devices`, `intercom_numbers` SetNull; адресаты — PK `(missed_call_id, user_id)`, FK `users` Cascade |
 | Строковые перечисления (`adoption_state`, `passage_confirmation`, `mime_type`, …) | CHECK по спискам из `shared` |
 | Получатель Telegram: код подключения есть ровно в `pendingLink`, чата нет ровно в `unlinked`/`pendingLink`; один чат — один получатель | CHECK `notification_recipients_telegram_*`; unique `chat_id`, `link_code_hash`, `name` |
 | Получатель-почта (шаг 170): адрес задан, колонок Telegram нет, статусы `pendingCode`/`active`/`blocked`; хэш кода есть ровно в `pendingCode` и только со сроком; попыток `0..5`; у Telegram нет адреса; один адрес — один получатель, регистр не важен | CHECK `notification_recipients_email_channel`, `_email_code`, `_email_code_expires`, `_email_code_hex`, `_email_code_attempts`, `_telegram_no_email`; частичный unique `notification_recipients_email_key` `lower(email) WHERE channel = 'email'` |
@@ -175,6 +180,16 @@ erDiagram
 **`intercom_device_phonebook`** — хеш справочника, залитого на терминал (шаг 214).
 - Одна строка на устройство: PK `device_id` → `devices` (`Cascade`). `hash` — sha256 hex желаемых записей `{ roomNo, phoneNumbers }`, CHECK `^[0-9a-f]{64}$`.
 - Самих номеров здесь нет: желаемый список каждый раз считается из `intercom_numbers`. `applied_at` двигается только когда хеш сменился и заливка прошла.
+
+**`intercom_missed_calls`** — пропущенный вызов домофона (шаг 217, ADR-0042, п. 6). Только `INSERT`, в той же
+транзакции, что запись журнала `intercom.callMissed` (у неё `entity_type = 'intercomMissedCall'`, `entity_id` — id строки).
+- `occurred_at` — начало вызова; `ring_seconds` — сколько звонил; `origin` `sip`/`center`; `reason` — `INTERCOM_CALL_MISS_REASONS`.
+- `device_id`, `number_id` — `SetNull`; `device_name_snapshot`, `number_snapshot` (пусто — у «Центра» не было номера), `number_name_snapshot` остаются.
+- `has_snapshot` — снимок звонящего записан в файл `INTERCOM_SNAPSHOTS_DIR/ГГГГ/ММ/ДД/<id>.jpg` (день UTC). Файл удаляется
+  по сроку `INTERCOM_SNAPSHOT_RETENTION_DAYS`, флаг при этом не меняется: API отвечает 404, список — `hasSnapshot: false` по возрасту.
+
+**`intercom_missed_call_recipients`** — кому звонил пропущенный (активные адресаты номера, кроме отключённых за время
+звонка). Удаление учётной записи убирает её строку (`Cascade`); пропущенный остаётся.
 
 **`devices.catalog_model`** (`TEXT NOT NULL`, шаг 230, [ADR-0046](adr/0046-device-catalog.md), п. 5) — ключ записи
 справочника устройств (`shared/src/devices/catalog.ts`). Задаётся при создании и не меняется: другая модель — другое
@@ -285,6 +300,7 @@ erDiagram
 | Пин сотрудника | AES-256-GCM (`cipher_*`), AAD = `persona_id`, + HMAC для уникальности | `PIN_MASTER_KEY` |
 | Пароль терминала | AES-256-GCM (`password_*`), ключ HKDF из мастер-ключа, AAD = `device_id` | `PIN_MASTER_KEY` |
 | Подпись документа отчёта | Ed25519 (`report_documents.signature`), ключ HKDF из мастер-ключа (`reflex/reports/sign/v1`); в базе — только SHA-256 файла | `PIN_MASTER_KEY` |
+| Снимок звонящего у пропущенного вызова (шаг 217) | файл `INTERCOM_SNAPSHOTS_DIR/ГГГГ/ММ/ДД/<id>.jpg`, каталог 700, файл 600, срок `INTERCOM_SNAPSHOT_RETENTION_DAYS` (30); у отвеченного вызова на диск не пишется | отдаётся только адресату этого вызова и `intercom.manage`; в бэкап не входит |
 | Оригинал документа отчёта | AES-256-GCM, файл `REPORT_ORIGINALS_DIR/ГГГГ/ММ/ДД/<номер>.rxo`, срок `REPORT_ORIGINALS_RETENTION_DAYS` (ADR-0041) | ключ оригинала — **только в QR-коде** документа, сервер его не хранит |
 | Токен Telegram-бота и адрес прокси | AES-256-GCM (`telegram_bot.token_*`, `proxy_*`), `MasterKeyCipher` с назначением `telegram` (HKDF `reflex/telegram/v1`), AAD = `telegram-bot`; все четыре колонки или ни одной (CHECK). Наружу — только «задан» и имя бота | `PIN_MASTER_KEY` |
 | Пароль почтового ящика (SMTP) | AES-256-GCM (`mail_settings.password_*`), `MasterKeyCipher` с назначением `mail` (HKDF `reflex/mail/v1`), AAD = `mail-settings`; все четыре колонки или ни одной (CHECK). Наружу — только `passwordSet`; в аудите — «пароль заменён» или «прежний» | `PIN_MASTER_KEY` |

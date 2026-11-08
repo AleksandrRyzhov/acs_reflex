@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import {
   AppException,
@@ -25,6 +25,9 @@ import { PermissionsService } from '../../permissions/permissions.service';
 import { SseHub } from '../../sse/sse.hub';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
 import { IntercomDevices } from '../intercom-devices';
+import { IntercomCallSnapshots } from '../missed/intercom-call-snapshots';
+import { IntercomMissedCallsRepository } from '../missed/intercom-missed-calls.repository';
+import { IntercomSnapshotStore } from '../missed/intercom-snapshot-store';
 import { IntercomNumbersRepository } from '../numbers/intercom-numbers.repository';
 import { numbersAllowedOn } from '../numbers/number-scope.sql';
 import { planSdpAnswer } from '../sip/sdp-answer';
@@ -87,6 +90,8 @@ interface CallEntry {
   readonly deviceId: string;
   deviceName: string;
   placement: DevicePlacement | null;
+  /** `null` — номера нет (у «Центра» не назначен). */
+  numberId: string | null;
   numberValue: string;
   numberName: string;
   canOpenDoor: boolean;
@@ -113,6 +118,11 @@ interface CallEntry {
   rtp: RtpReservation | null;
   /** Сокеты и SDP. `null` — не успели или вызов уже снят. */
   mediaReady: Promise<SipCallMedia | null>;
+  /**
+   * Снимок звонящего (шаг 217), снятый в начале звонка. Только память: ответили —
+   * `null` и на диск не попадает (ADR-0033, п. 7); пропущен — в файл.
+   */
+  snapshot: Promise<Uint8Array | null> | null;
 }
 
 /**
@@ -149,6 +159,9 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
     @Inject(INTERCOM_CALL_SETTINGS) private readonly settings: IntercomCallSettings,
+    private readonly snapshots: IntercomCallSnapshots,
+    private readonly snapshotStore: IntercomSnapshotStore,
+    private readonly missedCalls: IntercomMissedCallsRepository,
   ) {}
 
   onModuleInit(): void {
@@ -210,6 +223,8 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       call.talkId = started.talkId;
       this.byTalk.set(started.talkId, call);
       call.phase = 'talking';
+      // О разговорах ничего не записываем: снимок ответившего вызова выбрасывается.
+      call.snapshot = null;
       call.talkingAt = Date.now();
       this.clearRing(call);
       try {
@@ -471,6 +486,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       deviceId,
       deviceName: '',
       placement: null,
+      numberId: null,
       numberValue: '',
       numberName: '',
       canOpenDoor: false,
@@ -493,6 +509,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       media: new Map(),
       rtp: null,
       mediaReady: Promise.resolve(null),
+      snapshot: null,
     };
   }
 
@@ -514,6 +531,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       }
       call.transport.ringing();
       call.ringingAt = Date.now();
+      call.snapshot = this.snapshots.take(call.deviceId);
       this.armRing(call);
       if (this.onlineIds(call).length === 0) {
         await this.miss(call, 'unavailable', true);
@@ -568,6 +586,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
   }
 
   private fillNumber(call: CallEntry, number: Prisma.IntercomNumberGetPayload<{ select: typeof NUMBER_SELECT }>): void {
+    call.numberId = number.id;
     call.numberValue = number.number;
     call.numberName = number.name;
     call.canOpenDoor = number.canOpenDoor;
@@ -720,6 +739,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
 
   private drop(call: CallEntry): void {
     this.clearRing(call);
+    call.snapshot = null;
     this.closeAllMedia(call);
     call.phase = 'done';
     if (this.calls.get(call.callId) === call) this.calls.delete(call.callId);
@@ -881,20 +901,51 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Журнал и строка `intercom_missed_calls` — одной транзакцией (шаг 217). Снимок
+   * ждётся не дольше срока снятия и пишется в файл до транзакции: диск — не БД.
+   * Время и длительность — до ожидания снимка.
+   */
   private async writeMiss(call: CallEntry, reason: IntercomCallMissReason): Promise<void> {
+    const pending = call.snapshot;
+    call.snapshot = null;
+    const id = randomUUID();
+    const occurredAt = new Date(call.startedAt);
+    const ringSeconds = Math.min(32_767, Math.max(0, Math.round((Date.now() - (call.ringingAt || call.startedAt)) / 1_000)));
+    const recipientIds = this.audience(call);
     const names = [...call.recipients.values()];
-    await this.journal({
-      type: 'intercom.callMissed',
-      actor: null,
-      target: { device: { id: call.deviceId, name: call.deviceName } },
-      params: {
-        device: call.deviceName,
+    const jpeg = pending ? await pending : null;
+    const hasSnapshot = jpeg ? await this.snapshotStore.save(id, occurredAt, jpeg) : false;
+    await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
+      await this.audit.write(tx, {
+        type: 'intercom.callMissed',
+        actor: null,
+        target: { device: { id: call.deviceId, name: call.deviceName }, intercomMissedCall: { id } },
+        params: {
+          device: call.deviceName,
+          number: call.numberValue,
+          name: call.numberName,
+          reason: UI_MESSAGES.intercom.callMissReasons[reason],
+          recipients: names.length > 0 ? names.join(', ') : UI_MESSAGES.intercom.callNoRecipients,
+          recipientIds: [...call.recipients.keys()].join(','),
+          missedCallId: id,
+        },
+      });
+      await this.missedCalls.insert(tx, {
+        id,
+        occurredAt,
+        deviceId: call.deviceId,
+        deviceName: call.deviceName,
+        numberId: call.numberId,
         number: call.numberValue,
-        name: call.numberName,
-        reason: UI_MESSAGES.intercom.callMissReasons[reason],
-        recipients: names.length > 0 ? names.join(', ') : UI_MESSAGES.intercom.callNoRecipients,
-        recipientIds: [...call.recipients.keys()].join(','),
-      },
+        numberName: call.numberName,
+        origin: call.origin,
+        reason,
+        ringSeconds,
+        hasSnapshot,
+        recipientIds,
+      });
+      return { result: undefined };
     });
   }
 

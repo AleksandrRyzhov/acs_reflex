@@ -512,11 +512,50 @@ CANCEL из `ringing` или `answering`: раньше 55 с — `cancelled` («
 | `intercom.callDoorOpened` | Дверь открыта из разговора: номер {number}, {who} |
 | `intercom.callForMe` | транзитный, в журнал не пишется. Кадр `{ ids: { callId } }` |
 
-Причины пропущенного (`UI_MESSAGES.intercom.callMissReasons`): `noAnswer` «никто не ответил», `unavailable` «никого нет в сети», `allDeclined` «все отклонили», `cancelled` «посетитель положил трубку». Имена адресатов — в тексте; пустой список — «—». Id адресатов передаются в запись (`recipientIds`) для снимка шага 217; текущий `AuditWriter` в строку журнала кладёт только текст.
+Причины пропущенного (`UI_MESSAGES.intercom.callMissReasons`): `noAnswer` «никто не ответил», `unavailable` «никого нет в сети», `allDeclined` «все отклонили», `cancelled` «посетитель положил трубку». Имена адресатов — в тексте; пустой список — «—». Id адресатов (`recipientIds`) и id пропущенного (`missedCallId`) — в параметрах записи для подписчиков `audit.committed`; в строку журнала идут текст и `entity_type = 'intercomMissedCall'` (шаг 217).
 
 `intercom.callForMe` уходит только соединениям адресатов снимка, которых не скрыли (`SseHub.sendTransientToUsers`, без фильтра по праву). Отклонивший тоже получает кадр, чтобы вкладка обновилась; в `GET /mine` его вызова уже нет. Начало звонка не троттлится. Дальше — `TransientEventsPublisher`, ключ `intercom.callForMe:<callId>`. В каталоге у типа право `intercom.manage`, чтобы ошибочная общая рассылка не показала чужой вызов. Клиент по этому кадру и по четырём строкам журнала перечитывает `['intercom', 'calls']` — карточки звонка `IncomingCallDock` (шаг 179); ключ срочный — перечитывается и в свёрнутой вкладке.
 
 Файлы: `calls/intercom-calls.ts`, `calls/intercom-calls.controller.ts`, `calls/intercom-call.settings.ts` (`ringTimeoutMs` 130 с, `admitDelayMs` 0 — пауза только в тестах), типы — `shared/src/intercom/calls.ts`.
+
+## Пропущенные вызовы со снимком (шаг 217)
+
+ADR-0042, п. 6: переадресации нет — пропущенный остаётся событием у адресатов. Файлы — `missed/`.
+
+**Снимок.** Когда вызов начинает звонить (`ringing`, и SIP, и «Центр»), `IntercomCallSnapshots.take` просит
+`GET /ISAPI/Streaming/channels/101/picture` через `DeviceLane` с приоритетом `door` (драйвер — `IsapiDriver.picture`;
+ответ не JPEG → `badResponse`). Срок — `takeTimeoutMs` 3 с вместе с очередью (сигнал задачи и подстраховочная гонка).
+Не успел, терминал не на связи или снимки выключены — `null`, пропущенный без фото. Канал — `MAIN_STREAM_CHANNEL` хаба
+видео (разведка 173 Д6, Д13), тот же, что у видео. Кадр живёт в `CallEntry.snapshot` (только память): ответ
+обнуляет его — о разговорах на диск ничего не пишется (ADR-0033, п. 7).
+
+**Пропущен.** `writeMiss` ждёт снимок (не дольше срока), пишет файл `IntercomSnapshotStore.save` до транзакции, затем
+одной `withDomainEvents` — `intercom.callMissed` и строку `intercom_missed_calls` с адресатами (активные адресаты
+номера минус отключённые за время звонка). Время строки — начало вызова, `ring_seconds` — от `180` (или начала) до итога.
+Пропавшие за звонок устройство, номер или учётка не роняют запись: ссылка не пишется, снимки имён остаются.
+
+**Хранилище** (`IntercomSnapshotStore`, по образцу `ReportOriginalStore`): `INTERCOM_SNAPSHOTS_DIR/ГГГГ/ММ/ДД/<id>.jpg`
+(день UTC), каталоги 700, файлы 600, запись через `.tmp` + `rename`. Свободно меньше 1 ГБ (проверка не чаще раза в
+минуту, одна строка лога на смену состояния) — не пишет. Уборка папками дней раз в час; `INTERCOM_SNAPSHOT_RETENTION_DAYS`
+(30; `0` — не снимать вовсе). Строка при уборке не меняется. В бэкап не входит (`production.md`). Модуль
+`IntercomSnapshotsModule` (хранилище и репозиторий) — общий для домофонии и журнала.
+
+| Метод и путь | Кто | Ответ |
+|---|---|---|
+| `GET /api/intercom/calls/missed?since=&all=` | сессия; `all=1` — только `intercom.manage`, иначе 403 `permission.denied` | `MissedCallView[]`, новые сверху, не старше 7 дней (`since` раньше — обрезается), не больше 200: `id`, `occurredAt`, `device {id \| null, name}`, `number {id \| null, number, name}`, `origin`, `reason`, `ringSeconds`, `hasSnapshot` (снят и в сроке хранения). Без `all` — только где пользователь адресат |
+| `GET /api/intercom/calls/missed/:id/snapshot` | адресат этого пропущенного или `intercom.manage` | `image/jpeg`, `Cache-Control: private, max-age=3600`. Чужой, несуществующий, без снимка, удалённый по сроку — одна 404 `intercom.snapshotNotFound` |
+
+**Журнал.** Запись `intercom.callMissed` (видна с `intercom.manage`) получает `photoUrl` — адрес снимка, пока он снят и в
+сроке: одна выборка `intercom_missed_calls` на страницу, без проверки файла. Ячейка «Кадр» и окно журнала показывают его,
+как кадр прохода.
+
+**Главная.** `components/home/MissedCallsCard.tsx` — мои пропущенные за сутки (ключ `['intercom', 'calls', 'missed']`);
+пусто — блока нет. Строка: миниатюра (щелчок — крупно), «14:32 · «Вход в цех» → 5 Начальник производства», причина для
+адресата (`UI_MESSAGES.intercom.missed.reasons`: `unavailable` — «вы были не в сети»), «звонил N с», «Видео» — окно
+терминала шага 177, только с `intercom.use` и если устройство ещё есть. Новый пропущенный будит ключ адресным
+`intercom.callForMe` (шаг 215): он уходит адресатам после записи, отдельного кадра нет.
+
+`dev:devices` отдаёт на `picture` `testing/assets/caller-snapshot.jpg` — на dev-сервере у пропущенного видна миниатюра.
 
 ## Медиа SIP-вызова (шаг 216)
 

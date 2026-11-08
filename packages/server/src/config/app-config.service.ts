@@ -106,6 +106,16 @@ export class AppConfigService {
     return this.config.get('REPORT_ORIGINALS_RETENTION_DAYS', { infer: true });
   }
 
+  /** Абсолютный путь — по той же причине, что у photoStorageDir. */
+  get intercomSnapshotsDir(): string {
+    return resolve(this.config.get('INTERCOM_SNAPSHOTS_DIR', { infer: true }));
+  }
+
+  /** `0` — снимки пропущенных вызовов не хранятся (шаг 217). */
+  get intercomSnapshotRetentionDays(): number {
+    return this.config.get('INTERCOM_SNAPSHOT_RETENTION_DAYS', { infer: true });
+  }
+
   /** Абсолютный путь файла состояния бэкапа; `null` — бэкап здесь не ведётся. */
   get backupStatusFile(): string | null {
     const file = this.config.get('BACKUP_STATUS_FILE', { infer: true });

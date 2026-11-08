@@ -3106,6 +3106,24 @@ export const UI_MESSAGES = {
       allDeclined: 'все отклонили',
       cancelled: 'посетитель положил трубку',
     } satisfies Record<IntercomCallMissReason, string>,
+    /** Пропущенные вызовы на главной (шаг 217). */
+    missed: {
+      title: 'Пропущенные вызовы',
+      /** Причина для адресата: `unavailable` — про него самого. */
+      reasons: {
+        noAnswer: 'никто не ответил',
+        unavailable: 'вы были не в сети',
+        allDeclined: 'все отклонили',
+        cancelled: 'посетитель положил трубку',
+      } satisfies Record<IntercomCallMissReason, string>,
+      ringSeconds: (seconds: number): string => `звонил ${Math.max(0, Math.round(seconds))} с`,
+      /** «Вход в цех» → 5 Начальник производства. Номера нет — у «Центра» не был назначен. */
+      route: (device: string, number: string, name: string): string =>
+        number === '' ? `«${device}» → номер не назначен` : `«${device}» → ${number} ${name}`,
+      snapshot: 'Снимок звонящего',
+      noSnapshot: 'Без снимка',
+      video: 'Видео',
+    },
     /** {who} записи `intercom.callEnded`, когда трубку положил ответивший. Имя — именительный падеж. */
     callHungUpByOperator: (name: string): string => `трубку положил ${name}`,
     /** {who} записи `intercom.callEnded`, когда трубку положил посетитель. */
