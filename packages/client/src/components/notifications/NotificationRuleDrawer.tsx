@@ -59,6 +59,7 @@ import {
 import {
   DepartmentPicker,
   DevicePicker,
+  IntercomNumberPicker,
   PersonaPicker,
   TerritoryPicker,
   useDepartmentOptions,
@@ -69,6 +70,7 @@ import {
 import {
   formEmailMode,
   formScope,
+  hasIntercomTrigger,
   incompatibleTrigger,
   initialRuleValues,
   kindTriggers,
@@ -84,6 +86,7 @@ import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './Re
 
 const T = UI_MESSAGES.notifications.rules;
 const NO_RECIPIENTS: NotificationRuleItem['recipients'] = [];
+const NO_NUMBERS: NotificationRuleItem['numbers'] = [];
 
 export type RuleDrawerTarget =
   | { mode: 'create' }
@@ -189,6 +192,8 @@ function RuleForm({
 
   const showOffline = values.triggers.includes('deviceOffline');
   const showPhoto = notificationTriggersAllowPhoto(values.triggers);
+  // Только вызовы: зона — где стоит терминал, а не откуда или куда прошёл.
+  const intercomOnly = values.triggers.length > 0 && values.triggers.every((trigger) => hasIntercomTrigger([trigger]));
 
   return (
     <form
@@ -264,12 +269,22 @@ function RuleForm({
               />
               <TerritoryPicker
                 label={T.territories}
-                description={T.territoriesHint}
+                description={intercomOnly ? T.territoriesCallHint : T.territoriesHint}
                 placeholder={T.anyPlaceholder}
                 value={values.territoryIds}
                 onChange={(ids) => form.setFieldValue('territoryIds', ids)}
               />
-              <ScopeSummary rule={rule} values={values} withPeople={scope === 'person'} />
+              {hasIntercomTrigger(values.triggers) && (
+                <IntercomNumberPicker
+                  label={T.numbers}
+                  description={T.numbersHint}
+                  placeholder={T.anyPlaceholder}
+                  own={rule?.numbers ?? NO_NUMBERS}
+                  value={values.numberIds}
+                  onChange={(ids) => form.setFieldValue('numberIds', ids)}
+                />
+              )}
+              <ScopeSummary rule={rule} values={values} withPeople={scope === 'person'} territoryOfDevice={intercomOnly} />
             </FormSection>
           )}
 
@@ -490,11 +505,21 @@ function useScopeNames(rule: NotificationRuleItem | null, values: RuleFormValues
 }
 
 /** Итог раздела «О ком и где» фразой. */
-function ScopeSummary({ rule, values, withPeople }: { rule: NotificationRuleItem | null; values: RuleFormValues; withPeople: boolean }) {
+function ScopeSummary({
+  rule,
+  values,
+  withPeople,
+  territoryOfDevice,
+}: {
+  rule: NotificationRuleItem | null;
+  values: RuleFormValues;
+  withPeople: boolean;
+  territoryOfDevice: boolean;
+}) {
   const names = useScopeNames(rule, values);
   return (
     <Text size="sm" c="dimmed">
-      {T.scopeSummary({ withPeople, ...names })}
+      {T.scopeSummary({ withPeople, territoryOfDevice, ...names })}
     </Text>
   );
 }

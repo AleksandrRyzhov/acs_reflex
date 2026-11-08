@@ -110,6 +110,8 @@ export const queryKeys = {
     missed: ['intercom', 'calls', 'missed'] as const,
     // Номера, где я адресат (шаг 179). Под 'intercom', 'numbers': правка справочника перечитывает и их.
     myNumbers: ['intercom', 'numbers', 'mine'] as const,
+    // Список для фильтра правила рассылки (шаг 180). Под 'intercom', 'numbers' — по той же причине.
+    numberOptions: ['intercom', 'numbers', 'options'] as const,
   },
   // Не под 'devices' (шаг 123): чтение сети — запрос к терминалу, а ключи
   // ['devices', …] инвалидирует каждый device.statusChanged.

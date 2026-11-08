@@ -1,6 +1,7 @@
 import type {
   IntercomDeviceCenterInput,
   IntercomNumberInput,
+  IntercomNumberOption,
   IntercomNumberView,
   IntercomSettingsInput,
   IntercomSettingsView,
@@ -10,6 +11,7 @@ import { api } from './client';
 
 export const intercomNumbersApi = {
   list: () => api.get<IntercomNumberView[]>('/intercom/numbers'),
+  options: () => api.get<IntercomNumberOption[]>('/intercom/numbers/options'),
   create: (input: IntercomNumberInput) => api.post<IntercomNumberView>('/intercom/numbers', input),
   update: (id: string, input: IntercomNumberInput) => api.put<IntercomNumberView>(`/intercom/numbers/${id}`, input),
   remove: (id: string) => api.delete<void>(`/intercom/numbers/${id}`),

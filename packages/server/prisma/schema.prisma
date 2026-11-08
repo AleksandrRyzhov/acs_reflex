@@ -1752,6 +1752,8 @@ model NotificationRule {
   personas    NotificationRulePersona[]
   devices     NotificationRuleDevice[]
   territories NotificationRuleTerritory[]
+  /// Фильтр вызовов домофона по номерам (шаг 180).
+  numbers     NotificationRuleIntercomNumber[]
   recipients  NotificationRuleRecipient[]
   /// Накопленное для сводок по правилу (шаг 189): уходит каскадом.
   foldItems   NotificationFoldItem[]
@@ -1822,6 +1824,18 @@ model NotificationRuleTerritory {
 
 /// Получатели правила — любого канала и статуса (неактивный просто не получит).
 /// Удаление получателя убирает его из правил.
+/// Номер домофона в правиле (шаг 180): фильтр `intercomCall` / `intercomMissed`; пусто — любые номера.
+model NotificationRuleIntercomNumber {
+  ruleId   String           @map("rule_id") @db.Uuid
+  rule     NotificationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  numberId String           @map("number_id") @db.Uuid
+  number   IntercomNumber   @relation(fields: [numberId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, numberId])
+  @@index([numberId])
+  @@map("notification_rule_intercom_numbers")
+}
+
 model NotificationRuleRecipient {
   ruleId      String                @map("rule_id") @db.Uuid
   rule        NotificationRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
@@ -2064,6 +2078,7 @@ model IntercomNumber {
   centerFor    IntercomSettings[]       @relation("IntercomCenter")
   deviceCenter IntercomDeviceSettings[] @relation("IntercomDeviceCenter")
   missedCalls  IntercomMissedCall[]
+  notificationRules NotificationRuleIntercomNumber[]
 
   @@map("intercom_numbers")
 }

@@ -200,6 +200,44 @@ export function healthNotificationText(problem: HealthProblem, resolved: boolean
     : { icon: S.healthIcon, title: S.healthProblem(text), lines: [] };
 }
 
+const I = NOTIFICATION_MESSAGES.intercom;
+
+/** Откуда и куда вызов: номер пустой — у «Центра» он не назначен. */
+export interface IntercomCallTextData {
+  readonly number: string;
+  readonly numberName: string;
+  readonly deviceName: string;
+  readonly at: Date;
+  readonly timeZone: string;
+}
+
+/** «🔔 Вызов на 5 «Начальник производства» с «Вход в цех»» + время (шаг 180). */
+export function intercomCallText(data: IntercomCallTextData): NotificationTextWithIcon {
+  return {
+    icon: I.callIcon,
+    title: I.call(data.number, data.numberName, data.deviceName),
+    lines: [notificationTime(data.at, data.timeZone)],
+  };
+}
+
+/** «📵 Пропущенный вызов на 5 …» + «Звонил 30 с» и время; меньше секунды — без длительности. */
+export function intercomMissedText(data: IntercomCallTextData & { readonly ringSeconds: number }): NotificationTextWithIcon {
+  return {
+    icon: I.missedIcon,
+    title: I.missed(data.number, data.numberName, data.deviceName),
+    lines: [...(data.ringSeconds >= 1 ? [I.ringed(data.ringSeconds)] : []), notificationTime(data.at, data.timeZone)],
+  };
+}
+
+/** «✅ Ответил(а) Петров А. А.» + тот же вызов строкой: получатель видит, о каком он. */
+export function intercomAnsweredText(data: IntercomCallTextData & { readonly byName: string }): NotificationTextWithIcon {
+  return {
+    icon: I.answeredIcon,
+    title: I.answered(data.byName),
+    lines: [I.call(data.number, data.numberName, data.deviceName), notificationTime(data.at, data.timeZone)],
+  };
+}
+
 export interface NotificationPreviewOptions {
   /** Дверь примера — первая выбранная в правиле; `null` — «Главный вход». */
   readonly deviceName: string | null;
@@ -248,6 +286,17 @@ export function formatNotificationPreview(
       });
     case 'serverHealth':
       return healthNotificationText('disk.low', false);
+    case 'intercomCall':
+    case 'intercomMissed': {
+      const call = {
+        number: sample.intercomNumber,
+        numberName: sample.intercomName,
+        deviceName: options.deviceName ?? sample.device,
+        at: options.at,
+        timeZone: options.timeZone,
+      };
+      return trigger === 'intercomCall' ? intercomCallText(call) : intercomMissedText({ ...call, ringSeconds: 60 });
+    }
   }
   const [major, minor] = PREVIEW_CODES[trigger];
   const movement =

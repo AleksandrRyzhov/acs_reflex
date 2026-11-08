@@ -98,6 +98,14 @@ export const NOTIFICATION_MESSAGES = {
       title: 'Проблемы сервера',
       description: 'Сообщение о проблемах сервера: место на диске, часы, лицензия, связь с Telegram',
     },
+    intercomCall: {
+      title: 'Вызов с терминала',
+      description: 'Сообщение сразу, пока терминал звонит: кто и куда вызывает, а когда на вызов ответили — кто ответил',
+    },
+    intercomMissed: {
+      title: 'Пропущенный вызов',
+      description: 'Сообщение, когда на вызов с терминала никто не ответил',
+    },
   },
   /**
    * Сообщения правил о событиях терминала (шаг 164). ФИО — в именительном
@@ -220,6 +228,23 @@ export const NOTIFICATION_MESSAGES = {
       'intercom.sipNotRegistered': 'терминал на связи не зарегистрирован на SIP-станции',
     } satisfies Record<HealthProblem, string>,
   },
+  /**
+   * Вызовы домофона (шаг 180): «🔔 Вызов на 5 «Начальник производства» с «Вход в цех»».
+   * `number` пустой — у «Центра» не назначен номер: только терминал.
+   */
+  intercom: {
+    callIcon: '🔔',
+    missedIcon: '📵',
+    answeredIcon: '✅',
+    call: (number: string, name: string, device: string): string =>
+      number ? `Вызов на ${number} «${name}» с «${device}»` : `Вызов с «${device}»`,
+    missed: (number: string, name: string, device: string): string =>
+      number ? `Пропущенный вызов на ${number} «${name}» с «${device}»` : `Пропущенный вызов с «${device}»`,
+    /** Род учётной записи неизвестен — «Ответил(а)», как в окне звонка. Имя — именительный падеж. */
+    answered: (name: string): string => `Ответил(а) ${name}`,
+    /** «звонил 30 с». Звонил терминал, а не посетитель — род не зависит от человека. */
+    ringed: (seconds: number): string => `Звонил ${seconds} с`,
+  },
   /** Данные примера сообщения: предпросмотр в редакторе правила и «Отправить тест» (шаг 165). */
   preview: {
     fio: 'Иванов Иван Иванович',
@@ -230,6 +255,9 @@ export const NOTIFICATION_MESSAGES = {
     operator: 'Петров А. А.',
     /** Пример блокировки входа — тот же текст, что `summary` записи журнала `auth.accountLocked`. */
     login: 'admin',
+    /** Номер домофона и его название в примере вызова (шаг 180). */
+    intercomNumber: '5',
+    intercomName: 'Начальник производства',
   },
   /** `POST /notification-rules/:id/test` (шаг 165): пример сообщения правила с пометкой «Тест». */
   ruleTest: {
@@ -302,6 +330,7 @@ export const NOTIFICATION_MESSAGES = {
     { title: 'Люди', triggers: ['arrival', 'departure', 'passage', 'denied'] },
     { title: 'Безопасность', triggers: ['unknownPerson', 'doorAlarm', 'deviceTamper', 'emergency'] },
     { title: 'Система', triggers: ['deviceOffline', 'loginFailures', 'serverHealth'] },
+    { title: 'Домофон', triggers: ['intercomCall', 'intercomMissed'] },
   ],
 } as const satisfies {
   bot: Record<string, NotificationText>;
@@ -314,6 +343,7 @@ export const NOTIFICATION_MESSAGES = {
   missed: Record<string, string | ((...args: never[]) => string)>;
   triggers: Record<NotificationTrigger, { title: string; description: string }>;
   system: Record<string, unknown>;
+  intercom: Record<string, string | ((...args: never[]) => string)>;
   preview: Record<string, string>;
   ruleTest: Record<string, (value: string) => string>;
   reportSummary: Record<string, string | ((...args: never[]) => string)>;

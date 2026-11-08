@@ -58,6 +58,10 @@ export class IntercomNumbersRepository {
     return rows.map((row) => toStored(row, counts.get(row.id) ?? 0));
   }
 
+  findOptions(db: PrismaLike): Promise<Array<{ id: string; number: string; name: string }>> {
+    return db.intercomNumber.findMany({ select: { id: true, number: true, name: true } });
+  }
+
   async findById(db: PrismaLike, id: string): Promise<StoredIntercomNumber | null> {
     const row = await db.intercomNumber.findUnique({ where: { id }, include: numberInclude });
     if (!row) return null;

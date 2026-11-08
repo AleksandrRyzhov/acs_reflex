@@ -44,6 +44,8 @@ import {
 } from './router/router-settings';
 import { ServerHealthFeed } from './router/server-health-feed';
 import { SystemNotifications } from './router/system-notifications';
+import { IntercomNotifications } from './router/intercom-notifications';
+import { IntercomSnapshotsModule } from '../intercom/missed/intercom-snapshots.module';
 import { NotificationRulesController } from './rules/notification-rules.controller';
 import { NotificationRulesRepository } from './rules/notification-rules.repository';
 import { NotificationRulesService } from './rules/notification-rules.service';
@@ -87,6 +89,7 @@ import { MissedEventsService } from './missed/missed-events.service';
 // Шаг 189 — накопленное для сводок FoldStore: строки пишутся в транзакции пачки OutboxStore (join).
 // Шаг 218 — кнопка «Показать пропущенные» под сводкой «за время без связи»: список MissedEventsService
 // пишет маршрутизатор, нажатие (callback_query) принимает TelegramUpdatesHandler.
+// Шаг 180 — вызовы домофона IntercomNotifications: intercom.callStateChanged → правила; снимок пропущенного — IntercomSnapshotsModule.
 // Очередь в тестах работает: она ничего не делает без сообщений, а ответы бота идут через неё.
 // TelegramBotState экспортируется — health (telegram.unreachable, telegram.keyMismatch).
 // Шифр — фабрикой от PIN_MASTER_KEY, как DEVICE_SECRET_CIPHER; адрес Bot API —
@@ -104,6 +107,7 @@ import { MissedEventsService } from './missed/missed-events.service';
     DepartmentsModule,
     // Отчёты по расписанию: отчёт, документ PDF, сохранённые наборы.
     ReportsModule,
+    IntercomSnapshotsModule,
   ],
   controllers: [
     TelegramBotController,
@@ -142,6 +146,7 @@ import { MissedEventsService } from './missed/missed-events.service';
     AuditSummariesRepository,
     ServerHealthFeed,
     SystemNotifications,
+    IntercomNotifications,
     { provide: NOTIFICATION_ROUTER_SETTINGS, useValue: DEFAULT_NOTIFICATION_ROUTER_SETTINGS },
     { provide: NOTIFICATION_TIME_ZONE, useFactory: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
     {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  INTERCOM_NOTIFICATION_TRIGGERS,
   NOTIFICATION_TRIGGER_KEYS,
   NOTIFICATION_TRIGGERS,
   type NotificationTrigger,
@@ -37,7 +38,10 @@ const ALARM_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTri
  * Уходят письмом сразу при любой настройке правила (подпись в форме это
  * говорит): пожар, с этапа 6 — вызов домофона.
  */
-export const EMAIL_ALWAYS_IMMEDIATE_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTrigger>(['emergency']);
+export const EMAIL_ALWAYS_IMMEDIATE_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTrigger>([
+  'emergency',
+  'intercomCall',
+]);
 
 /** Режим почты по умолчанию в форме: сразу, если все события — тревоги; иначе сводкой. */
 export function defaultNotificationEmailMode(triggers: readonly NotificationTrigger[]): NotificationEmailMode {
@@ -81,6 +85,8 @@ export const saveNotificationRuleSchema = z
     departmentIds: idList(entityIdSchema),
     deviceIds: idList(entityIdSchema),
     territoryIds: idList(z.number().int().positive('Некорректный идентификатор')),
+    /** Номера домофона (шаг 180): фильтр только триггеров вызова; на другие триггеры правила не влияет. */
+    numberIds: idList(entityIdSchema),
     activeScheduleId: entityIdSchema.nullable().default(null),
     attachPhoto: z.boolean().default(false),
     offlineMinutes: z
@@ -132,11 +138,14 @@ export const saveNotificationRuleSchema = z
         ctx.addIssue({ code: 'custom', path: ['territoryIds'], message: 'Эти события не связаны с зонами' });
       }
     }
+    if (dto.numberIds.length > 0 && !dto.triggers.some((trigger) => INTERCOM_NOTIFICATION_TRIGGERS.has(trigger))) {
+      ctx.addIssue({ code: 'custom', path: ['numberIds'], message: 'Эти события не связаны с вызовами домофона' });
+    }
     if (dto.attachPhoto && !notificationTriggersAllowPhoto(dto.triggers)) {
       ctx.addIssue({
         code: 'custom',
         path: ['attachPhoto'],
-        message: 'Кадр с камеры есть только у событий прохода и отказа',
+        message: 'Кадр с камеры есть только у событий прохода, отказа и вызова домофона',
       });
     }
   })
@@ -168,6 +177,8 @@ export interface NotificationRuleItem {
   devices: Array<{ id: string; name: string }>;
   /** Скрытая зона остаётся в правиле с пометкой. */
   territories: Array<{ id: number; name: string; hidden: boolean }>;
+  /** Номера домофона правила (шаг 180): пусто — любые. */
+  numbers: Array<{ id: string; number: string; name: string }>;
   /** Когда правило активно; `null` — всегда. */
   activeSchedule: { id: string; name: string } | null;
   attachPhoto: boolean;

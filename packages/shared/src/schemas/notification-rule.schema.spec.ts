@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { saveNotificationRuleSchema, type SaveNotificationRuleInput } from './notification-rule';
+import { EMAIL_ALWAYS_IMMEDIATE_TRIGGERS, saveNotificationRuleSchema, type SaveNotificationRuleInput } from './notification-rule';
 
 const PERSONA = '00000000-0000-4000-8000-000000000001';
 const DEPARTMENT = '00000000-0000-4000-8000-000000000002';
@@ -21,6 +21,19 @@ function errorPaths(input: SaveNotificationRuleInput): string[] {
 }
 
 describe('saveNotificationRuleSchema', () => {
+  it('номера домофона — только при триггере вызова (шаг 180)', () => {
+    const numberIds = [DEVICE];
+    expect(errorPaths(rule({ triggers: ['intercomCall'], numberIds }))).toEqual([]);
+    expect(errorPaths(rule({ triggers: ['intercomMissed', 'doorAlarm'], numberIds }))).toEqual([]);
+    expect(errorPaths(rule({ triggers: ['doorAlarm'], numberIds }))).toEqual(['numberIds']);
+  });
+
+  it('вызовы домофона: кадр можно, письмо вызова сразу (шаг 180)', () => {
+    expect(errorPaths(rule({ triggers: ['intercomCall', 'intercomMissed'], attachPhoto: true }))).toEqual([]);
+    expect(EMAIL_ALWAYS_IMMEDIATE_TRIGGERS.has('intercomCall')).toBe(true);
+    expect(EMAIL_ALWAYS_IMMEDIATE_TRIGGERS.has('intercomMissed')).toBe(false);
+  });
+
   it('у всех триггеров один scope — смешанные дают ошибку в triggers', () => {
     expect(errorPaths(rule({ triggers: ['arrival', 'doorAlarm'] }))).toEqual(['triggers']);
     expect(errorPaths(rule({ triggers: ['emergency', 'deviceOffline'] }))).toEqual(['triggers']);

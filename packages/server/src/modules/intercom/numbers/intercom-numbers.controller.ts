@@ -6,6 +6,7 @@ import {
   intercomSettingsInputSchema,
   type IntercomDeviceCenterInput,
   type IntercomNumberInput,
+  type IntercomNumberOption,
   type IntercomNumberView,
   type IntercomSettingsInput,
   type IntercomSettingsView,
@@ -23,6 +24,13 @@ export class IntercomNumbersController {
   @RequirePermissions('intercom.manage')
   list(): Promise<IntercomNumberView[]> {
     return this.numbers.list();
+  }
+
+  /** Список для фильтра правила рассылки (шаг 180): без адресатов и настроек. */
+  @Get('numbers/options')
+  @RequirePermissions('intercom.use')
+  options(): Promise<IntercomNumberOption[]> {
+    return this.numbers.options();
   }
 
   @Post('numbers')

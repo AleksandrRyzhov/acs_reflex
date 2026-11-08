@@ -2653,6 +2653,7 @@ export const UI_MESSAGES = {
         logins: 'Безопасность входа',
         server: 'Проблемы сервера',
         arrivals: 'Приход и уход сотрудника',
+        intercom: 'Вызовы домофона — охране',
       },
       columnName: 'Название',
       columnWhat: 'Что',
@@ -2711,6 +2712,10 @@ export const UI_MESSAGES = {
       devices: 'Двери',
       territories: 'Зоны',
       territoriesHint: 'Откуда или куда прошёл',
+      territoriesCallHint: 'Где стоит терминал, с которого вызов',
+      numbers: 'Номера домофона',
+      numbersHint: 'Только для вызовов: на какой номер звонят',
+      numberOption: (number: string, name: string): string => `${number} — ${name}`,
       anyPlaceholder: 'Любые',
       sectionWhen: 'Когда',
       whenAlways: 'Всегда',
@@ -2722,7 +2727,7 @@ export const UI_MESSAGES = {
       sectionOffline: 'Терминал не на связи',
       offlineMinutes: 'Сообщать, если нет связи дольше, мин',
       sectionPhoto: 'Кадр с камеры',
-      attachPhoto: 'Прикладывать кадр прохода',
+      attachPhoto: 'Прикладывать кадр с камеры',
       photoWarning: 'Кадр уйдёт на серверы Telegram и будет храниться там. Включайте, только если это допустимо на объекте.',
       sectionRecipients: 'Кому',
       recipients: 'Получатели',
@@ -2759,6 +2764,8 @@ export const UI_MESSAGES = {
         departments: readonly string[];
         devices: readonly string[];
         territories: readonly string[];
+        /** Зона — где стоит терминал (вызовы, шаг 180), а не откуда или куда прошёл. */
+        territoryOfDevice?: boolean;
       }): string => {
         const list = (names: readonly string[], quote: boolean) => {
           const shown = names.slice(0, 3).map((name) => (quote ? `«${name}»` : name));
@@ -2770,7 +2777,7 @@ export const UI_MESSAGES = {
             : `${p.devices.length === 1 ? 'на двери' : 'на дверях'} ${list(p.devices, true)}`,
           p.territories.length === 0
             ? null
-            : `${p.territories.length === 1 ? 'в зоне' : 'в зонах'} ${list(p.territories, true)} (откуда или куда)`,
+            : `${p.territories.length === 1 ? 'в зоне' : 'в зонах'} ${list(p.territories, true)}${p.territoryOfDevice ? '' : ' (откуда или куда)'}`,
         ]
           .filter(Boolean)
           .join(' ');

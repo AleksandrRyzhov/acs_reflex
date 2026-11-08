@@ -253,6 +253,7 @@ export function toNotificationRuleItem(row: NotificationRuleRow): NotificationRu
         hidden: territory.deletedAt !== null,
       })),
     ),
+    numbers: byName(row.numbers.map(({ number }) => ({ id: number.id, number: number.number, name: number.name }))),
     activeSchedule: row.activeSchedule ? { id: row.activeSchedule.id, name: row.activeSchedule.name } : null,
     attachPhoto: row.attachPhoto,
     offlineMinutes: row.offlineMinutes,
@@ -287,6 +288,7 @@ function sameRule(row: NotificationRuleRow, dto: SaveNotificationRuleDto): boole
     sorted(row.departments.map((item) => item.department.id)) === sorted(dto.departmentIds) &&
     sorted(row.devices.map((item) => item.device.id)) === sorted(dto.deviceIds) &&
     sorted(row.territories.map((item) => item.territory.id)) === sorted(dto.territoryIds) &&
+    sorted(row.numbers.map((item) => item.number.id)) === sorted(dto.numberIds) &&
     sorted(row.recipients.map((item) => item.recipient.id)) === sorted(dto.recipientIds)
   );
 }

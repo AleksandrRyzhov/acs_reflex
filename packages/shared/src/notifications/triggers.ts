@@ -21,7 +21,7 @@ interface NotificationTriggerDefinition {
  * в CHECK `notification_rule_triggers.trigger`: новый триггер — новая миграция.
  * Названия, описания и группы экрана — `NOTIFICATION_MESSAGES.triggers`.
  * Срабатывание: люди и безопасность — шаг 164; `deviceOffline`, `emergency`,
- * `loginFailures`, `serverHealth` — шаг 168.
+ * `loginFailures`, `serverHealth` — шаг 168; `intercomCall`, `intercomMissed` — шаг 180.
  */
 export const NOTIFICATION_TRIGGERS = {
   arrival: { scope: 'person', requiredPermission: 'journal.view', photo: true }, // вошёл на объект снаружи
@@ -35,6 +35,8 @@ export const NOTIFICATION_TRIGGERS = {
   emergency: { scope: 'none', requiredPermission: 'journal.view', photo: false }, // «все двери» — пожар, блокировка, отбой
   loginFailures: { scope: 'none', requiredPermission: 'users.view', photo: false }, // вход в систему заблокирован после неудач
   serverHealth: { scope: 'none', requiredPermission: 'system.view', photo: false }, // проблемы сервера: диск, часы, лицензия, Telegram
+  intercomCall: { scope: 'place', requiredPermission: 'intercom.use', photo: true }, // вызов с терминала, пока звонит (шаг 180)
+  intercomMissed: { scope: 'place', requiredPermission: 'intercom.use', photo: true }, // вызов остался без ответа (шаг 180)
 } as const satisfies Record<string, NotificationTriggerDefinition>;
 
 export type NotificationTrigger = keyof typeof NOTIFICATION_TRIGGERS;
@@ -43,3 +45,9 @@ export const NOTIFICATION_TRIGGER_KEYS = Object.keys(NOTIFICATION_TRIGGERS) as [
   NotificationTrigger,
   ...NotificationTrigger[],
 ];
+
+/** Триггеры вызовов домофона: только к ним относится фильтр правила по номерам (шаг 180). */
+export const INTERCOM_NOTIFICATION_TRIGGERS: ReadonlySet<NotificationTrigger> = new Set<NotificationTrigger>([
+  'intercomCall',
+  'intercomMissed',
+]);

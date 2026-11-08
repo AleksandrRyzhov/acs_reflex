@@ -286,3 +286,7 @@ flowchart LR
   F --> T[withDomainEvents:<br/>intercom.callMissed + intercom_missed_calls + адресаты]
   T --> S[SSE intercom.callForMe адресатам<br/>→ главная перечитывает пропущенные]
 ```
+
+Рассылки (шаг 180): `IntercomCalls` после смены состояния — `intercom.callStateChanged` (`ringing`, `answered`, `missed`,
+`ended`) → `IntercomNotifications` → правила → очередь доставки. Кадр вызова — тот же снимок в памяти, кадр пропущенного —
+файл выше ([notifications](modules/notifications.md#вызовы-домофона-шаг-180)).

@@ -421,7 +421,7 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
 }
 
 /** Двери и зоны правила: зона — внутренняя или внешняя зона двери. Пустой фильтр — «любые». */
-function matchesPlace(rule: IndexedRule, deviceId: string, device: IndexedDevice): boolean {
+export function matchesPlace(rule: IndexedRule, deviceId: string, device: IndexedDevice): boolean {
   if (rule.deviceIds && !rule.deviceIds.has(deviceId)) return false;
   if (rule.territoryIds && !device.territoryIds.some((id) => rule.territoryIds!.has(id))) return false;
   return true;

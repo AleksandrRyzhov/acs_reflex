@@ -44,6 +44,38 @@ export interface DecidedPassage {
   readonly outcome: 'confirmed' | 'abandoned';
 }
 
+interface IntercomCallStateBase {
+  readonly callId: string;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  /** `null` — у «Центра» номер не назначен. */
+  readonly numberId: string | null;
+  readonly numberValue: string;
+  readonly numberName: string;
+  readonly at: Date;
+}
+
+/**
+ * Состояние вызова домофона (step 180). «Отклонён» — не отдельное состояние:
+ * станция не отказывает (ADR-0042), все отклонили — это `missed`.
+ */
+export type IntercomCallStateChanged =
+  | (IntercomCallStateBase & {
+      readonly state: 'ringing';
+      /** The frame taken for this call (step 217); never a second shot. */
+      readonly snapshot: Promise<Uint8Array | null> | null;
+    })
+  | (IntercomCallStateBase & { readonly state: 'answered'; readonly byName: string })
+  | (IntercomCallStateBase & {
+      readonly state: 'missed';
+      readonly missedCallId: string;
+      /** Start of the call: the key of the snapshot file together with the id. */
+      readonly occurredAt: Date;
+      readonly ringSeconds: number;
+      readonly hasSnapshot: boolean;
+    })
+  | (IntercomCallStateBase & { readonly state: 'ended' });
+
 export interface DomainEventMap {
   'user.permissionsChanged': { userId: string };
   'user.deactivated': { userId: string; sessionTokenHashes: readonly string[] };
@@ -77,6 +109,8 @@ export interface DomainEventMap {
    * `device.statusChanged`. Subscriber: SystemNotifications.
    */
   'device.connectionChanged': { deviceId: string; online: boolean; at: Date };
+  /** A call changed state (step 180). Emitted by IntercomCalls. Subscriber: IntercomNotifications. */
+  'intercom.callStateChanged': IntercomCallStateChanged;
 }
 
 export type DomainEventName = keyof DomainEventMap;

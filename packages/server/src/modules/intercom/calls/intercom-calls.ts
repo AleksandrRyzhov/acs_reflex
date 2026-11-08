@@ -232,6 +232,11 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         this.logger.warn(`Intercom call ${call.callId}: answer journal failed: ${error instanceof Error ? error.message : String(error)}`);
       }
+      this.domainEvents.emit('intercom.callStateChanged', {
+        ...this.stateBase(call, new Date()),
+        state: 'answered',
+        byName: user.displayName,
+      });
       this.notify(call);
       return { talkId: started.talkId };
     } catch (error) {
@@ -532,6 +537,12 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       call.transport.ringing();
       call.ringingAt = Date.now();
       call.snapshot = this.snapshots.take(call.deviceId);
+      // До проверки адресатов: терминал звонит и тогда, когда в браузере никого нет, — рассылка нужнее всего.
+      this.domainEvents.emit('intercom.callStateChanged', {
+        ...this.stateBase(call, new Date(call.ringingAt)),
+        state: 'ringing',
+        snapshot: call.snapshot,
+      });
       this.armRing(call);
       if (this.onlineIds(call).length === 0) {
         await this.miss(call, 'unavailable', true);
@@ -664,7 +675,12 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     this.closeAllMedia(call);
     if (!linger) this.clearRing(call);
     try {
-      await this.writeMiss(call, reason);
+      const written = await this.writeMiss(call, reason);
+      this.domainEvents.emit('intercom.callStateChanged', {
+        ...this.stateBase(call, new Date()),
+        state: 'missed',
+        ...written,
+      });
     } catch (error) {
       this.logger.warn(`Intercom call ${call.callId}: miss journal failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -684,6 +700,7 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`Intercom call ${call.callId}: end journal failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+    this.domainEvents.emit('intercom.callStateChanged', { ...this.stateBase(call, new Date()), state: 'ended' });
     this.notify(call);
     this.drop(call);
   }
@@ -906,7 +923,10 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
    * ждётся не дольше срока снятия и пишется в файл до транзакции: диск — не БД.
    * Время и длительность — до ожидания снимка.
    */
-  private async writeMiss(call: CallEntry, reason: IntercomCallMissReason): Promise<void> {
+  private async writeMiss(
+    call: CallEntry,
+    reason: IntercomCallMissReason,
+  ): Promise<{ missedCallId: string; occurredAt: Date; ringSeconds: number; hasSnapshot: boolean }> {
     const pending = call.snapshot;
     call.snapshot = null;
     const id = randomUUID();
@@ -947,6 +967,20 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       });
       return { result: undefined };
     });
+    return { missedCallId: id, occurredAt, ringSeconds, hasSnapshot };
+  }
+
+  /** Общие поля `intercom.callStateChanged`: снимок имён вызова на момент состояния. */
+  private stateBase(call: CallEntry, at: Date) {
+    return {
+      callId: call.callId,
+      deviceId: call.deviceId,
+      deviceName: call.deviceName,
+      numberId: call.numberId,
+      numberValue: call.numberValue,
+      numberName: call.numberName,
+      at,
+    };
   }
 
   private async writeDoor(call: CallEntry, user: User): Promise<void> {

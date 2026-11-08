@@ -17,6 +17,7 @@ export const RULE_TEMPLATES: readonly RuleTemplate[] = [
   { key: 'logins', triggers: ['loginFailures'] },
   { key: 'server', triggers: ['serverHealth'] },
   { key: 'arrivals', triggers: ['arrival', 'departure'] },
+  { key: 'intercom', triggers: ['intercomCall', 'intercomMissed'] },
 ];
 
 /** Права, без которых правило из шаблона не сохранить (ADR-0032, п. 4). */

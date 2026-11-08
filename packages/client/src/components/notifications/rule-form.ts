@@ -1,5 +1,6 @@
 import {
   defaultNotificationEmailMode,
+  INTERCOM_NOTIFICATION_TRIGGERS,
   NOTIFICATION_MESSAGES,
   NOTIFICATION_RULE_DEFAULT_DIGEST_MINUTES,
   NOTIFICATION_RULE_DEFAULT_OFFLINE_MINUTES,
@@ -18,10 +19,10 @@ import {
 import { zodFormValidator } from '../../lib/forms';
 import type { RuleTemplate } from './rule-templates';
 
-/** Вид событий в редакторе — группа каталога «Люди» / «Безопасность» / «Система» (номер группы). */
-export type TriggerKind = '0' | '1' | '2';
+/** Вид событий в редакторе — группа каталога «Люди» / «Безопасность» / «Система» / «Домофон» (номер группы). */
+export type TriggerKind = '0' | '1' | '2' | '3';
 
-export const TRIGGER_KINDS: readonly TriggerKind[] = ['0', '1', '2'];
+export const TRIGGER_KINDS: readonly TriggerKind[] = ['0', '1', '2', '3'];
 
 export function kindTriggers(kind: TriggerKind): readonly NotificationTrigger[] {
   return NOTIFICATION_MESSAGES.triggerGroups[Number(kind)]!.triggers;
@@ -48,6 +49,8 @@ export interface RuleFormValues {
   departmentIds: string[];
   deviceIds: string[];
   territoryIds: string[];
+  /** Номера домофона (шаг 180): только при событиях вызова. */
+  numberIds: string[];
   when: 'always' | 'schedule';
   activeScheduleId: string | null;
   attachPhoto: boolean;
@@ -78,6 +81,7 @@ export function initialRuleValues(rule: NotificationRuleItem | null, template: R
       departmentIds: [],
       deviceIds: [],
       territoryIds: [],
+      numberIds: [],
       when: 'always',
       activeScheduleId: null,
       attachPhoto: false,
@@ -96,6 +100,7 @@ export function initialRuleValues(rule: NotificationRuleItem | null, template: R
     departmentIds: rule.departments.map((department) => department.id),
     deviceIds: rule.devices.map((device) => device.id),
     territoryIds: rule.territories.map((territory) => String(territory.id)),
+    numberIds: rule.numbers.map((number) => number.id),
     when: rule.activeSchedule ? 'schedule' : 'always',
     activeScheduleId: rule.activeSchedule?.id ?? null,
     attachPhoto: rule.attachPhoto,
@@ -124,6 +129,11 @@ export function incompatibleTrigger(trigger: NotificationTrigger, chosen: readon
   return scope !== null && NOTIFICATION_TRIGGERS[trigger].scope !== scope;
 }
 
+/** Есть ли среди событий вызовы домофона: к ним относится фильтр номеров (шаг 180). */
+export function hasIntercomTrigger(triggers: readonly NotificationTrigger[]): boolean {
+  return triggers.some((trigger) => INTERCOM_NOTIFICATION_TRIGGERS.has(trigger));
+}
+
 /**
  * Значения → тело запроса. Фильтры, которые не относятся к области выбранных
  * событий, не уходят (они только скрыты в форме), кадр — только когда он есть
@@ -141,6 +151,7 @@ export function toRuleDto(values: RuleFormValues): SaveNotificationRuleInput {
     departmentIds: people ? values.departmentIds : [],
     deviceIds: place ? values.deviceIds : [],
     territoryIds: place ? values.territoryIds.map(Number) : [],
+    numberIds: hasIntercomTrigger(values.triggers) ? values.numberIds : [],
     activeScheduleId: values.when === 'schedule' ? values.activeScheduleId : null,
     attachPhoto: values.attachPhoto && notificationTriggersAllowPhoto(values.triggers),
     // Пустое поле у «не на связи» — ошибка схемы на поле; у других событий порог не нужен.

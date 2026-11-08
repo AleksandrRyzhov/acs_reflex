@@ -1,9 +1,11 @@
 import { MultiSelect } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { UI_MESSAGES } from '@reflex/shared';
 import { useMemo, useState } from 'react';
 import { departmentsApi } from '../../api/departments';
 import { devicesApi } from '../../api/devices';
+import { intercomNumbersApi } from '../../api/intercom-numbers';
 import { personasApi } from '../../api/personas';
 import { territoriesApi } from '../../api/territories';
 import { usePermission } from '../../hooks/usePermission';
@@ -108,6 +110,41 @@ export function DepartmentPicker({ value, onChange, label, description, placehol
 }
 
 /** Зона — откуда или куда. */
+/** Номера домофона (шаг 180). `own` — номера самого правила: удалённый из справочника не теряет подпись. */
+export function IntercomNumberPicker({
+  value,
+  onChange,
+  label,
+  description,
+  placeholder,
+  own,
+}: PickerProps & { own: readonly { id: string; number: string; name: string }[] }) {
+  const allowed = usePermission('intercom.use');
+  const numbers = useQuery({ queryKey: queryKeys.intercom.numberOptions, queryFn: intercomNumbersApi.options, enabled: allowed });
+  const options = useMemo(() => {
+    const byId = new Map([...own, ...(numbers.data ?? [])].map((item) => [item.id, item]));
+    return [...byId.values()].map((item) => ({
+      value: item.id,
+      label: UI_MESSAGES.notifications.rules.numberOption(item.number, item.name),
+    }));
+  }, [numbers.data, own]);
+  if (!allowed) return null;
+
+  return (
+    <MultiSelect
+      label={label}
+      description={description}
+      inputWrapperOrder={['label', 'input', 'description']}
+      placeholder={value.length ? undefined : placeholder}
+      data={options}
+      value={value}
+      onChange={onChange}
+      searchable
+      clearable
+    />
+  );
+}
+
 export function TerritoryPicker({ value, onChange, label, description, placeholder }: PickerProps) {
   const { allowed, options } = useTerritoryOptions();
   if (!allowed) return null;

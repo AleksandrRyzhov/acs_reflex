@@ -36,6 +36,8 @@ export interface IndexedRule {
   readonly departmentIds: ReadonlySet<string> | null;
   readonly deviceIds: ReadonlySet<string> | null;
   readonly territoryIds: ReadonlySet<number> | null;
+  /** Номера домофона (шаг 180): только для триггеров вызова. */
+  readonly numberIds: ReadonlySet<string> | null;
   /** «Когда активно»: интервалы расписания; `null` — всегда. */
   readonly schedule: readonly IntervalLike[] | null;
   readonly recipients: readonly IndexedRecipient[];
@@ -79,7 +81,15 @@ export class RuleSnapshot {
 }
 
 /** Что меняет индекс: правила, получатели, подразделения (поддеревья), расписания, устройства (имя, фиксация). */
-const RELOAD_PREFIXES = ['notificationRule.', 'notificationRecipient.', 'department.', 'schedule.', 'device.'] as const;
+const RELOAD_PREFIXES = [
+  'notificationRule.',
+  'notificationRecipient.',
+  'department.',
+  'schedule.',
+  'device.',
+  // Удалённый номер уходит из фильтра правила каскадом (шаг 180).
+  'intercom.numberDeleted',
+] as const;
 
 /**
  * Скомпилированные правила в памяти (шаг 164). Загружаются при первом
@@ -154,6 +164,7 @@ export class RuleIndex implements OnModuleDestroy {
         departmentIds: setOrNull(subtree),
         deviceIds: setOrNull(row.devices.map((link) => link.deviceId)),
         territoryIds: setOrNull(row.territories.map((link) => link.territoryId)),
+        numberIds: setOrNull(row.numbers.map((link) => link.numberId)),
         schedule: row.activeSchedule ? row.activeSchedule.intervals : null,
         recipients: row.recipients
           .map((link) => link.recipient)

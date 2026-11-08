@@ -99,6 +99,13 @@ export interface IntercomSettingsView {
 }
 
 /** Номер на карточке учётной записи — без списков терминалов (право только `users.view`). */
+/** Номер в списке фильтра правила рассылки (шаг 180): без адресатов и настроек. */
+export interface IntercomNumberOption {
+  id: string;
+  number: string;
+  name: string;
+}
+
 export interface UserIntercomNumber {
   id: string;
   number: string;

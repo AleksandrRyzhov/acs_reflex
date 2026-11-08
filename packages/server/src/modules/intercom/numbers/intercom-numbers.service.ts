@@ -6,6 +6,7 @@ import {
   UI_MESSAGES,
   type IntercomDeviceCenterInput,
   type IntercomNumberInput,
+  type IntercomNumberOption,
   type IntercomNumberView,
   type IntercomSettingsInput,
   type IntercomSettingsView,
@@ -37,6 +38,10 @@ export class IntercomNumbersService {
   async list(): Promise<IntercomNumberView[]> {
     const numbers = await this.repository.findAll(this.prisma);
     return numbers.map(toView).sort(byNumber);
+  }
+
+  async options(): Promise<IntercomNumberOption[]> {
+    return (await this.repository.findOptions(this.prisma)).sort(byNumber);
   }
 
   async get(id: string): Promise<IntercomNumberView> {

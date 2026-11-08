@@ -17,6 +17,7 @@ const RULE_INCLUDE = {
   },
   devices: { select: { device: { select: { id: true, name: true } } } },
   territories: { select: { territory: { select: { id: true, name: true, deletedAt: true } } } },
+  numbers: { select: { number: { select: { id: true, number: true, name: true } } } },
   recipients: { select: { recipient: { select: { id: true, name: true, channel: true, status: true } } } },
   activeSchedule: { select: { id: true, name: true } },
 } satisfies Prisma.NotificationRuleInclude;
@@ -54,6 +55,7 @@ export class NotificationRulesRepository {
     await db.notificationRulePersona.deleteMany({ where: { ruleId: id } });
     await db.notificationRuleDevice.deleteMany({ where: { ruleId: id } });
     await db.notificationRuleTerritory.deleteMany({ where: { ruleId: id } });
+    await db.notificationRuleIntercomNumber.deleteMany({ where: { ruleId: id } });
     await db.notificationRuleRecipient.deleteMany({ where: { ruleId: id } });
     await this.insertLinks(db, id, dto);
   }
@@ -82,6 +84,7 @@ export class NotificationRulesRepository {
         personas: { select: { personaId: true } },
         devices: { select: { deviceId: true } },
         territories: { select: { territoryId: true } },
+        numbers: { select: { numberId: true } },
         recipients: { select: { recipient: { select: { id: true, name: true, channel: true, status: true } } } },
         activeSchedule: { select: { intervals: { select: { weekday: true, startMinute: true, endMinute: true } } } },
       },
@@ -113,6 +116,11 @@ export class NotificationRulesRepository {
     if (dto.territoryIds.length > 0) {
       await db.notificationRuleTerritory.createMany({
         data: dto.territoryIds.map((territoryId) => ({ ruleId, territoryId })),
+      });
+    }
+    if (dto.numberIds.length > 0) {
+      await db.notificationRuleIntercomNumber.createMany({
+        data: dto.numberIds.map((numberId) => ({ ruleId, numberId })),
       });
     }
   }

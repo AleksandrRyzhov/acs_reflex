@@ -65,6 +65,8 @@ erDiagram
   users |o--o{ notification_recipients : "user_id, confirmed_by_user_id, SetNull"
   notification_rules }o--o| schedules : "active_schedule_id, Restrict"
   notification_rules ||--o{ notification_rule_recipients : "Cascade"
+  notification_rules ||--o{ notification_rule_intercom_numbers : "Cascade"
+  intercom_numbers ||--o{ notification_rule_intercom_numbers : "Cascade"
   notification_recipients ||--o{ notification_rule_recipients : "Cascade"
   report_presets ||--o{ report_deliveries : "Cascade"
   report_deliveries ||--o{ report_delivery_recipients : "Cascade"
@@ -230,7 +232,8 @@ erDiagram
 `offline_minutes smallint` (порог `deviceOffline`), `created_by_user_id?` (`SetNull`).
 - Связи — отдельными таблицами с PK пары, все `Cascade` с обеих сторон: `notification_rule_triggers(rule_id, trigger)`,
   `_departments` (всегда с вложенными), `_personas` (мягко удалённый остаётся), `_devices`, `_territories` (скрытая
-  остаётся), `_recipients` (удаление получателя убирает его из правил). `PUT` заменяет связи целиком.
+  остаётся), `_intercom_numbers` (шаг 180: фильтр вызовов домофона, удаление номера убирает его из правил), `_recipients`
+  (удаление получателя убирает его из правил). `PUT` заменяет связи целиком.
 - Почта (шаг 170, ADR-0034 п. 7): `email_mode` (`immediate` — письмо на событие, `digest` — сводкой; по умолчанию
   `digest`, у правил с тревогами миграция поставила `immediate`), `email_digest_minutes smallint` (5 / 15 / 60).
 

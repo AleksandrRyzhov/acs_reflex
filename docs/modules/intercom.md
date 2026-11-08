@@ -361,6 +361,7 @@ sequenceDiagram
 | Метод и путь | Право | Ответ |
 |---|---|---|
 | `GET /api/intercom/numbers` | `intercom.manage` | `IntercomNumberView[]` |
+| `GET /api/intercom/numbers/options` | `intercom.use` | `IntercomNumberOption[]` (`id`, `number`, `name`) — фильтр правила рассылки, шаг 180 |
 | `POST /api/intercom/numbers` | `intercom.manage` | `IntercomNumberView` |
 | `PUT /api/intercom/numbers/:id` | `intercom.manage` | `IntercomNumberView` |
 | `DELETE /api/intercom/numbers/:id` | `intercom.manage` | 204; сколько привязок «Центра» сброшено — в аудите (`affectedCount` и текст) |
@@ -515,6 +516,8 @@ CANCEL из `ringing` или `answering`: раньше 55 с — `cancelled` («
 Причины пропущенного (`UI_MESSAGES.intercom.callMissReasons`): `noAnswer` «никто не ответил», `unavailable` «никого нет в сети», `allDeclined` «все отклонили», `cancelled` «посетитель положил трубку». Имена адресатов — в тексте; пустой список — «—». Id адресатов (`recipientIds`) и id пропущенного (`missedCallId`) — в параметрах записи для подписчиков `audit.committed`; в строку журнала идут текст и `entity_type = 'intercomMissedCall'` (шаг 217).
 
 `intercom.callForMe` уходит только соединениям адресатов снимка, которых не скрыли (`SseHub.sendTransientToUsers`, без фильтра по праву). Отклонивший тоже получает кадр, чтобы вкладка обновилась; в `GET /mine` его вызова уже нет. Начало звонка не троттлится. Дальше — `TransientEventsPublisher`, ключ `intercom.callForMe:<callId>`. В каталоге у типа право `intercom.manage`, чтобы ошибочная общая рассылка не показала чужой вызов. Клиент по этому кадру и по четырём строкам журнала перечитывает `['intercom', 'calls']` — карточки звонка `IncomingCallDock` (шаг 179); ключ срочный — перечитывается и в свёрнутой вкладке.
+
+**Для рассылок (шаг 180)** движок шлёт доменное `intercom.callStateChanged`: `ringing` — как только терминал зазвонил, до проверки адресатов в сети, с промисом снимка; `answered` — с именем ответившего; `missed` — после записи журнала и строки, с `missedCallId` и `hasSnapshot`; `ended`. Отдельного `rejected` нет: станция не отказывает, «все отклонили» — это `missed`. Подписчик — [`IntercomNotifications`](notifications.md#вызовы-домофона-шаг-180).
 
 Файлы: `calls/intercom-calls.ts`, `calls/intercom-calls.controller.ts`, `calls/intercom-call.settings.ts` (`ringTimeoutMs` 130 с, `admitDelayMs` 0 — пауза только в тестах), типы — `shared/src/intercom/calls.ts`.
 
