@@ -537,18 +537,18 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
       call.transport.ringing();
       call.ringingAt = Date.now();
       call.snapshot = this.snapshots.take(call.deviceId);
-      // До проверки адресатов: терминал звонит и тогда, когда в браузере никого нет, — рассылка нужнее всего.
-      this.domainEvents.emit('intercom.callStateChanged', {
-        ...this.stateBase(call, new Date(call.ringingAt)),
-        state: 'ringing',
-        snapshot: call.snapshot,
-      });
       this.armRing(call);
+      // Никого нет в сети — решение заказчика: в рассылку только «Пропущенный», без «Вызова» перед ним.
       if (this.onlineIds(call).length === 0) {
         await this.miss(call, 'unavailable', true);
         return;
       }
       call.phase = 'ringing';
+      this.domainEvents.emit('intercom.callStateChanged', {
+        ...this.stateBase(call, new Date(call.ringingAt)),
+        state: 'ringing',
+        snapshot: call.snapshot,
+      });
       this.ringNotify(call);
     } catch (error) {
       this.logger.error(`Intercom call ${call.callId}: route failed: ${error instanceof Error ? error.message : String(error)}`);

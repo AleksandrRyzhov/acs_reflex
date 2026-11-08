@@ -192,14 +192,17 @@ describe('Состояния вызова домофона (e2e)', () => {
     expect(row.occurredAt).toEqual(miss.occurredAt);
   });
 
-  it('никого нет в сети: и ringing, и missed — терминал звонит всё равно', async () => {
+  it('никого нет в сети: только missed, без ringing', async () => {
     await dial();
     await until(() => states().includes('missed'));
-    expect(states()).toEqual(['ringing', 'missed']);
+    await Bun.sleep(100);
+    expect(states()).toEqual(['missed']);
+    expect(events[0]).toMatchObject({ state: 'missed', hasSnapshot: true });
   });
 
   it('снимок не успел: ringing без кадра, missed без снимка', async () => {
     pictureDelayMs = 1_200;
+    await online();
     await dial();
     await until(() => states().includes('missed'));
 

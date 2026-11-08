@@ -709,11 +709,12 @@ describe('Вызов по номеру (e2e)', () => {
   it('страховочные 130 с — пропущенный noAnswer и 408', async () => {
     expect(DEFAULT_INTERCOM_CALL_SETTINGS.ringTimeoutMs).toBe(130_000);
     await listen(anna, annaId);
-    const before = (await summaries('intercom.callMissed')).length;
+    // Считаем только свою причину: пропущенный прошлого теста (`unavailable`) мог записаться уже здесь — он ждёт снимок.
+    const noAnswer = async () => (await summaries('intercom.callMissed')).filter((text) => text.includes('никто не ответил')).length;
+    const before = await noAnswer();
     const { sip } = await ring('5');
     await sip.waitFor(408, CALLS.ringTimeoutMs + 3_000);
-    await until(async () => (await summaries('intercom.callMissed')).length === before + 1);
-    expect((await summaries('intercom.callMissed')).at(-1)).toContain('никто не ответил');
+    await until(async () => (await noAnswer()) === before + 1);
     expect(engine().state).toEqual({ calls: 0, timers: 0 });
   });
 
