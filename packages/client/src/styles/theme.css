@@ -1132,17 +1132,54 @@ table.rx-table .rx-col-text {
     position: relative;
     display: block;
   }
+
+  /* Пока тянут окно, видны колонки сетки. */
+  &[data-dragging]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--mantine-radius-sm);
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--rx-surface-muted) 0 var(--rx-pc-column),
+      transparent var(--rx-pc-column) var(--rx-pc-pitch)
+    );
+    pointer-events: none;
+  }
+}
+
+/*
+ * Полоса прокрутки всегда занимает своё место: её появление сужало бы стол,
+ * и все окна меняли бы размер, пока их тянут.
+ */
+html:has(.rx-pc-root) {
+  scrollbar-gutter: stable;
+}
+
+/* Место, куда встанет окно, если его отпустить. */
+.rx-pc-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 2px dashed var(--mantine-color-brand-filled);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--mantine-color-brand-light);
+  transform: translate(var(--rx-pc-x), var(--rx-pc-y));
+  transition: transform 120ms ease;
+  pointer-events: none;
 }
 
 /* Полноэкранный режим поста: только окна, без меню и шапки. */
 .rx-pc-root:fullscreen {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--mantine-spacing-md);
   background: var(--rx-canvas);
 }
 
 .rx-pc-window {
   --rx-pc-accent: var(--rx-border);
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1174,12 +1211,17 @@ table.rx-table .rx-col-text {
 
   &[data-floating] {
     position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate(calc(var(--rx-pc-x) + var(--rx-pc-dx, 0px)), calc(var(--rx-pc-y) + var(--rx-pc-dy, 0px)));
   }
 
-  /* Тянут — окно чуть приподнято; бросят — прилипнет к сетке. */
+  /* Тянут — окно приподнято над соседями и идёт за курсором без задержки. */
   &[data-dragging] {
+    z-index: 10;
     opacity: 0.92;
     box-shadow: var(--mantine-shadow-xl);
+    transition: opacity 120ms ease, box-shadow 120ms ease;
   }
 
   &[data-fresh]::after {
@@ -1190,6 +1232,14 @@ table.rx-table .rx-col-text {
     pointer-events: none;
     animation: rx-pc-fresh 1.8s ease-out;
   }
+}
+
+/*
+ * Соседи едут на новые места плавно — только пока тянут и сразу после: при
+ * смене размера браузера окна должны вставать мгновенно.
+ */
+.rx-pc-desk[data-animating] .rx-pc-window:not([data-dragging]) {
+  transition: transform 200ms ease, width 200ms ease, height 200ms ease, opacity 120ms ease, box-shadow 120ms ease;
 }
 
 /*
@@ -1257,8 +1307,12 @@ table.rx-table .rx-col-text {
 }
 
 .rx-pc-window[data-floating] .rx-pc-head {
-  cursor: move;
+  cursor: grab;
   touch-action: none;
+}
+
+.rx-pc-window[data-dragging] .rx-pc-head {
+  cursor: grabbing;
 }
 
 .rx-pc-grip {
@@ -1280,6 +1334,13 @@ table.rx-table .rx-col-text {
 
   &:active {
     cursor: grabbing;
+  }
+}
+
+/* Узкое окно: имени важнее место, тянуть можно за весь заголовок. */
+@container (max-width: 240px) {
+  .rx-pc-grip {
+    display: none;
   }
 }
 

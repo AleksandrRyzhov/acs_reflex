@@ -2,7 +2,7 @@ import { ActionIcon, Anchor, Badge, Button, Loader, Popover, SegmentedControl, S
 import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlPassage } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { devicesApi } from '../../api/devices';
 import { photoControlApi } from '../../api/photo-control';
 import { usePermission } from '../../hooks/usePermission';
@@ -24,6 +24,7 @@ import {
   IconUser,
   IconX,
 } from '../icons';
+import type { PixelRect } from './desk-geometry';
 import { PHOTO_CONTROL_HOLD_SECONDS, type PhotoControlHold, type PhotoControlWindowLayout } from './usePhotoControlLayout';
 
 const T = UI_MESSAGES.photoControl;
@@ -41,10 +42,10 @@ export interface PhotoControlWindowProps {
   device: PhotoControlDevice;
   settings: WindowSettings;
   /**
-   * Место на столе в пикселях и слой; `null` — окно в общем потоке (узкий
-   * экран или развёрнутое окно): двигать там некуда.
+   * Место на столе в пикселях; `null` — окно в общем потоке (узкий экран или
+   * развёрнутое окно): двигать там некуда.
    */
-  rect: { x: number; y: number; w: number; z: number } | null;
+  rect: PixelRect | null;
   maximized: boolean;
   dragging: boolean;
   personaLinks: boolean;
@@ -56,7 +57,6 @@ export interface PhotoControlWindowProps {
   onMoveStart: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
   onResizeStart: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
   onNudge: (id: string, event: KeyboardEvent<HTMLElement>) => void;
-  onFocus: (id: string) => void;
   /** Свежая тревога двери (шаг 198): красная рамка и полоса с названием; `null` — нет. */
   alarm: PhotoControlDoorAlarm | null;
   onDismissAlarm: (key: string) => void;
@@ -88,14 +88,13 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
   onMoveStart,
   onResizeStart,
   onNudge,
-  onFocus,
   alarm,
   onDismissAlarm,
 }: PhotoControlWindowProps) {
   const { dbPhotos } = settings;
   const holdMs = settings.holdSeconds * 1000;
   const large = rect === null ? true : rect.w >= LARGE_WINDOW_PX;
-  const portal = { target: portalTarget ?? undefined };
+  const portal = useMemo(() => ({ target: portalTarget ?? undefined }), [portalTarget]);
 
   const visible = usePageVisible();
   const query = useQuery({
@@ -112,8 +111,11 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
   const shown = active ? passage : null;
   const fresh = useFreshFlash(shown?.id ?? null, query.isSuccess);
 
-  const style: CSSProperties | undefined =
-    rect === null ? undefined : { left: rect.x, top: rect.y, width: rect.w, zIndex: rect.z };
+  // Сдвиг за курсором (`--rx-pc-dx/dy`) пишет useDeskDrag напрямую: React эти свойства не трогает.
+  const style =
+    rect === null
+      ? undefined
+      : ({ '--rx-pc-x': `${rect.x}px`, '--rx-pc-y': `${rect.y}px`, width: rect.w, height: rect.h } as CSSProperties);
 
   return (
     <section
@@ -125,7 +127,6 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
       data-alarm={alarm !== null || undefined}
       style={style}
       aria-label={device.name}
-      onPointerDownCapture={() => onFocus(device.id)}
     >
       <header className="rx-pc-head" onPointerDown={rect === null ? undefined : (event) => onMoveStart(device.id, event)}>
         {rect !== null && (

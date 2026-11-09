@@ -1,8 +1,8 @@
 import { ActionIcon, Alert, Button, Checkbox, Group, Loader, Popover, ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
-import { useElementSize, useMediaQuery } from '@mantine/hooks';
+import { useElementSize } from '@mantine/hooks';
 import { UI_MESSAGES, type PhotoControlDevice } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { photoControlApi } from '../api/photo-control';
 import { PermissionGate } from '../components/PermissionGate';
 import { EmptyBlock } from '../components/common/EmptyBlock';
@@ -10,32 +10,36 @@ import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { STATE_COLORS } from '../components/devices/DeviceStatusBadge';
 import { IconCamera, IconFaceId, IconMaximize, IconMinimize, IconSitemap } from '../components/icons';
-import { PhotoControlWindow, type PhotoControlWindowProps, type WindowSettings } from '../components/photo-control/PhotoControlWindow';
-import { layoutRects, toGeometry, windowHeightPx, type PixelRect } from '../components/photo-control/desk-geometry';
+import { PhotoControlWindow, type WindowSettings } from '../components/photo-control/PhotoControlWindow';
+import {
+  DESK_GAP_PX,
+  MIN_FLOATING_DESK_PX,
+  columnPitch,
+  contentBottom,
+  flowRects,
+  placeWindows,
+  sortReadingOrder,
+  type PixelRect,
+  type PlacedWindow,
+} from '../components/photo-control/desk-geometry';
 import { useDeskDrag } from '../components/photo-control/useDeskDrag';
 import { usePhotoControlDoorAlarms } from '../components/photo-control/usePhotoControlDoorAlarms';
-import {
-  defaultWindow,
-  usePhotoControlLayout,
-  type PhotoControlWindowLayout,
-} from '../components/photo-control/usePhotoControlLayout';
+import { defaultWindow, usePhotoControlLayout } from '../components/photo-control/usePhotoControlLayout';
 import { usePermission } from '../hooks/usePermission';
 import { queryKeys } from '../lib/query-keys';
 
 const T = UI_MESSAGES.photoControl;
 
-/** Запас стола под нижним окном — есть куда оттащить окно вниз. */
-const DESK_SPARE_PX = 160;
-
-type FloatingRect = NonNullable<PhotoControlWindowProps['rect']>;
+const NO_RECTS: ReadonlyMap<string, PixelRect> = new Map();
 
 /**
- * Фотоконтроль: стол с окнами устройств. Окно тянется за заголовок куда
- * угодно, размер — за угол, окна прилипают к невидимой сетке; место, размер,
- * слой и настройки каждого окна (фото из базы, сколько держать проход) —
- * раскладка оператора (`usePhotoControlLayout`). Неподвинутые окна стоят
- * автоматической сеткой; «Разложить по сетке» возвращает к ней все. На
- * телефоне окна идут столбиком — двигать на узком экране некуда.
+ * Фотоконтроль: стол с окнами устройств. Окна стоят по сетке из 24 колонок
+ * и не перекрываются (`desk-geometry.ts`): тянутся за заголовок, размер — за
+ * угол, брошенное на другое окно меняется с ним местами. Пока тянут, видны
+ * колонки и место, куда окно встанет. Колонки, порядок и настройки каждого
+ * окна (фото из базы, сколько держать проход) — раскладка оператора
+ * (`usePhotoControlLayout`). «Разложить по сетке» возвращает ровную сетку. На
+ * узком экране окна идут столбиком — двигать там некуда.
  */
 function PhotoControlPage() {
   const devicesQuery = useQuery({ queryKey: queryKeys.photoControl.devices, queryFn: photoControlApi.devices });
@@ -60,11 +64,11 @@ function PhotoControlPage() {
   const { ref: deskRef, width: deskWidth } = useElementSize<HTMLDivElement>();
   const deskWidthRef = useRef(deskWidth);
   deskWidthRef.current = deskWidth;
-  const narrow = useMediaQuery('(max-width: 48em)') ?? false;
-  const floating = !narrow && maximizedId === null && deskWidth > 0;
-  const rects = useMemo(() => (deskWidth > 0 ? layoutRects(windows, deskWidth) : new Map<string, PixelRect>()), [windows, deskWidth]);
-  const rectsRef = useRef(rects);
-  rectsRef.current = rects;
+  // Стол уже минимума — столбик; ширина стола, а не экрана: у стола ещё есть меню слева.
+  const stacked = deskWidth > 0 && deskWidth < MIN_FLOATING_DESK_PX;
+  const floating = !stacked && maximizedId === null && deskWidth > 0;
+  const placed = useMemo(() => placeWindows(windows), [windows]);
+  const rects = useMemo(() => (deskWidth > 0 ? flowRects(placed, deskWidth) : NO_RECTS), [placed, deskWidth]);
 
   // Колбэки стабильны (раскладка — через ref): иначе каждое изменение
   // перерисовывало бы все memo-окна.
@@ -78,38 +82,27 @@ function PhotoControlPage() {
     [setWindows],
   );
   const toggleMaximize = useCallback((id: string) => setMaximized((current) => (current === id ? null : id)), []);
-  /** Окно, которого коснулись, — наверх: порядок раскладки и есть порядок слоёв. */
-  const bringToFront = useCallback(
-    (id: string) => {
-      const current = windowsRef.current;
-      if (current.at(-1)?.id === id) return;
-      const touched = current.find((item) => item.id === id);
-      if (touched) setWindows([...current.filter((item) => item.id !== id), touched]);
-    },
-    [setWindows],
-  );
-  /**
-   * Новое место окна. Остальные неподвинутые окна закрепляются там, где
-   * стоят: иначе автоматическая сетка перестроилась бы без сдвинутого окна и
-   * они прыгнули бы.
-   */
-  const commitRect = useCallback(
-    (id: string, rect: Pick<PixelRect, 'x' | 'y' | 'w'>) => {
-      const width = deskWidthRef.current;
+  /** Раскладка после перетаскивания: все окна получают свои колонки, порядок — порядок чтения. */
+  const commitItems = useCallback(
+    (items: readonly PlacedWindow[]) => {
+      const current = new Map(windowsRef.current.map((window) => [window.id, window]));
       setWindows(
-        windowsRef.current.map((window) => {
-          if (window.id === id) return { ...window, geometry: toGeometry(rect, width) };
-          const placed = rectsRef.current.get(window.id);
-          return window.geometry === null && placed ? { ...window, geometry: toGeometry(placed, width) } : window;
+        sortReadingOrder(items, deskWidthRef.current).flatMap((item) => {
+          const window = current.get(item.id);
+          return window ? [{ ...window, cell: { x: item.x, w: item.w } }] : [];
         }),
       );
     },
     [setWindows],
   );
-  const { live, startMove, startResize, keyNudge } = useDeskDrag({ deskWidth, rects, commit: commitRect, bringToFront });
+  const { drag, animating, startMove, startResize, keyNudge } = useDeskDrag({ deskWidth, items: placed, rects, commit: commitItems });
 
-  const arrange = () => setWindows(windows.map((window) => ({ ...window, geometry: null })));
-  const arranged = windows.every((window) => window.geometry === null);
+  /** Ровная сетка в порядке списка устройств, как при первом открытии. */
+  const arrange = () => {
+    const order = new Map((devices ?? []).map((device, index) => [device.id, index]));
+    setWindows([...windows].sort((a, b) => order.get(a.id)! - order.get(b.id)!).map((window) => ({ ...window, cell: null })));
+  };
+  const arranged = windows.every((window) => window.cell === null);
 
   // Esc возвращает развёрнутое окно (в полноэкранном режиме Esc сначала забирает браузер).
   useEffect(() => {
@@ -125,37 +118,50 @@ function PhotoControlPage() {
   const fullscreen = useFullscreen(root);
   const [pickerOpened, setPickerOpened] = useState(false);
 
-  // Места окон из раскладки. Объекты те же между рендерами, пока раскладка
-  // не менялась, — memo-окна не перерисовываются, пока тянут соседнее.
-  const floatingRects = useMemo(() => {
-    const result = new Map<string, FloatingRect>();
-    windows.forEach((window, z) => {
-      const rect = rects.get(window.id);
-      if (rect) result.set(window.id, { x: rect.x, y: rect.y, w: rect.w, z: z + 1 });
-    });
+  // Пока тянут, соседи стоят там, куда их сдвинет бросок. Те же объекты, пока
+  // числа не менялись, — memo-окна не перерисовываются без причины.
+  const shownRects = useMemo(() => (drag && deskWidth > 0 ? flowRects(drag.items, deskWidth) : rects), [drag, deskWidth, rects]);
+  const stableRects = useRef<ReadonlyMap<string, PixelRect>>(NO_RECTS);
+  const windowRects = useMemo(() => {
+    const result = new Map<string, PixelRect>();
+    for (const [id, rect] of shownRects) {
+      const previous = stableRects.current.get(id);
+      const same = previous && previous.x === rect.x && previous.y === rect.y && previous.w === rect.w && previous.h === rect.h;
+      result.set(id, same ? previous : rect);
+    }
+    stableRects.current = result;
     return result;
-  }, [windows, rects]);
+  }, [shownRects]);
 
-  const rectOf = (window: PhotoControlWindowLayout): FloatingRect | null => {
+  /** Перетаскиваемое окно стоит на своём исходном месте: к курсору его сдвигает `useDeskDrag`. */
+  const rectOf = (id: string): PixelRect | null => {
     if (!floating) return null;
-    if (live?.id === window.id) return { ...live.rect, z: windows.length + 1 };
-    return floatingRects.get(window.id) ?? null;
+    return (drag?.mode === 'move' && drag.id === id ? rects.get(id) : windowRects.get(id)) ?? null;
   };
+  const slot = floating && drag?.mode === 'move' ? (windowRects.get(drag.id) ?? null) : null;
 
   let deskHeight = 0;
   if (floating) {
-    for (const window of windows) {
-      const rect = rectOf(window);
-      if (rect) deskHeight = Math.max(deskHeight, rect.y + windowHeightPx(rect.w, window.dbPhotos));
-    }
-    deskHeight += DESK_SPARE_PX;
+    deskHeight = contentBottom(windowRects);
+    // Пока тянут, под нижним окном есть куда бросить ещё одно.
+    if (drag) deskHeight = Math.max(deskHeight, contentBottom(rects)) + (rects.get(drag.id)?.h ?? 0) + DESK_GAP_PX;
   }
+  const deskStyle = floating
+    ? ({
+        height: deskHeight,
+        '--rx-pc-column': `${columnPitch(deskWidth) - DESK_GAP_PX}px`,
+        '--rx-pc-pitch': `${columnPitch(deskWidth)}px`,
+      } as CSSProperties)
+    : undefined;
 
-  // Порядок в DOM постоянный (слои задаёт z-index): перестановка узлов при
-  // каждом касании окна перезапускала бы анимации.
-  const domOrder = useMemo(() => [...windows].sort((a, b) => (a.id < b.id ? -1 : 1)), [windows]);
+  // На столе порядок в DOM постоянный: перестановка узлов сбивала бы фокус и
+  // анимации. В столбике порядок DOM и есть порядок на экране.
+  const domOrder = useMemo(
+    () => (floating ? [...windows].sort((a, b) => (a.id < b.id ? -1 : 1)) : windows),
+    [windows, floating],
+  );
   const shownWindows = maximizedId !== null ? windows.filter((window) => window.id === maximizedId) : domOrder;
-  const portal = { target: root ?? undefined };
+  const portal = useMemo(() => ({ target: root ?? undefined }), [root]);
 
   const changeShown = (ids: string[]) => {
     const kept = new Map(windows.map((window) => [window.id, window]));
@@ -177,7 +183,7 @@ function PhotoControlPage() {
                 onOpenedChange={setPickerOpened}
                 onChange={changeShown}
               />
-              {!narrow && (
+              {!stacked && (
                 <Tooltip label={T.arrangeHint} withArrow portalProps={portal}>
                   <Button variant="default" leftSection={<IconSitemap size={16} />} onClick={arrange} disabled={arranged}>
                     {T.arrange}
@@ -232,15 +238,23 @@ function PhotoControlPage() {
         )}
 
         {/* Стол есть всегда: его ширина нужна раньше первого окна. */}
-        <div ref={deskRef} className="rx-pc-desk" data-floating={floating || undefined} style={floating ? { height: deskHeight } : undefined}>
+        <div
+          ref={deskRef}
+          className="rx-pc-desk"
+          data-floating={floating || undefined}
+          data-dragging={(floating && drag !== null) || undefined}
+          data-animating={(floating && animating) || undefined}
+          style={deskStyle}
+        >
+          {slot && <div className="rx-pc-slot" style={{ '--rx-pc-x': `${slot.x}px`, '--rx-pc-y': `${slot.y}px`, width: slot.w, height: slot.h } as CSSProperties} />}
           {shownWindows.map((window) => (
             <PhotoControlWindow
               key={window.id}
               device={byId.get(window.id)!}
               settings={window}
-              rect={rectOf(window)}
+              rect={rectOf(window.id)}
               maximized={maximizedId === window.id}
-              dragging={live?.id === window.id}
+              dragging={drag?.id === window.id}
               personaLinks={personaLinks}
               portalTarget={root}
               onSettingsChange={changeSettings}
@@ -249,7 +263,6 @@ function PhotoControlPage() {
               onMoveStart={startMove}
               onResizeStart={startResize}
               onNudge={keyNudge}
-              onFocus={bringToFront}
               alarm={doorAlarms.byDevice.get(window.id) ?? null}
               onDismissAlarm={doorAlarms.dismiss}
             />
