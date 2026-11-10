@@ -90,6 +90,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 | `personas`, `devices` | id через запятую, ≤ 100 |
 | `territories` | номера зон через запятую, ≤ 100; зона — откуда **или** куда |
 | `threshold` | минуты `0..600`, по умолчанию 0; поле формы «Не показывать меньше, мин» — у отчёта с `threshold` в `fields` (шаг 155) |
+| `archive` | `1` / `0` (по умолчанию) → `ReportQueryDto.archive: boolean`; «+ архивные события» (шаг 236, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 17) — только у отчёта с `REPORT_CATALOG[тип].archivable`, у остальных `archive=1` — 400 `common.validation` с `fieldErrors.archive` (`REPORT_ARCHIVE_UNSUPPORTED`; схема общая и типа не знает — проверяет `ReportsService` до очереди) |
 
 Период — в часовом поясе сервера (`Intl…resolvedOptions().timeZone`, токен `REPORT_TIME_ZONE`). «Сейчас» — токен
 `REPORT_CLOCK` (`() => Date`, шаг 155): тест «Не пришли сегодня» подставляет свою минуту. Неделя — с
@@ -98,7 +99,7 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
 
 **Ошибки:** `reports.periodTooLong` (400, `fieldErrors.period`) — период длиннее `maxPeriodDays` отчёта (проверка до
 транзакции); `reports.busy` (503) — очередь занята; `reports.timeout` (503) — Postgres отменил запрос (`57014`,
-`isQueryCanceled`); `reports.tooLarge` (422, `params.maxRows`) — в PDF больше `REPORT_PDF_MAX_ROWS` строк.
+`isQueryCanceled`; `params.seconds` — 30, с архивом 120 и ещё `params.archive: 1`); `reports.tooLarge` (422, `params.maxRows`) — в PDF больше `REPORT_PDF_MAX_ROWS` строк.
 
 ## Лимиты (ADR-0029, п. 5)
 
@@ -106,7 +107,18 @@ shared: `reports/catalog.ts` (`REPORT_CATALOG`), `reports/result.ts` (`ReportRes
   `devices/runtime/semaphore.ts` как есть.
 - **Транзакция чтения:** `prisma.$transaction(…, { timeout: 35 000, maxWait: 5 000 })`, первые запросы —
   `SET TRANSACTION READ ONLY` и `SET LOCAL statement_timeout = '30s'`. Аудита нет — прямой `$transaction`, не
-  `withDomainEvents`.
+  `withDomainEvents`. **С архивом** (`archive=1`, ADR-0047, п. 17) — `statement_timeout = '120s'` и
+  `timeout: 125 000` (константы `ARCHIVE_*` в `reports.service.ts`): старые месяцы читаются с карты, а не из кэша.
+  Лимитер тот же.
+- **Архив журнала** (шаг 236). Граница — `EventsArchiveState.boundary()`, читается **до** транзакции; в контексте —
+  `ReportContext.includeArchive`, `eventsSource` (`eventsSourceSql(includeArchive)`, он же `scope.source`) и
+  `archiveBoundary`. С галочкой в подзаголовок добавляется `REPORT_MESSAGES.subtitleWithArchive` («Включая архивные
+  события») — подзаголовок общий, поэтому строка попадает и в PDF, и в документ. **Без галочки** у `archivable` отчёта,
+  чей период начинается раньше границы (`period.fromInstant < boundary`), первым примечанием идёт
+  `{ tone: 'warning', text: REPORT_MESSAGES.archiveNotIncluded(…), kind: 'archiveNotIncluded' }` — молча неполного
+  табеля не бывает. Граница в тексте — `archiveBoundaryText`: «01.03.2023», а если в поясе сервера это не полночь
+  (пояс восточнее UTC) — «01.03.2023 03:00». По `kind` экран (шаг 239) ставит кнопку «Показать с архивом»; PDF поле
+  не читает.
 - **Строк на экран** — `REPORT_SCREEN_ROW_LIMIT` (10 000, токен `REPORT_ROW_LIMIT`). Отчёт берёт `LIMIT rowLimit + 1`:
   лишняя строка — `truncated: true` и примечание «сузьте период или область»; показатели тогда считаются отдельным
   агрегатом по всему периоду.
@@ -332,7 +344,7 @@ Telegram. Таблицы «где сейчас» и кэша положения 
 
 **Таблицы** ([DATA_MODEL](../DATA_MODEL.md)): `report_presets` (владелец → `users` Cascade, имя, `report_type`,
 `period_kind`, `date_from`/`date_to` только у `custom`, `include_nested`, заведённая заранее `group_by`,
-`threshold_minutes` — порог отчёта, шаг 155; 0 хранится как `NULL`) и область `report_preset_departments` · `_personas` · `_territories` · `_devices` (PK пары, FK
+`threshold_minutes` — порог отчёта, шаг 155; 0 хранится как `NULL`; `include_archive` — «+ архивные события», шаг 236) и область `report_preset_departments` · `_personas` · `_territories` · `_devices` (PK пары, FK
 Cascade на обе стороны). CHECK — в `migration.sql`; `report_type` без CHECK — проверяет Zod по ключам `REPORT_CATALOG`.
 
 | Маршрут | Право | Вход → ответ |
@@ -347,6 +359,9 @@ Cascade на обе стороны). CHECK — в `migration.sql`; `report_type`
   `from`/`to` (у не `custom` отбрасываются), `departments`, `includeNested`, `personas`, `territories` (номера), `devices` —
   массивы ≤ 100, повторы схлопываются. `threshold` (0..600, шаг 155) — только у отчёта с полем
   `threshold` в `fields`, у остальных обнуляется; в ответе `ReportPreset.threshold` (0 — без порога).
+  `includeArchive` (по умолчанию `false`, шаг 236) — только у `archivable` отчёта, у остальных сбрасывается;
+  `presetToReportQuery` переводит его в `archive`, поэтому рассылка по расписанию строит отчёт набора с архивом
+  без своего кода. Смена галочки — изменение набора (`sameParams` её сравнивает, аудит `reportPreset.updated`).
 - **Право на отчёт** — при `POST`/`PUT`: нет права открыть отчёт этого типа — 403 `permission.denied`. Право — прямо
   из `REPORT_CATALOG` (тест — «Табель» под `reports.timesheet` у владельца с `reports.view`, шаг 154).
 - **Чужой набор — 404** (`common.notFound`) на чтение, изменение и удаление: владелец — в каждом запросе репозитория.
@@ -509,7 +524,8 @@ Telegram. Чистая функция без DI, возвращает подза
 
 | Поле | Условие |
 |---|---|
-| `from`, `to` | `[from, to)` прямо на `e.occurred_at` (иначе Postgres читает все партиции); UTC-моменты, границы дня считает вызывающий в поясе сервера |
+| `source` | обязательный источник строк — `eventsSourceSql(includeArchive)` (`modules/events/events-source.sql.ts`, шаг 236): `events` или `(SELECT <EVENT_COLUMNS> FROM events UNION ALL SELECT … FROM events_archive)`. **SQL отчётов не пишет `FROM events` сам** — источник берёт из `ReportContext` (`scope.source`, у табеля — `AttendanceLoadParams.source`). Присутствие («сейчас», 14 дней) — всегда `eventsSourceSql(false)` |
+| `from`, `to` | `[from, to)` прямо на `e.occurred_at` (иначе Postgres читает все партиции); UTC-моменты, границы дня считает вызывающий в поясе сервера. С архивом условие Postgres переносит в обе ветви `UNION ALL`: свежий период не трогает ни одной архивной партиции (тест по `EXPLAIN` в `reports.archive.e2e.spec.ts`) |
 | `personaIds` | `e.persona_id` |
 | `departmentIds` | `e.department_id` — подразделение **на момент прохода**; поддеревья раскрывает вызывающий (`DepartmentsRepository.findSubtreeIdsMany`) |
 | `territoryIds` | зона откуда **или** куда (`from_territory_id`, `to_territory_id`) |

@@ -20,7 +20,7 @@
 | Состояние синхронизации | `device_templates`, `device_personas` | devices/sync |
 | Журнал | `events` (партиционирована), `passage_outcomes`, `device_event_cursors` | journal, devices/events |
 | Доставка SSE | `event_outbox`, `event_outbox_cursor` (1 строка) | sse |
-| Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147) | reports |
+| Отчёты | `report_documents` (только `INSERT`, без FK — документ переживает оператора); `report_presets` + `report_preset_departments` · `_personas` · `_territories` · `_devices` («Мои отчёты», шаг 147; `include_archive` — шаг 236) | reports |
 | Рабочее время | `work_schedules`, `work_schedule_days` (PK `(work_schedule_id, day_index)`, Cascade) — графики работы, шаг 148; `holidays` (PK `date`) — производственный календарь, `absences` (→ `personas` Cascade) — отсутствия, шаг 149; `department_work_schedules`, `persona_work_schedules` (PK `(владелец, valid_from)`) — назначения графиков с даты, шаг 150 | work-time |
 | Рассылки | `telegram_bot` (1 строка), `mail_settings` (1 строка, шаг 169), `notification_recipients`; `notification_rules` + `notification_rule_triggers` · `_departments` · `_personas` · `_devices` · `_territories` · `_recipients` (правила событий, шаг 163); `report_deliveries` + `report_delivery_weekdays` · `_recipients` (отчёты по расписанию, шаг 166); `notification_outbox` + `notification_outbox_lines` · `notification_outbox_documents` (неотправленное, шаг 183); `notification_fold_items` (накопленное для сводок, шаг 189); `notification_missed_events` (список под кнопкой «Показать пропущенные», шаг 218) | notifications |
 | Домофония | `intercom_numbers`, `intercom_number_recipients` (slot 1–16), `intercom_number_devices`, `intercom_number_territories`, `intercom_settings` (1 строка), `intercom_device_settings` (замена «Центра» у терминала; строки нет — общая), `intercom_sip_accounts` (учётка терминала на SIP-станции; регистрация в базе не хранится), `intercom_device_phonebook` (хеш залитого справочника, одна строка на устройство), `intercom_missed_calls` и `intercom_missed_call_recipients` (пропущенные вызовы, только `INSERT`) | intercom |
@@ -168,7 +168,9 @@ erDiagram
 - Вторая партиционированная таблица **той же структуры**, что `events`: колонки, CHECK `events_kind` и
   `events_movement` (**те же имена** — `ATTACH PARTITION` сопоставляет CHECK по имени), PK `(occurred_at, id)`,
   unique `(device_id, occurred_at, serial_no)`, те же частичные индексы (имена `events_archive_…`). Сверяет
-  `events-archive-structure.integration.spec.ts`; новая колонка `events` — и сюда.
+  `events-archive-structure.integration.spec.ts`; новая колонка `events` — и сюда, и в `EVENT_COLUMNS`
+  (`modules/events/events-source.sql.ts`, шаг 236: список колонок `UNION ALL` чтения с архивом; сверяет
+  `events-source.integration.spec.ts` по `information_schema`, вместе с порядком).
 - Партиции — те же `events_ГГГГ_ММ`: месяц переходит из `events` целиком (`DETACH`/`ATTACH`, шаг 235), без
   копирования строк. Архив — всегда самые старые месяцы подряд; **граница** (первый месяц не в архиве) —
   наибольшая верхняя граница партиций архива, из каталога (`EventsArchiveState`), отдельной таблицы нет.

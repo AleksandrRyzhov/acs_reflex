@@ -51,6 +51,8 @@ export const saveReportPresetSchema = z
       .min(0, 'Не меньше 0')
       .max(REPORT_MAX_THRESHOLD_MINUTES, `Не больше ${REPORT_MAX_THRESHOLD_MINUTES}`)
       .default(0),
+    // «+ архивные события» (шаг 236); у отчёта без `archivable` отбрасывается.
+    includeArchive: z.boolean().default(false),
   })
   .superRefine((dto, ctx) => {
     if (dto.period !== 'custom') return;
@@ -68,6 +70,7 @@ export const saveReportPresetSchema = z
       from: custom ? (dto.from ?? null) : null,
       to: custom ? (dto.to ?? null) : null,
       threshold: fields.includes('threshold') ? dto.threshold : 0,
+      includeArchive: REPORT_CATALOG[dto.reportType].archivable && dto.includeArchive,
     };
   });
 
@@ -98,6 +101,8 @@ export interface ReportPreset {
   devices: ReportPresetScopeItem[];
   /** Порог в минутах (шаг 155); 0 — без порога. */
   threshold: number;
+  /** Строить вместе с архивом журнала (`archive=1`, ADR-0047, п. 17); рассылка — тоже. */
+  includeArchive: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,7 +110,16 @@ export interface ReportPreset {
 /** Параметры набора — то, что нужно для перевода в запрос отчёта. */
 export type ReportPresetParams = Pick<
   ReportPreset,
-  'period' | 'from' | 'to' | 'includeNested' | 'departments' | 'personas' | 'territories' | 'devices' | 'threshold'
+  | 'period'
+  | 'from'
+  | 'to'
+  | 'includeNested'
+  | 'departments'
+  | 'personas'
+  | 'territories'
+  | 'devices'
+  | 'threshold'
+  | 'includeArchive'
 >;
 
 /**
@@ -125,5 +139,6 @@ export function presetToReportQuery(preset: ReportPresetParams): ReportQueryDto 
     territories: ids(preset.territories),
     devices: ids(preset.devices),
     threshold: preset.threshold,
+    archive: preset.includeArchive,
   };
 }

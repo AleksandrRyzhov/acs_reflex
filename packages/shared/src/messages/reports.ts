@@ -154,6 +154,13 @@ export const REPORT_MESSAGES = {
   periodLine: (from: string, to: string): string =>
     from === to ? `За ${dateOnlyToDots(from)}` : `Период: ${dateOnlyToDots(from)} — ${dateOnlyToDots(to)}`,
 
+  /** Строка подзаголовка отчёта с «+ архивные события» (ADR-0047, п. 17) — и в PDF. */
+  subtitleWithArchive: 'Включая архивные события',
+
+  /** Период задевает архив, а галочки нет: `boundary` — «01.03.2023» или «01.03.2023 03:00». */
+  archiveNotIncluded: (boundary: string): string =>
+    `События до ${boundary} в архиве и в отчёт не вошли. Чтобы учесть их, отметьте «+ архивные события».`,
+
   /** Период в записи журнала о выгрузке (шаг 143): «01.10.2026 — 13.10.2026»; без периода — «—». */
   periodShort: (period: { readonly from: string; readonly to: string } | null): string =>
     period === null

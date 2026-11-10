@@ -1,22 +1,32 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
+  REPORT_ARCHIVE_UNSUPPORTED,
   REPORT_CATALOG,
   REPORT_MESSAGES,
+  dateOnlyToDots,
   formatErrorMessage,
+  formatTimeOfDay,
   personaFullName,
   reportPeriodDays,
   resolveReportPeriod,
+  zonedDateString,
+  zonedMinuteOfDay,
+  type ErrorParams,
+  type ReportNote,
   type ReportQueryDto,
   type ReportResult,
   type ReportType,
   type ResolvedReportPeriod,
 } from '@reflex/shared';
+import { Prisma } from '../../../generated/prisma/client';
 import { isQueryCanceled } from '../../common/database/prisma-errors';
 import { PrismaService } from '../../database/prisma.service';
 import type { TransactionClient } from '../../database/transaction.types';
 import { DepartmentsRepository } from '../departments/departments.repository';
 import { DevicesRepository } from '../devices/devices.repository';
+import { EventsArchiveState } from '../events/events-archive-state';
+import { eventsSourceSql } from '../events/events-source.sql';
 import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { DepartmentAttendanceReport } from './definitions/department-attendance.report';
@@ -42,7 +52,11 @@ import { ReportLimiter } from './report-limiter';
  * Транзакция Prisma — чуть дольше `statement_timeout` (30 с): отменить запрос
  * должен Postgres (`57014` → `reports.timeout`), а не клиент.
  */
+const STATEMENT_TIMEOUT_SECONDS = 30;
 const TRANSACTION_TIMEOUT_MS = 35_000;
+/** С архивом (ADR-0047, п. 17): старые месяцы читаются с карты памяти, а не из кэша. Лимитер тот же. */
+const ARCHIVE_STATEMENT_TIMEOUT_SECONDS = 120;
+const ARCHIVE_TRANSACTION_TIMEOUT_MS = 125_000;
 const TRANSACTION_MAX_WAIT_MS = 5_000;
 
 /**
@@ -63,6 +77,7 @@ export class ReportsService {
     private readonly personas: PersonasRepository,
     private readonly territories: TerritoriesRepository,
     private readonly devices: DevicesRepository,
+    private readonly archive: EventsArchiveState,
     @Inject(REPORT_TIME_ZONE) private readonly timeZone: string,
     @Inject(REPORT_ROW_LIMIT) private readonly rowLimit: number,
     @Inject(REPORT_PDF_ROW_LIMIT) private readonly pdfRowLimit: number,
@@ -92,7 +107,7 @@ export class ReportsService {
 
   async run(type: ReportType, query: ReportQueryDto, now: Date = this.clock()): Promise<ReportResult> {
     const period = this.period(type, query, now);
-    return this.limited(() => this.build(type, query, period, now, this.rowLimit));
+    return this.limited(() => this.build(type, query, period, now, this.rowLimit), query.archive);
   }
 
   /**
@@ -115,14 +130,20 @@ export class ReportsService {
       return render(result);
     };
     // Эвакуационный список при пожаре (шаг 168) не ждёт табеля в очереди: запрос лёгкий.
-    return this.limited(work, bypassLimiter);
+    return this.limited(work, query.archive, bypassLimiter);
   }
 
-  private async limited<T>(work: () => Promise<T>, bypassLimiter = false): Promise<T> {
+  private async limited<T>(work: () => Promise<T>, includeArchive: boolean, bypassLimiter = false): Promise<T> {
     try {
       return await (bypassLimiter ? work() : this.limiter.run(work));
     } catch (error) {
-      if (isQueryCanceled(error)) throw new AppException('reports.timeout', undefined, { cause: error });
+      if (isQueryCanceled(error)) {
+        // С архивом — тот же код, но 120 с и `archive: 1`: клиент подскажет сузить период.
+        const params: ErrorParams = includeArchive
+          ? { seconds: ARCHIVE_STATEMENT_TIMEOUT_SECONDS, archive: 1 }
+          : { seconds: STATEMENT_TIMEOUT_SECONDS };
+        throw new AppException('reports.timeout', params, { cause: error });
+      }
       throw error;
     }
   }
@@ -134,6 +155,10 @@ export class ReportsService {
    */
   private period(type: ReportType, query: ReportQueryDto, now: Date): ResolvedReportPeriod {
     const meta = REPORT_CATALOG[type];
+    // Галочка — только у отчётов с периодом в прошлом (ADR-0047, п. 17): «сейчас» архив не задевает.
+    if (query.archive && !meta.archivable) {
+      throw new AppException('common.validation', undefined, { fieldErrors: { archive: REPORT_ARCHIVE_UNSUPPORTED } });
+    }
     if (!hasPeriod(type)) return resolveReportPeriod({ period: 'today' }, now, this.timeZone);
     // Без периода в запросе — умолчание отчёта: табелю — этот месяц (шаг 154).
     const period = resolveReportPeriod({ ...query, period: query.period ?? meta.defaultPeriod }, now, this.timeZone);
@@ -153,10 +178,18 @@ export class ReportsService {
     now: Date,
     rowLimit: number,
   ): Promise<ReportResult> {
+    const includeArchive = query.archive;
+    const eventsSource = eventsSourceSql(includeArchive);
+    // Граница — из памяти, до транзакции: перенос месяца посреди отчёта её не сдвинет.
+    const archiveBoundary = this.archive.boundary();
+    const statementTimeout = Prisma.raw(
+      `'${includeArchive ? ARCHIVE_STATEMENT_TIMEOUT_SECONDS : STATEMENT_TIMEOUT_SECONDS}s'`,
+    );
+
     return this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-        await tx.$executeRaw`SET LOCAL statement_timeout = '30s'`;
+        await tx.$executeRaw`SET LOCAL statement_timeout = ${statementTimeout}`;
 
         const departmentIds =
           query.departments && query.includeNested
@@ -165,12 +198,18 @@ export class ReportsService {
         const subtitle = [
           ...(hasPeriod(type) ? [REPORT_MESSAGES.periodLine(period.from, period.to)] : []),
           ...(await this.scopeLines(tx, query)),
+          // Общий подзаголовок — и на экране, и в PDF, и в документе (шаг 143).
+          ...(includeArchive ? [REPORT_MESSAGES.subtitleWithArchive] : []),
         ];
 
-        return this.definitions[type].run({
+        const result = await this.definitions[type].run({
           tx,
           period,
+          includeArchive,
+          eventsSource,
+          archiveBoundary,
           scope: {
+            source: eventsSource,
             from: period.fromInstant,
             to: period.toInstant,
             personaIds: query.personas,
@@ -184,9 +223,35 @@ export class ReportsService {
           rowLimit,
           subtitle,
         });
+        const warning = this.archiveWarning(type, includeArchive, archiveBoundary, period);
+        return warning ? { ...result, notes: [warning, ...result.notes] } : result;
       },
-      { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_MAX_WAIT_MS },
+      {
+        timeout: includeArchive ? ARCHIVE_TRANSACTION_TIMEOUT_MS : TRANSACTION_TIMEOUT_MS,
+        maxWait: TRANSACTION_MAX_WAIT_MS,
+      },
     );
+  }
+
+  /**
+   * Молча неполного отчёта не бывает (ADR-0047, п. 17): период начинается раньше
+   * границы архива, а галочки нет — примечание с границей. Граница — начало месяца
+   * по UTC; в поясе восточнее UTC это не полночь, и время показывается
+   * («01.03.2023 03:00»): первые часы месяца лежат в архиве («Следствия»).
+   */
+  private archiveWarning(
+    type: ReportType,
+    includeArchive: boolean,
+    boundary: Date | null,
+    period: ResolvedReportPeriod,
+  ): ReportNote | null {
+    if (!REPORT_CATALOG[type].archivable || includeArchive || boundary === null) return null;
+    if (period.fromInstant >= boundary) return null;
+    return {
+      tone: 'warning',
+      text: REPORT_MESSAGES.archiveNotIncluded(archiveBoundaryText(boundary, this.timeZone)),
+      kind: 'archiveNotIncluded',
+    };
   }
 
   /**
@@ -224,6 +289,13 @@ export class ReportsService {
     }
     return lines;
   }
+}
+
+/** «01.03.2023», а если граница в поясе сервера не полночь — «01.03.2023 03:00». */
+export function archiveBoundaryText(boundary: Date, timeZone: string): string {
+  const date = dateOnlyToDots(zonedDateString(boundary, timeZone));
+  const minute = zonedMinuteOfDay(boundary, timeZone);
+  return minute === 0 ? date : `${date} ${formatTimeOfDay(minute)}`;
 }
 
 /** Отчёт с периодом — в его форме есть поле `period`; без него — снимок «сейчас». */

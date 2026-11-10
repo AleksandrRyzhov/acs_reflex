@@ -2,6 +2,8 @@ import { PASSAGE_CODES } from '@reflex/shared';
 import { Prisma } from '../../../../generated/prisma/client';
 
 export interface PassageScope {
+  /** Источник строк — `eventsSourceSql(includeArchive)` (ADR-0047, п. 16); `FROM events` здесь не пишется. */
+  readonly source: Prisma.Sql;
   /** [from, to) — UTC-моменты; границы дня считает вызывающий (часовой пояс сервера). */
   readonly from: Date;
   readonly to: Date;
@@ -51,7 +53,7 @@ export function effectivePassagesSql(scope: PassageScope): Prisma.Sql {
   return Prisma.sql`SELECT e.occurred_at, e.id, e.device_id, e.serial_no, e.persona_id, e.department_id,
       e.from_territory_id, e.to_territory_id, e.major, e.minor, o.outcome AS outcome,
       e.persona_name_snapshot, e.department_name_snapshot, e.device_name_snapshot
-    FROM events e
+    FROM ${scope.source} e
     LEFT JOIN passage_outcomes o
       ON o.occurred_at = e.occurred_at AND o.device_id = e.device_id AND o.serial_no = e.serial_no
     WHERE ${Prisma.join(conditions, ' AND ')}`;

@@ -52,6 +52,6 @@ export function terminalEventsSql(scope: PassageScope, categories: readonly Term
   return Prisma.sql`SELECT e.occurred_at, e.id, e.device_id, e.serial_no, e.persona_id, e.department_id,
       e.from_territory_id, e.to_territory_id, e.major, e.minor, e.card_no, e.employee_no, e.device_user_name,
       e.persona_name_snapshot, e.department_name_snapshot, e.device_name_snapshot
-    FROM events e
+    FROM ${scope.source} e
     WHERE ${Prisma.join(conditions, ' AND ')}`;
 }

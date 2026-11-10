@@ -1,4 +1,5 @@
 import { Prisma } from '../../../../generated/prisma/client';
+import { eventsSourceSql } from '../../events/events-source.sql';
 import { activePersonasSql } from '../../personas/personas.repository';
 import { effectivePassagesSql } from './effective-passages.sql';
 
@@ -34,6 +35,8 @@ export interface PresenceScope {
  */
 export function presenceSql(scope: PresenceScope): Prisma.Sql {
   const passages = effectivePassagesSql({
+    // «Сейчас» за 14 дней: архив — месяцы старше прошлого (ADR-0047, п. 12), туда не ходим.
+    source: eventsSourceSql(false),
     from: new Date(scope.now.getTime() - PRESENCE_LOOKBACK_DAYS * DAY_MS),
     to: new Date(scope.now.getTime() + FUTURE_MARGIN_MS),
   });

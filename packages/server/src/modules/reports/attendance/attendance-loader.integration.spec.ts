@@ -5,6 +5,7 @@ import { toDbDate } from '../../../common/time/date-only';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { DepartmentsRepository } from '../../departments/departments.repository';
+import { eventsSourceSql } from '../../events/events-source.sql';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { AbsencesRepository } from '../../work-time/absences.repository';
 import { HolidaysRepository } from '../../work-time/holidays.repository';
@@ -121,7 +122,7 @@ describe('AttendanceLoader — расчёт табеля за период', () 
   }
 
   const load = (db: PrismaLike, departmentIds: readonly string[]) =>
-    loader.load(db, { personaScope: { departmentIds }, period: { from, to }, now, timeZone: TZ });
+    loader.load(db, { personaScope: { departmentIds }, period: { from, to }, now, timeZone: TZ, source: eventsSourceSql(false) });
 
   it('число запросов не зависит от числа сотрудников', async () => {
     const office = await everyDay('Офис', 540, 540);
@@ -168,7 +169,7 @@ describe('AttendanceLoader — расчёт табеля за период', () 
     expect(byDepartment.map((item) => item.persona.id)).toEqual([active]);
 
     // И по явному списку — удалённого нет.
-    const byList = await loader.load(prisma, { personaScope: { personaIds: [active, fired] }, period: { from, to }, now, timeZone: TZ });
+    const byList = await loader.load(prisma, { personaScope: { personaIds: [active, fired] }, period: { from, to }, now, timeZone: TZ, source: eventsSourceSql(false) });
     expect(byList.map((item) => item.persona.id)).toEqual([active]);
   });
 

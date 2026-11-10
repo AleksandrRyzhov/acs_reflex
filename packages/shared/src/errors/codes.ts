@@ -890,9 +890,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Сервер формирует другие отчёты. Повторите через минуту',
   },
+  // `seconds` — 30, с архивом 120 (ADR-0047, п. 17); с архивом в params ещё `archive: 1`.
   'reports.timeout': {
     status: ErrorStatus.serviceUnavailable,
-    template: 'Отчёт не успел сформироваться за 30 секунд. Сузьте период или область и повторите',
+    template: 'Отчёт не успел сформироваться за {seconds} секунд. Сузьте период или область и повторите',
   },
   // Табло «Кто на объекте» (шаг 145): мимо очереди отчётов, но не дольше 5 с.
   'reports.presenceTimeout': {

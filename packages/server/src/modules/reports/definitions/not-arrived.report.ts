@@ -54,6 +54,7 @@ export class NotArrivedReport implements ReportDefinition<'notArrived'> {
       period: { from: period.from, to: period.from },
       now,
       timeZone,
+      source: ctx.eventsSource,
     });
 
     let planned = 0;

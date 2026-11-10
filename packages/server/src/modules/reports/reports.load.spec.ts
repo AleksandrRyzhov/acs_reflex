@@ -9,6 +9,7 @@ import { DEVICE_CONNECTION_SETTINGS } from '../devices/connection/device-connect
 import { DeviceConnections } from '../devices/connection/device-connections';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents } from '../devices/events/device-events';
 import { DeviceSupervisor } from '../devices/runtime/device-supervisor';
+import { eventsSourceSql } from '../events/events-source.sql';
 import { REPORT_TIME_ZONE } from './report-definition';
 import { effectivePassagesSql } from './sql/effective-passages.sql';
 import { presenceSql } from './sql/presence.sql';
@@ -251,10 +252,12 @@ describe('Отчёты на 3 млн строк журнала, 2000 сотру�
     const months = partitionsOf(period.from, 31);
 
     const personaIds = (await e2e.prisma.persona.findMany({ select: { id: true }, take: REPORT_LOAD_PERSONAS / 2 })).map((p) => p.id);
+    const source = eventsSourceSql(false);
     const queries: Array<[string, Prisma.Sql, Set<string>]> = [
-      ['проходы за 31 день (passages)', effectivePassagesSql({ from, to }), months],
-      ['проходы 1000 сотрудников (табель)', effectivePassagesSql({ from, to, personaIds }), months],
-      ['отказы за 31 день (violations)', terminalEventsSql({ from, to }, ['denied']), months],
+      ['проходы за 31 день (passages)', effectivePassagesSql({ source, from, to }), months],
+      ['проходы за 31 день с архивом (archive=1)', effectivePassagesSql({ source: eventsSourceSql(true), from, to }), months],
+      ['проходы 1000 сотрудников (табель)', effectivePassagesSql({ source, from, to, personaIds }), months],
+      ['отказы за 31 день (violations)', terminalEventsSql({ source, from, to }, ['denied']), months],
       ['кто внутри (presenceSql, 14 дней)', presenceSql({ now: new Date() }), partitionsOf(addDays(fixture.today, -14), 15)],
     ];
     for (const [label, sql, allowed] of queries) {

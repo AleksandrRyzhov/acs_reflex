@@ -2626,3 +2626,46 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
 - **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3589 из 3589 (353 файла, 113 с), покрытие server
   98.6% / 97.2%, shared 99.2% / 96.4%. Кириллица — пусто. `test:load` не запускался: запросы отчётов и журнала и
   приём событий не менялись (приём во время переноса — e2e шага 234, зелёный). UI нет. Живой терминал не трогал.
+
+### Шаг 236 (2026-11-11). Отчёты с архивными событиями
+
+- **Сделано:**
+  - `modules/events/events-source.sql.ts`: `EVENT_COLUMNS` (38 колонок в порядке `events`) и
+    `eventsSourceSql(includeArchive)` — `events` или `(SELECT <колонки> FROM events UNION ALL SELECT … FROM
+    events_archive)`; псевдоним ставит вызывающий.
+  - `PassageScope.source` — **обязательное** поле (забытый источник — ошибка компиляции, а не молча `events`):
+    `effectivePassagesSql`, `terminalEventsSql` пишут `FROM ${scope.source} e`; `AttendanceLoadParams.source`;
+    `presenceSql` — всегда `eventsSourceSql(false)` («сейчас» за 14 дней). Условие периода — по-прежнему на
+    `e.occurred_at`.
+  - Shared: `reportQuerySchema.archive` (`booleanParam`, по умолчанию `false`), `REPORT_ARCHIVE_UNSUPPORTED`;
+    `REPORT_CATALOG[тип].archivable`; `ReportNote.kind?: 'archiveNotIncluded'`; `REPORT_MESSAGES.subtitleWithArchive`,
+    `archiveNotIncluded(boundary)`; `reports.timeout` — шаблон с `{seconds}`.
+  - `ReportContext`: `includeArchive`, `eventsSource`, `archiveBoundary`. `ReportsService`: граница
+    `EventsArchiveState.boundary()` до транзакции; `statement_timeout` 30 с / 120 с, транзакция 35 с / 125 с
+    (`ARCHIVE_*` константы); `archive=1` у неархивного — 400 `common.validation`, `fieldErrors.archive` (в `period()`,
+    до лимитера); строка подзаголовка; предупреждение первым примечанием (`archiveWarning`); экспорт
+    `archiveBoundaryText(boundary, timeZone)`. `ReportsModule` импортирует `EventsModule`.
+  - Миграция `20261110204539_report_presets_include_archive`; `saveReportPresetSchema.includeArchive` (у неархивного —
+    `false`), `ReportPreset.includeArchive`, `presetToReportQuery` → `archive`; `sameParams` сравнивает поле.
+- **Отклонения и решения сами:**
+  - Поле DTO — `archive: boolean` (как в query-строке, как `includeNested`), `includeArchive` — в `ReportContext` и
+    наборе: клиент собирает query-строку из имён DTO.
+  - 400 проверяет каркас, а не схема: `reportQuerySchema` одна на все отчёты и типа не знает. Сообщение —
+    `REPORT_ARCHIVE_UNSUPPORTED` в `params.ts`.
+  - `params` ошибок — `Record<string, string | number>`, поэтому `reports.timeout` с архивом —
+    `{ seconds: 120, archive: 1 }` (в тексте шага `archive: true`), без архива — `{ seconds: 30 }`. Уточнение — в
+    ADR-0047, п. 17.
+  - `formatDateTime` «из отчётов» нет — граница форматируется `dateOnlyToDots(zonedDateString)` +
+    `formatTimeOfDay(zonedMinuteOfDay)`.
+  - В `reports.load.spec.ts` к EXPLAIN-замерам добавлена строка «проходы за 31 день с архивом (archive=1)».
+- **Тесты:** `reports.archive.e2e.spec.ts` (9: именованные «отчёт с архивом видит архивные проходы», «табель без
+  галочки на границе архива предупреждает», «свежий период с галочкой не читает архив» — `EXPLAIN (FORMAT JSON)`,
+  обход по `Relation Name`, `effectivePassagesSql` и `terminalEventsSql`; каждый `archivable` отчёт до/после переноса —
+  те же `sections`; 400 у трёх отчётов «на сейчас»; тайм-ауты — `SHOW statement_timeout` = `2min`/`30s` и `params`;
+  подзаголовок через `ReportsService.document`; набор с `includeArchive`); `events-source.integration.spec.ts`
+  («EVENT_COLUMNS совпадает с колонками events из information_schema» — обе таблицы, с порядком);
+  `report-deliveries.e2e.spec.ts` — рассылка набора с архивом (шпион на `ReportsService.document`, `query.archive`).
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3601 из 3601 (355 файлов, ~107 с), три прогона
+  подряд, покрытие server 98.6% / 97.2%, shared 99.2% / 96.4%. Один более ранний прогон дал 2 падения, в логе их
+  имён нет (stderr не сохранён); следующие три — зелёные. `bun run test:load` — 29 из 29; с архивом проходы за 31 день —
+  те же партиции и буферы, что без него (70 мс против 73 мс). Кириллица — пусто. UI нет. Живой терминал не трогал.

@@ -11,6 +11,13 @@ export const REPORT_MAX_SCOPE_IDS = 100;
 export const REPORT_MAX_THRESHOLD_MINUTES = 600;
 
 /**
+ * `archive=1` у отчёта «на сейчас» (`REPORT_CATALOG[тип].archivable = false`) —
+ * `fieldErrors.archive`. Схема одна на все отчёты и тип не знает, поэтому
+ * проверяет каркас отчётов, а сообщение — здесь, рядом с остальными.
+ */
+export const REPORT_ARCHIVE_UNSUPPORTED = 'У этого отчёта нет архивных событий';
+
+/**
  * Общая форма параметров отчёта — query-строка `GET /reports/<отчёт>`
  * (ADR-0029, п. 2). Списки — через запятую, как у журнала; `includeNested` —
  * `1` или `0`. Какие поля показывать в форме, говорит `REPORT_CATALOG[тип].fields`.
@@ -33,6 +40,8 @@ export const reportQuerySchema = z
       .min(0, 'Не меньше 0')
       .max(REPORT_MAX_THRESHOLD_MINUTES, `Не больше ${REPORT_MAX_THRESHOLD_MINUTES}`)
       .default(0),
+    // «+ архивные события» (ADR-0047, п. 17): только у отчётов с `archivable` — проверяет каркас.
+    archive: booleanParam.default(false),
   })
   .superRefine((query, ctx) => {
     if (query.period !== 'custom') return;

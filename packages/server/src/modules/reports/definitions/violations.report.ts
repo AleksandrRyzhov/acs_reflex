@@ -141,7 +141,10 @@ export class ViolationsReport implements ReportDefinition<'violations'> {
         (count(*) FILTER (WHERE t.major = ${BREAK_IN.major} AND t.minor = ${BREAK_IN.minor}))::int AS break_in,
         (count(*) FILTER (WHERE t.major = ${HELD_OPEN.major} AND t.minor = ${HELD_OPEN.minor}))::int AS held_open,
         max(t.occurred_at) AS last_at
-      FROM (${terminalEventsSql({ from: ctx.scope.from, to: ctx.scope.to, deviceIds: ctx.scope.deviceIds }, ['door'])}) t
+      FROM (${terminalEventsSql(
+        { source: ctx.scope.source, from: ctx.scope.from, to: ctx.scope.to, deviceIds: ctx.scope.deviceIds },
+        ['door'],
+      )}) t
       WHERE (t.major, t.minor) IN (${DOOR_ALARM_CODES_SQL})
       GROUP BY t.device_id`;
 
@@ -161,6 +164,7 @@ export class ViolationsReport implements ReportDefinition<'violations'> {
       period: ctx.period,
       now,
       timeZone,
+      source: ctx.eventsSource,
     });
     const snapshot = await this.presence.read(tx, { now, departmentIds: ctx.scope.departmentIds });
 

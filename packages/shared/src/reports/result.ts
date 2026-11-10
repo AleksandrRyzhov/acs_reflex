@@ -104,6 +104,11 @@ export interface ReportKpi {
 export interface ReportNote {
   readonly tone: 'info' | 'warning';
   readonly text: string;
+  /**
+   * Машинно-читаемый вид примечания: по `archiveNotIncluded` экран ставит рядом
+   * кнопку «Показать с архивом» (шаг 239). PDF поле не читает.
+   */
+  readonly kind?: 'archiveNotIncluded';
 }
 
 export interface ReportResult {

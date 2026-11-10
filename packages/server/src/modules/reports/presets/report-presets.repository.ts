@@ -86,5 +86,6 @@ function columns(dto: SaveReportPresetDto) {
     includeNested: dto.includeNested,
     // 0 — без порога: в колонке NULL.
     thresholdMinutes: dto.threshold > 0 ? dto.threshold : null,
+    includeArchive: dto.includeArchive,
   };
 }

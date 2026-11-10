@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { EXIT_BUTTON_PRESSED_CODE } from '@reflex/shared';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
+import { eventsSourceSql } from '../../events/events-source.sql';
 import type { PassageScope } from './effective-passages.sql';
 import { terminalEventsSql, type TerminalEventCategory } from './terminal-events.sql';
 
@@ -78,7 +79,7 @@ describe('terminalEventsSql — события терминала по кате�
 
   async function events(scope: Partial<PassageScope>, categories: readonly TerminalEventCategory[]): Promise<EventRow[]> {
     return prisma.$queryRaw<EventRow[]>`SELECT * FROM (${terminalEventsSql(
-      { from: at(-60), to: at(24 * 60), ...scope },
+      { source: eventsSourceSql(false), from: at(-60), to: at(24 * 60), ...scope },
       categories,
     )}) t ORDER BY t.occurred_at, t.id`;
   }

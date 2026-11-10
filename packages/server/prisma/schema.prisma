@@ -1553,6 +1553,8 @@ model ReportPreset {
   groupBy          String?   @map("group_by")
   /// Порог в минутах (опоздания, нарушения) — 0..10080.
   thresholdMinutes Int?      @map("threshold_minutes")
+  /// «+ архивные события» (шаг 236, ADR-0047, п. 17): отчёт и рассылка набора — вместе с архивом журнала.
+  includeArchive   Boolean   @default(false) @map("include_archive")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 

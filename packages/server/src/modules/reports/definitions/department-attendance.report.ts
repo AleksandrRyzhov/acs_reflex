@@ -71,6 +71,7 @@ export class DepartmentAttendanceReport implements ReportDefinition<'departmentA
       period,
       now,
       timeZone,
+      source: ctx.eventsSource,
     });
     const calendar = await loadCalendar(this.holidays, tx, period.from, period.to);
     const dates = datesBetween(period.from, period.to);
