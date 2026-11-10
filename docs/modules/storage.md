@@ -168,6 +168,17 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
   задачи автоархива; строку лога пишет задача.
 - **Часы** задачи и автоархива — `STORAGE_CLOCK`; месяц — по UTC, ночное окно — по поясу процесса.
 
+## Прогноз заполнения
+
+[ADR-0048](../adr/0048-storage-fill-forecast.md), шаги 241–243. `StorageForecastMonitor` (`storage-forecast-monitor.ts`) считает
+`forecastStorageFill` по обзору (`StorageUsageService.overview` — обход папок из кэша) и **сохранённым** срокам: через
+минуту после запуска, раз в час (`STORAGE_FORECAST_TIMING`) и после смены сроков (`onChange`); итог — в памяти,
+`daysLeft()` синхронно (`null` — мало данных, ОС не сообщила место или дольше 10 лет). Сбой расчёта — строка лога,
+прошлый итог остаётся. Health: меньше `STORAGE_FORECAST_WARN_DAYS` (30) — `disk.fillingSoon`, меньше
+`STORAGE_FORECAST_URGENT_DAYS` (7) — `disk.fillingFast`; при `disk.low`/`disk.critical` прогнозных кодов нет. Рассылка
+«проблемы сервера» берёт их тем же путём, что остальные коды. Порог «заполнилась» — `STORAGE_FORECAST_RESERVE_BYTES`
+(1 ГиБ) = `DISK_LOW_BYTES`.
+
 ## Тесты
 
 - `storage-settings.integration.spec.ts` — CHECK каждого диапазона снизу и сверху, `id = 2`, `SET NULL` автора.

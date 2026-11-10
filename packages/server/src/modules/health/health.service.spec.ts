@@ -32,6 +32,8 @@ interface Stubs {
   backup: BackupStatusReading;
   telegram: { keyMismatch: boolean; unreachable: boolean };
   archiveFailing: boolean;
+  /** Прогноз заполнения карты (шаг 242); `null` — нет прогноза. */
+  daysLeft: number | null;
 }
 
 const HEALTHY: Stubs = {
@@ -45,6 +47,7 @@ const HEALTHY: Stubs = {
   backup: { configured: false },
   telegram: { keyMismatch: false, unreachable: false },
   archiveFailing: false,
+  daysLeft: null,
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -75,11 +78,42 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     { keyMismatch: false, authFailed: () => false, unreachable: () => false } as never,
     new ServerHealthFeed(),
     { isFailing: stubs.archiveFailing } as never,
+    { daysLeft: () => stubs.daysLeft } as never,
   );
   return { service, asked };
 }
 
 describe('HealthService', () => {
+  it('прогноз меньше 30 дней — disk.fillingSoon', async () => {
+    const result = await createService({ daysLeft: 29 }).service.check();
+
+    expect(result.status).toBe('degraded');
+    expect(result.problems).toEqual(['disk.fillingSoon']);
+    expect(result.disk.daysLeft).toBe(29);
+    expect((await createService({ daysLeft: 30 }).service.check()).problems).toEqual([]);
+  });
+
+  it('прогноз меньше 7 дней — только disk.fillingFast, и сервер работает', async () => {
+    const result = await createService({ daysLeft: 6 }).service.check();
+
+    expect(result.status).toBe('degraded');
+    expect(result.problems).toEqual(['disk.fillingFast']);
+  });
+
+  it('уже disk.low — прогнозных кодов нет', async () => {
+    const result = await createService({ daysLeft: 0, freeBytes: DISK_LOW_BYTES - 1 }).service.check();
+
+    expect(result.problems).toEqual(['disk.low']);
+    expect(result.disk.daysLeft).toBe(0);
+  });
+
+  it('прогноза нет — ни кода, ни дней', async () => {
+    const result = await createService().service.check();
+
+    expect(result.disk.daysLeft).toBeNull();
+    expect(result.problems).toEqual([]);
+  });
+
   it('автоархив журнала не удался — degraded, events.archiveFailing (шаг 235)', async () => {
     const result = await createService({ archiveFailing: true }).service.check();
 

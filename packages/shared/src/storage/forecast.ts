@@ -22,6 +22,12 @@ export const STORAGE_FORECAST_MAX_DAYS = 3650;
  */
 export const STORAGE_FORECAST_RESERVE_BYTES = 1024 ** 3;
 
+/** Меньше стольких дней до заполнения — замечание `disk.fillingSoon` на главной и в рассылке (шаг 242). */
+export const STORAGE_FORECAST_WARN_DAYS = 30;
+
+/** Меньше — `disk.fillingFast`, красным. */
+export const STORAGE_FORECAST_URGENT_DAYS = 7;
+
 /** Рост хранилища файлов в среднем за день окна. */
 export type StorageFilesGrowth = { bytesPerDay: number; filesPerDay: number };
 

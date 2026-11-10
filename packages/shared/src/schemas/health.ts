@@ -11,6 +11,8 @@ export const HEALTH_PROBLEMS = [
   'database.unavailable',
   'disk.critical',
   'disk.low',
+  'disk.fillingSoon',
+  'disk.fillingFast',
   'pinKey.mismatch',
   'deviceKey.mismatch',
   'photoPreview.unavailable',
@@ -35,6 +37,17 @@ export type HealthProblem = (typeof HEALTH_PROBLEMS)[number];
 /** Проблемы, при которых сервер не работает: health отвечает 503. */
 export const HEALTH_FATAL_PROBLEMS: readonly HealthProblem[] = ['database.unavailable', 'disk.critical'];
 
+/**
+ * Проблемы, которые на главной видны красным: нужен оператор, и быстро (шаг 242,
+ * ADR-0048, п. 11). Остальные — обычные замечания.
+ */
+export const HEALTH_URGENT_PROBLEMS: readonly HealthProblem[] = [
+  'database.unavailable',
+  'disk.critical',
+  'disk.low',
+  'disk.fillingFast',
+];
+
 /** `ok` — всё в порядке; `degraded` — работает с оговорками; `down` — не работает (503). */
 export type HealthStatus = 'ok' | 'degraded' | 'down';
 
@@ -57,6 +70,11 @@ export interface HealthResponse {
     freeBytes: number | null;
     low: boolean;
     critical: boolean;
+    /**
+     * Через сколько дней по прогнозу место кончится при сохранённых сроках (шаг 242,
+     * ADR-0048); `null` — прогноза нет (мало данных) или дольше 10 лет.
+     */
+    daysLeft: number | null;
   };
   /**
    * Часы сервера (шаг 97): `trusted: false` — время терминалам не выставляется;

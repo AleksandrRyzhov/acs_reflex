@@ -2761,3 +2761,20 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   — размеры по дням, `storage.controller.e2e.spec.ts` — `growth` в ответе.
 - **Проверка:** `typecheck` — зелёный; `bun run test` — 3628 из 3628, покрытие server 98.6% / 97.2%, shared 99.2% /
   96.3%. UI нет.
+
+### Шаг 242 (2026-11-11). Предупреждение «место скоро кончится» на главной и в рассылке
+
+- **Сделано:** `StorageForecastMonitor` (`modules/storage/storage-forecast-monitor.ts`, экспорт `StorageModule`, DI
+  `STORAGE_FORECAST_TIMING` — `{ firstDelayMs: 60 000, intervalMs: час }`): `refresh()` — обзор + `forecastStorageFill`
+  по сохранённым срокам, `forecast()`, `daysLeft()`, `settled()`; пересчёт после `onChange`. Shared:
+  `STORAGE_FORECAST_WARN_DAYS` (30), `STORAGE_FORECAST_URGENT_DAYS` (7), коды `disk.fillingSoon`/`disk.fillingFast`,
+  `HEALTH_URGENT_PROBLEMS`, `HealthResponse.disk.daysLeft`; тексты главной и рассылки. `HealthService` — новые коды
+  после `disk.low` (`else if`), `DISK_LOW_BYTES = STORAGE_FORECAST_RESERVE_BYTES`. `SystemStatusCard` — срочные
+  строки красным со своей иконкой.
+- **Решения сами:** монитор берёт обзор целиком (`overview(view, null)`) — тот же кэш обхода, что у экрана; документ
+  health — в `devices.md` (там его раздел), прогноз — раздел «Прогноз заполнения» в `storage.md`.
+- **Тесты:** `health.service.spec.ts` (+4, именованные из шага), `storage-forecast-monitor.spec.ts` (5),
+  `system-triggers.spec.ts` — рассылка `disk.fillingSoon` → `disk.fillingFast` и «устранено».
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3637 из 3637, покрытие server 98.6% / 97.1%, shared 99.2% /
+  96.3%. Главная с подменённым health (`disk.fillingFast` + `backup.missing`) — светлая и тёмная: срочная строка
+  красная, остальная — как была; «No console errors or failed API calls.»

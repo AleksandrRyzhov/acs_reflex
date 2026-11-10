@@ -380,6 +380,17 @@ describe('Системные триггеры', () => {
       expect(titles()).toHaveLength(4);
       expect(titles()[3]).toBe('Сервер: мало места на диске');
       expect(outbox.to(duty)[3]!.content).toMatchObject({ icon: '⚠️', trigger: 'serverHealth' });
+
+      // Прогноз заполнения карты (шаг 242): тот же путь, свой текст — меньше месяца, затем меньше недели.
+      problems = ['backup.missing', 'clock.untrusted', 'telegram.unreachable', 'disk.low', 'disk.fillingSoon'];
+      await system.checkHealth(t0 + 52 * MINUTE);
+      problems = ['backup.missing', 'clock.untrusted', 'telegram.unreachable', 'disk.low', 'disk.fillingFast'];
+      await system.checkHealth(t0 + 53 * MINUTE);
+      expect(titles().slice(4)).toEqual([
+        'Сервер: по прогнозу место на карте памяти кончится меньше чем через месяц',
+        'Сервер: по прогнозу место на карте памяти кончится меньше чем через неделю',
+        'Устранено: по прогнозу место на карте памяти кончится меньше чем через месяц',
+      ]);
     });
   });
 });
