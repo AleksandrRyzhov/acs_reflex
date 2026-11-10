@@ -75,6 +75,22 @@ function storageValueLabel(field: StorageSettingsField, value: number | null): s
   return `${value} ${pluralizeDays(value ?? 0)}`;
 }
 
+/** Месяцы в именительном падеже — «март 2023» у архива журнала (шаг 235). */
+const MONTH_NAMES = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+] as const;
+
 /** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
 const OUTSIDE = 'Снаружи';
 
@@ -221,6 +237,7 @@ export const UI_MESSAGES = {
       'mail.authFailed': 'Почтовый сервер не принимает логин или пароль — письма не уходят',
       'mail.keyMismatch': 'Пароль почты зашифрован другим ключом — введите пароль заново',
       'intercom.sipNotRegistered': 'Терминал на связи, но не зарегистрирован на SIP-станции',
+      'events.archiveFailing': 'Автоархив журнала событий не удался — повтор следующей ночью',
     } satisfies Record<HealthProblem, string>,
     lastBackup: 'Последняя резервная копия',
     version: 'Версия',
@@ -758,6 +775,11 @@ export const UI_MESSAGES = {
                 `${STORAGE_FIELD_LABELS[STORAGE_FILE_STORE_FIELDS[item.store]]} — ${item.files.toLocaleString('ru-RU')} ${pluralizeFiles(item.files)} (${formatBytes(item.bytes)})`,
             )
             .join(', ')}`,
+    /** Месяц журнала `ГГГГ-ММ` словами — «март 2023» (архив журнала, шаг 235). Не склоняется. */
+    archiveMonthName: (month: string): string => {
+      const [year, monthNumber] = month.split('-').map(Number) as [number, number];
+      return `${MONTH_NAMES[monthNumber - 1] ?? month} ${year}`;
+    },
     licenseTitle: 'Лицензия',
     licenseId: 'Ключ',
     activatedAt: 'Установлен',

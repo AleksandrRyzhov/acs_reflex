@@ -1,3 +1,4 @@
+import type { ArchiveJob, StorageArchivePreview } from './archive';
 import type { StorageSettings, StorageSettingsField } from './settings';
 
 /**
@@ -42,8 +43,10 @@ export type StorageDatabaseUsage = {
   databaseBytes: number;
   /** Оперативный журнал `events`. */
   events: StorageEventsUsage;
-  /** Архив журнала — шаг 235; пока `null`. */
+  /** Архив журнала `events_archive` (шаг 235); `null` — в архиве нет ни одного месяца. */
   archive: StorageEventsUsage | null;
+  /** Граница архива `ГГГГ-ММ-01` — первый месяц не в архиве (ADR-0047, п. 11); `null` — архив пуст. */
+  boundary: string | null;
 };
 
 /** Ответ `GET /storage` (шаг 233). */
@@ -53,14 +56,17 @@ export type StorageOverview = {
   disk: { totalBytes: number; freeBytes: number } | null;
   database: StorageDatabaseUsage;
   files: Record<StorageFileStore, StorageFilesUsage>;
+  /** Последняя задача переноса или возврата (шаг 235); `null` — с запуска сервера задач не было. */
+  job: ArchiveJob | null;
 };
 
 /**
  * Ответ `POST /storage/settings/preview` (ADR-0047, п. 4): по хранилищу, у
  * которого срок уменьшается, — что удалит уборка с новым сроком; у остальных
- * и там, где удалять нечего, — `null`. Архив — шаг 235; пока `null`.
+ * и там, где удалять нечего, — `null`. `archive` — что унёс бы автоархив с новым
+ * сроком (шаг 235); `null` — срок не меняется, автоархив выключен или переносить нечего.
  */
 export type StoragePreview = {
   files: Record<StorageFileStore, StorageSweepPreview | null>;
-  archive: null;
+  archive: StorageArchivePreview | null;
 };

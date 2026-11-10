@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { PrismaLike } from '../../database/transaction.types';
+import type { JournalTable } from '../events/events-partitions.catalog';
 
 /** Партиция журнала из каталога Postgres. `lowerBound` — текст «ГГГГ-ММ-ДД ЧЧ:ММ:СС» из границы. */
 export type EventsPartitionUsage = { name: string; lowerBound: string; bytes: bigint; reltuples: number };
@@ -16,12 +17,13 @@ export class StorageUsageRepository {
   }
 
   /**
-   * Партиции таблицы `table`. Родитель — по имени и `current_schema()`, а не через
-   * `regclass` (ловушка ADR-0008, как `EventsPartitionService.listPartitions`).
+   * Партиции таблицы журнала `table` — `events` или архива `events_archive` (шаг 235).
+   * Родитель — по имени и `current_schema()`, а не через `regclass` (ловушка
+   * ADR-0008, как `EventsPartitionService.listPartitions`).
    * Нижняя граница — 2-й фрагмент между кавычками в
    * «FOR VALUES FROM ('2026-09-01 00:00:00') TO ('2026-10-01 00:00:00')».
    */
-  async partitions(db: PrismaLike, table: 'events'): Promise<EventsPartitionUsage[]> {
+  async partitions(db: PrismaLike, table: JournalTable): Promise<EventsPartitionUsage[]> {
     return db.$queryRaw<EventsPartitionUsage[]>`
       SELECT
         c.relname AS name,

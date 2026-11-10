@@ -1031,6 +1031,30 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'Изображение слишком большое: не больше {maxMegapixels} Мп',
   },
+  // --- Архив журнала событий (шаг 235, ADR-0047, п. 10, 12) ---
+  // {latestName} — «август 2026» (UI_MESSAGES.system.archiveMonthName): ФИО и месяцы не склоняются.
+  'storage.archiveTooRecent': {
+    status: ErrorStatus.unprocessable,
+    template:
+      'Текущий и прошлый месяц остаются в оперативном журнале: на них табель, и в них ещё приходят события терминалов. Самый поздний месяц, который можно перенести в архив, — {latestName}',
+  },
+  'storage.restoreBelowAutoArchive': {
+    status: ErrorStatus.conflict,
+    template:
+      'Автоархив держит в архиве месяцы раньше этого: {autoBoundaryName}. Возвращённые месяцы следующей ночью ушли бы обратно — увеличьте срок автоархива или выключите его',
+  },
+  'storage.archiveBusy': {
+    status: ErrorStatus.conflict,
+    template: 'Перенос журнала в архив или возврат из архива уже идёт — дождитесь его окончания',
+  },
+  'storage.archiveNothingToMove': {
+    status: ErrorStatus.unprocessable,
+    template: 'Переносить нечего: таких месяцев в журнале нет',
+  },
+  'storage.archiveLockTimeout': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Журнал сейчас занят отчётом — перенос не удался после нескольких попыток. Повторите позже',
+  },
   'photo.tooSmall': {
     status: ErrorStatus.unprocessable,
     template: 'Изображение слишком маленькое: не меньше {minSide} пикселей по каждой стороне',

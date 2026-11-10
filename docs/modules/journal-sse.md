@@ -65,6 +65,11 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 - Новая партиция создаётся сразу с CHECK `"<имя>_bounds"` (границы месяца) одной командой.
   `ensureBoundsConstraint(partition)` добавляет его старой партиции (`NOT VALID`, затем `VALIDATE`, вне очереди DDL;
   повтор ничего не делает) — шаг 235 зовёт её перед переносом.
+- **Перенос месяца** (шаг 235) — `EventsArchiveMover` (`events-archive-mover.ts`): `DETACH` от одной таблицы и `ATTACH`
+  к другой в одной транзакции `withDomainEvents` с `lock_timeout` и аудитом, через публичную очередь DDL
+  `EventsPartitionService.serialized`; затем `EventsArchiveState.refresh()`. Аудит — `journal.monthArchived` /
+  `journal.monthRestored` («Месяц март 2023 перенесён в архив», `system.view`; автоархив — без оператора). Задача и
+  автоархив — [storage](storage.md#архив-журнала).
 - **Граница** — `EventsArchiveState` (`events-archive-state.ts`): `boundary()` из памяти — наибольшая верхняя граница
   партиций архива, `null` — архив пуст; `refresh()` — перечитать каталог (при старте; `ensurePartitionsFor` обновляет
   её тем же чтением каталога); `tableFor(occurredAt)` — раньше границы → `events_archive`, ровно граница → `events`.
@@ -108,6 +113,8 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 `journal.passageDecided`, `photoControl.passage`, `intercom.talkChanged` (шаг 176, ключ — устройство, право
 `intercom.use`), `intercom.callForMe` (шаг 215, ключ — вызов; начало звонка без троттлинга, дальше —
 `TransientEventsPublisher`). `callForMe` не рассылается всем: только `sendTransientToUsers` адресатам снимка.
+`storage.archiveProgress` (шаг 235, право `system.view`, ключ один — задача одна): ход переноса журнала в архив,
+кадр `{ ids: {}, progress: { done, total, month } }` после каждого месяца.
 Служебные (одному соединению): `sse.heartbeat` (25 с),
 `sse.resyncRequired`.
 

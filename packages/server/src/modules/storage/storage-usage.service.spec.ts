@@ -130,14 +130,21 @@ describe('StorageUsageService', () => {
     return { store, calls, sweep: () => listener?.() };
   }
 
-  function service() {
+  function service(partitions: Array<{ lowerBound: string; reltuples: number }> = []) {
     const registry = new StorageFilesRegistry();
     const fakes = Object.fromEntries(STORAGE_FILE_STORES.map((name) => [name, fakeStore()])) as Record<
       StorageFileStore,
       ReturnType<typeof fakeStore>
     >;
     for (const name of STORAGE_FILE_STORES) registry.register(name, fakes[name].store);
-    const usage = new StorageUsageService(null as never, null as never, registry, null as never, null as never);
+    const usage = new StorageUsageService(
+      null as never,
+      { partitions: async () => partitions.map((p) => ({ name: 'p', bytes: 0n, ...p })) } as never,
+      registry,
+      null as never,
+      null as never,
+      null as never,
+    );
     return { usage, fakes };
   }
 
@@ -201,6 +208,25 @@ describe('StorageUsageService', () => {
 
     expect(preview.files).toEqual({ passagePhotos: null, intercomSnapshots: null, reportOriginals: null });
     expect(StorageUsageService.removed(preview)).toEqual([]);
+  });
+
+  it('предпросмотр автоархива (шаг 235): месяцы целиком старше «начало месяца − N», с оценкой строк', async () => {
+    // NOW — ноябрь 2026: при сроке 3 месяца уходят месяцы раньше августа 2026.
+    const { usage } = service([
+      { lowerBound: '2026-08-01 00:00:00', reltuples: 50 },
+      { lowerBound: '2026-07-01 00:00:00', reltuples: 20 },
+      { lowerBound: '2026-06-01 00:00:00', reltuples: -1 },
+    ]);
+    const prev = { ...DEFAULT_STORAGE_SETTINGS, eventsArchiveAfterMonths: 36 };
+
+    expect((await usage.preview(prev, { ...prev, eventsArchiveAfterMonths: 3 }, NOW)).archive).toEqual({
+      months: ['2026-06', '2026-07'],
+      estimatedRows: 20,
+    });
+    expect((await usage.preview(prev, { ...prev, eventsArchiveAfterMonths: 24 }, NOW)).archive).toBeNull();
+    expect((await usage.preview(prev, { ...prev, eventsArchiveAfterMonths: null }, NOW)).archive).toBeNull();
+    expect((await usage.preview({ ...prev, eventsArchiveAfterMonths: null }, { ...prev, eventsArchiveAfterMonths: 3 }, NOW)).archive)
+      .not.toBeNull();
   });
 });
 

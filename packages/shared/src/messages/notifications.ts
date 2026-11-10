@@ -226,6 +226,7 @@ export const NOTIFICATION_MESSAGES = {
       'mail.authFailed': 'почтовый сервер не принимает логин или пароль',
       'mail.keyMismatch': 'пароль почты зашифрован другим ключом',
       'intercom.sipNotRegistered': 'терминал на связи не зарегистрирован на SIP-станции',
+      'events.archiveFailing': 'автоархив журнала событий не удался',
     } satisfies Record<HealthProblem, string>,
   },
   /**

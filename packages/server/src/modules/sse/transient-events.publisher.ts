@@ -1,5 +1,5 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
-import type { SseFrameIds, TransientEventType } from '@reflex/shared';
+import type { ArchiveProgress, SseFrameIds, TransientEventType } from '@reflex/shared';
 import { SSE_TRANSIENT_THROTTLE_MS } from './sse.constants';
 import { SseHub } from './sse.hub';
 
@@ -37,7 +37,12 @@ export type TransientSignal =
    * `ringing` сюда не кладут — его шлёт `SseHub.sendTransientToUsers` сразу.
    * Остальные смены — этим сигналом, с общим троттлингом, и только `userIds`.
    */
-  | { readonly type: 'intercom.callForMe'; readonly callId: string; readonly userIds: readonly string[] };
+  | { readonly type: 'intercom.callForMe'; readonly callId: string; readonly userIds: readonly string[] }
+  /**
+   * Ход задачи переноса журнала в архив (шаг 235, ADR-0047, п. 14): один ключ —
+   * задача одна. Внутри окна уходит последний ход: экран перечитывает задачу.
+   */
+  | { readonly type: 'storage.archiveProgress'; readonly progress: ArchiveProgress };
 
 // Компиляция падает, если в TransientSignal попадёт нетранзитный тип.
 type AssertTransient<T extends TransientEventType> = T;
@@ -113,6 +118,10 @@ export class TransientEventsPublisher implements OnModuleDestroy {
   private send(signal: TransientSignal): void {
     if (signal.type === 'intercom.callForMe') {
       this.hub.sendTransientToUsers(signal.type, { callId: signal.callId }, signal.userIds);
+      return;
+    }
+    if (signal.type === 'storage.archiveProgress') {
+      this.hub.broadcastTransient(signal.type, {}, signal.progress);
       return;
     }
     this.hub.broadcastTransient(signal.type, dataOf(signal));

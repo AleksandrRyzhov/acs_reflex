@@ -92,6 +92,18 @@ export function isQueryCanceled(error: unknown): boolean {
   return (error.meta as DriverAdapterErrorMeta | undefined)?.driverAdapterError?.cause?.originalCode === QUERY_CANCELED_SQLSTATE;
 }
 
+/** SQLSTATE `lock_not_available`: блокировка не взята за `lock_timeout`. */
+const LOCK_NOT_AVAILABLE_SQLSTATE = '55P03';
+
+/**
+ * Блокировка не взята за `lock_timeout` (шаг 235, ADR-0047, п. 10): перенос месяца
+ * журнала уступает длинному запросу отчёта и повторяет попытку позже.
+ */
+export function isLockTimeout(error: unknown): boolean {
+  if (!isKnownRequestError(error)) return false;
+  return (error.meta as DriverAdapterErrorMeta | undefined)?.driverAdapterError?.cause?.originalCode === LOCK_NOT_AVAILABLE_SQLSTATE;
+}
+
 function isKnownRequestError(error: unknown): error is Prisma.PrismaClientKnownRequestError {
   return error instanceof Prisma.PrismaClientKnownRequestError;
 }

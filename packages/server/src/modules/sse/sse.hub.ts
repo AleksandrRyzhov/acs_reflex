@@ -2,6 +2,7 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import {
   AppException,
   visibleEventTypes,
+  type ArchiveProgress,
   type EventType,
   type Permission,
   type SseFrameData,
@@ -150,10 +151,11 @@ export class SseHub implements OnModuleDestroy {
    * который держит троттлинг. Служебный `sse.resyncRequired` адресован одному
    * соединению и пишется `SseController` сам.
    */
-  broadcastTransient(type: TransientEventType, ids: SseFrameIds): void {
+  broadcastTransient(type: TransientEventType, ids: SseFrameIds, progress?: ArchiveProgress): void {
     if (this.connections.size === 0) return;
 
-    const data: SseFrameData = { ids };
+    // `progress` — только у хода задачи переноса журнала (шаг 235).
+    const data: SseFrameData = progress === undefined ? { ids } : { ids, progress };
     const chunk = Buffer.from(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 
     for (const entry of [...this.connections.values()]) {

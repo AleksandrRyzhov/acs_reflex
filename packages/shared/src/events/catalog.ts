@@ -869,6 +869,32 @@ export const EVENT_CATALOG = {
     severity: 'info',
     template: 'Изменены сроки хранения данных: {changes}{removed}',
   },
+  // Шаг 235 (ADR-0047, п. 8, 14): месяц журнала перенесён в архив или возвращён — одна запись на
+  // месяц, в одной транзакции с переносом. {month} — «март 2023» (UI_MESSAGES.system.archiveMonthName).
+  // Автоархив пишет их без оператора (система).
+  'journal.monthArchived': {
+    group: 'system',
+    title: 'Перенос месяца журнала в архив',
+    requiredPermission: 'system.view',
+    severity: 'info',
+    template: 'Месяц {month} перенесён в архив',
+  },
+  'journal.monthRestored': {
+    group: 'system',
+    title: 'Возврат месяца журнала из архива',
+    requiredPermission: 'system.view',
+    severity: 'info',
+    template: 'Месяц {month} возвращён из архива',
+  },
+  // Транзитный (шаг 235): ход задачи переноса — {done, total, month} в кадре, экран «Хранение»
+  // перечитывает задачу. Один ключ троттлинга: задача одна.
+  'storage.archiveProgress': {
+    group: 'system',
+    title: 'Ход переноса журнала в архив',
+    requiredPermission: 'system.view',
+    template: 'Изменился ход переноса журнала в архив',
+    transient: true,
+  },
   // --- Рассылки ---
   // Шаг 159: {changes} — UI_MESSAGES.notifications.botSavedSummary: включён ли бот,
   // сменён ли токен, задан ли прокси. Без значений: ни токена, ни адреса прокси.

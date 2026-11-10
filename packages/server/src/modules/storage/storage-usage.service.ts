@@ -1,6 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  addArchiveMonths,
+  archiveMonthOf,
   STORAGE_FILE_STORE_FIELDS,
+  type ArchiveJob,
+  type StorageArchivePreview,
   STORAGE_FILE_STORES,
   type StorageDatabaseUsage,
   type StorageEventsUsage,
@@ -15,6 +19,7 @@ import {
 } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { EventsArchiveState } from '../events/events-archive-state';
 import { SYSTEM_METRICS_SOURCE, type SystemMetricsSource } from '../system/metrics/system-metrics.source';
 import { StorageFilesRegistry } from './storage-files.registry';
 import { StorageUsageRepository, type EventsPartitionUsage } from './storage-usage.repository';
@@ -42,10 +47,14 @@ export class StorageUsageService {
     private readonly files: StorageFilesRegistry,
     private readonly config: AppConfigService,
     @Inject(SYSTEM_METRICS_SOURCE) private readonly system: SystemMetricsSource,
+    private readonly archive: EventsArchiveState,
   ) {}
 
-  /** `GET /storage`: сроки — от вызывающего (`StorageSettingsService.view()`), без цикла сервисов. */
-  async overview(settings: StorageSettings, now: Date = new Date()): Promise<StorageOverview> {
+  /**
+   * `GET /storage`: сроки и последняя задача переноса — от вызывающего
+   * (`StorageSettingsService.view()`, `EventsArchiveJobs.job()`), без цикла сервисов.
+   */
+  async overview(settings: StorageSettings, job: ArchiveJob | null, now: Date = new Date()): Promise<StorageOverview> {
     const [disk, database, ...measured] = await Promise.all([
       // Тот же statfs, что у мониторинга сервера и health: диск каталога данных.
       this.system.disk(this.config.photoStorageDir),
@@ -61,16 +70,24 @@ export class StorageUsageService {
       disk: disk === null ? null : { totalBytes: disk.totalBytes, freeBytes: disk.availableBytes },
       database,
       files,
+      job,
     };
   }
 
-  /** База и журнал по партициям; архива пока нет (шаг 235). */
+  /** База, оперативный журнал и архив по партициям; граница архива — из памяти (шаг 235). */
   async database(now: Date = new Date()): Promise<StorageDatabaseUsage> {
-    const [databaseBytes, partitions] = await Promise.all([
+    const [databaseBytes, partitions, archived] = await Promise.all([
       this.repository.databaseBytes(this.prisma),
       this.repository.partitions(this.prisma, 'events'),
+      this.repository.partitions(this.prisma, 'events_archive'),
     ]);
-    return { databaseBytes: Number(databaseBytes), events: eventsUsage(partitions, now), archive: null };
+    const boundary = this.archive.boundary();
+    return {
+      databaseBytes: Number(databaseBytes),
+      events: eventsUsage(partitions, now),
+      archive: archived.length === 0 ? null : eventsUsage(archived, now),
+      boundary: boundary === null ? null : boundary.toISOString().slice(0, 10),
+    };
   }
 
   /**
@@ -110,7 +127,26 @@ export class StorageUsageService {
       StorageFileStore,
       StorageSweepPreview | null
     >;
-    return { files, archive: null };
+    return { files, archive: await this.archivePreview(prev.eventsArchiveAfterMonths, next.eventsArchiveAfterMonths, now) };
+  }
+
+  /**
+   * Что унёс бы автоархив с новым сроком (шаг 235, ADR-0047, п. 4, 15): месяцы
+   * оперативного журнала, целиком старше «начало текущего месяца − N». Срок не
+   * меняется или автоархив выключается — `null`, как у хранилища без уменьшения срока.
+   */
+  private async archivePreview(prev: number | null, next: number | null, now: number): Promise<StorageArchivePreview | null> {
+    if (next === null || next === prev) return null;
+    const before = addArchiveMonths(archiveMonthOf(new Date(now)), -next);
+    const moved = (await this.repository.partitions(this.prisma, 'events'))
+      .map((partition) => ({ month: partition.lowerBound.slice(0, 7), rows: Math.max(0, Math.round(partition.reltuples)) }))
+      .filter((partition) => partition.month < before)
+      .sort((a, b) => a.month.localeCompare(b.month));
+    if (moved.length === 0) return null;
+    return {
+      months: moved.map((partition) => partition.month),
+      estimatedRows: moved.reduce((sum, partition) => sum + partition.rows, 0),
+    };
   }
 
   /** Итог предпросмотра для аудита: только хранилища, где есть что удалять. */

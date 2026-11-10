@@ -208,7 +208,11 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     return Math.max(0, months);
   }
 
-  private serialized<T>(task: () => Promise<T>): Promise<T> {
+  /**
+   * Очередь DDL журнала: задача ждёт предыдущую. Публичная для переноса месяца
+   * в архив (шаг 235, ADR-0047, п. 14): создание партиций и перенос не перемешиваются.
+   */
+  serialized<T>(task: () => Promise<T>): Promise<T> {
     const run = this.ddlQueue.then(task, task);
     this.ddlQueue = run.catch(() => undefined);
     return run;

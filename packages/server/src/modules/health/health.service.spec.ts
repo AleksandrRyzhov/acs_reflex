@@ -31,6 +31,7 @@ interface Stubs {
   devices: DevicesHealth;
   backup: BackupStatusReading;
   telegram: { keyMismatch: boolean; unreachable: boolean };
+  archiveFailing: boolean;
 }
 
 const HEALTHY: Stubs = {
@@ -43,6 +44,7 @@ const HEALTHY: Stubs = {
   devices: HEALTHY_DEVICES,
   backup: { configured: false },
   telegram: { keyMismatch: false, unreachable: false },
+  archiveFailing: false,
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -72,11 +74,19 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     { keyMismatch: stubs.telegram.keyMismatch, unreachable: () => stubs.telegram.unreachable } as never,
     { keyMismatch: false, authFailed: () => false, unreachable: () => false } as never,
     new ServerHealthFeed(),
+    { isFailing: stubs.archiveFailing } as never,
   );
   return { service, asked };
 }
 
 describe('HealthService', () => {
+  it('автоархив журнала не удался — degraded, events.archiveFailing (шаг 235)', async () => {
+    const result = await createService({ archiveFailing: true }).service.check();
+
+    expect(result.status).toBe('degraded');
+    expect(result.problems).toEqual(['events.archiveFailing']);
+  });
+
   it('всё в порядке — ok, без проблем; версия и время ответа базы на месте', async () => {
     const result = await createService().service.check();
 

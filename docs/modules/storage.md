@@ -1,23 +1,26 @@
 # Модуль storage — сроки хранения и архив журнала
 
-`packages/server/src/modules/storage/` · Shared: `shared/src/storage/settings.ts`, `shared/src/storage/overview.ts` ·
+`packages/server/src/modules/storage/` · Shared: `shared/src/storage/settings.ts`, `shared/src/storage/overview.ts`,
+`shared/src/storage/archive.ts` ·
 Решение: [ADR-0047](../adr/0047-storage-retention-and-events-archive.md) · Шаги 232–240
 
 ## Что делает
 
 Сроки хранения трёх файловых хранилищ и срок автоархива журнала событий — одна строка `storage_settings`. Срок
-меняется через API (экран «Система → Хранение» — шаг 238) и действует сразу, без перезапуска сервера. Архива
-журнала пока нет (шаги 234–235): срок автоархива только хранится и проверяется.
+меняется через API (экран «Система → Хранение» — шаг 238) и действует сразу, без перезапуска сервера.
 
 С шага 233 модуль ещё показывает, сколько места занимает каждая часть данных (карта памяти, база, журнал по
 партициям, файлы хранилищ), и что удалит новый срок — до того, как его сохранят.
+
+С шага 235 модуль переносит месяцы журнала событий в архив `events_archive` и обратно — кнопкой и автоархивом
+(раздел «[Архив журнала](#архив-журнала)»). Сам перенос одного месяца — `EventsArchiveMover` модуля `events`.
 
 | Поле | По умолчанию | Диапазон | Кто читает |
 |---|---|---|---|
 | `passagePhotosRetentionDays` | 90 | 7…1095 | `PassagePhotoStorage` (кадры проходов) |
 | `intercomSnapshotsRetentionDays` | 90 | 7…1095 | `IntercomSnapshotStore` (снимки звонящих) |
 | `reportOriginalsRetentionDays` | 365 | `0` (не хранить) или 30…3650 | `ReportOriginalStore` (оригиналы PDF) |
-| `eventsArchiveAfterMonths` | 36 | `null` (выключен) или 3…120 | автоархив (шаг 235) |
+| `eventsArchiveAfterMonths` | 36 | `null` (выключен) или 3…120 | `EventsAutoArchive`; `EventsArchiveJobs` (запрет возврата) |
 
 Границы — одна таблица `STORAGE_LIMITS` (shared): из неё Zod-схема `storageSettingsSchema` и проверка значений
 `.env` при первом запуске. CHECK `storage_settings_<колонка>_range` в миграции повторяют те же числа руками.
@@ -33,7 +36,12 @@ modules/storage/
   day-folders.ts                   обход папок дней трёх хранилищ: список, «старше границы», уборка, предпросмотр, замер
   storage-files.registry.ts        хранилища регистрируются сами (measure, previewSweep, onSwept)
   storage-usage.service.ts         overview(), database(), measure() с кэшем, preview(), removed()
-  storage-usage.repository.ts      pg_database_size, партиции events (размер, reltuples, нижняя граница)
+  storage-usage.repository.ts      pg_database_size, партиции events и events_archive (размер, reltuples, нижняя граница)
+  events-archive-jobs.ts           EventsArchiveJobs — задача переноса и возврата: start, job, wait, onFinished
+  events-auto-archive.ts           EventsAutoArchive — раз в час ночью и сразу после смены срока; isFailing для health
+  events-archive-state.controller.ts  GET /events-archive/state (@SessionOnly)
+  storage-clock.ts                 STORAGE_CLOCK — часы задачи и автоархива (тест подставляет свои)
+modules/events/events-archive-mover.ts  EventsArchiveMover — один месяц: archiveMonth, restoreMonth
 common/lifecycle/coalesced-task.ts уборка «сейчас», повторные вызовы — один следующий проход
 testing/storage-settings.ts        setStorageSettings(app | prisma, values), fakeStorageSettings()
 ```
@@ -46,6 +54,10 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 | `PUT /api/storage/settings` | `system.storage` | `storageSettingsSchema` (все четыре поля) | `StorageSettings` |
 | `GET /api/storage` | `system.view` | — | `StorageOverview` |
 | `POST /api/storage/settings/preview` | `system.storage` | `storageSettingsSchema` | `StoragePreview` (200) |
+| `POST /api/storage/events-archive/archive` | `system.storage` | `{ before: 'ГГГГ-ММ' }` | `ArchiveJob` (202) |
+| `POST /api/storage/events-archive/restore` | `system.storage` | `{ from: 'ГГГГ-ММ' }` | `ArchiveJob` (202) |
+| `GET /api/storage/events-archive/job` | `system.view` | — | `ArchiveJob` или `null` |
+| `GET /api/events-archive/state` | `@SessionOnly` | — | `{ boundary: 'ГГГГ-ММ-01' \| null }` |
 
 `StorageSettings` — четыре срока, `updatedAt` и `updatedBy: { id, name } | null` (`null` — строку создал сервер или
 оператор удалён). Вне диапазона — 400 с `fieldErrors` по полям. Главный администратор проходит без явных прав, как
@@ -57,16 +69,19 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - `disk: { totalBytes, freeBytes } | null` — карта памяти с каталогом данных (`PHOTO_STORAGE_DIR`), тот же `statfs`,
   что у мониторинга сервера (`SYSTEM_METRICS_SOURCE.disk`); `freeBytes` — доступно процессу (`bavail`, как у `df`);
   `null` — ОС не ответила;
-- `database: { databaseBytes, events, archive }` — `pg_database_size(current_database())`; `events: { bytes,
+- `database: { databaseBytes, events, archive, boundary }` — `pg_database_size(current_database())`; `events: { bytes,
   estimatedRows, oldestMonth, newestMonth }` по партициям `events` (`pg_total_relation_size` и `reltuples`, у ни разу
   не анализированной партиции `-1` → 0; месяцы `ГГГГ-ММ` по нижней границе, партиции наперёд в `newestMonth` не
-  идут); `archive: null` — шаг 235;
+  идут); `archive` — та же форма по партициям `events_archive`, `null` — архив пуст; `boundary` — граница архива
+  `ГГГГ-ММ-01` из `EventsArchiveState`, `null` — архив пуст;
 - `files: { passagePhotos, intercomSnapshots, reportOriginals }` — `{ files, bytes, oldestDay: 'ГГГГ-ММ-ДД' | null }`
-  по `measure()` хранилища.
+  по `measure()` хранилища;
+- `job` — последняя задача переноса или возврата (`ArchiveJob`), `null` — с запуска сервера задач не было.
 
 `StoragePreview` — `files` по тем же трём хранилищам: у хранилища, чей срок **уменьшается**, — `previewSweep` с новым
-сроком (`{ files, bytes, fromDay, toDay }` или `null`, если удалять нечего), у остальных — `null`; `archive: null`
-(шаг 235). Срок 0 у оригиналов меньше любого — «удалится всё», включая сегодняшний день. Предпросмотр ничего не
+сроком (`{ files, bytes, fromDay, toDay }` или `null`, если удалять нечего), у остальных — `null`. `archive: { months, estimatedRows } | null` (шаг 235) — что
+унёс бы автоархив с новым сроком: месяцы оперативного журнала целиком старше «начало текущего месяца − N»,
+`reltuples` суммой; `null` — срок не меняется, автоархив выключается или переносить нечего. Срок 0 у оригиналов меньше любого — «удалится всё», включая сегодняшний день. Предпросмотр ничего не
 меняет, а сервер подтверждения не требует: `PUT` и есть решение (ADR-0047, п. 4).
 
 ## Правила
@@ -109,6 +124,40 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - **Порядок модулей.** Хранилища импортируют `StorageModule`, не наоборот: Nest инициализирует его первым, и
   `current()` готов к их `onModuleInit`. До `onModuleInit` сервиса `current()` бросает ошибку разработчика.
 
+## Архив журнала
+
+Шаг 235, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 8–15, 19.
+
+- **Месяц** в API — `ГГГГ-ММ` (`archiveMonthSchema`), по UTC, как партиции. Архив «до X» уносит месяцы раньше X (X
+  не включая), возврат «с X» — месяцы с X включительно.
+- **Перенос месяца** — `EventsArchiveMover.archiveMonth(month, actor)` / `restoreMonth`. Партиция ищется в каталоге
+  исходной таблицы. До транзакции и **мимо** очереди DDL — `ensureBoundsConstraint` (CHECK границ, `VALIDATE` читает
+  месяц, но журнал не держит) и оценка строк `reltuples`. Затем через `EventsPartitionService.serialized` —
+  `withDomainEvents`: `SET LOCAL lock_timeout`, `DETACH PARTITION` от одной таблицы, `ATTACH PARTITION … FOR VALUES`
+  к другой, `AuditWriter.write('journal.monthArchived' | 'journal.monthRestored', { month: 'март 2023',
+  estimatedRows })`. После коммита — `EventsArchiveState.refresh()`. Строки не переписываются: `xmin` тот же.
+- **Блокировка.** `lock_timeout` 3 с; отказ (`55P03`, `isLockTimeout`) — повтор через 10 с, всего 5 попыток, затем
+  `storage.archiveLockTimeout` (503). Числа — `EVENTS_ARCHIVE_MOVE_OPTIONS` (тест ставит 200/100 мс). Остальные
+  ошибки — сразу наружу; сбой любого шага откатывает и перенос, и аудит.
+- **Задача** `EventsArchiveJobs.start({ kind: 'archive', before } | { kind: 'restore', from }, actor)`:
+  - уже идёт (или идут проверки предыдущего `start`) — `storage.archiveBusy` (409);
+  - архив: `before` позже прошлого месяца — `storage.archiveTooRecent` (422, `fieldErrors.before`, `params.minMonth`
+    — прошлый месяц, `latestName` — самый поздний месяц, который можно перенести); месяцы — партиции `events`
+    раньше `before`, от самого старого;
+  - возврат: при включённом автоархиве `from` раньше `начало текущего месяца − N` — `storage.restoreBelowAutoArchive`
+    (409, `params.autoBoundary`); месяцы — партиции `events_archive` с `from`, от самого нового;
+  - пусто — `storage.archiveNothingToMove` (422);
+  - месяцы по одному в `BackgroundWork`; после каждого — транзитный `storage.archiveProgress` с `progress: { done,
+    total, month }`. Сбой месяца — `status: 'failed'`, `error: { code, message }`, перенесённые остаются; сбой без
+    кода — `common.internal`. `onModuleDestroy` доделывает текущий месяц, следующих не начинает.
+  - `ArchiveJob` в памяти, последняя — до следующей; `actor: null` — автоархив.
+- **Автоархив** `EventsAutoArchive`: таймер раз в час (`EVENTS_AUTO_ARCHIVE_INTERVAL_MS`); при сроке не `null` и
+  часах сервера 02:00–05:00 — задача `archive` с `before = начало текущего месяца (UTC) − N`, `actor: null`.
+  `archiveBusy` и `archiveNothingToMove` — тик пропускается. Смена срока (`onChange`) — проверка сразу, без
+  ночного окна. Неудачная задача автоархива — `isFailing` → `events.archiveFailing` в health, до первой удачной
+  задачи автоархива; строку лога пишет задача.
+- **Часы** задачи и автоархива — `STORAGE_CLOCK`; месяц — по UTC, ночное окно — по поясу процесса.
+
 ## Тесты
 
 - `storage-settings.integration.spec.ts` — CHECK каждого диапазона снизу и сверху, `id = 2`, `SET NULL` автора.
@@ -121,4 +170,9 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
   замера, предпросмотр только при уменьшении, `eventsUsage`.
 - `storage.controller.e2e.spec.ts` (шаг 233) — `GET /storage` против разложенных файлов, права, кэш (шпион на
   `measure`), предпросмотр, `{removed}` в аудите.
-- Тест, которому нужен срок, задаёт его `setStorageSettings`, а не через `test-app-config`.
+- `events-archive.e2e.spec.ts` (шаг 235) — пять месяцев данных: именованные «перенос не переписывает строки»,
+  «возврат возвращает те же строки», «архив — самые старые месяцы подряд», «перенос не ждёт длинный запрос дольше
+  lock_timeout»; аудит в одной транзакции (сбой `ATTACH`), ошибки задачи, кадры хода, сбой второго месяца,
+  автоархив (ночь/день/`null`/смена срока/`isFailing`), права, обзор и предпросмотр.
+- Тест, которому нужен срок, задаёт его `setStorageSettings`, а не через `test-app-config`. После смены срока
+  автоархива — `EventsAutoArchive.settled()`, затем `EventsArchiveJobs.wait()`.

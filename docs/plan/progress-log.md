@@ -2576,3 +2576,53 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   из 3000 до правки.
 - **Проверка:** `bun run typecheck` — зелёный; `bun run test` — 3568 из 3568, покрытие server 98.5% / 97.1%,
   shared 99.1% / 96.4%; `bun run test:load` — 29 из 29; SSE-спек — 11 прогонов подряд без падений.
+
+### Шаг 235 (2026-11-10). Перенос в архив и возврат: задача, автоархив, API
+
+- **Сделано:**
+  - `EventsArchiveMover` (`modules/events/events-archive-mover.ts`, экспорт `EventsModule`, тот теперь импортирует
+    `AuditModule`): `archiveMonth(month, actor)` / `restoreMonth`. Партиция — из каталога исходной таблицы,
+    `ensureBoundsConstraint` и `reltuples` — до транзакции, затем `EventsPartitionService.serialized` (стал
+    публичным) → `withDomainEvents`: `SET LOCAL lock_timeout`, `DETACH`, `ATTACH … FOR VALUES` (`toISOString`),
+    `AuditWriter.write('journal.monthArchived' | 'journal.monthRestored', { month: 'январь 2026', estimatedRows })`;
+    после коммита `EventsArchiveState.refresh()`. `55P03` — `isLockTimeout` (`common/database/prisma-errors.ts`),
+    повтор; после последней попытки — `storage.archiveLockTimeout`. Настройки — DI `EVENTS_ARCHIVE_MOVE_OPTIONS`
+    (`DEFAULT_EVENTS_ARCHIVE_MOVE_OPTIONS`: 3 с, 10 с, 5 попыток).
+  - `EventsArchiveJobs` (`modules/storage/events-archive-jobs.ts`): `start(request, actor)`, `job()`, `wait()`,
+    `onFinished()`; проверки ADR-0047, п. 12; месяцы — из каталога (архив — по возрастанию, возврат — по убыванию);
+    фон — `BackgroundWork`; транзитный `storage.archiveProgress` после месяца; сбой — `failed` + `error`.
+  - `EventsAutoArchive` (`events-auto-archive.ts`): таймер `EVENTS_AUTO_ARCHIVE_INTERVAL_MS` (час), окно
+    02:00–05:00 по `getHours()`, `before = начало текущего месяца (UTC) − N`; `onChange` срока — проверка сразу;
+    `isFailing` → health `events.archiveFailing`; `settled()` — для тестов.
+  - Часы задачи и автоархива — `STORAGE_CLOCK` (`storage-clock.ts`).
+  - API: `POST /storage/events-archive/archive|restore` (`system.storage`, 202), `GET /storage/events-archive/job`
+    (`system.view`), `GET /events-archive/state` (`@SessionOnly`, `EventsArchiveStateController` в storage, в
+    закрытом списке матрицы прав). Обзор: `database.archive`, `database.boundary`, `job`; предпросмотр: `archive`.
+  - Shared: `shared/src/storage/archive.ts` (`archiveMonthSchema`, `archiveStartSchema`, `restoreStartSchema`,
+    `ArchiveJob`, `ArchiveProgress`, `EventsArchiveStateResponse`, `StorageArchivePreview`, `archiveMonthStart`,
+    `archiveMonthOf`, `addArchiveMonths`); `SseFrameData.progress`; коды `storage.archive*`,
+    `storage.restoreBelowAutoArchive`; `UI_MESSAGES.system.archiveMonthName` («март 2023»).
+- **Отклонения и решения сами:**
+  - CHECK границ и `reltuples` — **мимо** очереди DDL (в тексте шага — «оба выполняются через очередь» с CHECK
+    первым пунктом): `VALIDATE` старого месяца — секунды чтения, а создание партиций для приёма ждать его не должно
+    (то же решение шага 234). Через очередь — только транзакция. Дописано уточнение в ADR-0047, п. 14.
+  - Через DI — не только пауза повторов, но и сам `lock_timeout`: иначе тест «не ждёт дольше lock_timeout» шёл бы
+    5 × 3 с. В тесте 200 мс / 100 мс.
+  - Код health — `events.archiveFailing` (по образцу `events.partitionsLow`); тексты — в `ui.ts` (дашборд) и
+    `notifications.ts` (рассылка о проблемах сервера: `satisfies Record<HealthProblem>`).
+  - `params.month` аудита — уже «январь 2026», а не `ГГГГ-ММ`: `params` в базе не хранятся, шаблон из шага
+    показывает месяц словами. `estimatedRows` в `params` есть, в шаблоне нет (по тексту шага).
+  - `storage.archiveTooRecent`: `params.minMonth` — прошлый месяц (наибольшее допустимое `before` на месяц раньше
+    него), плюс `latestName` — самый поздний месяц, который можно перенести, словами: месяцы не склоняются.
+    `restoreBelowAutoArchive` — `autoBoundary` и `autoBoundaryName`.
+  - Признак `isFailing` сбрасывает только удачная задача **автоархива** (ручная «до X» могла не дойти до его границы).
+  - Предпросмотр архива — только при смене срока на не-`null` (как у файлов: срок не меняется — `null`).
+  - `start` во время чтения каталога предыдущим `start` — тоже `archiveBusy` (флаг `starting`).
+- **Тесты:** `events-archive.e2e.spec.ts` (18: именованные «перенос не переписывает строки», «возврат возвращает те
+  же строки», «архив — самые старые месяцы подряд», «перенос не ждёт длинный запрос дольше lock_timeout»; сбой
+  `ATTACH`; ошибки; кадры хода; сбой второго месяца; автоархив; права; обзор; предпросмотр);
+  `storage-usage.service.spec.ts` — предпросмотр автоархива; `health.service.spec.ts` — `events.archiveFailing`;
+  `sse-frame.spec.ts` — `progress`.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3589 из 3589 (353 файла, 113 с), покрытие server
+  98.6% / 97.2%, shared 99.2% / 96.4%. Кириллица — пусто. `test:load` не запускался: запросы отчётов и журнала и
+  приём событий не менялись (приём во время переноса — e2e шага 234, зелёный). UI нет. Живой терминал не трогал.

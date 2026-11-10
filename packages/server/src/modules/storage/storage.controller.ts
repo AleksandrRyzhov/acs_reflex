@@ -1,6 +1,11 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, Req } from '@nestjs/common';
 import {
+  archiveStartSchema,
+  restoreStartSchema,
   storageSettingsSchema,
+  type ArchiveJob,
+  type ArchiveStartDto,
+  type RestoreStartDto,
   type StorageOverview,
   type StoragePreview,
   type StorageSettings,
@@ -9,25 +14,28 @@ import {
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../auth/session.guard';
 import { RequirePermissions } from '../permissions/require-permissions.decorator';
+import { EventsArchiveJobs } from './events-archive-jobs';
 import { StorageSettingsService } from './storage-settings.service';
 import { StorageUsageService } from './storage-usage.service';
 
 /**
- * Хранение данных (шаги 232–233, ADR-0047, п. 4, 5, 20): смотреть — `system.view`,
- * менять сроки и смотреть, что удалит новый срок, — `system.storage`.
+ * Хранение данных (шаги 232–233, 235, ADR-0047, п. 4, 5, 14, 20): смотреть —
+ * `system.view`, менять сроки, смотреть, что удалит новый срок, и переносить
+ * месяцы журнала в архив и обратно — `system.storage`.
  */
 @Controller('storage')
 export class StorageController {
   constructor(
     private readonly settings: StorageSettingsService,
     private readonly usage: StorageUsageService,
+    private readonly jobs: EventsArchiveJobs,
   ) {}
 
-  /** Сроки, карта памяти, база и журнал, файлы по хранилищам. */
+  /** Сроки, карта памяти, база, журнал и архив, файлы по хранилищам, последняя задача переноса. */
   @Get()
   @RequirePermissions('system.view')
   overview(): Promise<StorageOverview> {
-    return this.usage.overview(this.settings.view());
+    return this.usage.overview(this.settings.view(), this.jobs.job());
   }
 
   @Get('settings')
@@ -46,13 +54,42 @@ export class StorageController {
   }
 
   /**
-   * Что удалят новые сроки, до «Сохранить» (ADR-0047, п. 4). Ничего не меняет:
-   * сервер подтверждения не требует, предпросмотр — для человека.
+   * Что удалят новые сроки и что унёс бы автоархив, до «Сохранить» (ADR-0047,
+   * п. 4). Ничего не меняет: сервер подтверждения не требует, предпросмотр — для человека.
    */
   @Post('settings/preview')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('system.storage')
   preview(@Body(new ZodValidationPipe(storageSettingsSchema)) dto: StorageSettingsValues): Promise<StoragePreview> {
     return this.usage.preview(this.settings.current(), dto);
+  }
+
+  /** Перенести в архив месяцы до `before`; задача идёт в фоне — ответ `202` с её состоянием. */
+  @Post('events-archive/archive')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequirePermissions('system.storage')
+  archive(
+    @Body(new ZodValidationPipe(archiveStartSchema)) dto: ArchiveStartDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<ArchiveJob> {
+    return this.jobs.start({ kind: 'archive', before: dto.before }, request.user);
+  }
+
+  /** Вернуть из архива месяцы с `from`; задача идёт в фоне — ответ `202`. */
+  @Post('events-archive/restore')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequirePermissions('system.storage')
+  restore(
+    @Body(new ZodValidationPipe(restoreStartSchema)) dto: RestoreStartDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<ArchiveJob> {
+    return this.jobs.start({ kind: 'restore', from: dto.from }, request.user);
+  }
+
+  /** Последняя задача переноса или возврата; `null` — с запуска сервера задач не было. */
+  @Get('events-archive/job')
+  @RequirePermissions('system.view')
+  job(): ArchiveJob | null {
+    return this.jobs.job();
   }
 }

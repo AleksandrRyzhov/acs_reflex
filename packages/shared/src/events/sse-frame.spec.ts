@@ -35,6 +35,14 @@ describe('parseSseFrameData', () => {
 
     expect(parseSseFrameData(raw)).toEqual({ ids: { personaId: 'p1' } });
   });
+
+  it('ход задачи переноса журнала (шаг 235): целый — остаётся, не той формы — отбрасывается', () => {
+    const progress = { done: 1, total: 3, month: '2023-01' };
+    expect(parseSseFrameData(JSON.stringify({ ids: {}, progress }))).toEqual({ ids: {}, progress });
+    expect(parseSseFrameData(JSON.stringify({ ids: {}, progress: { done: '1', total: 3, month: '2023-01' } }))).toEqual({
+      ids: {},
+    });
+  });
 });
 
 describe('truncateSummary', () => {
