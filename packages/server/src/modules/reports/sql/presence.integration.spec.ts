@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { DepartmentsRepository } from '../../departments/departments.repository';
 import { EventsPartitionService } from '../../events/events-partition.service';
+import { EventsArchiveState } from '../../events/events-archive-state';
 import { PRESENCE_LOOKBACK_DAYS, presenceSql, type PresenceScope } from './presence.sql';
 
 interface PresenceRow {
@@ -39,7 +40,7 @@ describe('presenceSql — кто на объекте', () => {
   beforeAll(async () => {
     database = await createIsolatedPrisma('presence');
     prisma = database.prisma;
-    partitions = new EventsPartitionService(prisma as never, 3_600_000);
+    partitions = new EventsPartitionService(prisma as never, 3_600_000, new EventsArchiveState(prisma as never));
     departmentId = (await prisma.department.create({ data: { name: 'Офис', parentId: null } })).id;
     groupId = (await prisma.accessGroup.create({ data: { name: 'Все', slot: 1 } })).id;
   });

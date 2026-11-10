@@ -67,6 +67,22 @@ export function isMissingEventsPartition(error: unknown): boolean {
   );
 }
 
+/**
+ * Строка журнала без партиции на свою дату — в `events` **или** в архиве
+ * `events_archive` (шаг 234, ADR-0047, п. 13). Приём событий терминала по ней
+ * перечитывает границу архива и повторяет вставку: перенос месяца мог пройти
+ * между чтением границы и вставкой.
+ */
+export function isMissingJournalPartition(error: unknown): boolean {
+  if (!isKnownRequestError(error)) return false;
+  const cause = (error.meta as DriverAdapterErrorMeta | undefined)?.driverAdapterError?.cause;
+  const message = cause?.originalMessage ?? '';
+  return (
+    cause?.originalCode === CHECK_VIOLATION_SQLSTATE &&
+    (message.startsWith('no partition of relation "events"') || message.startsWith('no partition of relation "events_archive"'))
+  );
+}
+
 /** SQLSTATE `query_canceled`: в том числе по `statement_timeout`. */
 const QUERY_CANCELED_SQLSTATE = '57014';
 

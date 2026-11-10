@@ -259,6 +259,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | Симптом | Причина / решение |
 |---|---|
 | Prisma ведёт себя странно, ошибки модулей | `bunx prisma` без `--bun` запускает Node. Всегда `bunx --bun prisma` |
+| Упал `events-archive-structure.integration.spec.ts` | Колонка (CHECK, индекс) в `events` — та же в `events_archive`, той же миграцией; CHECK — с тем же именем, что у `events` (ADR-0047, п. 7; ADR-0008) |
 | `bunx --bun playwright install` уходит в `git clone` | Установщик только под Node: `bun run ui:browser` |
 | `await expect(prisma.x.create()).rejects` не ловит | `PrismaPromise` — не настоящий Promise. `expectRejects` |
 | `bun run test` виснет / `worker crashed: exit code 3` / Segfault | `expect(async () => …).toThrow()` роняет Bun 1.4.2 после нескольких отказов Prisma. `expectRejects` |

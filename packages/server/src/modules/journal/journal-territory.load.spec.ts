@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { EventsPartitionService } from '../events/events-partition.service';
+import { EventsArchiveState } from '../events/events-archive-state';
 import { JournalRepository, type JournalFilter } from './journal.repository';
 
 const DAY_MS = 24 * 3_600_000;
@@ -37,7 +38,7 @@ describe('Журнал — фильтр по зоне на 1,55 млн стро�
     prisma = database.prisma;
 
     const days = Array.from({ length: DAYS + 1 }, (_, day) => new Date(now - day * DAY_MS));
-    await new EventsPartitionService(prisma as never, 3_600_000).ensurePartitionsFor(days);
+    await new EventsPartitionService(prisma as never, 3_600_000, new EventsArchiveState(prisma as never)).ensurePartitionsFor(days);
 
     // Строка g: время равномерно за 31 день (g = 1 — самая новая); направление —
     // вход в зону снаружи, у редкой зоны — каждая двухсотая строка.

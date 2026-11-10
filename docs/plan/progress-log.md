@@ -2504,3 +2504,52 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
 - **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3551 из 3551 (349 файлов, 101 с), покрытие server
   98.5% lines / 97.1% funcs, shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: запросы отчётов и
   журнала, приём событий не менялись. UI нет. Живой терминал не трогал.
+
+### Шаг 234 (2026-11-10). Таблица архива журнала, граница и поздние события
+
+- **Сделано:** миграция `20261110181614_events_archive` (руками): `events_archive` — `PARTITION BY RANGE
+  (occurred_at)`, те же колонки и порядок, что у `events`, `id BIGINT` без `DEFAULT`, PK `events_archive_pkey`,
+  unique и три частичных индекса (имена `events_archive_…`), CHECK `events_kind` и `events_movement`. Prisma-модель
+  `EventArchive` (копия `Event`, `id` без `@default`, `@@map("events_archive")`). `migrate status` — без дрейфа.
+  `modules/events/events-partitions.catalog.ts` — `JOURNAL_TABLES` (белый список), `listJournalPartitions(db, table)`.
+  `EventsArchiveState` (`modules/events/events-archive-state.ts`): `boundary()` (до первого чтения — ошибка
+  разработчика), `refresh()`, `apply(partitions)`, `tableFor(occurredAt)`; `onModuleInit` — `refresh`; экспорт
+  `EventsModule`. `EventsPartitionService(prisma, intervalMs, archive)`: `createPartition(table, from)` — одной
+  командой `CREATE TABLE … PARTITION OF … (CONSTRAINT "<имя>_bounds" CHECK …)`; `ensureBoundsConstraint(partition)`;
+  `ensurePartitionsFor` читает обе таблицы, обновляет границу тем же чтением, месяц раньше границы — в архив;
+  `maintain` — всегда `events`; `boundsConstraintName()`. Приём (`DeviceEvents.commit`): пачка делится по
+  `tableFor`, поздние — `DeviceEventsRepository.insertArchivedEvents` (`nextval` последовательности `events`,
+  `eventArchive.createMany({ skipDuplicates })`) в той же транзакции, что курсор; `isMissingJournalPartition`
+  (`common/database/prisma-errors.ts`) → `refresh()` + `ensurePartitionsFor` + один повтор; `debug` на страницу.
+  Хелпер `testing/events-archive.ts` — `moveMonthToArchiveForTest(prisma, month, state | null)`.
+- **Отклонения и решения сами:**
+  - **CHECK архива — с теми же именами, что у `events`** (`events_kind`, `events_movement`), а не
+    `events_archive_kind`, как в тексте шага. Проверено на Postgres 18: `ATTACH PARTITION` сопоставляет CHECK по
+    имени и с другим именем отказывает «child table is missing constraint "events_archive_kind"» — перенос месяца
+    (шаг 235) был бы невозможен. ADR-0047, п. 7 и так называет CHECK `events_kind`; дописано уточнение. Индексы —
+    свои имена, те же определения: проверено, что `ATTACH` подхватывает готовые индексы партиции (тот же
+    `relfilenode`, без перестройки), и обратный путь тоже работает. NOT NULL (в PG 18 — именованные) сопоставляются
+    по колонке, имя не важно.
+  - `oldestPartitionStart` теперь по **обеим** таблицам: иначе после переноса время поздних событий архивного
+    месяца считалось бы «неправдоподобным» (раньше самой старой партиции `events`), и они попадали бы в `events`
+    со временем приёма вместо архива.
+  - `ensurePartitionsFor` сам обновляет границу (тем же чтением каталога, что уже было) — у ручных
+    `new EventsPartitionService(…, new EventsArchiveState(prisma))` в тестах и load-фикстуре граница всегда
+    свежая без `refresh()`.
+  - `ensureBoundsConstraint` — не через очередь DDL (`serialized`): `VALIDATE` читает месяц, а создание партиций
+    для приёма ждать этого не должно. Шаг 235 сам решит порядок с переносом.
+  - CHECK в одной команде с `CREATE TABLE`: «одна транзакция DDL» без интерактивной транзакции; у существующих
+    партиций миграция CHECK не добавляет (ADR-0047, п. 9).
+  - `e2e-database.spec.ts` сравнения схемы с `public` больше нет (ADR-0037) — дополнять нечего; «архив
+    партиционирован, без партиций, без DEFAULT у id» — в `events-archive-structure.integration.spec.ts`.
+- **Тесты:** `events-archive-structure.integration.spec.ts` (именованный «структура events_archive совпадает с
+  events» + ловит колонку, добавленную только в `events`); `events-archive-partitions.integration.spec.ts` (граница,
+  `tableFor` на границе, месяц раньше границы — в архив, CHECK у новых партиций, `ensureBoundsConstraint`: появился,
+  `convalidated`, строка вне границ не вставляется, повтор, `NOT VALID`-остаток, чужое имя);
+  `device-events-archive.e2e.spec.ts` (именованные «позднее событие архивного месяца пишется в архив» с повтором
+  страницы и «позднее событие после переноса посреди приёма»); `prisma-errors.spec.ts` — `isMissingJournalPartition`.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3568 из 3568 (352 файла, 95 с), покрытие server
+  98.5% / 97.1%, shared 99.1% / 96.4%. Первый прогон дал 1 падение — `sse.controller.e2e.spec.ts` «права отозвали,
+  пока поток подключался»: нестабилен и на чистом HEAD (проверено, 1 из 4), записан в хвосты. `bun run test:load` —
+  26 из 27: падает известный хвост `device-resilience.load.spec.ts` (устройство без `catalogModel`, с шага 230),
+  к шагу не относится. UI нет. Живой терминал не трогал.

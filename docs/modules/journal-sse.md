@@ -12,6 +12,7 @@
 | Механизм | Хранение | Пишет | Читает |
 |---|---|---|---|
 | **Журнал** `events` | БД, бессрочно, только `INSERT` | `AuditWriter` (аудит), `DeviceEvents` (терминал) | `JournalService`, `PhotoControlService` |
+| **Архив журнала** `events_archive` | БД, та же структура, месяцы раньше границы ([ADR-0047](../adr/0047-storage-retention-and-events-archive.md)) | перенос месяца (шаг 235); `DeviceEvents` — только `INSERT` поздних событий | отчёты и журнал с галочкой (шаги 236–237) |
 | **Доменные события** (`DomainEventMap`) | память процесса | `withDomainEvents` после коммита; `DeviceEvents` и `PassageConfirmations` — после своей записи (шаг 164) | подписчики: сброс кэшей прав/сессий, `SyncTrigger`, `NotificationRouter`, `SystemNotifications` |
 | **SSE** | `event_outbox` (минуты) / транзитные — нигде | `AuditWriter` (outbox), `TransientEventsPublisher` | браузер → `invalidateQueries` |
 
@@ -56,6 +57,20 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 правка времени); `ensurePartitionsFor(dates)` — до вставки событий терминала с «далёким» временем. Пока партиции нет,
 запись отказывает с `common.journalUnavailable` (503), а не «внутренней ошибкой». Хранение бессрочное, партиции не
 удаляются.
+
+Архив (шаг 234, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 7–13):
+
+- Сервис ведёт **две** родительские таблицы — `events` и `events_archive` (белый список `JOURNAL_TABLES`,
+  `events-partitions.catalog.ts`). Имена партиций общие (`events_ГГГГ_ММ`): месяц меняет родителя без переименования.
+- Новая партиция создаётся сразу с CHECK `"<имя>_bounds"` (границы месяца) одной командой.
+  `ensureBoundsConstraint(partition)` добавляет его старой партиции (`NOT VALID`, затем `VALIDATE`, вне очереди DDL;
+  повтор ничего не делает) — шаг 235 зовёт её перед переносом.
+- **Граница** — `EventsArchiveState` (`events-archive-state.ts`): `boundary()` из памяти — наибольшая верхняя граница
+  партиций архива, `null` — архив пуст; `refresh()` — перечитать каталог (при старте; `ensurePartitionsFor` обновляет
+  её тем же чтением каталога); `tableFor(occurredAt)` — раньше границы → `events_archive`, ровно граница → `events`.
+- `ensurePartitionsFor` создаёт месяц раньше границы в архиве; запас вперёд (`maintain`) — всегда в `events`.
+  `oldestPartitionStart` — по обеим таблицам: поздние события архивного месяца не «неправдоподобны».
+- Тесты переносят месяц голым SQL — `testing/events-archive.ts` (`moveMonthToArchiveForTest`).
 
 ## journal — чтение единого журнала
 

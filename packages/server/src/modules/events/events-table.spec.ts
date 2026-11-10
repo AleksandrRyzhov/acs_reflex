@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
 import { expectRejects } from '../../testing/expect-rejects';
 import { EventsPartitionService } from './events-partition.service';
+import { EventsArchiveState } from './events-archive-state';
 
 /**
  * Integration: инварианты единого журнала events (ADR-0023; события
@@ -171,7 +172,7 @@ describe('events', () => {
       const occurredAt = new Date(2026, 10, 1, 1, 30);
       expect(occurredAt.toISOString()).toBe('2026-10-31T22:30:00.000Z');
 
-      await new EventsPartitionService(prisma as never, 3_600_000).ensurePartitionsFor([occurredAt]);
+      await new EventsPartitionService(prisma as never, 3_600_000, new EventsArchiveState(prisma as never)).ensurePartitionsFor([occurredAt]);
 
       const data = terminalRow({ occurredAt, receivedAt: occurredAt });
       await prisma.event.createMany({ data: [data] });
