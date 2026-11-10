@@ -39,9 +39,18 @@ const utcTime = (date: Date) =>
 const bitString = (bytes: Buffer) => tlv(0x03, Buffer.concat([Buffer.from([0]), bytes]));
 const explicit = (n: number, value: Buffer) => tlv(0xa0 + n, value);
 
+/**
+ * DER INTEGER, positive and minimal. Leading zero bytes are dropped: DER allows
+ * none that the next bit does not need, and BoringSSL rejects the certificate
+ * otherwise (`INVALID_INTEGER`) — a random 16-byte serial starts with 0x00 once
+ * in 256 certificates, which made the HTTPS e2e fail now and then.
+ */
 function integer(bytes: Buffer): Buffer {
+  let start = 0;
+  while (start < bytes.length - 1 && bytes[start] === 0) start += 1;
+  const trimmed = bytes.subarray(start);
   // A leading 1 bit would make it negative.
-  const value = bytes[0]! & 0x80 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes;
+  const value = trimmed[0]! & 0x80 ? Buffer.concat([Buffer.from([0]), trimmed]) : trimmed;
   return tlv(0x02, value);
 }
 

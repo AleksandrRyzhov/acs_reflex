@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { Logger } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { expectRejects } from '../../../testing/expect-rejects';
 import {
@@ -470,7 +469,9 @@ describe('timeouts and network', () => {
 
 test('debug line has method, path without query and status — nothing else', async () => {
   const server = startDigestServer({ route: okJson });
-  const log = spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  // Шпион — на логгере клиента, а не на Logger.prototype: в общем процессе (`test:load` с путями)
+  // прототип ловит строки всех остальных тестов, и вместо одной строки их тысячи.
+  const log = spyOn(IsapiClient['logger'], 'log').mockImplementation(() => undefined);
   try {
     await client(server.port, { debug: true }).request({
       method: 'PUT',
