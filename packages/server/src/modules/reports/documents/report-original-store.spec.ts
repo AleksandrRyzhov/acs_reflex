@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppConfigService } from '../../../config/app-config.service';
 import { fakeStorageSettings } from '../../../testing/storage-settings';
+import { StorageFilesRegistry } from '../../storage/storage-files.registry';
 import { DEFAULT_REPORT_ORIGINAL_SETTINGS, ReportOriginalStore } from './report-original-store';
 
 const DAY = 86_400_000;
@@ -30,6 +31,7 @@ describe('хранилище оригиналов документов (ADR-0041
       fakeStorageSettings({ reportOriginalsRetentionDays: retentionDays }),
       { ...DEFAULT_REPORT_ORIGINAL_SETTINGS, freeSpaceCheckMs: 0, sweepIntervalMs: 0 },
       async () => free,
+      new StorageFilesRegistry(),
     );
   }
 
@@ -115,6 +117,7 @@ describe('хранилище оригиналов документов (ADR-0041
       settings,
       { ...DEFAULT_REPORT_ORIGINAL_SETTINGS, freeSpaceCheckMs: 0, sweepIntervalMs: 0 },
       async () => free,
+      new StorageFilesRegistry(),
     );
     originals.onModuleInit();
     try {

@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { ReportOriginalState } from '@reflex/shared';
+import type { ReportOriginalState, StorageFilesUsage, StorageSweepPreview } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
 import { FREE_DISK_SPACE, type FreeDiskSpace } from '../../devices/events/passage-photo-storage';
+import {
+  DAY_MS,
+  measureDayFolders,
+  previewDaysPastCutoff,
+  removeDaysPastCutoff,
+  SweepListeners,
+} from '../../storage/day-folders';
+import { StorageFilesRegistry, type MeasuredFileStore } from '../../storage/storage-files.registry';
 import { StorageSettingsService } from '../../storage/storage-settings.service';
 
 /** DI-токен настроек хранилища оригиналов (тест подменяет порог места и интервал уборки). */
@@ -26,8 +34,6 @@ export const DEFAULT_REPORT_ORIGINAL_SETTINGS: ReportOriginalSettings = {
   freeSpaceCheckMs: 60_000,
   sweepIntervalMs: 60 * 60_000,
 };
-
-const DAY_MS = 24 * 60 * 60_000;
 const EXTENSION = '.rxo';
 
 /**
@@ -42,11 +48,12 @@ const EXTENSION = '.rxo';
  * существующие; таймер работает и тогда: хранение можно включить в любой момент.
  */
 @Injectable()
-export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
+export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy, MeasuredFileStore {
   private readonly logger = new Logger(ReportOriginalStore.name);
   private readonly root: string;
   private readonly work = new BackgroundWork();
   private readonly sweeps = new CoalescedTask(this.work, () => this.sweepLogged());
+  private readonly swept = new SweepListeners();
   private timer: ReturnType<typeof setInterval> | undefined;
   private unsubscribe: (() => void) | undefined;
   private free: { bytes: number; at: number } | null = null;
@@ -57,6 +64,7 @@ export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
     private readonly storageSettings: StorageSettingsService,
     @Inject(REPORT_ORIGINAL_SETTINGS) private readonly settings: ReportOriginalSettings,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
+    private readonly files: StorageFilesRegistry,
   ) {
     this.root = config.reportOriginalsDir;
   }
@@ -72,6 +80,7 @@ export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
+    this.files.register('reportOriginals', this);
     this.unsubscribe = this.storageSettings.onChange((prev, next) => {
       if (prev.reportOriginalsRetentionDays !== next.reportOriginalsRetentionDays) void this.sweepSoon();
     });
@@ -143,24 +152,26 @@ export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
    * число дней. Срок 0 — граница «сейчас + сутки»: уходят все дни, включая сегодняшний.
    */
   async sweep(now: number = Date.now()): Promise<number> {
-    const cutoff = this.enabled ? now - this.retentionDays * DAY_MS : now + DAY_MS;
-    let removed = 0;
-    for (const year of await folders(this.root)) {
-      const yearPath = join(this.root, year);
-      for (const month of await folders(yearPath)) {
-        const monthPath = join(yearPath, month);
-        for (const day of await folders(monthPath)) {
-          const start = Date.UTC(Number(year), Number(month) - 1, Number(day));
-          // Весь день старше границы: его последняя секунда раньше неё.
-          if (start + DAY_MS > cutoff) continue;
-          await rm(join(monthPath, day), { recursive: true, force: true });
-          removed += 1;
-        }
-        await removeIfEmpty(monthPath);
-      }
-      await removeIfEmpty(yearPath);
+    try {
+      return await removeDaysPastCutoff(this.root, sweepCutoff(this.retentionDays, now));
+    } finally {
+      this.swept.notify();
     }
-    return removed;
+  }
+
+  /** Что удалила бы уборка с этим сроком — те же дни, что у `sweep` (шаг 233). Только чтение. */
+  previewSweep(retentionDays: number, now: number = Date.now()): Promise<StorageSweepPreview | null> {
+    return previewDaysPastCutoff(this.root, sweepCutoff(retentionDays, now));
+  }
+
+  /** Файлов, байт и самый старый день оригиналов (шаг 233). Только чтение. */
+  measure(): Promise<StorageFilesUsage> {
+    return measureDayFolders(this.root);
+  }
+
+  /** Зовётся после каждого прохода уборки (кэш замера места сбрасывается, шаг 233). */
+  onSwept(listener: () => void): () => void {
+    return this.swept.add(listener);
   }
 
   private path(number: string, generatedAt: Date): string {
@@ -196,20 +207,11 @@ export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-/** Папки только из цифр: остальное в каталоге — не наше, не удаляем. */
-async function folders(dir: string): Promise<string[]> {
-  try {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory() && /^\d{1,4}$/.test(entry.name)).map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-
-async function removeIfEmpty(dir: string): Promise<void> {
-  try {
-    if ((await readdir(dir)).length === 0) await rm(dir, { recursive: true, force: true });
-  } catch {
-    // Уже нет или не читается — убирать нечего.
-  }
+/**
+ * Граница уборки для срока: документы раньше неё удаляются. Срок 0 — «сейчас +
+ * сутки»: уходят все дни, включая сегодняшний. Одна функция для `sweep` и
+ * `previewSweep` (шаг 233): предпросмотр не разойдётся с удалением.
+ */
+function sweepCutoff(retentionDays: number, now: number): number {
+  return retentionDays > 0 ? now - retentionDays * DAY_MS : now + DAY_MS;
 }

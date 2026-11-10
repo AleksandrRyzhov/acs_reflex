@@ -16,6 +16,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter, type AuditActor } from '../audit/audit.writer';
 import { StorageSettingsRepository, type StorageSettingsRow } from './storage-settings.repository';
+import { StorageUsageService } from './storage-usage.service';
 
 /** Слушатель смены сроков: зовётся после коммита, с прежними и новыми значениями. */
 export type StorageSettingsListener = (prev: StorageSettingsValues, next: StorageSettingsValues) => void;
@@ -56,6 +57,7 @@ export class StorageSettingsService implements OnModuleInit {
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
     private readonly config: AppConfigService,
+    private readonly usage: StorageUsageService,
   ) {}
 
   /**
@@ -96,10 +98,13 @@ export class StorageSettingsService implements OnModuleInit {
 
   /**
    * Сохраняет сроки. Ничего не изменилось — без записи в базу (ни аудита, ни
-   * `updated_at`: лишняя запись на SD), ответ тот же. Аудит — только изменённые поля.
+   * `updated_at`: лишняя запись на SD), ответ тот же. Аудит — только изменённые поля
+   * и итог предпросмотра (шаг 233): сколько файлов ушло под удаление этим решением.
+   * Предпросмотр — обход папок дней, поэтому до транзакции: внутри неё только база.
    */
   async update(values: StorageSettingsValues, actor: User): Promise<StorageSettings> {
     if (storageSettingsChanges(this.current(), values).length === 0) return this.view();
+    const removed = StorageUsageService.removed(await this.usage.preview(this.current(), values));
 
     const { prev, next } = await withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
       await this.repository.lock(tx);
@@ -112,7 +117,10 @@ export class StorageSettingsService implements OnModuleInit {
       await this.audit.write(tx, {
         type: 'storage.settingsChanged',
         actor: actor satisfies AuditActor,
-        params: { changes: UI_MESSAGES.system.storageChangesSummary(changes) },
+        params: {
+          changes: UI_MESSAGES.system.storageChangesSummary(changes),
+          removed: UI_MESSAGES.system.storageRemovedSummary(removed),
+        },
       });
       return { result: { prev: before, next: updated } };
     });

@@ -31,6 +31,7 @@ import { formatTimeOfDay } from '../schedules/intervals';
 import type { WorkCalculation, WorkDayDefinition, WorkScheduleDefinition, WorkScheduleKind } from '../work-time/schedule';
 import type { HolidayKind } from '../work-time/holidays';
 import type { StorageSettingsChange, StorageSettingsField } from '../storage/settings';
+import { STORAGE_FILE_STORE_FIELDS, type StorageRemoved } from '../storage/overview';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -743,6 +744,20 @@ export const UI_MESSAGES = {
             `${STORAGE_FIELD_LABELS[change.field]}: ${storageValueLabel(change.field, change.from)} → ${storageValueLabel(change.field, change.to)}`,
         )
         .join(', '),
+    /**
+     * {removed} аудита `storage.settingsChanged` (шаг 233): итог предпросмотра на момент
+     * сохранения — «. По новому сроку удаляются: кадры проходов — 12 340 файлов (380 МБ)».
+     * Удалять нечего — пустая строка.
+     */
+    storageRemovedSummary: (removed: readonly StorageRemoved[]): string =>
+      removed.length === 0
+        ? ''
+        : `. По новому сроку удаляются: ${removed
+            .map(
+              (item) =>
+                `${STORAGE_FIELD_LABELS[STORAGE_FILE_STORE_FIELDS[item.store]]} — ${item.files.toLocaleString('ru-RU')} ${pluralizeFiles(item.files)} (${formatBytes(item.bytes)})`,
+            )
+            .join(', ')}`,
     licenseTitle: 'Лицензия',
     licenseId: 'Ключ',
     activatedAt: 'Установлен',
@@ -3430,6 +3445,17 @@ export function pluralizeMonths(count: number): string {
   if (last === 1) return 'месяц';
   if (last >= 2 && last <= 4) return 'месяца';
   return 'месяцев';
+}
+
+/** «файл» по числу: 1 файл, 2 файла, 5 файлов (итог удаления по сроку, шаг 233). */
+export function pluralizeFiles(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'файлов';
+  if (last === 1) return 'файл';
+  if (last >= 2 && last <= 4) return 'файла';
+  return 'файлов';
 }
 
 /** «изменение» по числу: 1 изменение, 2 изменения, 5 изменений (уведомления по вкладке, шаг 196). */

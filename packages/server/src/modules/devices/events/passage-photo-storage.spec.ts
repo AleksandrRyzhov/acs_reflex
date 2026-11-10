@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppConfigService } from '../../../config/app-config.service';
 import { fakeStorageSettings } from '../../../testing/storage-settings';
+import { StorageFilesRegistry } from '../../storage/storage-files.registry';
 import {
   DEFAULT_PASSAGE_PHOTO_SETTINGS,
   PassagePhotoStorage,
@@ -34,7 +35,13 @@ describe('кадры проходов на диске', () => {
 
   function storage(overrides: Partial<typeof DEFAULT_PASSAGE_PHOTO_SETTINGS> = {}): PassagePhotoStorage {
     const config = { passagePhotosDir: root } as AppConfigService;
-    return new PassagePhotoStorage(config, fakeStorageSettings({ passagePhotosRetentionDays: 90 }), { ...DEFAULT_PASSAGE_PHOTO_SETTINGS, freeSpaceCheckMs: 0, ...overrides }, async () => free);
+    return new PassagePhotoStorage(
+      config,
+      fakeStorageSettings({ passagePhotosRetentionDays: 90 }),
+      { ...DEFAULT_PASSAGE_PHOTO_SETTINGS, freeSpaceCheckMs: 0, ...overrides },
+      async () => free,
+      new StorageFilesRegistry(),
+    );
   }
 
   it('путь — день по UTC, устройство, номер события и секунды времени устройства', () => {

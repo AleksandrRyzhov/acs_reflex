@@ -860,13 +860,14 @@ export const EVENT_CATALOG = {
     template: 'Время сервера подтверждено: {serverTime}',
   },
   // Шаг 232 (ADR-0047, п. 6): {changes} — UI_MESSAGES.system.storageChangesSummary, только
-  // изменённые сроки «было → стало». Уборка файлов по новому сроку в журнал не пишется.
+  // изменённые сроки «было → стало». Шаг 233: {removed} — UI_MESSAGES.system.storageRemovedSummary,
+  // итог предпросмотра на момент сохранения (или пусто). Сама уборка файлов в журнал не пишется.
   'storage.settingsChanged': {
     group: 'system',
     title: 'Изменение сроков хранения данных',
     requiredPermission: 'system.view',
     severity: 'info',
-    template: 'Изменены сроки хранения данных: {changes}',
+    template: 'Изменены сроки хранения данных: {changes}{removed}',
   },
   // --- Рассылки ---
   // Шаг 159: {changes} — UI_MESSAGES.notifications.botSavedSummary: включён ли бот,

@@ -47,6 +47,7 @@ describe('StorageSettingsService — первый запуск', () => {
       null as never,
       null as never,
       env as AppConfigService,
+      null as never,
     );
     await service.onModuleInit();
     return service;
@@ -113,6 +114,7 @@ describe('StorageSettingsService — первый запуск', () => {
       null as never,
       null as never,
       {} as AppConfigService,
+      null as never,
     );
     expect(() => service.current()).toThrow(/before onModuleInit/);
   });

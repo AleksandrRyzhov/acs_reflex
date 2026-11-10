@@ -2465,3 +2465,42 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   98.5% lines / 97.1% funcs, shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: приём событий, запросы
   отчётов и журнала не менялись. UI нет. Живой терминал не трогал. Шаг сделан Claude (исполнитель Grok не запускался:
   рабочей копии `D:\acs_reflex-grok` нет, запуск `agent -p --force` проверка прав отклоняла).
+
+### Шаг 233 (2026-11-10). Хранение: занятое место и предпросмотр удаления
+
+- **Сделано:** общий обход папок дней `modules/storage/day-folders.ts` (`listDayFolders`, `isDayPastCutoff`,
+  `daysPastCutoff`, `removeDaysPastCutoff`, `previewDaysPastCutoff`, `measureDayFolders`, `SweepListeners`). Три
+  хранилища (`PassagePhotoStorage`, `IntercomSnapshotStore`, `ReportOriginalStore`) убрали свои копии обхода и
+  получили `measure()`, `previewSweep(retentionDays, now)`, `onSwept(listener)`; граница срока — одна функция на
+  хранилище (`retentionCutoff` / `sweepCutoff`) и для `sweep`, и для `previewSweep`. `StorageUsageService`:
+  `overview(settings)`, `database()`, `measure(store)` с кэшем 10 минут (`STORAGE_USAGE_CACHE_MS`, промис в кэше —
+  одновременные запросы ждут один обход, сбой не кэшируется, `onSwept` сбрасывает), `preview(prev, next)`,
+  `StorageUsageService.removed(preview)`. `StorageUsageRepository` — `pg_database_size` и партиции `events` по
+  `relname` + `current_schema()`. Маршруты `GET /storage` (`system.view`) и `POST /storage/settings/preview`
+  (`system.storage`, 200). Shared: `shared/src/storage/overview.ts` (`STORAGE_FILE_STORES`,
+  `STORAGE_FILE_STORE_FIELDS`, `StorageOverview`, `StoragePreview`, `StorageFilesUsage`, `StorageSweepPreview`,
+  `StorageEventsUsage`, `StorageRemoved`). `update()` перед транзакцией считает предпросмотр, итог — в аудит.
+- **Отклонения и решения сами:**
+  - `params.removed` аудита — текстом, а не массивом `[{ store, files, bytes }]`: `params` в базе не хранятся
+    (хвост шага 232). Шаблон «Изменены сроки хранения данных: {changes}{removed}», `{removed}` —
+    `UI_MESSAGES.system.storageRemovedSummary` («. По новому сроку удаляются: кадры проходов — 2 файла (20 Б)») или
+    пусто; новое склонение `pluralizeFiles`. ADR-0047, п. 6 дополнен уточнением.
+  - Хранилища живут в модулях, которые импортируют `StorageModule`, поэтому они **сами регистрируются** в
+    `StorageFilesRegistry` (`onModuleInit`), а `StorageUsageService` подписывается на их `onSwept` при первом
+    замере. Конструкторы хранилищ получили последний параметр `StorageFilesRegistry`.
+  - Диск — `SYSTEM_METRICS_SOURCE.disk(photoStorageDir)` (тот же `statfs`, что у мониторинга): у `FREE_DISK_SPACE`
+    из health нет объёма карты. `StorageModule` сам провайдит `SYSTEM_METRICS_SOURCE` (импорт `SystemModule` — цикл
+    через `ReportsModule`); e2e подменяет его `overrideProvider`. `freeBytes` — `availableBytes` (как у сэмплера);
+    `disk: null`, если ОС не ответила.
+  - `StorageUsageService` не зависит от `StorageSettingsService` (иначе цикл: `update` зовёт предпросмотр): сроки
+    передаёт контроллер (`overview(settings.view())`, `preview(settings.current(), dto)`).
+  - `events.oldestMonth`/`newestMonth` — `ГГГГ-ММ` по нижней границе партиций; партиции наперёд (будущие месяцы) в
+    `newestMonth` не идут, их место в `bytes` считается. `archive: null` в обоих ответах; тип
+    `StorageDatabaseUsage.archive` — уже `StorageEventsUsage | null` (шаг 235 заполнит той же формой), а
+    `StoragePreview.archive` — пока просто `null` (форму задаст шаг 235).
+  - Срок 0 у снимков (вне диапазона) — граница «в прошлом»: ни уборка, ни предпросмотр ничего не трогают, как и было.
+  - Считаются файлы прямо в папках дней (вместе с `.tmp` оборванной записи — уборка удаляет их с днём); `stat` —
+    пачками по 64.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3551 из 3551 (349 файлов, 101 с), покрытие server
+  98.5% lines / 97.1% funcs, shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: запросы отчётов и
+  журнала, приём событий не менялись. UI нет. Живой терминал не трогал.
