@@ -113,7 +113,8 @@ export function useJournalFeed(params: JournalListParams, live: boolean) {
     const kept = rows.slice(0, JOURNAL_PAGE_SIZE);
     const last = kept.at(-1)!;
     queryClient.setQueryData<ListData>(listKey, {
-      pages: [{ items: kept, nextCursor: { occurredAt: last.occurredAt, id: last.id } }],
+      // Сведения об архиве (ADR-0047, п. 18) — те же, что у прежней первой страницы: период не менялся.
+      pages: [{ items: kept, nextCursor: { occurredAt: last.occurredAt, id: last.id }, archive: list.data!.pages[0]!.archive }],
       pageParams: [null],
     });
     queryClient.setQueryData<JournalEntry[]>(tailKey, EMPTY);

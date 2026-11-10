@@ -10,6 +10,7 @@ import {
 } from '@reflex/shared';
 import type { Event, Prisma } from '../../../generated/prisma/client';
 import type { PrismaLike } from '../../database/transaction.types';
+import type { JournalTable } from '../events/events-partitions.catalog';
 
 /**
  * Which audit entries the query returns: types already intersected with the
@@ -51,39 +52,29 @@ const NEWEST_FIRST: Prisma.EventOrderByWithRelationInput[] = [{ occurredAt: 'des
  */
 @Injectable()
 export class JournalRepository {
-  /** One row more than a page — the service learns from it whether there is a next one. */
-  async findPage(db: PrismaLike, filter: JournalFilter): Promise<Event[]> {
-    const kinds: Prisma.EventWhereInput[] = [];
-    if (filter.audit && filter.audit.types.length > 0) kinds.push(auditCondition(filter.audit));
-    if (filter.access) {
-      const codes = accessCodeCondition(filter.access);
-      if (codes !== null) kinds.push(codes === 'all' ? { type: null } : { type: null, ...codes });
-    }
-    // A filter that selects nothing (no visible type, an empty subtree) is a
-    // legal empty answer, not "no filter".
-    if (kinds.length === 0) return [];
-    for (const list of [filter.personaIds, filter.deviceIds, filter.departmentIds, filter.territoryIds, filter.actorIds]) {
-      if (list?.length === 0) return [];
-    }
-
-    const and: Prisma.EventWhereInput[] = [
-      { occurredAt: filter.to ? { gte: filter.from, lte: filter.to } : { gte: filter.from } },
-      kinds.length === 1 ? kinds[0]! : { OR: kinds },
-    ];
-    if (filter.personaIds) and.push({ personaId: { in: [...filter.personaIds] } });
-    if (filter.deviceIds) and.push({ deviceId: { in: [...filter.deviceIds] } });
-    if (filter.departmentIds) and.push({ departmentId: { in: [...filter.departmentIds] } });
-    if (filter.territoryIds) {
-      const ids = [...filter.territoryIds];
-      // No index (ADR-0025, п. 9): the period bounds the scan backwards along the PK.
-      and.push({ OR: [{ fromTerritoryId: { in: ids } }, { toTerritoryId: { in: ids } }] });
-    }
-    if (filter.actorIds) and.push({ actorUserId: { in: [...filter.actorIds] } });
-    if (filter.search) and.push(searchCondition(filter.search));
-    if (filter.cursor) and.push(...keysetCondition(filter.cursor, 'lt'));
-    if (filter.after) and.push(...keysetCondition(filter.after, 'gt'));
-
-    return db.event.findMany({ where: { AND: and }, orderBy: NEWEST_FIRST, take: JOURNAL_PAGE_SIZE + 1 });
+  /**
+   * A page of the feed from one table, newest first. `take` — one row more
+   * than a page by default: the service learns from it whether there is a
+   * next one; continuing a page in the archive it asks for what is left.
+   *
+   * `events_archive` (ADR-0047, п. 7) has the structure of `events`: the same
+   * condition and order read either, and its rows are `Event`s.
+   */
+  async findPage(
+    db: PrismaLike,
+    filter: JournalFilter,
+    table: JournalTable = 'events',
+    take: number = JOURNAL_PAGE_SIZE + 1,
+  ): Promise<Event[]> {
+    const where = journalWhere(filter);
+    if (where === null) return [];
+    if (table === 'events') return db.event.findMany({ where, orderBy: NEWEST_FIRST, take });
+    // Структура = Event, ADR-0047, п. 7: условие и порядок по тем же полям; строки архива — те же колонки.
+    return db.eventArchive.findMany({
+      where: where as Prisma.EventArchiveWhereInput,
+      orderBy: NEWEST_FIRST,
+      take,
+    });
   }
 
   /**
@@ -107,6 +98,42 @@ export class JournalRepository {
       take: window.limit,
     });
   }
+}
+
+/**
+ * The condition of the feed for either table; `null` — the filter selects
+ * nothing (no visible type, an empty subtree): a legal empty answer, not "no
+ * filter".
+ */
+function journalWhere(filter: JournalFilter): Prisma.EventWhereInput | null {
+  const kinds: Prisma.EventWhereInput[] = [];
+  if (filter.audit && filter.audit.types.length > 0) kinds.push(auditCondition(filter.audit));
+  if (filter.access) {
+    const codes = accessCodeCondition(filter.access);
+    if (codes !== null) kinds.push(codes === 'all' ? { type: null } : { type: null, ...codes });
+  }
+  if (kinds.length === 0) return null;
+  for (const list of [filter.personaIds, filter.deviceIds, filter.departmentIds, filter.territoryIds, filter.actorIds]) {
+    if (list?.length === 0) return null;
+  }
+
+  const and: Prisma.EventWhereInput[] = [
+    { occurredAt: filter.to ? { gte: filter.from, lte: filter.to } : { gte: filter.from } },
+    kinds.length === 1 ? kinds[0]! : { OR: kinds },
+  ];
+  if (filter.personaIds) and.push({ personaId: { in: [...filter.personaIds] } });
+  if (filter.deviceIds) and.push({ deviceId: { in: [...filter.deviceIds] } });
+  if (filter.departmentIds) and.push({ departmentId: { in: [...filter.departmentIds] } });
+  if (filter.territoryIds) {
+    const ids = [...filter.territoryIds];
+    // No index (ADR-0025, п. 9): the period bounds the scan backwards along the PK.
+    and.push({ OR: [{ fromTerritoryId: { in: ids } }, { toTerritoryId: { in: ids } }] });
+  }
+  if (filter.actorIds) and.push({ actorUserId: { in: [...filter.actorIds] } });
+  if (filter.search) and.push(searchCondition(filter.search));
+  if (filter.cursor) and.push(...keysetCondition(filter.cursor, 'lt'));
+  if (filter.after) and.push(...keysetCondition(filter.after, 'gt'));
+  return { AND: and };
 }
 
 function auditCondition(audit: AuditSelection): Prisma.EventWhereInput {

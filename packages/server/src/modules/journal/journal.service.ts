@@ -32,6 +32,7 @@ import { DevicesRepository } from '../devices/devices.repository';
 import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from '../devices/events/passage-photo-storage';
 import { PassageOutcomesRepository, passageKeyString } from '../devices/passages/passage-outcomes.repository';
 import { AUDIT_ENTITY_TYPES } from '../audit/audit.writer';
+import { EventsArchiveState } from '../events/events-archive-state';
 import { IntercomMissedCallsRepository } from '../intercom/missed/intercom-missed-calls.repository';
 import { IntercomSnapshotStore } from '../intercom/missed/intercom-snapshot-store';
 import { PersonasRepository } from '../personas/personas.repository';
@@ -90,6 +91,7 @@ export class JournalService {
     private readonly territories: TerritoriesRepository,
     private readonly missedCalls: IntercomMissedCallsRepository,
     private readonly snapshots: IntercomSnapshotStore,
+    private readonly archive: EventsArchiveState,
   ) {}
 
   async getPage(query: JournalQueryDto, operatorPermissions: ReadonlySet<Permission>): Promise<JournalPage> {
@@ -111,7 +113,13 @@ export class JournalService {
       after: query.after,
     };
 
-    const rows = await this.repository.findPage(this.prisma, filter);
+    const boundary = this.archive.boundary();
+    // Живой хвост всегда свежий (ADR-0047, п. 18): `archive` при `after` не действует,
+    // и «раньше границы» — не его вопрос: строки хвоста новее его ключа.
+    const reachesArchive = !query.after && boundary !== null && filter.from < boundary;
+    const withArchive = reachesArchive && query.archive;
+
+    const rows = withArchive ? await this.readWithArchive(filter, boundary!) : await this.repository.findPage(this.prisma, filter);
     const hasMore = rows.length > JOURNAL_PAGE_SIZE;
     const page = hasMore ? rows.slice(0, JOURNAL_PAGE_SIZE) : rows;
     const last = page.at(-1);
@@ -119,7 +127,26 @@ export class JournalService {
     return {
       items: await this.toEntries(page),
       nextCursor: hasMore && last ? { occurredAt: last.occurredAt.toISOString(), id: last.id.toString() } : null,
+      archive: {
+        boundary: boundary === null ? null : boundary.toISOString().slice(0, 10),
+        skipped: reachesArchive && !query.archive,
+      },
     };
+  }
+
+  /**
+   * Страница с архивом (ADR-0047, п. 18): сначала `events`, остаток — из
+   * `events_archive` тем же фильтром и курсором. Архив целиком старше границы,
+   * оперативный журнал — с неё (п. 11), поэтому склейка уже в порядке
+   * `(occurred_at, id)` по убыванию. Курсор раньше границы (следующая страница
+   * после перехода) — `events` не читается: всё старше курсора — в архиве.
+   */
+  private async readWithArchive(filter: JournalFilter, boundary: Date): Promise<Event[]> {
+    const inArchive = filter.cursor !== undefined && new Date(filter.cursor.occurredAt) < boundary;
+    const live = inArchive ? [] : await this.repository.findPage(this.prisma, filter, 'events');
+    if (live.length > JOURNAL_PAGE_SIZE) return live;
+    const archived = await this.repository.findPage(this.prisma, filter, 'events_archive', JOURNAL_PAGE_SIZE + 1 - live.length);
+    return [...live, ...archived];
   }
 
   /**

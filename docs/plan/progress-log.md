@@ -2669,3 +2669,34 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   подряд, покрытие server 98.6% / 97.2%, shared 99.2% / 96.4%. Один более ранний прогон дал 2 падения, в логе их
   имён нет (stderr не сохранён); следующие три — зелёные. `bun run test:load` — 29 из 29; с архивом проходы за 31 день —
   те же партиции и буферы, что без него (70 мс против 73 мс). Кириллица — пусто. UI нет. Живой терминал не трогал.
+
+### Шаг 237 (2026-11-11). Журнал событий с архивом
+
+- **Сделано:**
+  - Shared: `journalQuerySchema.archive` (`booleanParam.default(false)` — `'1' | '0'`, DTO `archive: boolean`, как у
+    отчётов); `JournalPage.archive: JournalArchiveInfo` (`{ boundary: 'ГГГГ-ММ-01' | null; skipped }`).
+  - `JournalRepository.findPage(db, filter, table: JournalTable = 'events', take = PAGE + 1)`: условие строит
+    `journalWhere(filter)` один раз (`null` — фильтр ничего не выбирает), `db.event` или `db.eventArchive`;
+    приведение одно — `where as Prisma.EventArchiveWhereInput` (`orderBy` и строки совместимы без приведения).
+  - `JournalService.getPage`: `EventsArchiveState.boundary()`; `reachesArchive = !after && boundary && from < boundary`;
+    с `archive=1` — `readWithArchive`: `events` (`take 51`), при `≤ 50` — добор из `events_archive` (`take 51 − уже`);
+    `cursor.occurredAt < boundary` → только архив. `skipped = reachesArchive && !archive`. `toEntries` — тот же.
+    `JournalModule` импортирует `EventsModule`.
+  - Клиент: только компиляция — `useJournalFeed` при свёртке хвоста сохраняет `archive` прежней первой страницы.
+    Сам клиент `archive` не шлёт (шаг 239).
+- **Отклонения и решения сами:**
+  - С `after` `skipped = false`, а не по буквальному правилу: хвост всегда свежий, предупреждение — дело основной
+    ленты. Уточнение — в ADR-0047, п. 18.
+  - Период, целиком лежащий в архиве (`to < boundary`), `events` всё равно спрашивает: в тексте шага пропуск
+    `events` — только по курсору, а пустой запрос отсекается по партициям.
+  - Отдельный спек `journal-archive.e2e.spec.ts` (своя база): граница архива в общем `journal.e2e.spec.ts` поменяла
+    бы `archive` в ответах остальных тестов.
+- **Тесты:** `journal-archive.e2e.spec.ts` (7): именованный «лента с архивом продолжается без пропусков и повторов»
+  (5 месяцев × 40 проходов, 3 оперативных + 2 архивных, пары строк в одну миллисекунду; 4 страницы по 50, переход —
+  в третьей (20 + 30), шпион на `JournalRepository.findPage`: `events, events, events, events_archive,
+  events_archive`); без `archive` — `skipped = true`, 400 на `archive=yes`; свежий период — архив не читается;
+  сотрудник и поиск в архивной части; `after` + `archive=1`; права `auth.loginFailed` без `users.view`; кадр,
+  итог прохода и `photoExpired` у архивной строки, ссылка на кадр — тот же маршрут.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3608 из 3608 (356 файлов, 106 с), покрытие server
+  98.6% / 97.2%, shared 99.2% / 96.4%. `bun run test:load` — 29 из 29. Кириллица — пусто. UI нет. Живой терминал не
+  трогал.
