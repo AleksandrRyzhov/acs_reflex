@@ -3,7 +3,8 @@
  *
  * Стол — 24 колонки. Окно занимает целое число колонок, а высота следует из
  * ширины: кадр 16:9, фото из базы 3:4 рядом (колонки 64:27), заголовок и
- * подпись фиксированной высоты (`rx-pc-head`, `rx-pc-info` в theme.css).
+ * подпись фиксированной высоты (`rx-pc-head`, `rx-pc-info` в theme.css). Без
+ * фото из базы высота та же — переключатель не двигает окно и соседей.
  * Сверху вниз окна складываются сами: порядок в списке — порядок укладки,
  * каждое ложится под уже уложенные в своих колонках. Поэтому окна не
  * перекрываются ни при какой ширине экрана и после смены размера раскладка та
@@ -38,7 +39,6 @@ export interface WindowCell {
 /** Окно в укладке. Порядок массива — порядок укладки сверху вниз. */
 export interface PlacedWindow extends WindowCell {
   id: string;
-  dbPhotos: boolean;
 }
 
 /** Место окна в пикселях стола. */
@@ -56,9 +56,9 @@ export function clampCell(cell: WindowCell): WindowCell {
   return { x: clamp(Math.round(cell.x), 0, DESK_COLUMNS - w), w };
 }
 
-export function windowHeightPx(widthPx: number, dbPhotos: boolean): number {
+export function windowHeightPx(widthPx: number): number {
   const inner = widthPx - BORDERS_PX;
-  const frameWidth = dbPhotos ? ((inner - STAGE_GAP_PX) * 64) / 91 : inner;
+  const frameWidth = ((inner - STAGE_GAP_PX) * 64) / 91;
   return Math.ceil(HEAD_PX + (frameWidth * 9) / 16 + INFO_PX + BORDERS_PX);
 }
 
@@ -87,7 +87,7 @@ export function flowRects(items: readonly PlacedWindow[], deskWidth: number): Ma
     const end = item.x + item.w;
     let y = 0;
     for (let column = item.x; column < end; column++) y = Math.max(y, skyline[column]!);
-    const h = windowHeightPx(w, item.dbPhotos);
+    const h = windowHeightPx(w);
     rects.set(item.id, { x, y, w, h });
     for (let column = item.x; column < end; column++) skyline[column] = y + h + DESK_GAP_PX;
   }
@@ -112,17 +112,17 @@ export function autoCells(count: number): WindowCell[] {
  * Места всех окон. Никто не расставлен — ровная сетка; иначе новое окно
  * встаёт правее последнего, а не помещается — с начала следующего ряда.
  */
-export function placeWindows<T extends { id: string; cell: WindowCell | null; dbPhotos: boolean }>(windows: readonly T[]): PlacedWindow[] {
+export function placeWindows<T extends { id: string; cell: WindowCell | null }>(windows: readonly T[]): PlacedWindow[] {
   if (windows.every((window) => window.cell === null)) {
     const cells = autoCells(windows.length);
-    return windows.map((window, index) => ({ id: window.id, dbPhotos: window.dbPhotos, ...cells[index]! }));
+    return windows.map((window, index) => ({ id: window.id, ...cells[index]! }));
   }
   let rowEnd = 0;
   return windows.map((window) => {
     let cell = window.cell;
     if (cell === null) cell = { x: rowEnd + NEW_WINDOW_COLUMNS <= DESK_COLUMNS ? rowEnd : 0, w: NEW_WINDOW_COLUMNS };
     rowEnd = cell.x + cell.w;
-    return { id: window.id, dbPhotos: window.dbPhotos, x: cell.x, w: cell.w };
+    return { id: window.id, x: cell.x, w: cell.w };
   });
 }
 

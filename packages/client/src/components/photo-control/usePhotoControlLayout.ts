@@ -6,9 +6,10 @@ import { DESK_COLUMNS, clampCell, type WindowCell } from './desk-geometry';
 const KEY_PREFIX = 'reflex.photoControl.v3.';
 const LEGACY_KEY_PREFIX = 'reflex.photoControl.v2.';
 
-/** Сколько секунд окно показывает проход, прежде чем вернуться в ожидание. */
-export const PHOTO_CONTROL_HOLD_SECONDS = [10, 15, 20, 30, 60] as const;
-export type PhotoControlHold = (typeof PHOTO_CONTROL_HOLD_SECONDS)[number];
+/** Готовые варианты: сколько секунд окно показывает проход, прежде чем вернуться в ожидание. */
+export const PHOTO_CONTROL_HOLD_SECONDS: readonly number[] = [10, 15, 20, 30, 60];
+/** Секунды показа — любое целое больше нуля; `null` — до следующего прохода. */
+export type PhotoControlHold = number | null;
 
 /** Окно на столе: где стоит и как показывает. */
 export interface PhotoControlWindowLayout {
@@ -41,6 +42,11 @@ const DEFAULT_LAYOUT: PhotoControlLayout = { windows: null };
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
+function parseHold(value: unknown): PhotoControlHold {
+  if (value === null) return null;
+  return isNumber(value) && Number.isInteger(value) && value > 0 ? value : DEFAULT_WINDOW_SETTINGS.holdSeconds;
+}
+
 /** Испорченное окно выпадает или получает значения по умолчанию по полям: страница не должна падать. */
 function parseWindow(value: unknown): PhotoControlWindowLayout | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -51,9 +57,7 @@ function parseWindow(value: unknown): PhotoControlWindowLayout | null {
     id: raw.id,
     cell: c && isNumber(c.x) && isNumber(c.w) ? clampCell({ x: c.x, w: c.w }) : null,
     dbPhotos: typeof raw.dbPhotos === 'boolean' ? raw.dbPhotos : DEFAULT_WINDOW_SETTINGS.dbPhotos,
-    holdSeconds: (PHOTO_CONTROL_HOLD_SECONDS as readonly unknown[]).includes(raw.holdSeconds)
-      ? (raw.holdSeconds as PhotoControlHold)
-      : DEFAULT_WINDOW_SETTINGS.holdSeconds,
+    holdSeconds: parseHold(raw.holdSeconds),
   };
 }
 

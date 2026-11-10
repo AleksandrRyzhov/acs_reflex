@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Badge, Button, Loader, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Button, Group, Loader, NumberInput, Popover, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { UI_MESSAGES, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlPassage } from '@reflex/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -25,7 +25,7 @@ import {
   IconX,
 } from '../icons';
 import type { PixelRect } from './desk-geometry';
-import { PHOTO_CONTROL_HOLD_SECONDS, type PhotoControlHold, type PhotoControlWindowLayout } from './usePhotoControlLayout';
+import { DEFAULT_WINDOW_SETTINGS, PHOTO_CONTROL_HOLD_SECONDS, type PhotoControlWindowLayout } from './usePhotoControlLayout';
 
 const T = UI_MESSAGES.photoControl;
 
@@ -34,7 +34,21 @@ const FRESH_MS = 1_800;
 /** Шире — фото из базы в полном размере, а не превью 256 px. */
 const LARGE_WINDOW_PX = 600;
 
-const HOLD_OPTIONS = PHOTO_CONTROL_HOLD_SECONDS.map((seconds) => ({ value: String(seconds), label: T.holdOption(seconds) }));
+/** Значение сегмента «Своё» в выборе времени показа. */
+const CUSTOM_HOLD = 'custom';
+const HOLD_OPTIONS = [
+  ...PHOTO_CONTROL_HOLD_SECONDS.map((seconds) => ({ value: String(seconds), label: T.holdOption(seconds) })),
+  { value: CUSTOM_HOLD, label: T.holdCustom },
+];
+/** Единицы своего значения; `value` — секунд в единице. */
+const HOLD_UNITS = [
+  { value: '1', label: T.holdUnitSeconds },
+  { value: '60', label: T.holdUnitMinutes },
+  { value: '3600', label: T.holdUnitHours },
+];
+const HOLD_MAX_AMOUNT = 9999;
+/** Дольше `setTimeout` не умеет (~24,8 суток): большее значение срабатывает сразу. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 export type WindowSettings = Pick<PhotoControlWindowLayout, 'dbPhotos' | 'holdSeconds'>;
 
@@ -65,7 +79,8 @@ export interface PhotoControlWindowProps {
 /**
  * Окно устройства: последний проход (кадр и, если включено, фото из базы
  * рядом, кто и когда) держится заданное окну время, потом окно возвращается
- * в ожидание. Истории нет — она в журнале; кадры прошлых проходов не
+ * в ожидание; в режиме «до следующего прохода» держится, пока кто-нибудь не
+ * пройдёт снова. Истории нет — она в журнале; кадры прошлых проходов не
  * загружаются вовсе. Настройки — свои у каждого окна (шестерёнка в заголовке).
  *
  * Своё окно — свой запрос: сигнал `photoControl.passage` называет устройство,
@@ -92,7 +107,7 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
   onDismissAlarm,
 }: PhotoControlWindowProps) {
   const { dbPhotos } = settings;
-  const holdMs = settings.holdSeconds * 1000;
+  const holdMs = settings.holdSeconds === null ? null : settings.holdSeconds * 1000;
   const large = rect === null ? true : rect.w >= LARGE_WINDOW_PX;
   const portal = useMemo(() => ({ target: portalTarget ?? undefined }), [portalTarget]);
 
@@ -106,7 +121,7 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
 
   // Время показа — от приёма прохода сервером, пересчитанное на часы браузера
   // через момент ответа: часы сервера и браузера могут расходиться.
-  const expiresAt = passage ? query.dataUpdatedAt - passage.receivedAgoMs + holdMs : 0;
+  const expiresAt = !passage ? 0 : holdMs === null ? Number.POSITIVE_INFINITY : query.dataUpdatedAt - passage.receivedAgoMs + holdMs;
   const active = useBefore(expiresAt);
   const shown = active ? passage : null;
   const fresh = useFreshFlash(shown?.id ?? null, query.isSuccess);
@@ -223,12 +238,17 @@ export const PhotoControlWindow = memo(function PhotoControlWindow({
                 {shown.category === 'denied' ? T.denied : T.granted}
               </Badge>
             </div>
-            {/* Сколько ещё показывается проход — анимация CSS, без перерисовок React. */}
-            <span
-              key={`${shown.id}:${expiresAt}`}
-              className="rx-pc-timer"
-              style={{ animationDuration: `${Math.max(0, expiresAt - Date.now())}ms` }}
-            />
+            {/*
+              Сколько ещё показывается проход — анимация CSS, без перерисовок React.
+              Отрицательная задержка — уже прошедшая часть: при перечитывании полоса не откатывается.
+            */}
+            {holdMs !== null && (
+              <span
+                key={`${shown.id}:${expiresAt}`}
+                className="rx-pc-timer"
+                style={{ animationDuration: `${holdMs}ms`, animationDelay: `${expiresAt - holdMs - Date.now()}ms` }}
+              />
+            )}
           </>
         )}
 
@@ -354,14 +374,15 @@ function noFrameReason(device: PhotoControlDevice): string | null {
 
 /** Не наступил ли ещё момент `deadline` (мс по часам браузера): один таймер на окно, без тиканья. */
 function useBefore(deadline: number): boolean {
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const before = deadline > Date.now();
   useEffect(() => {
     const remaining = deadline - Date.now();
-    if (remaining <= 0) return;
-    const timer = setTimeout(() => setTick((tick) => tick + 1), remaining + 50);
+    if (remaining <= 0 || remaining === Number.POSITIVE_INFINITY) return;
+    // Срок длиннее одного таймера дослуживается следующим: `tick` в зависимостях заводит его заново.
+    const timer = setTimeout(() => setTick((value) => value + 1), Math.min(remaining + 50, MAX_TIMER_MS));
     return () => clearTimeout(timer);
-  }, [deadline]);
+  }, [deadline, tick]);
   return before;
 }
 
@@ -421,13 +442,14 @@ function WindowSettingsButton({
   onChange: (patch: Partial<WindowSettings>) => void;
 }) {
   return (
-    <Popover position="bottom-end" width={320} shadow="lg" withArrow portalProps={portal}>
+    <Popover position="bottom-end" width={340} shadow="lg" withArrow portalProps={portal}>
       <Popover.Target>
         <ActionIcon variant="subtle" color="gray" aria-label={T.windowSettings} title={T.windowSettings}>
           <IconSettings size={16} />
         </ActionIcon>
       </Popover.Target>
-      <Popover.Dropdown p="sm">
+      {/* События из портала всплывают в заголовок окна: без `data-no-drag` панель тащила бы окно. */}
+      <Popover.Dropdown p="sm" data-no-drag>
         <Stack gap="md">
           <Text size="sm" fw={600}>
             {T.windowSettings}
@@ -438,22 +460,96 @@ function WindowSettingsButton({
             checked={settings.dbPhotos}
             onChange={(event) => onChange({ dbPhotos: event.currentTarget.checked })}
           />
-          <Stack gap={6}>
+          <Stack gap="xs">
             <Text size="sm">{T.holdLabel}</Text>
-            <SegmentedControl
-              fullWidth
-              size="xs"
-              aria-label={T.holdLabel}
-              data={HOLD_OPTIONS}
-              value={String(settings.holdSeconds)}
-              onChange={(value) => onChange({ holdSeconds: Number(value) as PhotoControlHold })}
+            <Switch
+              label={T.holdUntilNext}
+              description={T.holdUntilNextHint}
+              checked={settings.holdSeconds === null}
+              onChange={(event) =>
+                onChange({ holdSeconds: event.currentTarget.checked ? null : DEFAULT_WINDOW_SETTINGS.holdSeconds })
+              }
             />
-            <Text size="xs" c="dimmed">
-              {T.holdHint}
-            </Text>
+            {settings.holdSeconds !== null && (
+              <HoldDuration holdSeconds={settings.holdSeconds} onChange={(holdSeconds) => onChange({ holdSeconds })} />
+            )}
           </Stack>
         </Stack>
       </Popover.Dropdown>
     </Popover>
+  );
+}
+
+/** Срок показа: готовый вариант или «Своё». Значение не из готовых открывается сразу как своё. */
+function HoldDuration({ holdSeconds, onChange }: { holdSeconds: number; onChange: (seconds: number) => void }) {
+  const [custom, setCustom] = useState(!PHOTO_CONTROL_HOLD_SECONDS.includes(holdSeconds));
+  return (
+    <>
+      <SegmentedControl
+        fullWidth
+        size="xs"
+        aria-label={T.holdLabel}
+        data={HOLD_OPTIONS}
+        value={custom ? CUSTOM_HOLD : String(holdSeconds)}
+        onChange={(value) => {
+          setCustom(value === CUSTOM_HOLD);
+          if (value !== CUSTOM_HOLD) onChange(Number(value));
+        }}
+      />
+      {custom && <CustomHold holdSeconds={holdSeconds} onChange={onChange} />}
+      <Text size="xs" c="dimmed">
+        {T.holdHint}
+      </Text>
+    </>
+  );
+}
+
+/** Своё значение: целое больше нуля и единица. Пока поле пустое, действует прежний срок. */
+function CustomHold({ holdSeconds, onChange }: { holdSeconds: number; onChange: (seconds: number) => void }) {
+  // Самая крупная единица, в которой срок целый: 7200 с открывается как 2 ч.
+  const initialUnit = HOLD_UNITS.map((unit) => Number(unit.value)).filter((unit) => holdSeconds % unit === 0).at(-1) ?? 1;
+  const [amount, setAmount] = useState<number | string>(holdSeconds / initialUnit);
+  const [unit, setUnit] = useState(initialUnit);
+  const lastAmount = useRef(holdSeconds / initialUnit);
+
+  const commit = (nextAmount: number | string, nextUnit: number) => {
+    if (typeof nextAmount !== 'number') return;
+    lastAmount.current = nextAmount;
+    onChange(nextAmount * nextUnit);
+  };
+
+  return (
+    <Group gap="xs" wrap="nowrap">
+      <NumberInput
+        size="xs"
+        flex={1}
+        miw={0}
+        aria-label={T.holdCustomAmount}
+        min={1}
+        max={HOLD_MAX_AMOUNT}
+        clampBehavior="strict"
+        allowDecimal={false}
+        allowNegative={false}
+        allowLeadingZeros={false}
+        value={amount}
+        onChange={(value) => {
+          setAmount(value);
+          commit(value, unit);
+        }}
+        onBlur={() => {
+          if (typeof amount !== 'number') setAmount(lastAmount.current);
+        }}
+      />
+      <SegmentedControl
+        size="xs"
+        aria-label={T.holdCustomUnit}
+        data={HOLD_UNITS}
+        value={String(unit)}
+        onChange={(value) => {
+          setUnit(Number(value));
+          commit(amount, Number(value));
+        }}
+      />
+    </Group>
   );
 }

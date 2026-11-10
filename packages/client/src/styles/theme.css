@@ -1363,13 +1363,16 @@ html:has(.rx-pc-root) {
 
 /*
  * Кадр 16:9 (так снимает терминал) и фото из базы 3:4 — колонки 64:27
- * дают обоим одну высоту.
+ * дают обоим одну высоту. Высота сцены одна и с фото из базы, и без него:
+ * переключатель не меняет размер окна, кадр без фото просто встаёт по центру.
+ * Формула — как в `windowHeightPx`: ширина без промежутка 2 px, 16:9 от 64/91.
  */
 .rx-pc-stage {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  height: calc((100cqw - 2px) * 36 / 91);
   background: var(--rx-surface-muted);
 
   &[data-with-db] {
@@ -1380,13 +1383,10 @@ html:has(.rx-pc-root) {
 .rx-pc-pane {
   position: relative;
   margin: 0;
-  aspect-ratio: 16 / 9;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   background: var(--rx-surface-muted);
-
-  &[data-kind='db'] {
-    aspect-ratio: 3 / 4;
-  }
 
   & img {
     display: block;

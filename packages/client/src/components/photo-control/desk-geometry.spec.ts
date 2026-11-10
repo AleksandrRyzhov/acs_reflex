@@ -18,7 +18,7 @@ import {
 import { convertLayoutV2 } from './usePhotoControlLayout';
 
 const DESK = 1416;
-const win = (id: string, x: number, w: number, dbPhotos = true): PlacedWindow => ({ id, x, w, dbPhotos });
+const win = (id: string, x: number, w: number): PlacedWindow => ({ id, x, w });
 
 /** Сетка 2×2 из одинаковых окон: a b / c d. */
 const grid2x2 = [win('a', 0, 12), win('b', 12, 12), win('c', 0, 12), win('d', 12, 12)];
@@ -36,7 +36,7 @@ function assertNoOverlap(rects: ReadonlyMap<string, PixelRect>) {
 
 describe('укладка', () => {
   it('окна не перекрываются при любой ширине стола', () => {
-    const items = [win('a', 0, 16), win('b', 8, 8, false), win('c', 16, 8), win('d', 2, 6, false), win('e', 0, 24)];
+    const items = [win('a', 0, 16), win('b', 8, 8), win('c', 16, 8), win('d', 2, 6), win('e', 0, 24)];
     for (const width of [960, 1100, 1366, 1920, 3200]) assertNoOverlap(flowRects(items, width));
   });
 
@@ -75,9 +75,9 @@ describe('укладка', () => {
 
   it('новое окно встаёт правее последнего, а не поместившись — с начала ряда', () => {
     const windows = [
-      { id: 'a', cell: { x: 0, w: 12 }, dbPhotos: true },
-      { id: 'b', cell: null, dbPhotos: true },
-      { id: 'c', cell: null, dbPhotos: true },
+      { id: 'a', cell: { x: 0, w: 12 } },
+      { id: 'b', cell: null },
+      { id: 'c', cell: null },
     ];
     expect(placeWindows(windows).map(({ x, w }) => [x, w])).toEqual([[0, 12], [12, 8], [0, 8]]);
   });
@@ -202,6 +202,14 @@ describe('перенос раскладки v2', () => {
       { id: 'low', cell: { x: 12, w: 6 }, dbPhotos: false, holdSeconds: 60 },
       { id: 'auto', cell: null, dbPhotos: true, holdSeconds: 20 },
     ]);
+  });
+
+  it('время показа: своё значение и «до следующего прохода» сохраняются, неверное — значение по умолчанию', () => {
+    const holds = [45, 7200, null, 0, -5, 1.5, 'x', undefined];
+    const converted = convertLayoutV2(
+      JSON.stringify({ windows: holds.map((holdSeconds, index) => ({ id: String(index), geometry: null, dbPhotos: true, holdSeconds })) }),
+    );
+    expect(converted!.windows!.map((window) => window.holdSeconds)).toEqual([45, 7200, null, 20, 20, 20, 20, 20]);
   });
 
   it('мусор не роняет страницу', () => {

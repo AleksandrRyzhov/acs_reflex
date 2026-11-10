@@ -22,7 +22,6 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
   let guard: E2eClient;
   let framesDir: string;
   let photosDir: string;
-  // Внутри окна поиска последнего прохода (10 минут).
   const base = Date.now() - 5 * MINUTE;
   const ids = {} as { door: string; other: string; worker: string; fired: string; department: string };
 
@@ -138,7 +137,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
     expect(typeof res.body[1]!.state).toBe('string');
   });
 
-  it('последний проход устройства: только проходы и отказы этого устройства, не старше 10 минут', async () => {
+  it('последний проход устройства: только проходы и отказы этого устройства', async () => {
     const device = await newDevice('Последний');
     await insert(
       row({ at: base, deviceId: device, minor: 0x4c, deviceUserName: 'Гость' }),
@@ -169,10 +168,10 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
     expect(passage!.receivedAgoMs).toBeLessThan(60_000);
   });
 
-  it('проход старше 10 минут и устройство без проходов — passage: null', async () => {
+  it('старый проход остаётся последним (окно «до следующего прохода»); устройство без проходов — passage: null', async () => {
     const device = await newDevice('Давно');
-    await insert(row({ at: Date.now() - 11 * MINUTE, deviceId: device }));
-    expect(await latest(device)).toBeNull();
+    await insert(row({ at: Date.now() - 8 * 24 * 60 * MINUTE, deviceId: device, personaId: ids.worker }));
+    expect(await latest(device)).toMatchObject({ category: 'passage', personaId: ids.worker });
     expect(await latest(await newDevice('Пусто'))).toBeNull();
   });
 
