@@ -1,7 +1,8 @@
-import { Alert, ColorSwatch, Group, Progress, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
-import { UI_MESSAGES, type StorageOverview } from '@reflex/shared';
+import { Alert, ColorSwatch, Divider, Group, Progress, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
+import { UI_MESSAGES, type StorageOverview, type StorageSettingsValues } from '@reflex/shared';
 import { SectionCard } from '../../common/SectionCard';
 import { IconAlertTriangle, IconSdCard } from '../../icons';
+import { ForecastBlock } from './ForecastBlock';
 
 const T = UI_MESSAGES.system.storage;
 
@@ -36,7 +37,16 @@ function swatchColor(color: string): string {
  * Чем занята карта памяти (шаг 238, ADR-0047, п. 20): журнал, архив, три
  * хранилища файлов, остальное (ОС, база без журнала, логи) и свободное место.
  */
-export function DiskUsageCard({ overview }: { overview: StorageOverview }) {
+export function DiskUsageCard({
+  overview,
+  settings,
+  draft,
+}: {
+  overview: StorageOverview;
+  /** Сроки для прогноза: введённые в форме (шаг 243). */
+  settings: StorageSettingsValues;
+  draft: boolean;
+}) {
   const { disk, database, files } = overview;
   const known: Part[] = [
     { key: 'events', bytes: database.events.bytes, color: PART_COLORS.events },
@@ -94,6 +104,9 @@ export function DiskUsageCard({ overview }: { overview: StorageOverview }) {
         )}
 
         <Legend parts={parts} total={total} />
+
+        <Divider />
+        <ForecastBlock overview={overview} freeBytes={disk.freeBytes} settings={settings} draft={draft} />
       </Stack>
     </SectionCard>
   );

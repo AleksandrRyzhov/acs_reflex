@@ -146,6 +146,45 @@ function pluralizeEvents(count: number): string {
   return 'событий';
 }
 
+/** Названия частей данных с заглавной — в строках прогноза (шаг 243). */
+const STORAGE_PART_NAMES: Record<StorageFileStore, string> = {
+  passagePhotos: 'Кадры проходов',
+  intercomSnapshots: 'Снимки звонящих',
+  reportOriginals: 'Оригиналы PDF',
+};
+
+/**
+ * Частота появления: «≈ 1 200 в день», реже раза в день — «≈ 3 в неделю», ещё реже —
+ * «реже раза в неделю». Дробные «0,4 в день» читаются хуже недели.
+ */
+function rateWords(perDay: number): string {
+  if (perDay >= 1) return `≈ ${Math.round(perDay).toLocaleString('ru-RU')} в день`;
+  const perWeek = Math.round(perDay * 7);
+  return perWeek >= 1 ? `≈ ${perWeek} в неделю` : 'реже раза в неделю';
+}
+
+/** Срок словами: «12 дней», «2 месяца», «1 год 4 месяца» (месяц — 30 дней, год — 365). */
+function forecastDurationWords(days: number): string {
+  if (days < 31) return `${days} ${pluralizeDays(days)}`;
+  const years = Math.floor(days / 365);
+  const months = Math.floor((days - years * 365) / 30);
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} ${pluralizeYears(years)}`);
+  if (months > 0) parts.push(`${months} ${pluralizeMonths(months)}`);
+  return parts.join(' ');
+}
+
+/** «год» по числу: 1 год, 2 года, 5 лет. */
+function pluralizeYears(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'лет';
+  if (last === 1) return 'год';
+  if (last >= 2 && last <= 4) return 'года';
+  return 'лет';
+}
+
 /** Файлы хранилища по числу — «1 кадр прохода», «3 снимка звонящих», «12 340 оригиналов PDF». */
 const STORAGE_FILE_FORMS: Record<StorageFileStore, readonly [string, string, string]> = {
   passagePhotos: ['кадр прохода', 'кадра проходов', 'кадров проходов'],
@@ -1003,6 +1042,32 @@ export const UI_MESSAGES = {
         `${count === 1 ? 'Будет перенесён' : 'Будут перенесены'} в архив ${count} ${pluralizeMonths(count)}: ${monthRangeWords(from, to)}, ${estimatedEventsWords(rows)}`,
       removeWarning: 'Удалённые файлы не восстановить',
       removeAndSave: 'Удалить и сохранить',
+      /** Блок «Прогноз» карточки «Карта памяти» (шаг 243, ADR-0048, п. 12). */
+      /** «Прогноз по последним 14 дням» — дательный падеж: «дню» только у 1, 21, 31… */
+      forecastTitle: (windowDays: number) =>
+        `Прогноз по последним ${windowDays} ${windowDays % 10 === 1 && windowDays % 100 !== 11 ? 'дню' : 'дням'}`,
+      forecastTitleDraft: 'Прогноз с новыми сроками',
+      /** «Места хватит примерно на 1 год 4 месяца». */
+      forecastEnough: (days: number) => `Места хватит примерно на ${forecastDurationWords(days)}`,
+      forecastLong: 'Места хватит больше чем на 10 лет',
+      forecastFull: 'Место уже кончилось: кадры проходов не сохраняются',
+      forecastWait: (days: number) => `Прогноз появится через ${days} ${pluralizeDays(days)}: пока мало данных`,
+      /** «Кадры проходов: ≈ 1 200 в день по ≈ 180 КБ — при сроке 90 дней займут до 19 ГБ». */
+      forecastFilesLine: (store: StorageFileStore, filesPerDay: number, bytesPerDay: number, retentionDays: number, ceiling: number) =>
+        `${STORAGE_PART_NAMES[store]}: ${rateWords(filesPerDay)} по ≈ ${formatBytes(filesPerDay > 0 ? bytesPerDay / filesPerDay : 0)} — ${
+          retentionDays === 0
+            ? 'не хранятся'
+            : `при сроке ${retentionDays} ${pluralizeDays(retentionDays)} займут до ${formatBytes(ceiling)}`
+        }`,
+      /** «Журнал событий: ≈ 2 400 в день, ≈ 1,2 ГБ в год — хранится бессрочно». */
+      forecastEventsLine: (rowsPerDay: number, bytesPerDay: number) =>
+        `Журнал событий: ${rateWords(rowsPerDay)}, ≈ ${formatBytes(bytesPerDay * 365)} в год — хранится бессрочно`,
+      columnPerDay: 'В день',
+      /** Ячейка «В день»: «≈ 1 200 · 340 МБ». */
+      perDayCell: (filesPerDay: number, bytesPerDay: number) =>
+        `≈ ${filesPerDay < 10 ? filesPerDay.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) : Math.round(filesPerDay).toLocaleString('ru-RU')} · ${formatBytes(bytesPerDay)}`,
+      /** Под полем срока: сколько займёт хранилище при введённом сроке. */
+      ceilingHint: (bytes: number) => `до ≈ ${formatBytes(bytes)}`,
     },
     /** Ключ подписи отчётов (шаг 143–144): им проверяют подпись документа и без сервера. */
     signingTitle: 'Документы отчётов',

@@ -21,6 +21,7 @@ import { DiskUsageCard } from './DiskUsageCard';
 import { FilesCard } from './FilesCard';
 import { JournalCard } from './JournalCard';
 import {
+  draftSettings,
   formValuesOf,
   previewNeedsConfirm,
   previewRemovesFiles,
@@ -118,16 +119,18 @@ function StorageScreen({ overview, job }: { overview: StorageOverview; job: Arch
   });
 
   const dirty = form.isDirty();
+  // Прогноз под введённые сроки — ещё до «Сохранить» (шаг 243).
+  const draft = draftSettings(form.values, overview.settings);
   const busy = preview.isPending || save.isPending;
 
   return (
     <form onSubmit={form.onSubmit((values) => preview.mutate(toStorageDto(values)), revealFormErrors)}>
       <Stack gap="lg">
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-          <DiskUsageCard overview={overview} />
+          <DiskUsageCard overview={overview} settings={draft} draft={dirty} />
           <JournalCard overview={overview} job={job} form={form} canManage={canManage} />
         </SimpleGrid>
-        <FilesCard overview={overview} form={form} canManage={canManage} />
+        <FilesCard overview={overview} form={form} settings={draft} canManage={canManage} />
 
         <PermissionGate permission="system.storage">
           <Group justify="flex-end" gap="sm">

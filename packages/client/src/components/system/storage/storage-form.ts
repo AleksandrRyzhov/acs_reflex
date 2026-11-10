@@ -1,6 +1,8 @@
 import type { UseFormReturnType } from '@mantine/form';
 import {
   STORAGE_LIMITS,
+  STORAGE_SETTINGS_FIELDS,
+  isStorageValueInRange,
   type StoragePreview,
   type StorageSettingsValues,
 } from '@reflex/shared';
@@ -63,4 +65,17 @@ export function previewRemovesFiles(preview: StoragePreview): boolean {
 /** Нужно ли подтверждение: что-то удалится или уйдёт в архив. */
 export function previewNeedsConfirm(preview: StoragePreview): boolean {
   return previewRemovesFiles(preview) || (preview.archive !== null && preview.archive.months.length > 0);
+}
+
+/**
+ * Сроки для прогноза «с новыми сроками» (шаг 243): введённые, а недописанное или
+ * вне диапазона поле — сохранённое. Прогноз не гаснет, пока человек печатает.
+ */
+export function draftSettings(values: StorageFormValues, saved: StorageSettingsValues): StorageSettingsValues {
+  const dto = toStorageDto(values);
+  const draft = { ...saved };
+  for (const field of STORAGE_SETTINGS_FIELDS) {
+    if (isStorageValueInRange(field, dto[field])) (draft as Record<string, number | null>)[field] = dto[field];
+  }
+  return draft;
 }

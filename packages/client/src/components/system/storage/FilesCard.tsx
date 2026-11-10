@@ -4,8 +4,10 @@ import {
   STORAGE_FILE_STORES,
   STORAGE_LIMITS,
   UI_MESSAGES,
+  storageCeiling,
   type StorageFileStore,
   type StorageOverview,
+  type StorageSettingsValues,
 } from '@reflex/shared';
 import { SectionCard } from '../../common/SectionCard';
 import { IconCamera } from '../../icons';
@@ -18,10 +20,21 @@ const T = UI_MESSAGES.system.storage;
  * общей формы сроков), занято, файлов, самый старый день. Таблица в
  * `Table.ScrollContainer`: на узком экране прокручивается она, а не страница.
  */
-export function FilesCard({ overview, form, canManage }: { overview: StorageOverview; form: StorageForm; canManage: boolean }) {
+export function FilesCard({
+  overview,
+  form,
+  settings,
+  canManage,
+}: {
+  overview: StorageOverview;
+  form: StorageForm;
+  /** Сроки для подписи «до ≈ … ГБ» под полем — введённые (шаг 243). */
+  settings: StorageSettingsValues;
+  canManage: boolean;
+}) {
   return (
     <SectionCard title={T.filesTitle} icon={<IconCamera size={16} />}>
-      <Table.ScrollContainer minWidth={720} type="native">
+      <Table.ScrollContainer minWidth={820} type="native">
         <Table verticalSpacing="sm">
           <Table.Thead>
             <Table.Tr>
@@ -29,6 +42,9 @@ export function FilesCard({ overview, form, canManage }: { overview: StorageOver
               <Table.Th w={230}>{T.columnRetention}</Table.Th>
               <Table.Th w={100} ta="right">
                 {T.columnUsed}
+              </Table.Th>
+              <Table.Th w={130} ta="right">
+                {T.columnPerDay}
               </Table.Th>
               <Table.Th w={90} ta="right">
                 {T.columnFiles}
@@ -38,7 +54,7 @@ export function FilesCard({ overview, form, canManage }: { overview: StorageOver
           </Table.Thead>
           <Table.Tbody>
             {STORAGE_FILE_STORES.map((store) => (
-              <FilesRow key={store} store={store} overview={overview} form={form} canManage={canManage} />
+              <FilesRow key={store} store={store} overview={overview} form={form} settings={settings} canManage={canManage} />
             ))}
           </Table.Tbody>
         </Table>
@@ -51,14 +67,20 @@ function FilesRow({
   store,
   overview,
   form,
+  settings,
   canManage,
 }: {
   store: StorageFileStore;
   overview: StorageOverview;
   form: StorageForm;
+  settings: StorageSettingsValues;
   canManage: boolean;
 }) {
   const usage = overview.files[store];
+  const growth = overview.growth.files[store];
+  const retention = settings[STORAGE_FILE_STORE_FIELDS[store]] ?? 0;
+  // Под полем — сколько займёт хранилище при введённом сроке; роста нет — без подписи.
+  const ceiling = growth.bytesPerDay > 0 && retention > 0 ? T.ceilingHint(storageCeiling(growth, retention)) : undefined;
   const field = STORAGE_FILE_STORE_FIELDS[store];
   const limits = STORAGE_LIMITS[field];
   const hint = T.filesHints[store];
@@ -94,6 +116,8 @@ function FilesRow({
               allowDecimal={false}
               allowNegative={false}
               disabled={!canManage || !form.values.reportOriginalsKeep}
+              description={ceiling}
+              inputWrapperOrder={['input', 'description', 'error']}
               {...form.getInputProps(field)}
             />
           </Group>
@@ -106,6 +130,8 @@ function FilesRow({
             allowDecimal={false}
             allowNegative={false}
             disabled={!canManage}
+            description={ceiling}
+            inputWrapperOrder={['input', 'description', 'error']}
             {...form.getInputProps(field)}
           />
         )}
@@ -113,6 +139,11 @@ function FilesRow({
       <Table.Td ta="right">
         <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
           {T.bytes(usage.bytes)}
+        </Text>
+      </Table.Td>
+      <Table.Td ta="right">
+        <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+          {growth.filesPerDay > 0 ? T.perDayCell(growth.filesPerDay, growth.bytesPerDay) : UI_MESSAGES.common.emptyValue}
         </Text>
       </Table.Td>
       <Table.Td ta="right">
