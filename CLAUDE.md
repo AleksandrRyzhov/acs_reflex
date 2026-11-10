@@ -23,10 +23,11 @@
 | Этап 6: домофония, номера, SIP-станция | [docs/plan/stage6-intercom.md](docs/plan/stage6-intercom.md), ADR-0033, ADR-0042 |
 | SSE, уведомления по вкладке, тревоги | [docs/modules/journal-sse.md](docs/modules/journal-sse.md), ADR-0036 (шаги 192–199) |
 | Сроки хранения файлов, архив журнала `events_archive`, «+ архивные события» | [ADR-0047](docs/adr/0047-storage-retention-and-events-archive.md) (шаги 232–240) |
+| Прогноз заполнения карты памяти, `disk.fillingSoon/Fast` | [ADR-0048](docs/adr/0048-storage-fill-forecast.md) (шаги 241–243) |
 
 ## Работа по шагам
 
-Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–240) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
+Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–243) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
 **ровно один шаг** за раз и ровно то, что в нём написано.
 
 - Не забегай вперёд: не создавай файлы будущих шагов, даже если «логично сразу».
