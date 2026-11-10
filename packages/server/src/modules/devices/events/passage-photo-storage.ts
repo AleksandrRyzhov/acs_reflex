@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { StorageFilesUsage, StorageSweepPreview } from '@reflex/shared';
+import type { StorageSweepPreview } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
 import {
   DAY_MS,
   measureDayFolders,
+  type DayFoldersMeasure,
   previewDaysPastCutoff,
   removeDaysPastCutoff,
   SweepListeners,
@@ -237,7 +238,7 @@ export class PassagePhotoStorage implements OnModuleInit, OnModuleDestroy, Measu
   }
 
   /** Files, bytes and the oldest day of the photos kept now (step 233). Read only. */
-  measure(): Promise<StorageFilesUsage> {
+  measure(): Promise<DayFoldersMeasure> {
     return measureDayFolders(this.root);
   }
 

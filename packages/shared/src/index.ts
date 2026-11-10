@@ -41,6 +41,7 @@ export * from './time/zoned';
 export * from './storage/settings';
 export * from './storage/overview';
 export * from './storage/archive';
+export * from './storage/forecast';
 export * from './messages/notifications';
 export * from './notifications/content';
 export * from './notifications/delivery';

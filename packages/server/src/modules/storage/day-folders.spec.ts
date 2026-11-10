@@ -50,12 +50,12 @@ describe('day-folders', () => {
   });
 
   it('пустой каталог и каталога нет — ноль файлов, предпросмотр null, уборка 0', async () => {
-    expect(await measureDayFolders(root)).toEqual({ files: 0, bytes: 0, oldestDay: null });
+    expect(await measureDayFolders(root)).toEqual({ files: 0, bytes: 0, oldestDay: null, days: [] });
     expect(await previewDaysPastCutoff(root, Date.now())).toBeNull();
     expect(await removeDaysPastCutoff(root, Date.now())).toBe(0);
 
     const missing = join(root, 'no-such');
-    expect(await measureDayFolders(missing)).toEqual({ files: 0, bytes: 0, oldestDay: null });
+    expect(await measureDayFolders(missing)).toEqual({ files: 0, bytes: 0, oldestDay: null, days: [] });
     expect(await previewDaysPastCutoff(missing, Date.now())).toBeNull();
   });
 
@@ -67,7 +67,12 @@ describe('day-folders', () => {
     // Файл (не папка) с цифровым именем на уровне года — тоже не день.
     await writeFile(join(root, '2025'), 'x');
 
-    expect(await measureDayFolders(root)).toEqual({ files: 2, bytes: 120, oldestDay: '2026-09-01' });
+    expect(await measureDayFolders(root)).toEqual({
+      files: 2,
+      bytes: 120,
+      oldestDay: '2026-09-01',
+      days: [{ day: '2026-09-01', files: 2, bytes: 120 }],
+    });
     expect(await removeDaysPastCutoff(root, Date.UTC(2027, 0, 1))).toBe(1);
     expect((await readdir(root)).sort()).toEqual(['2025', 'backup', 'readme.txt']);
   });
@@ -85,7 +90,21 @@ describe('day-folders', () => {
       toDay: '2026-09-02',
     });
     expect(await removeDaysPastCutoff(root, cutoff)).toBe(2);
-    expect(await measureDayFolders(root)).toEqual({ files: 1, bytes: 40, oldestDay: '2026-09-10' });
+    expect(await measureDayFolders(root)).toEqual({
+      files: 1,
+      bytes: 40,
+      oldestDay: '2026-09-10',
+      days: [{ day: '2026-09-10', files: 1, bytes: 40 }],
+    });
+  });
+
+  it('замер — размеры по дням для скорости роста (шаг 241)', async () => {
+    await layDay('2026-09-02', [5, 5, 5]);
+    await layDay('2026-09-01', [10]);
+    expect((await measureDayFolders(root)).days).toEqual([
+      { day: '2026-09-01', files: 1, bytes: 10 },
+      { day: '2026-09-02', files: 3, bytes: 15 },
+    ]);
   });
 
   it('уборка убирает опустевшие месяцы и годы', async () => {

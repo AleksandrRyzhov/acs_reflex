@@ -79,6 +79,14 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - `files: { passagePhotos, intercomSnapshots, reportOriginals }` — `{ files, bytes, oldestDay: 'ГГГГ-ММ-ДД' | null }`
   по `measure()` хранилища;
 - `job` — последняя задача переноса или возврата (`ArchiveJob`), `null` — с запуска сервера задач не было.
+- `growth` (шаг 241, [ADR-0048](../adr/0048-storage-fill-forecast.md)) — скорость роста: `observedDays` (сколько дней
+  система наблюдается, не больше 14), `files` — по хранилищу `{ bytesPerDay, filesPerDay }` за полные дни окна до
+  сегодняшнего (UTC), делённые на `min(14, возраст, срок)`; `events` — `{ bytesPerDay, rowsPerDay }` по полному
+  прошлому месяцу (система моложе — всё, что есть, на возраст). Считается чистой функцией `storageGrowth`
+  (`storage-growth.ts`) из того же обхода папок дней (`measureDayFolders` отдаёт размеры по дням) и каталога
+  партиций; возраст — от старейшего дня файлов и первого события (`firstEventAt`, одна строка по PK), непустой
+  архив — старше окна. Прогноз по скорости — `forecastStorageFill` (`shared/src/storage/forecast.ts`): файлы со
+  сроком растут до потолка «рост × срок», журнал — без предела, «заполнится» — свободного меньше 1 ГиБ.
 
 `StoragePreview` — `files` по тем же трём хранилищам: у хранилища, чей срок **уменьшается**, — `previewSweep` с новым
 сроком (`{ files, bytes, fromDay, toDay }` или `null`, если удалять нечего), у остальных — `null`. `archive: { months, estimatedRows } | null` (шаг 235) — что

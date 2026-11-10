@@ -22,13 +22,17 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { EventsArchiveState } from '../events/events-archive-state';
 import { SYSTEM_METRICS_SOURCE, type SystemMetricsSource } from '../system/metrics/system-metrics.source';
+import type { DayFoldersMeasure } from './day-folders';
 import { StorageFilesRegistry } from './storage-files.registry';
+import { storageGrowth } from './storage-growth';
 import { StorageUsageRepository, type EventsPartitionUsage } from './storage-usage.repository';
 
 /** Замер хранилища живёт столько; уборка хранилища сбрасывает его раньше (ADR-0047, п. 20). */
 export const STORAGE_USAGE_CACHE_MS = 10 * 60_000;
 
-type CachedMeasure = { at: number; result: Promise<StorageFilesUsage> };
+type CachedMeasure = { at: number; result: Promise<DayFoldersMeasure> };
+
+type JournalCatalog = { databaseBytes: bigint; partitions: EventsPartitionUsage[]; archived: EventsPartitionUsage[] };
 
 /**
  * Сколько места занимает каждая часть данных и что удалит новый срок (шаг 233,
@@ -56,32 +60,56 @@ export class StorageUsageService {
    * (`StorageSettingsService.view()`, `EventsArchiveJobs.job()`), без цикла сервисов.
    */
   async overview(settings: StorageSettings, job: ArchiveJob | null, now: Date = new Date()): Promise<StorageOverview> {
-    const [disk, database, ...measured] = await Promise.all([
+    const [disk, journal, firstEventAt, ...measured] = await Promise.all([
       // Тот же statfs, что у мониторинга сервера и health: диск каталога данных.
       this.system.disk(this.config.photoStorageDir),
-      this.database(now),
+      this.journal(),
+      this.repository.firstEventAt(this.prisma),
       ...STORAGE_FILE_STORES.map((store) => this.measure(store, now.getTime())),
     ]);
-    const files = Object.fromEntries(STORAGE_FILE_STORES.map((store, i) => [store, measured[i]!])) as Record<
+    const measures = Object.fromEntries(STORAGE_FILE_STORES.map((store, i) => [store, measured[i]!])) as Record<
       StorageFileStore,
-      StorageFilesUsage
+      DayFoldersMeasure
     >;
+    // В ответе — только итог хранилища: размеры по дням нужны лишь скорости роста.
+    const files = Object.fromEntries(
+      STORAGE_FILE_STORES.map((store) => {
+        const { files: count, bytes, oldestDay } = measures[store];
+        return [store, { files: count, bytes, oldestDay }];
+      }),
+    ) as Record<StorageFileStore, StorageFilesUsage>;
+    const growth = storageGrowth({
+      now,
+      files: measures,
+      retention: Object.fromEntries(
+        STORAGE_FILE_STORES.map((store) => [store, settings[STORAGE_FILE_STORE_FIELDS[store]] ?? 0]),
+      ) as Record<StorageFileStore, number>,
+      events: journal.partitions,
+      archived: journal.archived.length > 0,
+      firstEventAt,
+    });
     return {
       settings,
       disk: disk === null ? null : { totalBytes: disk.totalBytes, freeBytes: disk.availableBytes },
-      database,
+      database: this.databaseUsage(journal, now),
       files,
+      growth,
       job,
     };
   }
 
-  /** База, оперативный журнал и архив по партициям; граница архива — из памяти (шаг 235). */
-  async database(now: Date = new Date()): Promise<StorageDatabaseUsage> {
+  /** База и партиции журнала и архива — из каталога Postgres. */
+  private async journal(): Promise<JournalCatalog> {
     const [databaseBytes, partitions, archived] = await Promise.all([
       this.repository.databaseBytes(this.prisma),
       this.repository.partitions(this.prisma, 'events'),
       this.repository.partitions(this.prisma, 'events_archive'),
     ]);
+    return { databaseBytes, partitions, archived };
+  }
+
+  /** База, оперативный журнал и архив по партициям; граница архива — из памяти (шаг 235). */
+  private databaseUsage({ databaseBytes, partitions, archived }: JournalCatalog, now: Date): StorageDatabaseUsage {
     const boundary = this.archive.boundary();
     return {
       databaseBytes: Number(databaseBytes),
@@ -95,7 +123,7 @@ export class StorageUsageService {
    * Замер хранилища из кэша: в течение `STORAGE_USAGE_CACHE_MS` и до его уборки
    * повторный запрос каталог не обходит. Обход идёт — следующий запрос ждёт его.
    */
-  measure(store: StorageFileStore, now: number = Date.now()): Promise<StorageFilesUsage> {
+  measure(store: StorageFileStore, now: number = Date.now()): Promise<DayFoldersMeasure> {
     this.subscribe(store);
     const cached = this.cache.get(store);
     if (cached !== undefined && now - cached.at < STORAGE_USAGE_CACHE_MS) return cached.result;

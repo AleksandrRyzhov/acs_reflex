@@ -65,11 +65,26 @@ export async function previewDaysPastCutoff(root: string, cutoff: number): Promi
   return { files, bytes, fromDay: days[0]!.day, toDay: days[days.length - 1]!.day };
 }
 
+/** Файлы и байты одного дня хранилища. */
+export type DaySize = { day: string; files: number; bytes: number };
+
+/**
+ * Замер хранилища: итог для экрана и размеры по дням — из них скорость роста
+ * (шаг 241, ADR-0048, п. 1) берётся тем же обходом, без второго прохода по карте.
+ */
+export type DayFoldersMeasure = StorageFilesUsage & { days: DaySize[] };
+
 /** Сколько занимает хранилище: все папки дней (`readdir` + `stat`), только чтение. */
-export async function measureDayFolders(root: string): Promise<StorageFilesUsage> {
-  const days = await listDayFolders(root);
-  const { files, bytes } = await sizeOf(days);
-  return { files, bytes, oldestDay: days[0]?.day ?? null };
+export async function measureDayFolders(root: string): Promise<DayFoldersMeasure> {
+  const folders = await listDayFolders(root);
+  const days = await daySizes(folders);
+  let files = 0;
+  let bytes = 0;
+  for (const day of days) {
+    files += day.files;
+    bytes += day.bytes;
+  }
+  return { files, bytes, oldestDay: folders[0]?.day ?? null, days };
 }
 
 /**
@@ -104,13 +119,26 @@ export class SweepListeners {
 async function sizeOf(days: readonly DayFolder[]): Promise<{ files: number; bytes: number }> {
   let files = 0;
   let bytes = 0;
+  for (const day of await daySizes(days)) {
+    files += day.files;
+    bytes += day.bytes;
+  }
+  return { files, bytes };
+}
+
+/** Размер каждой папки дня; день, исчезнувший при обходе, — с нулями. */
+async function daySizes(days: readonly DayFolder[]): Promise<DaySize[]> {
+  const result: DaySize[] = [];
   for (const folder of days) {
+    let files = 0;
+    let bytes = 0;
     let names: string[];
     try {
       const entries = await readdir(folder.path, { withFileTypes: true });
       names = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
     } catch {
-      continue; // День удалила уборка между обходом и чтением.
+      result.push({ day: folder.day, files: 0, bytes: 0 }); // День удалила уборка между обходом и чтением.
+      continue;
     }
     for (let i = 0; i < names.length; i += STAT_BATCH) {
       const sizes = await Promise.all(
@@ -128,8 +156,9 @@ async function sizeOf(days: readonly DayFolder[]): Promise<{ files: number; byte
         bytes += size;
       }
     }
+    result.push({ day: folder.day, files, bytes });
   }
-  return { files, bytes };
+  return result;
 }
 
 async function removeEmptyMonthsAndYears(root: string): Promise<void> {

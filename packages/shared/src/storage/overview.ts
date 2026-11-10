@@ -1,4 +1,5 @@
 import type { ArchiveJob, StorageArchivePreview } from './archive';
+import type { StorageGrowth } from './forecast';
 import type { StorageSettings, StorageSettingsField } from './settings';
 
 /**
@@ -64,6 +65,8 @@ export type StorageOverview = {
   files: Record<StorageFileStore, StorageFilesUsage>;
   /** Последняя задача переноса или возврата (шаг 235); `null` — с запуска сервера задач не было. */
   job: ArchiveJob | null;
+  /** Скорость роста за последние дни (шаг 241, ADR-0048) — по ней `forecastStorageFill` считает прогноз. */
+  growth: StorageGrowth;
 };
 
 /**

@@ -11,6 +11,17 @@ export type EventsPartitionUsage = { name: string; lowerBound: string; bytes: bi
  */
 @Injectable()
 export class StorageUsageRepository {
+  /**
+   * Время самого раннего события оперативного журнала — возраст системы для
+   * прогноза (шаг 241). По индексу PK `(occurred_at, id)`: одна строка, не обход.
+   */
+  async firstEventAt(db: PrismaLike): Promise<Date | null> {
+    const [row] = await db.$queryRaw<Array<{ occurredAt: Date }>>`
+      SELECT occurred_at AS "occurredAt" FROM events ORDER BY occurred_at LIMIT 1
+    `;
+    return row?.occurredAt ?? null;
+  }
+
   async databaseBytes(db: PrismaLike): Promise<bigint> {
     const [row] = await db.$queryRaw<Array<{ bytes: bigint }>>`SELECT pg_database_size(current_database())::bigint AS bytes`;
     return row?.bytes ?? 0n;

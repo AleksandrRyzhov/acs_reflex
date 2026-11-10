@@ -2742,3 +2742,22 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   удаления (предпросмотр подменён), оператор только с `system.view` (поля неактивны, кнопок нет). `test:load` не
   нужен: запросы отчётов и журнала не менялись. Живой терминал не трогал (dev-сервер связывался с тестовым, как
   обычно).
+
+### Шаг 241 (2026-11-11). Скорость роста данных и модель прогноза
+
+- **Сделано:**
+  - Shared `storage/forecast.ts`: `STORAGE_GROWTH_WINDOW_DAYS` (14), `STORAGE_GROWTH_MIN_DAYS` (7),
+    `STORAGE_FORECAST_MAX_DAYS` (3650), `STORAGE_FORECAST_RESERVE_BYTES` (1 ГиБ); типы `StorageGrowth`,
+    `StorageForecastInput`, `StorageForecast`; `forecastStorageFill(input, settings)` — кусочно-линейно: хранилища
+    до потолка «рост × срок» (прибавят `max(0, потолок − занято)`), журнал без предела; `storageCeiling` — для
+    подписи под полем срока. `StorageOverview.growth`.
+  - Сервер: `measureDayFolders` → `DayFoldersMeasure` (итог + `days: DaySize[]`), `MeasuredFileStore.measure()` и три
+    хранилища — тот же тип; `StorageUsageRepository.firstEventAt`; чистая `storageGrowth` (`storage-growth.ts`);
+    `StorageUsageService.overview` отдаёт `growth`, в `files` — только итог (размеры по дням в API не идут).
+- **Решения сами:** окно хранилища — `min(14, возраст, срок)`, у оригиналов со сроком 0 — возраст (рост выйдет 0:
+  дни удалены). Партиции наперёд в росте молодой системы не считаются. `database()` стал приватным
+  `journal()` + `databaseUsage()`: обзор читает каталог один раз и для журнала, и для роста.
+- **Тесты:** `forecast.spec.ts` (11, именованные сценарии ADR), `storage-growth.spec.ts` (8), `day-folders.spec.ts`
+  — размеры по дням, `storage.controller.e2e.spec.ts` — `growth` в ответе.
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3628 из 3628, покрытие server 98.6% / 97.2%, shared 99.2% /
+  96.3%. UI нет.

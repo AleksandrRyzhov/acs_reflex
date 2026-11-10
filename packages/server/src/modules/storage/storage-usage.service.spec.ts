@@ -116,7 +116,7 @@ describe('StorageUsageService', () => {
     const store: MeasuredFileStore = {
       measure: async () => {
         calls.measure += 1;
-        return { files: calls.measure, bytes: 0, oldestDay: null };
+        return { files: calls.measure, bytes: 0, oldestDay: null, days: [] };
       },
       previewSweep: async (days) => {
         calls.preview.push(days);

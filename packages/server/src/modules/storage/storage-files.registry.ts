@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { StorageFileStore, StorageFilesUsage, StorageSweepPreview } from '@reflex/shared';
+import type { StorageFileStore, StorageSweepPreview } from '@reflex/shared';
+import type { DayFoldersMeasure } from './day-folders';
 
 /** Что хранилище файлов отдаёт экрану «Хранение» (шаг 233). */
 export interface MeasuredFileStore {
-  /** Обход папок дней — только чтение. */
-  measure(): Promise<StorageFilesUsage>;
+  /** Обход папок дней — только чтение; с размерами по дням для скорости роста (шаг 241). */
+  measure(): Promise<DayFoldersMeasure>;
   /** Что удалила бы уборка с этим сроком — те же дни, что у `sweep`; `null` — ничего. */
   previewSweep(retentionDays: number, now?: number): Promise<StorageSweepPreview | null>;
   /** Подписка на конец каждого прохода уборки; возвращает отписку. */

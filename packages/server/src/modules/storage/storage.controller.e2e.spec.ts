@@ -229,6 +229,15 @@ describe('GET/PUT /storage/settings (e2e)', () => {
     // Партиции наперёд (будущие месяцы) в «самый новый месяц» не идут.
     expect(database.events.newestMonth! <= new Date().toISOString().slice(0, 7)).toBe(true);
     expect(database.archive).toBeNull();
+
+    // Рост (шаг 241): самый старый день — 3 дня назад, значит, наблюдение не меньше 3 дней, а файлы окна —
+    // те же 350 байт, разделённые на дни наблюдения. Сегодняшнего дня здесь нет.
+    const { growth } = res.body;
+    expect(growth.observedDays).toBeGreaterThanOrEqual(3);
+    expect(growth.files.passagePhotos.bytesPerDay * growth.observedDays).toBeCloseTo(350);
+    expect(growth.files.passagePhotos.filesPerDay * growth.observedDays).toBeCloseTo(3);
+    expect(growth.files.reportOriginals).toEqual({ bytesPerDay: 0, filesPerDay: 0 });
+    expect(growth.events.bytesPerDay).toBeGreaterThan(0);
   });
 
   it('GET /storage без system.view — 403', async () => {

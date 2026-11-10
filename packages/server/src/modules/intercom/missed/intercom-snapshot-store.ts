@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { StorageFilesUsage, StorageSweepPreview } from '@reflex/shared';
+import type { StorageSweepPreview } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
@@ -10,6 +10,7 @@ import { FREE_DISK_SPACE, type FreeDiskSpace } from '../../devices/events/passag
 import {
   DAY_MS,
   measureDayFolders,
+  type DayFoldersMeasure,
   previewDaysPastCutoff,
   removeDaysPastCutoff,
   SweepListeners,
@@ -153,7 +154,7 @@ export class IntercomSnapshotStore implements OnModuleInit, OnModuleDestroy, Mea
   }
 
   /** Файлов, байт и самый старый день снимков (шаг 233). Только чтение. */
-  measure(): Promise<StorageFilesUsage> {
+  measure(): Promise<DayFoldersMeasure> {
     return measureDayFolders(this.root);
   }
 
