@@ -32,6 +32,12 @@ export const queryKeys = {
   // Поток мониторинга (ADR-0028) — не под 'system': замена ключа перечитывает
   // сведения о лицензии, а перезапускать из-за неё поток незачем.
   systemMetrics: ['systemMetrics'] as const,
+  // Вкладка «Хранение» (шаг 238): обзор `GET /storage` и задача переноса журнала.
+  storage: {
+    all: ['storage'] as const,
+    overview: ['storage', 'overview'] as const,
+    job: ['storage', 'job'] as const,
+  },
   journal: {
     /** Всё под 'journal': имена зон в строках журнала (шаг 135) — territory.* перечитывает их. */
     all: ['journal'] as const,

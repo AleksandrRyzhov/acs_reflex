@@ -31,7 +31,7 @@ import { formatTimeOfDay } from '../schedules/intervals';
 import type { WorkCalculation, WorkDayDefinition, WorkScheduleDefinition, WorkScheduleKind } from '../work-time/schedule';
 import type { HolidayKind } from '../work-time/holidays';
 import type { StorageSettingsChange, StorageSettingsField } from '../storage/settings';
-import { STORAGE_FILE_STORE_FIELDS, type StorageRemoved } from '../storage/overview';
+import { STORAGE_FILE_STORE_FIELDS, type StorageFileStore, type StorageRemoved } from '../storage/overview';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -90,6 +90,85 @@ const MONTH_NAMES = [
   'ноябрь',
   'декабрь',
 ] as const;
+
+/** Месяцы в родительном падеже — «с марта 2023», «до ноября 2023» (экран «Хранение», шаг 238). */
+const MONTH_NAMES_GENITIVE = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+] as const;
+
+/** Месяц `ГГГГ-ММ` словами в нужном падеже. */
+function monthWords(month: string, names: readonly string[]): string {
+  const [year, monthNumber] = month.split('-').map(Number) as [number, number];
+  return `${names[monthNumber - 1] ?? month} ${year}`;
+}
+
+/** «январь 2021 – февраль 2023»; один месяц — без тире. */
+function monthRangeWords(from: string, to: string): string {
+  return from === to ? monthWords(from, MONTH_NAMES) : `${monthWords(from, MONTH_NAMES)} – ${monthWords(to, MONTH_NAMES)}`;
+}
+
+/**
+ * Оценка числа событий: до 10 тысяч — точно («9 870»), дальше — «120 тыс.»
+ * (перед «тыс.» и «млн» и после «≈» — неразрывный пробел, чтобы не рвать строку),
+ * «4,1 млн». Это `reltuples`, а не подсчёт: лишние цифры были бы обманом.
+ */
+function formatEstimate(rows: number): string {
+  if (rows < 10_000) return rows.toLocaleString('ru-RU');
+  if (rows < 1_000_000) return `${Math.round(rows / 1000).toLocaleString('ru-RU')} тыс.`;
+  return `${(rows / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн`;
+}
+
+/** «≈ 4,1 млн событий», «≈ 21 событие». После «тыс.» и «млн» — всегда «событий». */
+function estimatedEventsWords(rows: number): string {
+  const word = rows < 10_000 ? pluralizeEvents(rows) : 'событий';
+  return `≈ ${formatEstimate(rows)} ${word}`;
+}
+
+/** «событие» по числу: 1 событие, 2 события, 5 событий. */
+function pluralizeEvents(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'событий';
+  if (last === 1) return 'событие';
+  if (last >= 2 && last <= 4) return 'события';
+  return 'событий';
+}
+
+/** Файлы хранилища по числу — «1 кадр прохода», «3 снимка звонящих», «12 340 оригиналов PDF». */
+const STORAGE_FILE_FORMS: Record<StorageFileStore, readonly [string, string, string]> = {
+  passagePhotos: ['кадр прохода', 'кадра проходов', 'кадров проходов'],
+  intercomSnapshots: ['снимок звонящего', 'снимка звонящих', 'снимков звонящих'],
+  reportOriginals: ['оригинал PDF', 'оригинала PDF', 'оригиналов PDF'],
+};
+
+function storageFilesWords(store: StorageFileStore, count: number): string {
+  const [one, few, many] = STORAGE_FILE_FORMS[store];
+  const lastTwo = count % 100;
+  const last = count % 10;
+  const word = lastTwo >= 11 && lastTwo <= 14 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many;
+  return `${count.toLocaleString('ru-RU')} ${word}`;
+}
+
+/** Дни `ГГГГ-ММ-ДД` диапазоном: «01.05–31.07.2026», в разные годы — обе даты целиком. */
+function dayRangeWords(fromDay: string, toDay: string): string {
+  const [fromYear, fromMonth, fromDate] = fromDay.split('-');
+  const [toYear, toMonth, toDate] = toDay.split('-');
+  const to = `${toDate}.${toMonth}.${toYear}`;
+  if (fromDay === toDay) return to;
+  return fromYear === toYear ? `${fromDate}.${fromMonth}–${to}` : `${fromDate}.${fromMonth}.${fromYear}–${to}`;
+}
 
 /** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
 const OUTSIDE = 'Снаружи';
@@ -812,6 +891,109 @@ export const UI_MESSAGES = {
     backupMegabytes: (bytes: number) => `${(bytes / 1024 ** 2).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`,
     tabOverview: 'Обзор',
     tabMonitoring: 'Мониторинг',
+    tabStorage: 'Хранение',
+    /** Вкладка «Хранение» (шаг 238, ADR-0047, п. 20): карта памяти, журнал и архив, сроки файлов. */
+    storage: {
+      diskTitle: 'Карта памяти',
+      diskUnavailable: 'ОС не сообщила объём карты памяти — показаны только данные системы',
+      diskUsed: (used: number, total: number) => `Занято ${formatBytes(used)} из ${formatBytes(total)}`,
+      /** Части полосы «Карта памяти» и легенды. */
+      parts: {
+        events: 'Оперативный журнал',
+        archive: 'Архив журнала',
+        passagePhotos: 'Кадры проходов',
+        intercomSnapshots: 'Снимки звонящих',
+        reportOriginals: 'Оригиналы PDF',
+        other: 'Остальное',
+        free: 'Свободно',
+      },
+      bytes: (bytes: number) => formatBytes(bytes),
+      /** Подсказка части полосы: «Кадры проходов: 2,3 ГБ». */
+      partSize: (label: string, bytes: number) => `${label}: ${formatBytes(bytes)}`,
+      /** Значение в легенде: «2,3 ГБ · 18 %»; доля неизвестна (`null`) — только размер. */
+      legendValue: (bytes: number, fraction: number | null) =>
+        fraction === null
+          ? formatBytes(bytes)
+          : `${formatBytes(bytes)} · ${(fraction * 100).toLocaleString('ru-RU', { maximumFractionDigits: fraction < 0.1 ? 1 : 0 })} %`,
+      /** Так работает `lowSpace` хранилища кадров (ADR-0017, п. 7). */
+      lowSpace: 'Места мало: новые кадры проходов не сохраняются',
+      journalTitle: 'Журнал событий',
+      journalLive: 'Оперативный журнал',
+      journalArchive: 'Архив',
+      journalEmpty: 'Событий пока нет',
+      archiveEmpty: 'Архив пуст',
+      /** «с марта 2023». */
+      sinceMonth: (month: string) => `с ${monthWords(month, MONTH_NAMES_GENITIVE)}`,
+      /** «январь 2021 – февраль 2023». */
+      monthRange: (from: string, to: string) => monthRangeWords(from, to),
+      /** «≈ 4,1 млн событий». */
+      estimatedEvents: (rows: number) => estimatedEventsWords(rows),
+      /** «≈ 3,6 млн» — второй раз слово «событий» не повторяется. */
+      estimatedShort: (rows: number) => `≈ ${formatEstimate(rows)}`,
+      estimateHint: 'Число — оценка базы данных, точный подсчёт занял бы минуты',
+      autoArchive: 'Автоматически переносить в архив',
+      autoArchiveAfter: 'Старше, месяцев',
+      /** Граница автоархива `ГГГГ-ММ` — первый месяц, который остаётся: «события до ноября 2023». */
+      autoArchiveNow: (before: string) => `Сейчас это события до ${monthWords(before, MONTH_NAMES_GENITIVE)}`,
+      autoArchiveOff: 'Выключено: события остаются в оперативном журнале, пока их не перенесут вручную',
+      archiveAction: 'Перенести в архив…',
+      restoreAction: 'Вернуть из архива…',
+      archiveTitle: 'Перенос в архив',
+      restoreTitle: 'Возврат из архива',
+      archiveUpTo: 'Перенести всё до:',
+      restoreFrom: 'Вернуть с:',
+      monthPlaceholder: 'Выберите месяц',
+      archiveNothing: 'Переносить нечего: текущий и прошлый месяц не переносятся, а старше них в журнале ничего нет',
+      restoreNothing: 'В архиве нет месяцев, которые можно вернуть',
+      /** «Будут перенесены 26 месяцев: январь 2021 – февраль 2023, ≈ 3,6 млн событий.» */
+      archiveMonthsSummary: (count: number, from: string, to: string, rows: number) =>
+        `${count === 1 ? 'Будет перенесён' : 'Будут перенесены'} ${count} ${pluralizeMonths(count)}: ${monthRangeWords(from, to)}, ${estimatedEventsWords(rows)}.`,
+      archiveConsequence:
+        'Без галочки «+ архивные события» они не будут видны в отчётах и журнале. Вернуть можно в любой момент.',
+      restoreMonthsSummary: (count: number, from: string, to: string, rows: number) =>
+        `${count === 1 ? 'Будет возвращён' : 'Будут возвращены'} ${count} ${pluralizeMonths(count)}: ${monthRangeWords(from, to)}, ${estimatedEventsWords(rows)}.`,
+      restoreConsequence: 'Они снова будут видны в отчётах и журнале без галочки «+ архивные события».',
+      restoreAutoLimit: 'Чтобы вернуть более старые, увеличьте срок автоархива или выключите его',
+      archiveSubmit: 'Перенести',
+      restoreSubmit: 'Вернуть',
+      /** «Перенос в архив: март 2023 (3 из 26)». */
+      jobProgress: (kind: 'archive' | 'restore', month: string, index: number, total: number) =>
+        `${kind === 'archive' ? 'Перенос в архив' : 'Возврат из архива'}: ${monthWords(month, MONTH_NAMES)} (${index} из ${total})`,
+      jobStarting: (kind: 'archive' | 'restore') => (kind === 'archive' ? 'Перенос в архив…' : 'Возврат из архива…'),
+      jobFailedTitle: (kind: 'archive' | 'restore') =>
+        kind === 'archive' ? 'Перенос в архив остановлен' : 'Возврат из архива остановлен',
+      jobFailedDone: (done: number, total: number) =>
+        `Готово ${done} из ${total} ${pluralizeMonths(total)} — они остались на новом месте.`,
+      jobDone: (kind: 'archive' | 'restore', count: number) =>
+        `${kind === 'archive' ? 'Перенос в архив' : 'Возврат из архива'} завершён: ${count} ${pluralizeMonths(count)}`,
+      filesTitle: 'Снимки и документы',
+      columnStore: 'Что хранится',
+      columnRetention: 'Срок, дней',
+      columnUsed: 'Занято',
+      columnFiles: 'Файлов',
+      columnOldest: 'Самый старый',
+      filesHints: {
+        passagePhotos: 'Удаляются целыми днями раз в час',
+        intercomSnapshots: null,
+        reportOriginals: 'Нужны, чтобы по QR-коду скачать исходный PDF; проверка подлинности работает и без них',
+      } satisfies Record<StorageFileStore, string | null>,
+      keepOriginals: 'Хранить',
+      fileCount: (count: number) => count.toLocaleString('ru-RU'),
+      /** Самый старый день `ГГГГ-ММ-ДД` — «с 12.08.2026». */
+      oldestSince: (day: string) => `с ${dayRangeWords(day, day)}`,
+      dismissJobError: 'Скрыть',
+      reset: 'Отменить изменения',
+      saved: 'Сроки хранения сохранены',
+      confirmTitle: 'Сохранить новые сроки?',
+      /** «Будет удалено 12 340 кадров проходов (380 МБ) за 01.05–31.07.2026». */
+      removeFilesSummary: (store: StorageFileStore, files: number, bytes: number, fromDay: string, toDay: string) =>
+        `Будет удалено ${storageFilesWords(store, files)} (${formatBytes(bytes)}) за ${dayRangeWords(fromDay, toDay)}`,
+      /** Что унесёт автоархив с новым сроком: «Будут перенесены в архив 3 месяца: …, ≈ 12 тыс. событий». */
+      autoArchiveSummary: (count: number, from: string, to: string, rows: number) =>
+        `${count === 1 ? 'Будет перенесён' : 'Будут перенесены'} в архив ${count} ${pluralizeMonths(count)}: ${monthRangeWords(from, to)}, ${estimatedEventsWords(rows)}`,
+      removeWarning: 'Удалённые файлы не восстановить',
+      removeAndSave: 'Удалить и сохранить',
+    },
     /** Ключ подписи отчётов (шаг 143–144): им проверяют подпись документа и без сервера. */
     signingTitle: 'Документы отчётов',
     signingKey: 'Ключ подписи отчётов',

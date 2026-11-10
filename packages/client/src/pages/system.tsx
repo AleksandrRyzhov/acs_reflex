@@ -11,16 +11,19 @@ import { BackupCard } from '../components/system/BackupCard';
 import { LicenseCard } from '../components/system/LicenseCard';
 import { ReportSigningCard } from '../components/system/ReportSigningCard';
 import { ServerTimeCard } from '../components/system/ServerTimeCard';
+import { StorageTab } from '../components/system/storage/StorageTab';
 import { SystemMonitoring } from '../components/system/SystemMonitoring';
 import { queryKeys } from '../lib/query-keys';
 
 const OVERVIEW = 'overview';
 const MONITORING = 'monitoring';
+const STORAGE = 'storage';
 
 /**
  * Раздел «Система» (аудит 2026-10): состояние сервера (health), лицензия,
  * время и пояс; вкладка «Мониторинг» — показания сервера в реальном времени
- * (ADR-0028). Настройки ОС (сеть, NTP, сертификат) — пока на устройстве,
+ * (ADR-0028); вкладка «Хранение» — место на карте памяти, сроки и архив журнала
+ * (шаг 238, ADR-0047). Настройки ОС (сеть, NTP, сертификат) — пока на устройстве,
  * через установщика (docs/production.md).
  */
 function SystemPage() {
@@ -34,18 +37,24 @@ function SystemPage() {
       {/* keepMounted={false}: поток мониторинга открыт, только пока его вкладка на экране. */}
       <Tabs
         value={tab ?? OVERVIEW}
-        onChange={(value) => void navigate({ search: value === MONITORING ? { tab: MONITORING } : {}, replace: true })}
+        onChange={(value) =>
+          void navigate({ search: value === MONITORING || value === STORAGE ? { tab: value } : {}, replace: true })
+        }
         keepMounted={false}
       >
         <Tabs.List mb="lg">
           <Tabs.Tab value={OVERVIEW}>{UI_MESSAGES.system.tabOverview}</Tabs.Tab>
           <Tabs.Tab value={MONITORING}>{UI_MESSAGES.system.tabMonitoring}</Tabs.Tab>
+          <Tabs.Tab value={STORAGE}>{UI_MESSAGES.system.tabStorage}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value={OVERVIEW}>
           <SystemOverview />
         </Tabs.Panel>
         <Tabs.Panel value={MONITORING}>
           <SystemMonitoring />
+        </Tabs.Panel>
+        <Tabs.Panel value={STORAGE}>
+          <StorageTab />
         </Tabs.Panel>
       </Tabs>
     </Stack>

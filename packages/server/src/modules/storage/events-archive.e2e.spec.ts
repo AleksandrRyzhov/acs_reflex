@@ -304,6 +304,9 @@ describe('архив журнала: перенос, задача, автоар�
       expect(overview.body.database.boundary).toBe('2026-03-01');
       expect(overview.body.database.archive).toMatchObject({ oldestMonth: '2026-01', newestMonth: '2026-02' });
       expect(overview.body.database.events.oldestMonth).toBe('2026-03');
+      // Месяцы с оценкой строк — для итога окна переноса и возврата (шаг 238).
+      expect(overview.body.database.archive?.months.map((item) => item.month)).toEqual(['2026-01', '2026-02']);
+      expect(overview.body.database.events.months[0]?.month).toBe('2026-03');
       expect(overview.body.job).toMatchObject({ kind: 'archive', status: 'done', months: ['2026-01', '2026-02'] });
       expect((await e2e.superadmin().get<ArchiveJob>('/storage/events-archive/job')).body.id).toBe(overview.body.job!.id);
     });

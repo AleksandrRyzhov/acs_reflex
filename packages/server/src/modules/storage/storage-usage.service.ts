@@ -7,6 +7,7 @@ import {
   type StorageArchivePreview,
   STORAGE_FILE_STORES,
   type StorageDatabaseUsage,
+  type StorageEventsMonth,
   type StorageEventsUsage,
   type StorageFileStore,
   type StorageFilesUsage,
@@ -167,7 +168,8 @@ export class StorageUsageService {
 
 /**
  * Журнал по партициям: байты и оценка строк — суммой, месяцы — по нижним
- * границам. У ни разу не анализированной партиции `reltuples = -1` — это 0.
+ * границам, `months` — по месяцам с оценкой строк каждого (шаг 238). У ни разу
+ * не анализированной партиции `reltuples = -1` — это 0.
  * Партиции, созданные наперёд (будущие месяцы), в «самый новый месяц» не идут.
  */
 export function eventsUsage(partitions: readonly EventsPartitionUsage[], now: Date): StorageEventsUsage {
@@ -176,13 +178,18 @@ export function eventsUsage(partitions: readonly EventsPartitionUsage[], now: Da
   let estimatedRows = 0;
   let oldestMonth: string | null = null;
   let newestMonth: string | null = null;
+  const months: StorageEventsMonth[] = [];
   for (const partition of partitions) {
     bytes += Number(partition.bytes);
-    estimatedRows += Math.max(0, Math.round(partition.reltuples));
+    const rows = Math.max(0, Math.round(partition.reltuples));
+    estimatedRows += rows;
     const month = partition.lowerBound.slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(month)) continue;
     if (oldestMonth === null || month < oldestMonth) oldestMonth = month;
-    if (month <= currentMonth && (newestMonth === null || month > newestMonth)) newestMonth = month;
+    if (month > currentMonth) continue;
+    if (newestMonth === null || month > newestMonth) newestMonth = month;
+    months.push({ month, estimatedRows: rows });
   }
-  return { bytes, estimatedRows, oldestMonth, newestMonth };
+  months.sort((a, b) => a.month.localeCompare(b.month));
+  return { bytes, estimatedRows, oldestMonth, newestMonth, months };
 }

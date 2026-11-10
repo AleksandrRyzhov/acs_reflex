@@ -2,9 +2,9 @@ import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
 import { z } from 'zod';
 import { rootRoute } from './root';
 
-/** Открытая вкладка — в URL: ссылка ведёт сразу на мониторинг, «назад» в браузере работает. */
+/** Открытая вкладка — в URL: ссылка ведёт сразу на мониторинг или хранение, «назад» в браузере работает. */
 const systemSearchSchema = z.object({
-  tab: z.literal('monitoring').optional().catch(undefined),
+  tab: z.enum(['monitoring', 'storage']).optional().catch(undefined),
 });
 
 export type SystemSearch = z.infer<typeof systemSearchSchema>;

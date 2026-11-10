@@ -7,7 +7,8 @@
 ## Что делает
 
 Сроки хранения трёх файловых хранилищ и срок автоархива журнала событий — одна строка `storage_settings`. Срок
-меняется через API (экран «Система → Хранение» — шаг 238) и действует сразу, без перезапуска сервера.
+меняется через API и на экране «Система → Хранение» (`/system?tab=storage`, шаг 238, клиент —
+`components/system/storage/`, см. [client.md](client.md)) и действует сразу, без перезапуска сервера.
 
 С шага 233 модуль ещё показывает, сколько места занимает каждая часть данных (карта памяти, база, журнал по
 партициям, файлы хранилищ), и что удалит новый срок — до того, как его сохранят.
@@ -72,7 +73,8 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - `database: { databaseBytes, events, archive, boundary }` — `pg_database_size(current_database())`; `events: { bytes,
   estimatedRows, oldestMonth, newestMonth }` по партициям `events` (`pg_total_relation_size` и `reltuples`, у ни разу
   не анализированной партиции `-1` → 0; месяцы `ГГГГ-ММ` по нижней границе, партиции наперёд в `newestMonth` не
-  идут); `archive` — та же форма по партициям `events_archive`, `null` — архив пуст; `boundary` — граница архива
+  идут); `months: [{ month, estimatedRows }]` (шаг 238) — те же месяцы по возрастанию с оценкой строк каждого,
+  без партиций наперёд: по ним экран считает итог окна переноса и возврата; `archive` — та же форма по партициям `events_archive`, `null` — архив пуст; `boundary` — граница архива
   `ГГГГ-ММ-01` из `EventsArchiveState`, `null` — архив пуст;
 - `files: { passagePhotos, intercomSnapshots, reportOriginals }` — `{ files, bytes, oldestDay: 'ГГГГ-ММ-ДД' | null }`
   по `measure()` хранилища;

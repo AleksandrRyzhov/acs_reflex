@@ -242,10 +242,19 @@ describe('eventsUsage — журнал по партициям', () => {
   it('байты и строки — суммой; ни разу не анализированная партиция (-1) — 0 строк', () => {
     expect(
       eventsUsage([partition('2026-09-01 00:00:00', 1000, 120.4), partition('2026-10-01 00:00:00', 500, -1)], now),
-    ).toEqual({ bytes: 1500, estimatedRows: 120, oldestMonth: '2026-09', newestMonth: '2026-10' });
+    ).toEqual({
+      bytes: 1500,
+      estimatedRows: 120,
+      oldestMonth: '2026-09',
+      newestMonth: '2026-10',
+      months: [
+        { month: '2026-09', estimatedRows: 120 },
+        { month: '2026-10', estimatedRows: 0 },
+      ],
+    });
   });
 
-  it('партиции наперёд (будущие месяцы) в «самый новый месяц» не идут, но место считается', () => {
+  it('партиции наперёд (будущие месяцы) в «самый новый месяц» и в месяцы не идут, но место считается', () => {
     expect(
       eventsUsage(
         [
@@ -256,11 +265,20 @@ describe('eventsUsage — журнал по партициям', () => {
         ],
         now,
       ),
-    ).toEqual({ bytes: 40, estimatedRows: 5, oldestMonth: '2025-03', newestMonth: '2026-11' });
+    ).toEqual({
+      bytes: 40,
+      estimatedRows: 5,
+      oldestMonth: '2025-03',
+      newestMonth: '2026-11',
+      months: [
+        { month: '2025-03', estimatedRows: 5 },
+        { month: '2026-11', estimatedRows: 0 },
+      ],
+    });
   });
 
   it('партиций нет — нули и null', () => {
-    expect(eventsUsage([], now)).toEqual({ bytes: 0, estimatedRows: 0, oldestMonth: null, newestMonth: null });
+    expect(eventsUsage([], now)).toEqual({ bytes: 0, estimatedRows: 0, oldestMonth: null, newestMonth: null, months: [] });
   });
 
   it('граница не разобралась — партиция в месяцы не идёт', () => {
@@ -269,6 +287,7 @@ describe('eventsUsage — журнал по партициям', () => {
       estimatedRows: 1,
       oldestMonth: null,
       newestMonth: null,
+      months: [],
     });
   });
 });

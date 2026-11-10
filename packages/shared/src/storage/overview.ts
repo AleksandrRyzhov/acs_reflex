@@ -26,16 +26,22 @@ export type StorageSweepPreview = { files: number; bytes: number; fromDay: strin
 /** Итог предпросмотра по хранилищу для аудита `storage.settingsChanged` (шаг 233, ADR-0047, п. 6). */
 export type StorageRemoved = { store: StorageFileStore; files: number; bytes: number };
 
+/** Месяц журнала `ГГГГ-ММ` и оценка его строк (`reltuples` партиции). */
+export type StorageEventsMonth = { month: string; estimatedRows: number };
+
 /**
  * Журнал событий по партициям: байты (`pg_total_relation_size`), оценка строк
  * (`reltuples`, «≈» — `count(*)` на Pi читал бы годами), месяцы `ГГГГ-ММ`
  * самой старой и самой новой партиции (созданные наперёд будущие месяцы не в счёт).
+ * `months` — те же месяцы по возрастанию, с оценкой строк каждого (шаг 238):
+ * экран считает по ним итог окна переноса и возврата без отдельного запроса.
  */
 export type StorageEventsUsage = {
   bytes: number;
   estimatedRows: number;
   oldestMonth: string | null;
   newestMonth: string | null;
+  months: StorageEventsMonth[];
 };
 
 export type StorageDatabaseUsage = {
