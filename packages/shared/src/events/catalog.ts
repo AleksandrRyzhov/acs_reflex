@@ -859,6 +859,15 @@ export const EVENT_CATALOG = {
     requiredPermission: 'devices.view',
     template: 'Время сервера подтверждено: {serverTime}',
   },
+  // Шаг 232 (ADR-0047, п. 6): {changes} — UI_MESSAGES.system.storageChangesSummary, только
+  // изменённые сроки «было → стало». Уборка файлов по новому сроку в журнал не пишется.
+  'storage.settingsChanged': {
+    group: 'system',
+    title: 'Изменение сроков хранения данных',
+    requiredPermission: 'system.view',
+    severity: 'info',
+    template: 'Изменены сроки хранения данных: {changes}',
+  },
   // --- Рассылки ---
   // Шаг 159: {changes} — UI_MESSAGES.notifications.botSavedSummary: включён ли бот,
   // сменён ли токен, задан ли прокси. Без значений: ни токена, ни адреса прокси.

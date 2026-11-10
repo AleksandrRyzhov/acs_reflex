@@ -3,8 +3,10 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
 import { FREE_DISK_SPACE, type FreeDiskSpace } from '../../devices/events/passage-photo-storage';
+import { StorageSettingsService } from '../../storage/storage-settings.service';
 
 /** DI-токен настроек хранилища снимков (тест подменяет порог места и интервал уборки). */
 export const INTERCOM_SNAPSHOT_SETTINGS = Symbol('INTERCOM_SNAPSHOT_SETTINGS');
@@ -14,7 +16,7 @@ export type IntercomSnapshotSettings = {
   minFreeBytes: number;
   /** Свободное место спрашивается у ОС не чаще. */
   freeSpaceCheckMs: number;
-  /** Дни старше срока удаляются так часто; `0` — без таймера (тесты зовут `sweep` сами). */
+  /** Дни старше срока удаляются так часто; `0` — без таймера (тесты зовут `sweep`/`sweepSoon` сами). */
   sweepIntervalMs: number;
   /** Сколько ждать кадра с терминала, вместе с очередью устройства (шаг 217: 3 с). */
   takeTimeoutMs: number;
@@ -35,40 +37,59 @@ const DAY_MS = 24 * 60 * 60_000;
  * Каталоги 700, файлы 600: это лица посетителей. Старые дни удаляются папками,
  * как оригиналы отчётов (`ReportOriginalStore`); строка `intercom_missed_calls`
  * при этом не меняется. Снимок отвеченного вызова сюда не попадает (ADR-0033, п. 7).
+ *
+ * Срок читается из `StorageSettingsService` при каждой операции (шаг 232, ADR-0047,
+ * п. 3): новый действует без перезапуска, а его смена сразу запускает уборку.
  */
 @Injectable()
 export class IntercomSnapshotStore implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(IntercomSnapshotStore.name);
   private readonly root: string;
-  private readonly retentionDays: number;
   private readonly work = new BackgroundWork();
+  private readonly sweeps = new CoalescedTask(this.work, () => this.sweepLogged());
   private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe: (() => void) | undefined;
   private free: { bytes: number; at: number } | null = null;
   private lowSpace = false;
 
   constructor(
     config: AppConfigService,
+    private readonly storageSettings: StorageSettingsService,
     @Inject(INTERCOM_SNAPSHOT_SETTINGS) private readonly settings: IntercomSnapshotSettings,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
   ) {
     this.root = config.intercomSnapshotsDir;
-    this.retentionDays = config.intercomSnapshotRetentionDays;
   }
 
-  /** Снимки хранятся вообще (`INTERCOM_SNAPSHOT_RETENTION_DAYS > 0`). */
+  /** Срок, действующий сейчас, в днях (не меньше 7 — `STORAGE_LIMITS`). */
+  private get retentionDays(): number {
+    return this.storageSettings.current().intercomSnapshotsRetentionDays;
+  }
+
+  /** Снимки хранятся вообще. Срок не бывает нулевым (ADR-0047, п. 1), проверка — на случай его смены. */
   get enabled(): boolean {
     return this.retentionDays > 0;
   }
 
   onModuleInit(): void {
-    if (!this.enabled || this.settings.sweepIntervalMs <= 0) return;
-    this.timer = setInterval(() => void this.work.run(() => this.sweepLogged()), this.settings.sweepIntervalMs);
+    this.unsubscribe = this.storageSettings.onChange((prev, next) => {
+      if (prev.intercomSnapshotsRetentionDays !== next.intercomSnapshotsRetentionDays) void this.sweepSoon();
+    });
+    // Таймер — всегда, а не только при включённых снимках: срок меняется на лету.
+    if (this.settings.sweepIntervalMs <= 0) return;
+    this.timer = setInterval(() => void this.sweepSoon(), this.settings.sweepIntervalMs);
     this.timer.unref?.();
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.unsubscribe?.();
     if (this.timer) clearInterval(this.timer);
     await this.work.stop();
+  }
+
+  /** Уборка сейчас в своей фоновой работе; вызовы во время прохода склеиваются в один следующий. */
+  sweepSoon(): Promise<void> {
+    return this.sweeps.trigger();
   }
 
   /** Снимок ещё в сроке хранения (файл мог и не записаться — это знает `has_snapshot`). */

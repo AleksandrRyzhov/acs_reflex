@@ -6,6 +6,7 @@ import type { CurrentUser, DeviceItem, IncomingCallView } from '@reflex/shared';
 import type { IntercomCallStateChanged } from '../../common/events/domain-events.map';
 import { DomainEventsService } from '../../common/events/domain-events.service';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { setStorageSettings } from '../../testing/storage-settings';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../testing/fake-isapi-device';
 import { startFakeRtspServer, type FakeRtspServer } from '../../testing/fake-rtsp-server';
 import { startFakeSipTerminal, type FakeSipCall, type FakeSipTerminal } from '../../testing/fake-sip-terminal';
@@ -73,7 +74,7 @@ describe('Состояния вызова домофона (e2e)', () => {
       return new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } });
     });
     e2e = await createE2eApp('intercom-call-states', {
-      config: { intercomSnapshotsDir: snapshotsDir, intercomSnapshotRetentionDays: 30 },
+      config: { intercomSnapshotsDir: snapshotsDir },
       override: (builder) =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
@@ -87,6 +88,7 @@ describe('Состояния вызова домофона (e2e)', () => {
           .overrideProvider(FREE_DISK_SPACE)
           .useValue(async () => 10 * GB),
     });
+    await setStorageSettings(e2e, { intercomSnapshotsRetentionDays: 30 });
     e2e.get(DomainEventsService).on('intercom.callStateChanged', (event) => events.push(event));
     admin = await e2e.operator(['devices.manage', 'intercom.manage', 'users.update']);
     anna = await e2e.operator();

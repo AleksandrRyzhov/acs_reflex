@@ -92,7 +92,8 @@ export class AppConfigService {
     return resolve(this.config.get('PASSAGE_PHOTOS_DIR', { infer: true }));
   }
 
-  get passagePhotosRetentionDays(): number {
+  /** Только первый запуск (ADR-0047, п. 2): срок — в `StorageSettingsService`. `undefined` — не задана. */
+  get passagePhotosRetentionDays(): number | undefined {
     return this.config.get('PASSAGE_PHOTOS_RETENTION_DAYS', { infer: true });
   }
 
@@ -101,8 +102,8 @@ export class AppConfigService {
     return resolve(this.config.get('REPORT_ORIGINALS_DIR', { infer: true }));
   }
 
-  /** `0` — оригиналы документов не хранятся (ADR-0041, п. 3). */
-  get reportOriginalsRetentionDays(): number {
+  /** Только первый запуск (ADR-0047, п. 2); `0` — не хранить, `undefined` — не задана. */
+  get reportOriginalsRetentionDays(): number | undefined {
     return this.config.get('REPORT_ORIGINALS_RETENTION_DAYS', { infer: true });
   }
 
@@ -111,8 +112,8 @@ export class AppConfigService {
     return resolve(this.config.get('INTERCOM_SNAPSHOTS_DIR', { infer: true }));
   }
 
-  /** `0` — снимки пропущенных вызовов не хранятся (шаг 217). */
-  get intercomSnapshotRetentionDays(): number {
+  /** Только первый запуск (ADR-0047, п. 2). `undefined` — не задана. */
+  get intercomSnapshotRetentionDays(): number | undefined {
     return this.config.get('INTERCOM_SNAPSHOT_RETENTION_DAYS', { infer: true });
   }
 

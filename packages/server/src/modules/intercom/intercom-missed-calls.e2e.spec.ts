@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CurrentUser, DeviceItem, ErrorResponse, IncomingCallView, MissedCallView } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { setStorageSettings } from '../../testing/storage-settings';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../testing/fake-isapi-device';
 import { startFakeRtspServer, type FakeRtspServer } from '../../testing/fake-rtsp-server';
 import { startFakeSipTerminal, type FakeSipCall, type FakeSipTerminal } from '../../testing/fake-sip-terminal';
@@ -75,7 +76,7 @@ describe('Пропущенные вызовы домофона (e2e)', () => {
       return new Response(JPEG, { headers: { 'Content-Type': 'image/jpeg' } });
     });
     e2e = await createE2eApp('intercom-missed', {
-      config: { intercomSnapshotsDir: snapshotsDir, intercomSnapshotRetentionDays: 30 },
+      config: { intercomSnapshotsDir: snapshotsDir },
       override: (builder) =>
         builder
           .overrideProvider(DEVICE_CONNECTION_SETTINGS)
@@ -89,6 +90,7 @@ describe('Пропущенные вызовы домофона (e2e)', () => {
           .overrideProvider(FREE_DISK_SPACE)
           .useValue(async () => freeBytes),
     });
+    await setStorageSettings(e2e, { intercomSnapshotsRetentionDays: 30 });
     admin = await e2e.operator(['devices.manage', 'intercom.manage', 'users.update', 'journal.view']);
     anna = await e2e.operator();
     boris = await e2e.operator();

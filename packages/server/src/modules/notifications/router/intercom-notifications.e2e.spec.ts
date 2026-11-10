@@ -15,6 +15,7 @@ import type {
 import type { IntercomCallStateChanged } from '../../../common/events/domain-events.map';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { setStorageSettings } from '../../../testing/storage-settings';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { parseRawMail, startFakeSmtp, type FakeSmtp, type ParsedMail } from '../../../testing/fake-smtp';
 import { fakeBotToken, startFakeTelegram, type FakeTelegram } from '../../../testing/fake-telegram';
@@ -151,7 +152,7 @@ describe('Вызовы домофона в рассылках (e2e)', () => {
     terminal.route('POST', '/ISAPI/Event/notification/subscribeEvent', () => notSupportResponse());
     const trust = { state: (): ClockTrustState => ({ trusted: true, source: 'forced', canConfirm: false }) };
     e2e = await createE2eApp('intercom-notifications', {
-      config: { intercomSnapshotsDir: snapshotsDir, intercomSnapshotRetentionDays: 30 },
+      config: { intercomSnapshotsDir: snapshotsDir },
       override: (builder) =>
         builder
           .overrideProvider(TELEGRAM_API_BASE)
@@ -166,6 +167,7 @@ describe('Вызовы домофона в рассылках (e2e)', () => {
           .overrideProvider(NOTIFICATION_ROUTER_SETTINGS)
           .useValue({ ...DEFAULT_NOTIFICATION_ROUTER_SETTINGS, indexReloadMs: 0 }),
     });
+    await setStorageSettings(e2e, { intercomSnapshotsRetentionDays: 30 });
     admin = e2e.superadmin();
 
     const created = await admin.post<DeviceItem>('/devices', { name: 'Вход в цех' });

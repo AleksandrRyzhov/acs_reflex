@@ -91,7 +91,8 @@ export type DevicePassagePhotosStatus = {
  *   (DeviceEventStreams → `accept`); with the switch on, every one goes to
  *   PassagePhotoStorage, filed by the event's number and device time. No
  *   "refusals only": the customer asked for photos on or off.
- * - Days older than `PASSAGE_PHOTOS_RETENTION_DAYS` are swept hourly.
+ * - Old days are swept by PassagePhotoStorage itself, hourly and when the
+ *   retention changes (step 232), not by this tick.
  *
  * Every exchange goes through the device's lane at the `settings` priority
  * and outside a transaction (CLAUDE.md, «Устройства», п. 2, 4). No database:
@@ -104,9 +105,6 @@ export class DevicePassagePhotos {
   private readonly throttled = new ThrottledLog(this.logger);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
-  private sweeping: Promise<void> | null = null;
-  private nextSweepAt = 0;
-  private sweepFailing = false;
   private saveFailing = false;
 
   constructor(
@@ -126,7 +124,7 @@ export class DevicePassagePhotos {
 
   /**
    * One supervisor tick: notes each device's switch, brings the terminals'
-   * setting to it where due, sweeps old days when due. Returns at once.
+   * setting to it where due. Returns at once.
    */
   maintain(devices: readonly RuntimeDevice[], now: number = Date.now()): void {
     const ids = new Set(devices.map((device) => device.id));
@@ -150,8 +148,6 @@ export class DevicePassagePhotos {
       if (entry.running || now < entry.nextAt) continue;
       this.start(entry, () => this.bringTerminal(device, entry, enabled));
     }
-
-    if (!this.sweeping && now >= this.nextSweepAt) this.sweep(now);
   }
 
   /** Is a picture of this device buffered from its stream at all (photos switched on)? */
@@ -197,11 +193,10 @@ export class DevicePassagePhotos {
     };
   }
 
-  /** Terminal settings in flight and a sweep (tests). */
+  /** Terminal settings in flight (tests). */
   async whenIdle(): Promise<void> {
     for (;;) {
       const waits = [...this.entries.values()].flatMap((entry) => (entry.running ? [entry.running] : []));
-      if (this.sweeping) waits.push(this.sweeping);
       if (waits.length === 0) return;
       await Promise.allSettled(waits);
     }
@@ -280,24 +275,6 @@ export class DevicePassagePhotos {
     entry.error = error;
     if (!entry.failing) this.logger.warn(`Device ${device.id}: terminal picture setting not applied (${error.code})`);
     entry.failing = true;
-  }
-
-  private sweep(now: number): void {
-    this.nextSweepAt = now + this.settings.sweepIntervalMs;
-    const started = this.work.run(async () => {
-      try {
-        const removed = await this.storage.sweep(now);
-        if (removed > 0) this.logger.log(`Passage photos: ${removed} day(s) past the retention removed`);
-        this.sweepFailing = false;
-      } catch (error) {
-        if (!this.sweepFailing) this.logger.error('Passage photos sweep failed', error instanceof Error ? error.stack : String(error));
-        this.sweepFailing = true;
-      }
-    });
-    if (!started) return;
-    this.sweeping = started.finally(() => {
-      this.sweeping = null;
-    });
   }
 
   private entryOf(device: RuntimeDevice): Entry {

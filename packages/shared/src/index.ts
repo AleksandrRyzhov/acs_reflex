@@ -38,6 +38,7 @@ export * from './reports/presence';
 export * from './reports/presets';
 export * from './reports/result';
 export * from './time/zoned';
+export * from './storage/settings';
 export * from './messages/notifications';
 export * from './notifications/content';
 export * from './notifications/delivery';

@@ -142,6 +142,8 @@ export const SYNC_RULES: Readonly<Record<JournalEventType, SyncRule>> = {
   'system.licenseReplaced': 'none',
   'system.started': 'none',
   'system.clockConfirmed': 'none',
+  // Сроки хранения файлов сервера (шаг 232) терминалов не касаются.
+  'storage.settingsChanged': 'none',
 
   // Рассылки (этап 5) терминалов не касаются.
   'telegram.botSaved': 'none',

@@ -81,6 +81,8 @@ model User {
   /// Кто последним сохранил настройки Telegram-бота (шаг 159).
   telegramBotUpdates              TelegramBot[]           @relation("TelegramBotUpdatedBy")
   mailSettingsUpdates             MailSettings[]          @relation("MailSettingsUpdatedBy")
+  /// Кто последним менял сроки хранения (шаг 232).
+  storageSettingsUpdates          StorageSettings[]       @relation("StorageSettingsUpdatedBy")
   notificationRecipients          NotificationRecipient[] @relation("NotificationRecipientUser")
   confirmedNotificationRecipients NotificationRecipient[] @relation("NotificationRecipientConfirmedBy")
 
@@ -2225,4 +2227,28 @@ model IntercomMissedCallRecipient {
   @@id([missedCallId, userId])
   @@index([userId])
   @@map("intercom_missed_call_recipients")
+}
+
+/// Сроки хранения файлов и автоархива журнала (шаг 232, ADR-0047, п. 1). Ровно одна строка (CHECK id = 1).
+/// Строку создаёт сервер при первом запуске, а не миграция: значения берутся из `.env` прежних версий (п. 2).
+/// Диапазоны — CHECK `storage_settings_<колонка>_range` в миграции, те же, что `STORAGE_LIMITS` в shared.
+model StorageSettings {
+  id Int @id @default(1) @db.SmallInt
+
+  /// Кадры проходов, дней: 7…1095, по умолчанию 90.
+  passagePhotosRetentionDays     Int  @default(90) @map("passage_photos_retention_days") @db.SmallInt
+  /// Снимки звонящих у пропущенных вызовов домофона, дней: 7…1095, по умолчанию 90.
+  intercomSnapshotsRetentionDays Int  @default(90) @map("intercom_snapshots_retention_days") @db.SmallInt
+  /// Оригиналы PDF документов отчётов, дней: 0 — не хранить, иначе 30…3650; по умолчанию 365.
+  reportOriginalsRetentionDays   Int  @default(365) @map("report_originals_retention_days") @db.SmallInt
+  /// Автоархив событий старше N месяцев: 3…120, `NULL` — выключен; по умолчанию 36.
+  eventsArchiveAfterMonths       Int? @default(36) @map("events_archive_after_months") @db.SmallInt
+
+  /// Время последнего изменения через API; при создании строки — время первого запуска.
+  updatedAt       DateTime @default(now()) @map("updated_at")
+  /// Кто последним менял сроки. SetNull: удаление оператора не трогает настройки. `NULL` и при создании строки.
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedBy       User?    @relation("StorageSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("storage_settings")
 }

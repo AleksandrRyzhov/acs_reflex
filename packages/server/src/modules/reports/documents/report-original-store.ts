@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { ReportOriginalState } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
 import { FREE_DISK_SPACE, type FreeDiskSpace } from '../../devices/events/passage-photo-storage';
+import { StorageSettingsService } from '../../storage/storage-settings.service';
 
 /** DI-токен настроек хранилища оригиналов (тест подменяет порог места и интервал уборки). */
 export const REPORT_ORIGINAL_SETTINGS = Symbol('REPORT_ORIGINAL_SETTINGS');
@@ -15,7 +17,7 @@ export type ReportOriginalSettings = {
   minFreeBytes: number;
   /** Свободное место спрашивается у ОС не чаще, а не на каждую выгрузку. */
   freeSpaceCheckMs: number;
-  /** Дни старше срока удаляются так часто; `0` — без таймера (тесты зовут `sweep` сами). */
+  /** Дни старше срока удаляются так часто; `0` — без таймера (тесты зовут `sweep`/`sweepSoon` сами). */
   sweepIntervalMs: number;
 };
 
@@ -34,39 +36,59 @@ const EXTENSION = '.rxo';
  * документа. Без БД: строка `report_documents` неизменяема, файл находится по
  * номеру и дате из неё. Старые дни удаляются папками, как кадры проходов
  * (`PassagePhotoStorage`). Хранилище не знает ключей — только шифротекст.
+ *
+ * Срок читается из `StorageSettingsService` при каждой операции (шаг 232, ADR-0047,
+ * п. 3). Срок 0 — новые оригиналы не пишутся, а очередная уборка удаляет все
+ * существующие; таймер работает и тогда: хранение можно включить в любой момент.
  */
 @Injectable()
 export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ReportOriginalStore.name);
   private readonly root: string;
-  private readonly retentionDays: number;
   private readonly work = new BackgroundWork();
+  private readonly sweeps = new CoalescedTask(this.work, () => this.sweepLogged());
   private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe: (() => void) | undefined;
   private free: { bytes: number; at: number } | null = null;
   private lowSpace = false;
 
   constructor(
     config: AppConfigService,
+    private readonly storageSettings: StorageSettingsService,
     @Inject(REPORT_ORIGINAL_SETTINGS) private readonly settings: ReportOriginalSettings,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
   ) {
     this.root = config.reportOriginalsDir;
-    this.retentionDays = config.reportOriginalsRetentionDays;
   }
 
-  /** Оригиналы хранятся вообще (`REPORT_ORIGINALS_RETENTION_DAYS > 0`). */
+  /** Срок, действующий сейчас, в днях; `0` — не хранить. */
+  private get retentionDays(): number {
+    return this.storageSettings.current().reportOriginalsRetentionDays;
+  }
+
+  /** Оригиналы хранятся вообще (срок больше 0). */
   get enabled(): boolean {
     return this.retentionDays > 0;
   }
 
   onModuleInit(): void {
-    if (!this.enabled || this.settings.sweepIntervalMs <= 0) return;
-    this.timer = setInterval(() => void this.work.run(() => this.sweepLogged()), this.settings.sweepIntervalMs);
+    this.unsubscribe = this.storageSettings.onChange((prev, next) => {
+      if (prev.reportOriginalsRetentionDays !== next.reportOriginalsRetentionDays) void this.sweepSoon();
+    });
+    if (this.settings.sweepIntervalMs <= 0) return;
+    this.timer = setInterval(() => void this.sweepSoon(), this.settings.sweepIntervalMs);
+    this.timer.unref?.();
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.unsubscribe?.();
     if (this.timer) clearInterval(this.timer);
     await this.work.stop();
+  }
+
+  /** Уборка сейчас в своей фоновой работе; вызовы во время прохода склеиваются в один следующий. */
+  sweepSoon(): Promise<void> {
+    return this.sweeps.trigger();
   }
 
   /** Срок хранения документа; `null` — оригиналы не хранятся. */
@@ -116,10 +138,12 @@ export class ReportOriginalStore implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
-  /** Удаляет папки дней старше срока целиком; пустые месяцы и годы — тоже. Возвращает число дней. */
+  /**
+   * Удаляет папки дней старше срока целиком; пустые месяцы и годы — тоже. Возвращает
+   * число дней. Срок 0 — граница «сейчас + сутки»: уходят все дни, включая сегодняшний.
+   */
   async sweep(now: number = Date.now()): Promise<number> {
-    if (!this.enabled) return 0;
-    const cutoff = now - this.retentionDays * DAY_MS;
+    const cutoff = this.enabled ? now - this.retentionDays * DAY_MS : now + DAY_MS;
     let removed = 0;
     for (const year of await folders(this.root)) {
       const yearPath = join(this.root, year);

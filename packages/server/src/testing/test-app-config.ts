@@ -64,14 +64,18 @@ export function createTestAppConfig(
     // Как без MEMORY_PROFILE: пул 10, прежние лимиты устройств.
     memoryProfile: MEMORY_PROFILES[DEFAULT_MEMORY_PROFILE],
     passagePhotosDir: join(tmpdir(), 'reflex-test-passage-photos'),
-    passagePhotosRetentionDays: 90,
-    // Оригиналы документов (ADR-0041) выключены: тест документов включает их
-    // со своим каталогом через mkdtemp, остальные e2e ничего не пишут на диск.
+    // Сроки хранения — в storage_settings (шаг 232, ADR-0047); переменные .env действуют
+    // только на первом запуске, а у каждого e2e база своя — это и есть первый запуск.
+    // Тест, которому нужен срок, задаёт его `setStorageSettings` (testing/storage-settings.ts).
+    passagePhotosRetentionDays: undefined,
+    // Оригиналы документов (ADR-0041) выключены (как REPORT_ORIGINALS_RETENTION_DAYS=0):
+    // тест документов включает их со своим каталогом, остальные e2e ничего не пишут на диск.
     reportOriginalsDir: join(tmpdir(), 'reflex-test-report-originals'),
     reportOriginalsRetentionDays: 0,
-    // Снимки пропущенных вызовов (шаг 217) выключены: их тест задаёт свой каталог и срок.
+    // Снимки пропущенных вызовов (шаг 217): каталог задаёт их тест; выключить их срок 0
+    // больше нельзя (ADR-0047, п. 1), остальные e2e пропущенных вызовов не создают.
     intercomSnapshotsDir: join(tmpdir(), 'reflex-test-intercom-snapshots'),
-    intercomSnapshotRetentionDays: 0,
+    intercomSnapshotRetentionDays: undefined,
     // Бэкап в тестах не ведётся; тест health задаёт файл сам.
     backupStatusFile: null,
     // Станция на свободном порту и только loopback: e2e не занимает 5060 и не слушает сеть.

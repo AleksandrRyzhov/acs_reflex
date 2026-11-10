@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../storage/storage.module';
 import { REPORT_PDF_MAX_ROWS, REPORT_SCREEN_ROW_LIMIT } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuditModule } from '../audit/audit.module';
@@ -46,7 +47,7 @@ import { ReportsService } from './reports.service';
 // журнала: репозиторий без состояния. REPORT_SIGNER экспортируется — публичный
 // ключ показывает раздел «Система».
 @Module({
-  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, TerritoriesModule, WorkTimeModule],
+  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, StorageModule, TerritoriesModule, WorkTimeModule],
   controllers: [ReportsController, PresenceController, VerifyController, ReportPresetsController],
   providers: [
     ReportsService,

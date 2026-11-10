@@ -11,7 +11,7 @@
 
 | Группа | Таблицы | Модуль |
 |---|---|---|
-| Система | `licenses` (1 строка), `server_clock_confirmations` (1 строка) | license, devices |
+| Система | `licenses` (1 строка), `server_clock_confirmations` (1 строка), `storage_settings` (1 строка, шаг 232) | license, devices, storage |
 | Операторы | `users`, `user_permissions`, `sessions`, `login_attempts` | auth, users |
 | Справочники | `positions`, `departments` (дерево), `schedules`, `schedule_intervals`, `access_groups`, `access_group_zones`, `access_group_zone_doors` | directories |
 | Территории | `territories` (номер `INT`, скрытие `deleted_at`) | territories |
@@ -208,6 +208,15 @@ erDiagram
 - CHECK `devices_placement` (только в миграции): при `territory_id IS NULL` остальные три `NULL`;
   `outer_territory_id <> territory_id`; направления — только `in`/`out`. Индексы по обеим колонкам зон.
 
+**`storage_settings`** — сроки хранения файлов и автоархива (шаг 232, [ADR-0047](adr/0047-storage-retention-and-events-archive.md),
+п. 1–2), одна строка. **Миграция её не вставляет:** сервер создаёт строку при первом запуске (`INSERT … ON CONFLICT DO
+NOTHING`) значениями из `.env` прежних версий, если они в диапазоне, иначе — по умолчанию.
+`passage_photos_retention_days smallint` (90; 7…1095), `intercom_snapshots_retention_days smallint` (90; 7…1095),
+`report_originals_retention_days smallint` (365; `0` — не хранить или 30…3650), `events_archive_after_months smallint?`
+(36; `NULL` — автоархив выключен, иначе 3…120), `updated_at`, `updated_by_user_id?` → `users` (`SetNull`).
+- CHECK (только в миграции): `storage_settings_single_row` (`id = 1`), `storage_settings_<колонка>_range` у каждого
+  срока. Те же числа — `STORAGE_LIMITS` в `shared/src/storage/settings.ts`.
+
 **`mail_settings`** — настройки SMTP (шаг 169, [ADR-0034](adr/0034-email-notifications.md), п. 4), одна строка, как
 `telegram_bot`: `enabled`, `host`, `port`, `security` (`tls` / `starttls` / `none`), `allow_self_signed`,
 `username?` (`NULL` — вход без пароля), `password_nonce/cipher/tag/key_id`, `from_address`, `from_name`,
@@ -319,4 +328,4 @@ CHECK 1…65535) — первый включённый H.264-канал `Streami
 | Каталог (env) | Содержимое | Бэкап |
 |---|---|---|
 | `PHOTO_STORAGE_DIR` (`data/photos`) | `<sha[0..2]>/<sha>.<jpg\|png>`, `.thumb.jpg`, `.terminal.vN.jpg` | оригиналы — да; `.terminal.*` пересобираются |
-| `PASSAGE_PHOTOS_DIR` (`data/passage-photos`) | `ГГГГ/ММ/ДД/…jpg`, удаляются целыми днями старше `PASSAGE_PHOTOS_RETENTION_DAYS` | решается на шаге 83 |
+| `PASSAGE_PHOTOS_DIR` (`data/passage-photos`) | `ГГГГ/ММ/ДД/…jpg`, удаляются целыми днями старше срока `storage_settings` | решается на шаге 83 |

@@ -30,6 +30,7 @@ import type { MediaEndReason } from '../intercom/media-frame';
 import { formatTimeOfDay } from '../schedules/intervals';
 import type { WorkCalculation, WorkDayDefinition, WorkScheduleDefinition, WorkScheduleKind } from '../work-time/schedule';
 import type { HolidayKind } from '../work-time/holidays';
+import type { StorageSettingsChange, StorageSettingsField } from '../storage/settings';
 import type {
   DeviceAntiSpoofingLevel,
   DeviceFaceDistance,
@@ -57,6 +58,21 @@ const PLACEMENT_DIRECTION_LABELS: Record<PlacementDirection, string> = {
 const DEVICE_VENDOR_NAMES: Record<DeviceVendor, string> = {
   iflow: 'iFlow',
 };
+
+/** Названия сроков хранения в журнале (шаг 232, ADR-0047). Экран (шаг 238) возьмёт свои подписи. */
+const STORAGE_FIELD_LABELS: Record<StorageSettingsField, string> = {
+  passagePhotosRetentionDays: 'кадры проходов',
+  intercomSnapshotsRetentionDays: 'снимки звонящих',
+  reportOriginalsRetentionDays: 'оригиналы PDF',
+  eventsArchiveAfterMonths: 'автоархив событий',
+};
+
+/** «90 дней», «36 месяцев»; значение «выключено» — словами. */
+function storageValueLabel(field: StorageSettingsField, value: number | null): string {
+  if (field === 'eventsArchiveAfterMonths') return value === null ? 'выключен' : `${value} ${pluralizeMonths(value)}`;
+  if (field === 'reportOriginalsRetentionDays' && value === 0) return 'не хранить';
+  return `${value} ${pluralizeDays(value ?? 0)}`;
+}
 
 /** «Снаружи» — не зона, а `NULL` (ADR-0025, п. 1). */
 const OUTSIDE = 'Снаружи';
@@ -719,6 +735,14 @@ export const UI_MESSAGES = {
   system: {
     title: 'Система',
     subtitle: 'Состояние сервера, лицензия и время',
+    /** {changes} аудита `storage.settingsChanged` (шаг 232): «кадры проходов: 90 дней → 30 дней, …». */
+    storageChangesSummary: (changes: readonly StorageSettingsChange[]): string =>
+      changes
+        .map(
+          (change) =>
+            `${STORAGE_FIELD_LABELS[change.field]}: ${storageValueLabel(change.field, change.from)} → ${storageValueLabel(change.field, change.to)}`,
+        )
+        .join(', '),
     licenseTitle: 'Лицензия',
     licenseId: 'Ключ',
     activatedAt: 'Установлен',
@@ -3395,6 +3419,17 @@ export function pluralizeDays(count: number): string {
   if (last === 1) return 'день';
   if (last >= 2 && last <= 4) return 'дня';
   return 'дней';
+}
+
+/** «месяц» по числу: 1 месяц, 3 месяца, 36 месяцев (автоархив, шаг 232). */
+export function pluralizeMonths(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+
+  if (lastTwo >= 11 && lastTwo <= 14) return 'месяцев';
+  if (last === 1) return 'месяц';
+  if (last >= 2 && last <= 4) return 'месяца';
+  return 'месяцев';
 }
 
 /** «изменение» по числу: 1 изменение, 2 изменения, 5 изменений (уведомления по вкладке, шаг 196). */

@@ -18,6 +18,7 @@ import { JournalModule } from './modules/journal/journal.module';
 import { LicenseModule } from './modules/license/license.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { PersonasModule } from './modules/personas/personas.module';
 import { PhotoControlModule } from './modules/photo-control/photo-control.module';
 import { PositionsModule } from './modules/positions/positions.module';
@@ -40,6 +41,7 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
     AuditModule,
     HealthModule,
     SystemModule,
+    StorageModule,
     SseModule,
     EventsModule,
     JournalModule,
