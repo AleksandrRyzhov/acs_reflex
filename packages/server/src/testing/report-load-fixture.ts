@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { FIXED_RU_HOLIDAYS, PASSAGE_CODES, addDays, fixedHolidayDate, zonedDateString } from '@reflex/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { EventsPartitionService } from '../modules/events/events-partition.service';
+import { EventsArchiveState } from '../modules/events/events-archive-state';
 
 /** Объём реального объекта (шаг 157): сотрудники, подразделения, зоны, двери, строки журнала. */
 export const REPORT_LOAD_PERSONAS = 2000;
@@ -197,7 +198,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
     skipDuplicates: true,
   });
 
-  const partitions = new EventsPartitionService(prisma as never, 3_600_000);
+  const partitions = new EventsPartitionService(prisma as never, 3_600_000, new EventsArchiveState(prisma as never));
   const months = Array.from({ length: REPORT_LOAD_DAYS + 2 }, (_, day) => new Date(`${addDays(firstDay, day - 1)}T12:00:00Z`));
   await partitions.ensurePartitionsFor(months);
 

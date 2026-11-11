@@ -20,6 +20,11 @@ export interface ReportDefinitionMeta {
   readonly orientation: 'portrait' | 'landscape';
   /** Период, когда в запросе его нет (ссылка из каталога, `GET` без `period`): табелю — месяц (шаг 154). */
   readonly defaultPeriod: ReportPeriodKind;
+  /**
+   * Галочка «+ архивные события» (`archive=1`, ADR-0047, п. 17): у отчётов с
+   * периодом в прошлом. У отчётов «на сейчас» — `false`, и `archive=1` — 400.
+   */
+  readonly archivable: boolean;
 }
 
 export const REPORT_CATALOG = {
@@ -30,6 +35,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 93,
     orientation: 'landscape',
     defaultPeriod: 'today',
+    archivable: true,
   },
   // Без периода (шаг 145): «сейчас», `period` в результате — `null`.
   presence: {
@@ -39,6 +45,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 0,
     orientation: 'portrait',
     defaultPeriod: 'today',
+    archivable: false,
   },
   evacuation: {
     group: 'presence',
@@ -47,6 +54,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 0,
     orientation: 'portrait',
     defaultPeriod: 'today',
+    archivable: false,
   },
   // Табель (шаг 154): месяц сеткой и по дням — один расчёт (computeAttendance).
   timesheet: {
@@ -56,6 +64,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 31,
     orientation: 'landscape',
     defaultPeriod: 'thisMonth',
+    archivable: true,
   },
   timesheetDays: {
     group: 'workTime',
@@ -64,6 +73,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 62,
     orientation: 'portrait',
     defaultPeriod: 'thisMonth',
+    archivable: true,
   },
   // Опоздания и ранние уходы (шаг 155): тот же расчёт, порог в минутах.
   lateness: {
@@ -73,6 +83,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 93,
     orientation: 'portrait',
     defaultPeriod: 'thisMonth',
+    archivable: true,
   },
   // «Не пришли сегодня» (шаг 155): оперативная картина, не табель — право просмотра; без периода — «сейчас».
   notArrived: {
@@ -82,6 +93,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 0,
     orientation: 'portrait',
     defaultPeriod: 'today',
+    archivable: false,
   },
   // Нарушения (шаг 156): отказы, тревоги дверей, работа в выходные, дни без выхода, дольше суток.
   violations: {
@@ -91,6 +103,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 31,
     orientation: 'portrait',
     defaultPeriod: 'lastWeek',
+    archivable: true,
   },
   // Посещаемость подразделений (шаг 156): только числа, без времён прихода — не кадровые данные.
   departmentAttendance: {
@@ -100,6 +113,7 @@ export const REPORT_CATALOG = {
     maxPeriodDays: 31,
     orientation: 'landscape',
     defaultPeriod: 'thisMonth',
+    archivable: true,
   },
 } as const satisfies Record<string, ReportDefinitionMeta>;
 

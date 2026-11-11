@@ -2401,3 +2401,409 @@
 - `bun run typecheck` — зелёный. `bun run test` — 3466 из 3466 (342 файла, 153,6 с), покрытие server 98.5% lines / 97.0% funcs,
   shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: приём событий и запросы отчётов не менялись.
 - Исполнитель Grok не запущен: проверка прав отклонила запуск с `--force`; шаг сделан Claude.
+
+### Шаг 181 (2026-11-08). [GATE] Приёмка домофонии — начата, не закрыта
+
+- **Сделано:** инструкция оператора `docs/manual/intercom.md` (все пункты раздела задания), написана по `UI_MESSAGES`,
+  `docs/modules/intercom.md`, `client.md`, ADR-0033 и ADR-0042. Код не менялся, тесты не запускались.
+- **Не сделано:** сценарии 1–17 (живой терминал, человек у двери, второй оператор с динамиками, браузеры, Pi) не
+  проходились, цифр задержки и нагрузки нет, матрица браузеров не заполнена, логи не просмотрены. Шаг не отмечен.
+- **Решения сами:** инструкция — для операторов и администраторов объекта, названия кнопок дословно с экранов; про
+  рассылки — только название шаблона: инструкция рассылок (шаг 172) ещё не написана.
+
+### Шаг 181 (2026-11-08/09). Прогон на ПК с живым терминалом — шаг не закрыт, продолжение на Orange Pi 1 ГБ
+
+Стенд: dev-сервер на ПК с Windows, терминал iFlow F-KD-3323PMC (192.168.0.125), Chromium на ПК, Safari на iPhone,
+настоящие Telegram и почта. На плате не проверялось: это отдельный прогон. Время — местное.
+
+| Сц. | Итог | Цифры и наблюдения |
+|---|---|---|
+| 1–2 | да | Картинка ~1 с; голос в обе стороны, Chromium и iPhone Safari; эха нет (динамики без гарнитуры) |
+| 8 | **не замерено** | Задержка видео субъективно 1–2 с при норме ≤ 1 с; замер перенесён на плату |
+| 9, 13 | да | Звонит только адресатам, в том числе у адресата без `intercom.use`; у `admin` — нет; «Открыть дверь» — по флагу или `devices.control`; API без `intercom.use` — 403 |
+| 10 | да | Кабель 15 с: сервер заметил через 2 с, разговор завершён с причиной `deviceDropped` через 1 с после возврата, видео на сервере через 5 с после кабеля (на экране ~15 с). На экране причины нет — см. хвост |
+| 11 | частично | Проход по лицу во время разговора — дверь сразу. Блокировка во время разговора — отказ через 10 с после сохранения (верхняя граница; 5 с не измерено). Событие в журнале: 2,5 и 3,1 с при норме ≤ 2 с; часы терминала и сервера могли расходиться. Два прохода во время обрывов сети — 9 и 13 с |
+| 12 | частично | Chromium: видео, звук, микрофон — да. iPhone Safari: да, при заблокированном экране звонка нет. **Firefox и Safari на компьютере не проверены** |
+| 14 | да | Заливка номеров ≤ 10 с, диагностика «Номеров на терминале: 5 (совпадает)»; запрещённый номер — «ошибка вызова»; нет адресатов в сети — минута и «нет ответа», пропущенный со снимком; «Центр» и замена у терминала |
+| 15 | да | Жёсткая остановка: терминал зарегистрирован через 7 с (оба раза); следующий набор работает. При вызове — терминал дозвонил свою минуту и сказал «нет ответа» |
+| 16 | да, с замечанием | Обрыв 17 с во время звонка: вызов не задвоился, ответ после возврата работает. Отмена у терминала во время обрыва до сервера не дошла, карточка закрылась по таймауту 60 с («никто не ответил») |
+| 17 | да | 1568 строк лога: нет `Authorization`, Digest, SDP, тел, пинов, значения пароля устройства; `password` — 6 строк, названия маршрутов |
+| Рассылки | да | Telegram и почта: сообщение о звонке сразу и пропущенный, кадр в обоих |
+
+Наблюдения: во время вызова терминал не распознаёт лица. Предел разговора — 90 с (`talkTime` терминала), конец —
+`timeLimit`, видео остаётся. Настройки стенда (общий «Центр» → 5, замен нет) возвращены; учётки `operator1–3`, номера
+и правило рассылки приёмки на ПК оставлены.
+
+**Осталось на плате:** установка с нуля на Orange Pi 1 ГБ, профиль памяти (ADR-0039), `ufw` для SIP и RTP, видео через
+nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в журнале при синхронных часах), нагрузка. Перед подключением
+платы остановить dev-сервер на ПК: он держит регистрацию и настройки SIP терминала. Хвосты закрывать после платы.
+
+### Шаг 232 (2026-11-10). Настройки хранения: сроки в базе, применение без перезапуска
+
+- **Сделано:** таблица `storage_settings` (миграция `20261110161448_storage_settings`, CHECK `storage_settings_single_row`
+  и `storage_settings_<колонка>_range`, строку не вставляет), `STORAGE_LIMITS` + `storageSettingsSchema` в
+  `shared/src/storage/settings.ts`, право `system.storage` (→ `system.view`), аудит `storage.settingsChanged`.
+  Модуль `modules/storage/`: первый запуск из `.env` прежних версий (в диапазоне — значение, иначе по умолчанию и
+  строка лога; строка есть и переменная расходится — строка лога), `current()` из памяти, `update()` через
+  `withDomainEvents` с блокировкой строки, `onChange` после коммита, `GET`/`PUT /storage/settings`. Три хранилища
+  читают срок при каждой операции, таймер уборки — всегда, `sweepSoon()` на смену своего поля.
+- **Решения сами:**
+  - Аудит: `params` события в базе не хранятся — из них собирается только `summary`. Поэтому «изменённые поля» — в
+    тексте: шаблон «Изменены сроки хранения данных: {changes}», `{changes}` — `UI_MESSAGES.system.storageChangesSummary`
+    («снимки звонящих: 90 дней → 30 дней, автоархив событий: 36 месяцев → выключен»), как у `mail.settingsSaved`.
+    Шагу 233 итог предпросмотра (`removed`) — тоже в текст.
+  - Уборку кадров проходов ведёт само `PassagePhotoStorage` (свой таймер и `BackgroundWork`), а не тик супервизора
+    в `DevicePassagePhotos`: как у двух других хранилищ, и не зависит от `DEVICE_WORKERS_ENABLED`.
+  - Склейка вызовов — общий `common/lifecycle/coalesced-task.ts` (одна реализация на три хранилища).
+  - Срок 0 у оригиналов: уборка берёт границу «сейчас + сутки» — уходят и сегодняшние.
+  - Переменные `*_RETENTION_DAYS` в `env.schema.ts` — `int().min(0).optional()`: значение вне диапазона запуск не
+    роняет (по умолчанию и строка лога), мусор (`abc`) — роняет, как раньше.
+  - `test-app-config`: `reportOriginalsRetentionDays: 0` оставлен как «прежний `.env`» — остальные e2e не пишут
+    оригиналов; срок снимков и кадров не задан (по умолчанию 90). Тесты со своим сроком — `setStorageSettings`.
+  - Строки для журнала (`STORAGE_FIELD_LABELS`, `pluralizeMonths`) — в `ui.ts`; экран (шаг 238) возьмёт свои подписи.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3524 из 3524 (347 файлов, 104 с), покрытие server
+  98.5% lines / 97.1% funcs, shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: приём событий, запросы
+  отчётов и журнала не менялись. UI нет. Живой терминал не трогал. Шаг сделан Claude (исполнитель Grok не запускался:
+  рабочей копии `D:\acs_reflex-grok` нет, запуск `agent -p --force` проверка прав отклоняла).
+
+### Шаг 233 (2026-11-10). Хранение: занятое место и предпросмотр удаления
+
+- **Сделано:** общий обход папок дней `modules/storage/day-folders.ts` (`listDayFolders`, `isDayPastCutoff`,
+  `daysPastCutoff`, `removeDaysPastCutoff`, `previewDaysPastCutoff`, `measureDayFolders`, `SweepListeners`). Три
+  хранилища (`PassagePhotoStorage`, `IntercomSnapshotStore`, `ReportOriginalStore`) убрали свои копии обхода и
+  получили `measure()`, `previewSweep(retentionDays, now)`, `onSwept(listener)`; граница срока — одна функция на
+  хранилище (`retentionCutoff` / `sweepCutoff`) и для `sweep`, и для `previewSweep`. `StorageUsageService`:
+  `overview(settings)`, `database()`, `measure(store)` с кэшем 10 минут (`STORAGE_USAGE_CACHE_MS`, промис в кэше —
+  одновременные запросы ждут один обход, сбой не кэшируется, `onSwept` сбрасывает), `preview(prev, next)`,
+  `StorageUsageService.removed(preview)`. `StorageUsageRepository` — `pg_database_size` и партиции `events` по
+  `relname` + `current_schema()`. Маршруты `GET /storage` (`system.view`) и `POST /storage/settings/preview`
+  (`system.storage`, 200). Shared: `shared/src/storage/overview.ts` (`STORAGE_FILE_STORES`,
+  `STORAGE_FILE_STORE_FIELDS`, `StorageOverview`, `StoragePreview`, `StorageFilesUsage`, `StorageSweepPreview`,
+  `StorageEventsUsage`, `StorageRemoved`). `update()` перед транзакцией считает предпросмотр, итог — в аудит.
+- **Отклонения и решения сами:**
+  - `params.removed` аудита — текстом, а не массивом `[{ store, files, bytes }]`: `params` в базе не хранятся
+    (хвост шага 232). Шаблон «Изменены сроки хранения данных: {changes}{removed}», `{removed}` —
+    `UI_MESSAGES.system.storageRemovedSummary` («. По новому сроку удаляются: кадры проходов — 2 файла (20 Б)») или
+    пусто; новое склонение `pluralizeFiles`. ADR-0047, п. 6 дополнен уточнением.
+  - Хранилища живут в модулях, которые импортируют `StorageModule`, поэтому они **сами регистрируются** в
+    `StorageFilesRegistry` (`onModuleInit`), а `StorageUsageService` подписывается на их `onSwept` при первом
+    замере. Конструкторы хранилищ получили последний параметр `StorageFilesRegistry`.
+  - Диск — `SYSTEM_METRICS_SOURCE.disk(photoStorageDir)` (тот же `statfs`, что у мониторинга): у `FREE_DISK_SPACE`
+    из health нет объёма карты. `StorageModule` сам провайдит `SYSTEM_METRICS_SOURCE` (импорт `SystemModule` — цикл
+    через `ReportsModule`); e2e подменяет его `overrideProvider`. `freeBytes` — `availableBytes` (как у сэмплера);
+    `disk: null`, если ОС не ответила.
+  - `StorageUsageService` не зависит от `StorageSettingsService` (иначе цикл: `update` зовёт предпросмотр): сроки
+    передаёт контроллер (`overview(settings.view())`, `preview(settings.current(), dto)`).
+  - `events.oldestMonth`/`newestMonth` — `ГГГГ-ММ` по нижней границе партиций; партиции наперёд (будущие месяцы) в
+    `newestMonth` не идут, их место в `bytes` считается. `archive: null` в обоих ответах; тип
+    `StorageDatabaseUsage.archive` — уже `StorageEventsUsage | null` (шаг 235 заполнит той же формой), а
+    `StoragePreview.archive` — пока просто `null` (форму задаст шаг 235).
+  - Срок 0 у снимков (вне диапазона) — граница «в прошлом»: ни уборка, ни предпросмотр ничего не трогают, как и было.
+  - Считаются файлы прямо в папках дней (вместе с `.tmp` оборванной записи — уборка удаляет их с днём); `stat` —
+    пачками по 64.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3551 из 3551 (349 файлов, 101 с), покрытие server
+  98.5% lines / 97.1% funcs, shared 99.1% / 96.4%. Кириллица — пусто. `test:load` не нужен: запросы отчётов и
+  журнала, приём событий не менялись. UI нет. Живой терминал не трогал.
+
+### Шаг 234 (2026-11-10). Таблица архива журнала, граница и поздние события
+
+- **Сделано:** миграция `20261110181614_events_archive` (руками): `events_archive` — `PARTITION BY RANGE
+  (occurred_at)`, те же колонки и порядок, что у `events`, `id BIGINT` без `DEFAULT`, PK `events_archive_pkey`,
+  unique и три частичных индекса (имена `events_archive_…`), CHECK `events_kind` и `events_movement`. Prisma-модель
+  `EventArchive` (копия `Event`, `id` без `@default`, `@@map("events_archive")`). `migrate status` — без дрейфа.
+  `modules/events/events-partitions.catalog.ts` — `JOURNAL_TABLES` (белый список), `listJournalPartitions(db, table)`.
+  `EventsArchiveState` (`modules/events/events-archive-state.ts`): `boundary()` (до первого чтения — ошибка
+  разработчика), `refresh()`, `apply(partitions)`, `tableFor(occurredAt)`; `onModuleInit` — `refresh`; экспорт
+  `EventsModule`. `EventsPartitionService(prisma, intervalMs, archive)`: `createPartition(table, from)` — одной
+  командой `CREATE TABLE … PARTITION OF … (CONSTRAINT "<имя>_bounds" CHECK …)`; `ensureBoundsConstraint(partition)`;
+  `ensurePartitionsFor` читает обе таблицы, обновляет границу тем же чтением, месяц раньше границы — в архив;
+  `maintain` — всегда `events`; `boundsConstraintName()`. Приём (`DeviceEvents.commit`): пачка делится по
+  `tableFor`, поздние — `DeviceEventsRepository.insertArchivedEvents` (`nextval` последовательности `events`,
+  `eventArchive.createMany({ skipDuplicates })`) в той же транзакции, что курсор; `isMissingJournalPartition`
+  (`common/database/prisma-errors.ts`) → `refresh()` + `ensurePartitionsFor` + один повтор; `debug` на страницу.
+  Хелпер `testing/events-archive.ts` — `moveMonthToArchiveForTest(prisma, month, state | null)`.
+- **Отклонения и решения сами:**
+  - **CHECK архива — с теми же именами, что у `events`** (`events_kind`, `events_movement`), а не
+    `events_archive_kind`, как в тексте шага. Проверено на Postgres 18: `ATTACH PARTITION` сопоставляет CHECK по
+    имени и с другим именем отказывает «child table is missing constraint "events_archive_kind"» — перенос месяца
+    (шаг 235) был бы невозможен. ADR-0047, п. 7 и так называет CHECK `events_kind`; дописано уточнение. Индексы —
+    свои имена, те же определения: проверено, что `ATTACH` подхватывает готовые индексы партиции (тот же
+    `relfilenode`, без перестройки), и обратный путь тоже работает. NOT NULL (в PG 18 — именованные) сопоставляются
+    по колонке, имя не важно.
+  - `oldestPartitionStart` теперь по **обеим** таблицам: иначе после переноса время поздних событий архивного
+    месяца считалось бы «неправдоподобным» (раньше самой старой партиции `events`), и они попадали бы в `events`
+    со временем приёма вместо архива.
+  - `ensurePartitionsFor` сам обновляет границу (тем же чтением каталога, что уже было) — у ручных
+    `new EventsPartitionService(…, new EventsArchiveState(prisma))` в тестах и load-фикстуре граница всегда
+    свежая без `refresh()`.
+  - `ensureBoundsConstraint` — не через очередь DDL (`serialized`): `VALIDATE` читает месяц, а создание партиций
+    для приёма ждать этого не должно. Шаг 235 сам решит порядок с переносом.
+  - CHECK в одной команде с `CREATE TABLE`: «одна транзакция DDL» без интерактивной транзакции; у существующих
+    партиций миграция CHECK не добавляет (ADR-0047, п. 9).
+  - `e2e-database.spec.ts` сравнения схемы с `public` больше нет (ADR-0037) — дополнять нечего; «архив
+    партиционирован, без партиций, без DEFAULT у id» — в `events-archive-structure.integration.spec.ts`.
+- **Тесты:** `events-archive-structure.integration.spec.ts` (именованный «структура events_archive совпадает с
+  events» + ловит колонку, добавленную только в `events`); `events-archive-partitions.integration.spec.ts` (граница,
+  `tableFor` на границе, месяц раньше границы — в архив, CHECK у новых партиций, `ensureBoundsConstraint`: появился,
+  `convalidated`, строка вне границ не вставляется, повтор, `NOT VALID`-остаток, чужое имя);
+  `device-events-archive.e2e.spec.ts` (именованные «позднее событие архивного месяца пишется в архив» с повтором
+  страницы и «позднее событие после переноса посреди приёма»); `prisma-errors.spec.ts` — `isMissingJournalPartition`.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3568 из 3568 (352 файла, 95 с), покрытие server
+  98.5% / 97.1%, shared 99.1% / 96.4%. Первый прогон дал 1 падение — `sse.controller.e2e.spec.ts` «права отозвали,
+  пока поток подключался»: нестабилен и на чистом HEAD (проверено, 1 из 4), записан в хвосты. `bun run test:load` —
+  26 из 27: падает известный хвост `device-resilience.load.spec.ts` (устройство без `catalogModel`, с шага 230),
+  к шагу не относится. UI нет. Живой терминал не трогал.
+
+### Хвосты после шага 234 (2026-11-10). Красный `test:load` и нестабильные тесты
+
+- **`device-resilience.load.spec.ts`** (хвосты шагов 178 и 230): устройство создавалось без `catalogModel`
+  (обязательна с шага 230), принятие — старым телом `{ expectedPersons }` (с шага 225 — `{ mode, expected,
+  serialNumber }`; взят `mode: 'clear'`, как принятие шага 116). Спек зовёт API сервера-подпроцесса сам, мимо
+  e2e-клиента, который подставляет модель; `TEST_CATALOG_MODEL` перенесён в лёгкий `testing/catalog-model.ts`
+  (`e2e-app.ts` реэкспортирует), чтобы load-спек не тянул `AppModule`.
+- **`isapi-client.spec.ts` «debug line…»** (хвост шага 178): шпион стоял на `Logger.prototype.log` и в общем
+  процессе ловил тысячи строк чужих тестов. Теперь — на логгере клиента (`IsapiClient['logger']`).
+- **`sse.controller.e2e.spec.ts`** (хвост шага 234), две причины:
+  - «права отозвали, пока поток подключался»: личный кадр `sse.permissionsChanged` от `SseConnectionKeeper` на тот
+    же отзыв приходит либо до регистрации потока, либо после — оба исхода верны; тест проверяет только, что нет
+    кадров по отозванному праву;
+  - «смена прав — без разрыва»: `readFramesForDuration` гонял `reader.read()` с таймером и бросал проигравший
+    `read()` — тот съедал следующий кусок (личный кадр), и следующий вызов его не видел. Общий `nextChunk` хранит
+    недочитанный `read()` по читателю (`WeakMap`) и отдаёт его следующему вызову.
+- **`device-probe-https.e2e.spec.ts`** (найдено при проверке): `testing/self-signed-certificate.ts` кодировал
+  случайный 16-байтовый серийный номер с ведущим `0x00` как есть — не минимальное DER-целое, BoringSSL отвергает
+  (`INVALID_INTEGER`), ~1 сертификат из 256. `integer()` теперь отбрасывает лишние ведущие нули: 0 из 3000 против 14
+  из 3000 до правки.
+- **Проверка:** `bun run typecheck` — зелёный; `bun run test` — 3568 из 3568, покрытие server 98.5% / 97.1%,
+  shared 99.1% / 96.4%; `bun run test:load` — 29 из 29; SSE-спек — 11 прогонов подряд без падений.
+
+### Шаг 235 (2026-11-10). Перенос в архив и возврат: задача, автоархив, API
+
+- **Сделано:**
+  - `EventsArchiveMover` (`modules/events/events-archive-mover.ts`, экспорт `EventsModule`, тот теперь импортирует
+    `AuditModule`): `archiveMonth(month, actor)` / `restoreMonth`. Партиция — из каталога исходной таблицы,
+    `ensureBoundsConstraint` и `reltuples` — до транзакции, затем `EventsPartitionService.serialized` (стал
+    публичным) → `withDomainEvents`: `SET LOCAL lock_timeout`, `DETACH`, `ATTACH … FOR VALUES` (`toISOString`),
+    `AuditWriter.write('journal.monthArchived' | 'journal.monthRestored', { month: 'январь 2026', estimatedRows })`;
+    после коммита `EventsArchiveState.refresh()`. `55P03` — `isLockTimeout` (`common/database/prisma-errors.ts`),
+    повтор; после последней попытки — `storage.archiveLockTimeout`. Настройки — DI `EVENTS_ARCHIVE_MOVE_OPTIONS`
+    (`DEFAULT_EVENTS_ARCHIVE_MOVE_OPTIONS`: 3 с, 10 с, 5 попыток).
+  - `EventsArchiveJobs` (`modules/storage/events-archive-jobs.ts`): `start(request, actor)`, `job()`, `wait()`,
+    `onFinished()`; проверки ADR-0047, п. 12; месяцы — из каталога (архив — по возрастанию, возврат — по убыванию);
+    фон — `BackgroundWork`; транзитный `storage.archiveProgress` после месяца; сбой — `failed` + `error`.
+  - `EventsAutoArchive` (`events-auto-archive.ts`): таймер `EVENTS_AUTO_ARCHIVE_INTERVAL_MS` (час), окно
+    02:00–05:00 по `getHours()`, `before = начало текущего месяца (UTC) − N`; `onChange` срока — проверка сразу;
+    `isFailing` → health `events.archiveFailing`; `settled()` — для тестов.
+  - Часы задачи и автоархива — `STORAGE_CLOCK` (`storage-clock.ts`).
+  - API: `POST /storage/events-archive/archive|restore` (`system.storage`, 202), `GET /storage/events-archive/job`
+    (`system.view`), `GET /events-archive/state` (`@SessionOnly`, `EventsArchiveStateController` в storage, в
+    закрытом списке матрицы прав). Обзор: `database.archive`, `database.boundary`, `job`; предпросмотр: `archive`.
+  - Shared: `shared/src/storage/archive.ts` (`archiveMonthSchema`, `archiveStartSchema`, `restoreStartSchema`,
+    `ArchiveJob`, `ArchiveProgress`, `EventsArchiveStateResponse`, `StorageArchivePreview`, `archiveMonthStart`,
+    `archiveMonthOf`, `addArchiveMonths`); `SseFrameData.progress`; коды `storage.archive*`,
+    `storage.restoreBelowAutoArchive`; `UI_MESSAGES.system.archiveMonthName` («март 2023»).
+- **Отклонения и решения сами:**
+  - CHECK границ и `reltuples` — **мимо** очереди DDL (в тексте шага — «оба выполняются через очередь» с CHECK
+    первым пунктом): `VALIDATE` старого месяца — секунды чтения, а создание партиций для приёма ждать его не должно
+    (то же решение шага 234). Через очередь — только транзакция. Дописано уточнение в ADR-0047, п. 14.
+  - Через DI — не только пауза повторов, но и сам `lock_timeout`: иначе тест «не ждёт дольше lock_timeout» шёл бы
+    5 × 3 с. В тесте 200 мс / 100 мс.
+  - Код health — `events.archiveFailing` (по образцу `events.partitionsLow`); тексты — в `ui.ts` (дашборд) и
+    `notifications.ts` (рассылка о проблемах сервера: `satisfies Record<HealthProblem>`).
+  - `params.month` аудита — уже «январь 2026», а не `ГГГГ-ММ`: `params` в базе не хранятся, шаблон из шага
+    показывает месяц словами. `estimatedRows` в `params` есть, в шаблоне нет (по тексту шага).
+  - `storage.archiveTooRecent`: `params.minMonth` — прошлый месяц (наибольшее допустимое `before` на месяц раньше
+    него), плюс `latestName` — самый поздний месяц, который можно перенести, словами: месяцы не склоняются.
+    `restoreBelowAutoArchive` — `autoBoundary` и `autoBoundaryName`.
+  - Признак `isFailing` сбрасывает только удачная задача **автоархива** (ручная «до X» могла не дойти до его границы).
+  - Предпросмотр архива — только при смене срока на не-`null` (как у файлов: срок не меняется — `null`).
+  - `start` во время чтения каталога предыдущим `start` — тоже `archiveBusy` (флаг `starting`).
+- **Тесты:** `events-archive.e2e.spec.ts` (18: именованные «перенос не переписывает строки», «возврат возвращает те
+  же строки», «архив — самые старые месяцы подряд», «перенос не ждёт длинный запрос дольше lock_timeout»; сбой
+  `ATTACH`; ошибки; кадры хода; сбой второго месяца; автоархив; права; обзор; предпросмотр);
+  `storage-usage.service.spec.ts` — предпросмотр автоархива; `health.service.spec.ts` — `events.archiveFailing`;
+  `sse-frame.spec.ts` — `progress`.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3589 из 3589 (353 файла, 113 с), покрытие server
+  98.6% / 97.2%, shared 99.2% / 96.4%. Кириллица — пусто. `test:load` не запускался: запросы отчётов и журнала и
+  приём событий не менялись (приём во время переноса — e2e шага 234, зелёный). UI нет. Живой терминал не трогал.
+
+### Шаг 236 (2026-11-11). Отчёты с архивными событиями
+
+- **Сделано:**
+  - `modules/events/events-source.sql.ts`: `EVENT_COLUMNS` (38 колонок в порядке `events`) и
+    `eventsSourceSql(includeArchive)` — `events` или `(SELECT <колонки> FROM events UNION ALL SELECT … FROM
+    events_archive)`; псевдоним ставит вызывающий.
+  - `PassageScope.source` — **обязательное** поле (забытый источник — ошибка компиляции, а не молча `events`):
+    `effectivePassagesSql`, `terminalEventsSql` пишут `FROM ${scope.source} e`; `AttendanceLoadParams.source`;
+    `presenceSql` — всегда `eventsSourceSql(false)` («сейчас» за 14 дней). Условие периода — по-прежнему на
+    `e.occurred_at`.
+  - Shared: `reportQuerySchema.archive` (`booleanParam`, по умолчанию `false`), `REPORT_ARCHIVE_UNSUPPORTED`;
+    `REPORT_CATALOG[тип].archivable`; `ReportNote.kind?: 'archiveNotIncluded'`; `REPORT_MESSAGES.subtitleWithArchive`,
+    `archiveNotIncluded(boundary)`; `reports.timeout` — шаблон с `{seconds}`.
+  - `ReportContext`: `includeArchive`, `eventsSource`, `archiveBoundary`. `ReportsService`: граница
+    `EventsArchiveState.boundary()` до транзакции; `statement_timeout` 30 с / 120 с, транзакция 35 с / 125 с
+    (`ARCHIVE_*` константы); `archive=1` у неархивного — 400 `common.validation`, `fieldErrors.archive` (в `period()`,
+    до лимитера); строка подзаголовка; предупреждение первым примечанием (`archiveWarning`); экспорт
+    `archiveBoundaryText(boundary, timeZone)`. `ReportsModule` импортирует `EventsModule`.
+  - Миграция `20261110204539_report_presets_include_archive`; `saveReportPresetSchema.includeArchive` (у неархивного —
+    `false`), `ReportPreset.includeArchive`, `presetToReportQuery` → `archive`; `sameParams` сравнивает поле.
+- **Отклонения и решения сами:**
+  - Поле DTO — `archive: boolean` (как в query-строке, как `includeNested`), `includeArchive` — в `ReportContext` и
+    наборе: клиент собирает query-строку из имён DTO.
+  - 400 проверяет каркас, а не схема: `reportQuerySchema` одна на все отчёты и типа не знает. Сообщение —
+    `REPORT_ARCHIVE_UNSUPPORTED` в `params.ts`.
+  - `params` ошибок — `Record<string, string | number>`, поэтому `reports.timeout` с архивом —
+    `{ seconds: 120, archive: 1 }` (в тексте шага `archive: true`), без архива — `{ seconds: 30 }`. Уточнение — в
+    ADR-0047, п. 17.
+  - `formatDateTime` «из отчётов» нет — граница форматируется `dateOnlyToDots(zonedDateString)` +
+    `formatTimeOfDay(zonedMinuteOfDay)`.
+  - В `reports.load.spec.ts` к EXPLAIN-замерам добавлена строка «проходы за 31 день с архивом (archive=1)».
+- **Тесты:** `reports.archive.e2e.spec.ts` (9: именованные «отчёт с архивом видит архивные проходы», «табель без
+  галочки на границе архива предупреждает», «свежий период с галочкой не читает архив» — `EXPLAIN (FORMAT JSON)`,
+  обход по `Relation Name`, `effectivePassagesSql` и `terminalEventsSql`; каждый `archivable` отчёт до/после переноса —
+  те же `sections`; 400 у трёх отчётов «на сейчас»; тайм-ауты — `SHOW statement_timeout` = `2min`/`30s` и `params`;
+  подзаголовок через `ReportsService.document`; набор с `includeArchive`); `events-source.integration.spec.ts`
+  («EVENT_COLUMNS совпадает с колонками events из information_schema» — обе таблицы, с порядком);
+  `report-deliveries.e2e.spec.ts` — рассылка набора с архивом (шпион на `ReportsService.document`, `query.archive`).
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3601 из 3601 (355 файлов, ~107 с), три прогона
+  подряд, покрытие server 98.6% / 97.2%, shared 99.2% / 96.4%. Один более ранний прогон дал 2 падения, в логе их
+  имён нет (stderr не сохранён); следующие три — зелёные. `bun run test:load` — 29 из 29; с архивом проходы за 31 день —
+  те же партиции и буферы, что без него (70 мс против 73 мс). Кириллица — пусто. UI нет. Живой терминал не трогал.
+
+### Шаг 237 (2026-11-11). Журнал событий с архивом
+
+- **Сделано:**
+  - Shared: `journalQuerySchema.archive` (`booleanParam.default(false)` — `'1' | '0'`, DTO `archive: boolean`, как у
+    отчётов); `JournalPage.archive: JournalArchiveInfo` (`{ boundary: 'ГГГГ-ММ-01' | null; skipped }`).
+  - `JournalRepository.findPage(db, filter, table: JournalTable = 'events', take = PAGE + 1)`: условие строит
+    `journalWhere(filter)` один раз (`null` — фильтр ничего не выбирает), `db.event` или `db.eventArchive`;
+    приведение одно — `where as Prisma.EventArchiveWhereInput` (`orderBy` и строки совместимы без приведения).
+  - `JournalService.getPage`: `EventsArchiveState.boundary()`; `reachesArchive = !after && boundary && from < boundary`;
+    с `archive=1` — `readWithArchive`: `events` (`take 51`), при `≤ 50` — добор из `events_archive` (`take 51 − уже`);
+    `cursor.occurredAt < boundary` → только архив. `skipped = reachesArchive && !archive`. `toEntries` — тот же.
+    `JournalModule` импортирует `EventsModule`.
+  - Клиент: только компиляция — `useJournalFeed` при свёртке хвоста сохраняет `archive` прежней первой страницы.
+    Сам клиент `archive` не шлёт (шаг 239).
+- **Отклонения и решения сами:**
+  - С `after` `skipped = false`, а не по буквальному правилу: хвост всегда свежий, предупреждение — дело основной
+    ленты. Уточнение — в ADR-0047, п. 18.
+  - Период, целиком лежащий в архиве (`to < boundary`), `events` всё равно спрашивает: в тексте шага пропуск
+    `events` — только по курсору, а пустой запрос отсекается по партициям.
+  - Отдельный спек `journal-archive.e2e.spec.ts` (своя база): граница архива в общем `journal.e2e.spec.ts` поменяла
+    бы `archive` в ответах остальных тестов.
+- **Тесты:** `journal-archive.e2e.spec.ts` (7): именованный «лента с архивом продолжается без пропусков и повторов»
+  (5 месяцев × 40 проходов, 3 оперативных + 2 архивных, пары строк в одну миллисекунду; 4 страницы по 50, переход —
+  в третьей (20 + 30), шпион на `JournalRepository.findPage`: `events, events, events, events_archive,
+  events_archive`); без `archive` — `skipped = true`, 400 на `archive=yes`; свежий период — архив не читается;
+  сотрудник и поиск в архивной части; `after` + `archive=1`; права `auth.loginFailed` без `users.view`; кадр,
+  итог прохода и `photoExpired` у архивной строки, ссылка на кадр — тот же маршрут.
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3608 из 3608 (356 файлов, 106 с), покрытие server
+  98.6% / 97.2%, shared 99.2% / 96.4%. `bun run test:load` — 29 из 29. Кириллица — пусто. UI нет. Живой терминал не
+  трогал.
+
+### Шаг 238 (2026-11-11). Раздел «Хранение данных»
+
+- **Сделано:**
+  - Вкладка `/system?tab=storage` («Хранение», `routes/system.tsx` — `tab: 'monitoring' | 'storage'`), компоненты
+    `components/system/storage/`: `StorageTab` (запросы `queryKeys.storage.overview` и `.job`, форма сроков, кнопки
+    «Отменить изменения» `subtle` / «Сохранить» `filled` под `PermissionGate`, окно подтверждения, уведомление
+    «готово»), `DiskUsageCard` (`Progress.Root` по частям, легенда `ColorSwatch`, `Alert` при < 1 ГиБ),
+    `JournalCard` (факты журнала и архива с `Tooltip` у «≈», автоархив, кнопки окна, ход и сбой задачи с
+    «Повторить»), `ArchiveMonthModal` (`MonthPickerInput`), `FilesCard` (таблица в `Table.ScrollContainer`).
+    Чистая логика — `storage-months.ts` (доступные месяцы, выбор, тело запроса, повтор) и `storage-form.ts`
+    (значения формы ↔ `StorageSettingsValues`, нужно ли подтверждение).
+  - API клиента — `api/storage.ts`; ключи `queryKeys.storage.{all, overview, job}`; `SSE_INVALIDATION_MAP`:
+    `storage.settingsChanged`, `journal.monthArchived`, `journal.monthRestored` → `storage.all`,
+    `storage.archiveProgress` → `storage.job`.
+  - Тексты — `UI_MESSAGES.system.tabStorage` и `UI_MESSAGES.system.storage` (`archiveMonthsSummary`,
+    `restoreMonthsSummary`, `removeFilesSummary`, `autoArchiveSummary`, `jobProgress`, …); месяцы в родительном
+    падеже (`MONTH_NAMES_GENITIVE`), склонения файлов по хранилищу и «событие», оценка «≈ 24 тыс. событий».
+- **Отклонения и решения сами:**
+  - **Сервер:** `StorageEventsUsage.months: [{ month, estimatedRows }]` (`eventsUsage`, без партиций наперёд). Итог
+    окна («≈ 3,6 млн событий» за выбранные месяцы) иначе не посчитать: `GET /storage` отдавал только сумму, а текст
+    шага сам предлагает брать месяцы из `GET /storage`. Каталог читался и раньше — лишних запросов нет.
+  - Месяц в окне — **граничный включительно**: «Перенести всё до: февраль 2023» уносит и февраль, «Вернуть с:» —
+    возвращает и выбранный. Так совпадают оба условия шага (текущий и прошлый недоступны; доступен только
+    оперативный журнал), а итог под выбором называет месяцы точно. Серверу уходит `before` = следующий месяц.
+    Месяцы — по UTC, как у проверок сервера.
+  - `formatBytes` — общий из словаря (`shared`, уже у мониторинга), а не новый в `lib/format.ts`; пробел обычный, как
+    там; неразрывный — только после «≈» и перед «тыс.»/«млн».
+  - Ответ `POST` переноса кладётся в кэш задачи (`setQueryData` от мутации, не от SSE): короткая задача иначе
+    кончилась бы до перечитывания, и уведомление «готово» не узнало бы, что она шла. `GET /storage/events-archive/job`
+    без задачи отвечает пустым телом — `storageApi.job` превращает его в `null`.
+  - Сбой задачи можно скрыть крестиком (до следующей задачи — по `id`); «Повторить» — тот же запрос (`retryRequest`).
+  - Цвета частей полосы — `brand`, `violet`, `teal`, `cyan`, `grape`, `gray` (не статусные), свободное —
+    `--rx-border-strong` (дорожка и квадрат легенды).
+- **Проверка:** `bun run typecheck` — зелёный. `bun run test` — 3608 из 3608 (356 файлов, 114 с), покрытие server
+  98.6% / 97.2%, shared 99.2% / 96.4%. Кириллица — пусто. `bun run ui:check -- --route "/system?tab=storage"` —
+  «No console errors or failed API calls.». Разовый сценарий (не в репозитории): светлая и тёмная тема на 1440 и
+  390 px, окно переноса с итогом и сам перенос январь–февраль 2026 через экран (dev-база досеяна разовым SQL:
+  партиции 2026-01…08 копиями сентябрьских строк), окно возврата, ход задачи и сбой (ответ подменён), подтверждение
+  удаления (предпросмотр подменён), оператор только с `system.view` (поля неактивны, кнопок нет). `test:load` не
+  нужен: запросы отчётов и журнала не менялись. Живой терминал не трогал (dev-сервер связывался с тестовым, как
+  обычно).
+
+### Шаг 241 (2026-11-11). Скорость роста данных и модель прогноза
+
+- **Сделано:**
+  - Shared `storage/forecast.ts`: `STORAGE_GROWTH_WINDOW_DAYS` (14), `STORAGE_GROWTH_MIN_DAYS` (7),
+    `STORAGE_FORECAST_MAX_DAYS` (3650), `STORAGE_FORECAST_RESERVE_BYTES` (1 ГиБ); типы `StorageGrowth`,
+    `StorageForecastInput`, `StorageForecast`; `forecastStorageFill(input, settings)` — кусочно-линейно: хранилища
+    до потолка «рост × срок» (прибавят `max(0, потолок − занято)`), журнал без предела; `storageCeiling` — для
+    подписи под полем срока. `StorageOverview.growth`.
+  - Сервер: `measureDayFolders` → `DayFoldersMeasure` (итог + `days: DaySize[]`), `MeasuredFileStore.measure()` и три
+    хранилища — тот же тип; `StorageUsageRepository.firstEventAt`; чистая `storageGrowth` (`storage-growth.ts`);
+    `StorageUsageService.overview` отдаёт `growth`, в `files` — только итог (размеры по дням в API не идут).
+- **Решения сами:** окно хранилища — `min(14, возраст, срок)`, у оригиналов со сроком 0 — возраст (рост выйдет 0:
+  дни удалены). Партиции наперёд в росте молодой системы не считаются. `database()` стал приватным
+  `journal()` + `databaseUsage()`: обзор читает каталог один раз и для журнала, и для роста.
+- **Тесты:** `forecast.spec.ts` (11, именованные сценарии ADR), `storage-growth.spec.ts` (8), `day-folders.spec.ts`
+  — размеры по дням, `storage.controller.e2e.spec.ts` — `growth` в ответе.
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3628 из 3628, покрытие server 98.6% / 97.2%, shared 99.2% /
+  96.3%. UI нет.
+
+### Шаг 242 (2026-11-11). Предупреждение «место скоро кончится» на главной и в рассылке
+
+- **Сделано:** `StorageForecastMonitor` (`modules/storage/storage-forecast-monitor.ts`, экспорт `StorageModule`, DI
+  `STORAGE_FORECAST_TIMING` — `{ firstDelayMs: 60 000, intervalMs: час }`): `refresh()` — обзор + `forecastStorageFill`
+  по сохранённым срокам, `forecast()`, `daysLeft()`, `settled()`; пересчёт после `onChange`. Shared:
+  `STORAGE_FORECAST_WARN_DAYS` (30), `STORAGE_FORECAST_URGENT_DAYS` (7), коды `disk.fillingSoon`/`disk.fillingFast`,
+  `HEALTH_URGENT_PROBLEMS`, `HealthResponse.disk.daysLeft`; тексты главной и рассылки. `HealthService` — новые коды
+  после `disk.low` (`else if`), `DISK_LOW_BYTES = STORAGE_FORECAST_RESERVE_BYTES`. `SystemStatusCard` — срочные
+  строки красным со своей иконкой.
+- **Решения сами:** монитор берёт обзор целиком (`overview(view, null)`) — тот же кэш обхода, что у экрана; документ
+  health — в `devices.md` (там его раздел), прогноз — раздел «Прогноз заполнения» в `storage.md`.
+- **Тесты:** `health.service.spec.ts` (+4, именованные из шага), `storage-forecast-monitor.spec.ts` (5),
+  `system-triggers.spec.ts` — рассылка `disk.fillingSoon` → `disk.fillingFast` и «устранено».
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3637 из 3637, покрытие server 98.6% / 97.1%, shared 99.2% /
+  96.3%. Главная с подменённым health (`disk.fillingFast` + `backup.missing`) — светлая и тёмная: срочная строка
+  красная, остальная — как была; «No console errors or failed API calls.»
+
+### Шаг 243 (2026-11-11). [UI] Прогноз на вкладке «Хранение»
+
+- **Сделано:** `ForecastBlock` (`components/system/storage/`) под легендой «Карты памяти»: заголовок «Прогноз по
+  последним N дням» / «Прогноз с новыми сроками», главная строка («Места хватит примерно на 1 год 4 месяца», «больше
+  чем на 10 лет», «Место уже кончилось…»; < 30 дней — оранжевым, < 7 — красным), строки роста по частям. Сроки для
+  прогноза — `draftSettings(form.values, saved)` (`storage-form.ts`): введённое значение в диапазоне, иначе
+  сохранённое. Таблица «Снимки и документы» — колонка «В день» (`perDayCell`) и подпись «до ≈ … ГБ» под полем срока
+  (`storageCeiling`). Тексты — `UI_MESSAGES.system.storage.forecast*`, `columnPerDay`, `perDayCell`, `ceilingHint`;
+  склонения «год» и дательный «дням» — в словаре.
+- **Решения сами:** редкое — «≈ 3 в неделю» / «реже раза в неделю» вместо «0,4 в день»; срок словами — месяц 30
+  дней, год 365; при «мало данных» строки роста не показываются.
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3637 из 3637 (UI без тестов); кириллица — пусто;
+  `ui:check -- --route "/system?tab=storage"` — «No console errors or failed API calls.»; разовый сценарий: светлая и
+  тёмная тема, 390 px, срок кадров 1095 — «с новыми сроками» и потолок под полем, подменённый рост — 19 дней
+  (оранжевым) и 4 дня (красным), «мало данных». Два ответа 429 `/api/sse` в сценарии — лимит потоков одного
+  пользователя от быстро открытых подряд сессий скрипта, не экран.
+
+### Шаг 244 (2026-11-11). [UI] Вкладка «Хранение» без ожидания обхода файлов
+
+- **Сделано:** `GET /storage` — только быстрое (`settings`, `disk`, `database`, `job`); новый `GET /storage/files`
+  (`system.view`) — `StorageFilesOverview { files, growth }` (`StorageUsageService.filesOverview`).
+  `StorageForecastMonitor` берёт обе части. Клиент: `queryKeys.storage.files`, `storageApi.files`; вместо спиннера —
+  `StorageTabSkeleton`; `DiskUsageCard` — скелет полосы, размеров файлов и «остального», `ForecastSkeleton`;
+  `FilesCard` — скелеты ячеек и подписи под полем (подпись держит место всегда — строка не прыгает), сбой — плашка
+  с «Повторить» и прочерки. Тексты `filesFailed`, `forecastUnavailable`.
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3637 из 3637; кириллица — пусто; `ui:check` — «No console
+  errors or failed API calls.»; разовый сценарий с задержанным на минуту `GET /storage/files` — вкладка видна через
+  ~1,4 с (это загрузка кода страницы в dev), скелетоны в светлой, тёмной и на 390 px; сбой — плашка и прочерки.

@@ -126,6 +126,7 @@ describe('транзитные события', () => {
         'sse.heartbeat',
         'sse.permissionsChanged',
         'sse.resyncRequired',
+        'storage.archiveProgress',
       ]),
     );
   });

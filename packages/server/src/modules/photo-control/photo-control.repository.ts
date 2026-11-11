@@ -17,13 +17,14 @@ export type PassageRow = Event & { deviceId: string; serialNo: bigint; major: nu
 @Injectable()
 export class PhotoControlRepository {
   /**
-   * The newest passage or refusal of one device since `since`. Ordered by
-   * `(occurred_at, serial_no)` — the unique key `(device_id, occurred_at,
-   * serial_no)` read backwards: one index row, no sort.
+   * The newest passage or refusal of one device, however old: a window may
+   * hold it until the next passage. Ordered by `(occurred_at, serial_no)` —
+   * the unique key `(device_id, occurred_at, serial_no)` read backwards: no
+   * sort, and the scan stops at the device's newest passage.
    */
-  async findLatestPassage(db: PrismaLike, deviceId: string, since: Date): Promise<PassageRow | null> {
+  async findLatestPassage(db: PrismaLike, deviceId: string): Promise<PassageRow | null> {
     const row = await db.event.findFirst({
-      where: { deviceId, type: null, occurredAt: { gte: since }, ...PASSAGE_CODES },
+      where: { deviceId, type: null, ...PASSAGE_CODES },
       orderBy: [{ occurredAt: 'desc' }, { serialNo: 'desc' }],
     });
     return row as PassageRow | null;

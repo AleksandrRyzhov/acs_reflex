@@ -200,6 +200,26 @@ describe('SseController (e2e)', () => {
     return frames.slice(0, frames.findIndex((frame) => frame.event === event) + 1);
   }
 
+  type Chunk = { done: boolean; value?: unknown };
+  /**
+   * Недочитанный `read()` читателя. Окно `readFramesForDuration` кончается раньше,
+   * чем приходит следующий кусок, — его `read()` остаётся висеть. Брошенный, он
+   * сам съел бы этот кусок, и следующий вызов его бы не увидел (так терялся
+   * личный кадр `sse.permissionsChanged`). Поэтому он достаётся следующему вызову.
+   */
+  const pendingReads = new WeakMap<ReadableStreamDefaultReader, Promise<Chunk>>();
+
+  async function nextChunk(reader: ReadableStreamDefaultReader, timeoutMs?: number): Promise<Chunk | 'timeout'> {
+    const pending = pendingReads.get(reader) ?? (reader.read() as Promise<Chunk>);
+    pendingReads.set(reader, pending);
+    const result =
+      timeoutMs === undefined
+        ? await pending
+        : await Promise.race([pending, new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), timeoutMs))]);
+    if (result !== 'timeout') pendingReads.delete(reader);
+    return result;
+  }
+
   async function readFramesWhile(
     reader: ReadableStreamDefaultReader,
     needMore: (frames: Array<{ id?: string; event?: string; data?: string }>) => boolean,
@@ -215,9 +235,9 @@ describe('SseController (e2e)', () => {
       if (Date.now() > deadline) {
         throw new Error(`readEventFrames: не дождались ${awaited}, получили ${frames.length}`);
       }
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value as Uint8Array, { stream: true });
+      const chunk = await nextChunk(reader);
+      if (chunk === 'timeout' || chunk.done) break;
+      buffer += decoder.decode(chunk.value as Uint8Array, { stream: true });
 
       let boundary = buffer.indexOf('\n\n');
       while (boundary !== -1) {
@@ -250,13 +270,9 @@ describe('SseController (e2e)', () => {
     const deadline = Date.now() + durationMs;
 
     while (Date.now() < deadline) {
-      const remaining = deadline - Date.now();
-      const timeout = new Promise<{ value: undefined; done: true }>((resolve) =>
-        setTimeout(() => resolve({ value: undefined, done: true }), remaining),
-      );
-      const { value, done } = await Promise.race([reader.read(), timeout]);
-      if (done || !value) break;
-      buffer += decoder.decode(value as Uint8Array, { stream: true });
+      const chunk = await nextChunk(reader, deadline - Date.now());
+      if (chunk === 'timeout' || chunk.done || !chunk.value) break;
+      buffer += decoder.decode(chunk.value as Uint8Array, { stream: true });
 
       let boundary = buffer.indexOf('\n\n');
       while (boundary !== -1) {
@@ -454,7 +470,12 @@ describe('SseController (e2e)', () => {
         await writeUserCreatedEvent('after-revocation');
 
         // Без перечитывания соединение жило бы со старым users.view и получило бы кадр.
-        expect(await readFramesForDuration(reader, 600)).toEqual([]);
+        // Личный кадр `sse.permissionsChanged` может прийти, а может нет: его шлёт
+        // SseConnectionKeeper на тот же отзыв, параллельно с подключением, и успевает
+        // либо до регистрации потока, либо после. Оба исхода верны — вкладка лишь
+        // перечитает права; кадров по отозванному праву не должно быть ни в одном.
+        const frames = await readFramesForDuration(reader, 600);
+        expect(frames.filter((frame) => frame.event !== 'sse.permissionsChanged')).toEqual([]);
       } finally {
         restore();
       }

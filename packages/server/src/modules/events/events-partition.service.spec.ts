@@ -4,6 +4,7 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-dat
 import { expectRejects } from '../../testing/expect-rejects';
 import { EVENTS_PARTITION_LOOKAHEAD_MONTHS } from './events-partition.constants';
 import { EventsPartitionService } from './events-partition.service';
+import { EventsArchiveState } from './events-archive-state';
 
 /**
  * Integration: реальная (изолированная) БД. Партиционирование — ручной SQL
@@ -36,7 +37,7 @@ describe('EventsPartitionService', () => {
   function createService(): EventsPartitionService {
     // Интервал таймера не используется тестами напрямую — maintain()
     // вызывается вручную, но конструктор его требует.
-    return new EventsPartitionService(prisma as never, 3_600_000);
+    return new EventsPartitionService(prisma as never, 3_600_000, new EventsArchiveState(prisma as never));
   }
 
   function monthStart(monthsFromNow: number): Date {

@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppConfigService } from '../../../config/app-config.service';
+import { fakeStorageSettings } from '../../../testing/storage-settings';
+import { StorageFilesRegistry } from '../../storage/storage-files.registry';
 import { DEFAULT_REPORT_ORIGINAL_SETTINGS, ReportOriginalStore } from './report-original-store';
 
 const DAY = 86_400_000;
@@ -23,11 +25,13 @@ describe('хранилище оригиналов документов (ADR-0041
   });
 
   function store(retentionDays = 365): ReportOriginalStore {
-    const config = { reportOriginalsDir: root, reportOriginalsRetentionDays: retentionDays } as AppConfigService;
+    const config = { reportOriginalsDir: root } as AppConfigService;
     return new ReportOriginalStore(
       config,
+      fakeStorageSettings({ reportOriginalsRetentionDays: retentionDays }),
       { ...DEFAULT_REPORT_ORIGINAL_SETTINGS, freeSpaceCheckMs: 0, sweepIntervalMs: 0 },
       async () => free,
+      new StorageFilesRegistry(),
     );
   }
 
@@ -92,9 +96,45 @@ describe('хранилище оригиналов документов (ADR-0041
     expect(await originals.state('NEW000000000', new Date(NOW - 5 * DAY), NOW)).toBe('available');
   });
 
-  it('уборка ещё не созданного каталога и при сроке 0 — ничего', async () => {
+  it('уборка ещё не созданного каталога — ничего', async () => {
     await rm(root, { recursive: true, force: true });
     expect(await store().sweep(NOW)).toBe(0);
     expect(await store(0).sweep(NOW)).toBe(0);
+  });
+
+  it('срок 0 — уборка удаляет все оригиналы, и сегодняшние тоже (ADR-0047, п. 3)', async () => {
+    await store(365).save('OLD000000000', new Date(NOW - 100 * DAY), SEALED, NOW);
+    await store(365).save('NEW000000000', new Date(NOW), SEALED, NOW);
+
+    expect(await store(0).sweep(NOW)).toBe(2);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('смена срока в настройках сразу запускает уборку новым сроком; вызовы во время прохода склеиваются', async () => {
+    const settings = fakeStorageSettings({ reportOriginalsRetentionDays: 365 });
+    const originals = new ReportOriginalStore(
+      { reportOriginalsDir: root } as AppConfigService,
+      settings,
+      { ...DEFAULT_REPORT_ORIGINAL_SETTINGS, freeSpaceCheckMs: 0, sweepIntervalMs: 0 },
+      async () => free,
+      new StorageFilesRegistry(),
+    );
+    originals.onModuleInit();
+    try {
+      await originals.save('OLD000000000', new Date(Date.now() - 100 * DAY), SEALED);
+      await originals.save('NEW000000000', new Date(Date.now() - 5 * DAY), SEALED);
+
+      settings.set({ eventsArchiveAfterMonths: 12 });
+      await originals.sweepSoon();
+      expect(await originals.state('OLD000000000', new Date(Date.now() - 100 * DAY))).toBe('available');
+
+      settings.set({ reportOriginalsRetentionDays: 30 });
+      // Проход уже идёт после set: эти два вызова дают один следующий, а не два параллельных.
+      await Promise.all([originals.sweepSoon(), originals.sweepSoon()]);
+      expect(await originals.read('OLD000000000', new Date(Date.now() - 100 * DAY))).toBeNull();
+      expect(await originals.state('NEW000000000', new Date(Date.now() - 5 * DAY))).toBe('available');
+    } finally {
+      await originals.onModuleDestroy();
+    }
   });
 });

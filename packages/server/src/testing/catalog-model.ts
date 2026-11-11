@@ -1,5 +1,11 @@
 import { DEVICE_CATALOG, type DeviceCatalogModel } from '@reflex/shared';
 
+/**
+ * Модель устройства, которую тесты получают по умолчанию, — единственная в справочнике (ADR-0046).
+ * Здесь, а не в `e2e-app.ts`: load-спеки с сервером-подпроцессом зовут API сами и не тянут AppModule.
+ */
+export const TEST_CATALOG_MODEL = 'iflow.f-kd-3323pmc';
+
 /** Вторая модель справочника для тестов сверки (в справочнике пока одна). */
 export const SECOND_TEST_MODEL: DeviceCatalogModel = {
   key: 'test.second-model',

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ACCESS_EVENT_CATEGORIES, type AccessEventCategory } from '../events/access-catalog';
 import { isEventType, isTransientEventType, type JournalEventType } from '../events/catalog';
 import { EVENT_SEVERITIES, type EventSeverity } from '../events/severity';
-import { entityIdSchema, listParam, territoryIdParam } from './common';
+import { booleanParam, entityIdSchema, listParam, territoryIdParam } from './common';
 import type { PassageOutcome } from './device';
 import type { TerritoryMovement } from './territory';
 
@@ -137,6 +137,12 @@ export const journalQuerySchema = z.object({
    * страница — с тем же `after` и этим `cursor` (между ними).
    */
   after: cursorParamSchema,
+  /**
+   * «+ архивные события» (ADR-0047, п. 18): когда оперативные события периода
+   * кончились, лента продолжается в `events_archive`. Вместе с `after`
+   * игнорируется — живой хвост всегда свежий.
+   */
+  archive: booleanParam.default(false),
 });
 
 export type JournalQueryDto = z.infer<typeof journalQuerySchema>;
@@ -273,4 +279,16 @@ export const PASSAGE_OUTCOMES_RECENT_MINUTES = 10;
 export interface JournalPage {
   items: JournalEntry[];
   nextCursor: JournalCursor | null;
+  archive: JournalArchiveInfo;
+}
+
+/**
+ * Архив журнала для этой страницы (ADR-0047, п. 18). `boundary` — первый
+ * месяц не в архиве, `ГГГГ-ММ-01` (как `GET /events-archive/state`); `null` —
+ * архив пуст. `skipped` — период начинается раньше границы, а архив не
+ * включён: по нему клиент пишет в конце ленты «Более ранние события — в архиве».
+ */
+export interface JournalArchiveInfo {
+  boundary: string | null;
+  skipped: boolean;
 }

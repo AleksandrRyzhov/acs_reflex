@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../storage/storage.module';
 import { REPORT_PDF_MAX_ROWS, REPORT_SCREEN_ROW_LIMIT } from '@reflex/shared';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuditModule } from '../audit/audit.module';
 import { DepartmentsModule } from '../departments/departments.module';
 import { DevicesModule } from '../devices/devices.module';
+import { EventsModule } from '../events/events.module';
 import { FREE_DISK_SPACE, SYSTEM_FREE_DISK_SPACE } from '../devices/events/passage-photo-storage';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { PersonasRepository } from '../personas/personas.repository';
@@ -44,9 +46,10 @@ import { ReportsService } from './reports.service';
 // PDF и их проверка (ADR-0030); «Мои отчёты» (шаг 147); табель (шаг 154) — расчёт
 // рабочего времени из WorkTimeModule. PersonasRepository — провайдером, как у
 // журнала: репозиторий без состояния. REPORT_SIGNER экспортируется — публичный
-// ключ показывает раздел «Система».
+// ключ показывает раздел «Система». EventsArchiveState — граница архива журнала
+// для предупреждения «события до … в архиве» (шаг 236, ADR-0047, п. 17).
 @Module({
-  imports: [AuditModule, DepartmentsModule, DevicesModule, PermissionsModule, TerritoriesModule, WorkTimeModule],
+  imports: [AuditModule, DepartmentsModule, DevicesModule, EventsModule, PermissionsModule, StorageModule, TerritoriesModule, WorkTimeModule],
   controllers: [ReportsController, PresenceController, VerifyController, ReportPresetsController],
   providers: [
     ReportsService,

@@ -169,6 +169,7 @@ export function toReportPreset(row: ReportPresetRow): ReportPreset {
     ),
     devices: byName(row.devices.map(({ device }) => ({ id: device.id, name: device.name }))),
     threshold: row.thresholdMinutes ?? 0,
+    includeArchive: row.includeArchive,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -185,6 +186,7 @@ function sameParams(row: ReportPresetRow, dto: SaveReportPresetDto): boolean {
     fromDbDate(row.dateTo) === dto.to &&
     row.includeNested === dto.includeNested &&
     (row.thresholdMinutes ?? 0) === dto.threshold &&
+    row.includeArchive === dto.includeArchive &&
     sorted(row.departments.map((item) => item.department.id)) === sorted(dto.departments) &&
     sorted(row.personas.map((item) => item.persona.id)) === sorted(dto.personas) &&
     sorted(row.territories.map((item) => item.territory.id)) === sorted(dto.territories) &&

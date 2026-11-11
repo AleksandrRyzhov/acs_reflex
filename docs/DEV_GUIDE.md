@@ -232,11 +232,11 @@ bun run ui:check -- --headed                       # видимый браузе
 | `DEVICE_CLOCK_TRUST` | `auto` \| `trusted` \| `never`, умолч. `auto` | Можно ли ставить время терминалам по часам сервера |
 | `DEVICE_ALLOWED_NETWORKS` | CSV CIDR, умолч. частные сети | Куда серверу можно подключаться как к устройству |
 | `PASSAGE_PHOTOS_DIR` | путь, умолч. `data/passage-photos` | Кадры проходов |
-| `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 1, умолч. `90` | Срок хранения кадров |
+| `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело** (ADR-0047, п. 2): только первый запуск — переносится в `storage_settings`, если в 7…1095. Дальше срок — на экране «Система → Хранение», расхождение — строка лога при запуске |
 | `REPORT_ORIGINALS_DIR` | путь, умолч. `data/report-originals` | Зашифрованные оригиналы документов отчётов (ADR-0041) |
-| `REPORT_ORIGINALS_RETENTION_DAYS` | целое ≥ 0, умолч. `365` | Срок хранения оригиналов; `0` — не хранить |
+| `REPORT_ORIGINALS_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело**, как выше: `0` или 30…3650 |
 | `INTERCOM_SNAPSHOTS_DIR` | путь, умолч. `data/intercom-snapshots` | Снимки звонящего у пропущенных вызовов домофона (шаг 217) |
-| `INTERCOM_SNAPSHOT_RETENTION_DAYS` | целое ≥ 0, умолч. `30` | Срок хранения снимков; `0` — не снимать и не хранить |
+| `INTERCOM_SNAPSHOT_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело**, как выше: 7…1095 (`0` больше не выключает снимки) |
 | `BACKUP_STATUS_FILE` | путь, умолч. пусто; на устройстве `data/backup-status.json` | Итог резервного копирования для health и раздела «Система»; пусто — копии не ведутся (разработка) |
 | `DEVICE_RECON_HOST` / `_LOGIN` / `_PASSWORD` / `_SCHEME` | строки; порт — стандартный для схемы | Только скрипт разведки `devices/cli/isapi-recon.ts`; сервер не читает |
 
@@ -259,6 +259,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | Симптом | Причина / решение |
 |---|---|
 | Prisma ведёт себя странно, ошибки модулей | `bunx prisma` без `--bun` запускает Node. Всегда `bunx --bun prisma` |
+| Упал `events-archive-structure.integration.spec.ts` | Колонка (CHECK, индекс) в `events` — та же в `events_archive`, той же миграцией; CHECK — с тем же именем, что у `events` (ADR-0047, п. 7; ADR-0008) |
 | `bunx --bun playwright install` уходит в `git clone` | Установщик только под Node: `bun run ui:browser` |
 | `await expect(prisma.x.create()).rejects` не ловит | `PrismaPromise` — не настоящий Promise. `expectRejects` |
 | `bun run test` виснет / `worker crashed: exit code 3` / Segfault | `expect(async () => …).toThrow()` роняет Bun 1.4.2 после нескольких отказов Prisma. `expectRejects` |

@@ -1,8 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { access, mkdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { StorageSweepPreview } from '@reflex/shared';
+import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { CoalescedTask } from '../../../common/lifecycle/coalesced-task';
 import { AppConfigService } from '../../../config/app-config.service';
+import {
+  DAY_MS,
+  measureDayFolders,
+  type DayFoldersMeasure,
+  previewDaysPastCutoff,
+  removeDaysPastCutoff,
+  SweepListeners,
+} from '../../storage/day-folders';
+import { StorageFilesRegistry, type MeasuredFileStore } from '../../storage/storage-files.registry';
+import { StorageSettingsService } from '../../storage/storage-settings.service';
 
 /** DI token of the storage's limits (plan, «Эксплуатация»: constants with DI tokens). */
 export const PASSAGE_PHOTO_SETTINGS = Symbol('PASSAGE_PHOTO_SETTINGS');
@@ -22,7 +35,7 @@ export type PassagePhotoSettings = {
   minFreeBytes: number;
   /** Free space is asked of the OS at most this often, not per photo. */
   freeSpaceCheckMs: number;
-  /** Days older than the retention are removed at most this often. */
+  /** Days older than the retention are removed this often; `0` — no timer (tests call `sweepSoon`). */
   sweepIntervalMs: number;
   /**
    * The terminal's picture upload is read again this often after it was
@@ -103,32 +116,64 @@ export function passagePhotoRelativePath(key: PassagePhotoKey): string {
  */
 export type PassagePhotoSaveOutcome = 'saved' | 'exists' | 'expired' | 'lowSpace' | 'tooLarge';
 
-const DAY_MS = 86_400_000;
-
 /**
  * Passage photos on disk (step 102; plan, «Кадры проходов»):
  * `PASSAGE_PHOTOS_DIR/ГГГГ/ММ/ДД/…jpg`, removed by whole days older than
- * `PASSAGE_PHOTOS_RETENTION_DAYS`. No database: the row of the event is not
- * touched, the file is found by its key.
+ * the retention. No database: the row of the event is not touched, the file is
+ * found by its key.
+ *
+ * The retention is read from `StorageSettingsService` at every operation, not
+ * kept (step 232, ADR-0047, п. 3): a new one applies without a restart, and its
+ * change starts a sweep at once (`sweepSoon`). Otherwise a sweep runs hourly.
  *
  * Written through a temporary file and a rename: a cut write never leaves
  * half a JPEG under the right name (as PhotoStorage, ADR-0010).
  */
 @Injectable()
-export class PassagePhotoStorage {
+export class PassagePhotoStorage implements OnModuleInit, OnModuleDestroy, MeasuredFileStore {
   private readonly logger = new Logger(PassagePhotoStorage.name);
   private readonly root: string;
-  private readonly retentionDays: number;
+  private readonly work = new BackgroundWork();
+  private readonly sweeps = new CoalescedTask(this.work, () => this.sweepLogged());
+  private readonly swept = new SweepListeners();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe: (() => void) | undefined;
+  private sweepFailing = false;
   private free: { bytes: number; at: number } | null = null;
   private lowSpaceSince: number | null = null;
 
   constructor(
     config: AppConfigService,
+    private readonly storageSettings: StorageSettingsService,
     @Inject(PASSAGE_PHOTO_SETTINGS) private readonly settings: PassagePhotoSettings,
     @Inject(FREE_DISK_SPACE) private readonly freeDiskSpace: FreeDiskSpace,
+    private readonly files: StorageFilesRegistry,
   ) {
     this.root = config.passagePhotosDir;
-    this.retentionDays = config.passagePhotosRetentionDays;
+  }
+
+  onModuleInit(): void {
+    this.files.register('passagePhotos', this);
+    this.unsubscribe = this.storageSettings.onChange((prev, next) => {
+      if (prev.passagePhotosRetentionDays !== next.passagePhotosRetentionDays) void this.sweepSoon();
+    });
+    if (this.settings.sweepIntervalMs <= 0) return;
+    this.timer = setInterval(() => void this.sweepSoon(), this.settings.sweepIntervalMs);
+    this.timer.unref?.();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.unsubscribe?.();
+    if (this.timer) clearInterval(this.timer);
+    await this.work.stop();
+  }
+
+  /**
+   * A sweep now, in this storage's background work; calls while one runs make
+   * one more pass after it. Resolves when the passes are done (tests wait on it).
+   */
+  sweepSoon(): Promise<void> {
+    return this.sweeps.trigger();
   }
 
   absolutePath(key: PassagePhotoKey): string {
@@ -180,24 +225,26 @@ export class PassagePhotoStorage {
    * number of days removed.
    */
   async sweep(now: number = Date.now()): Promise<number> {
-    const cutoff = this.cutoff(now);
-    let removed = 0;
-    for (const year of await this.folders(this.root)) {
-      const yearPath = join(this.root, year);
-      for (const month of await this.folders(yearPath)) {
-        const monthPath = join(yearPath, month);
-        for (const day of await this.folders(monthPath)) {
-          const start = Date.UTC(Number(year), Number(month) - 1, Number(day));
-          // The whole day is older than the cutoff: its last second is before it.
-          if (start + DAY_MS > cutoff) continue;
-          await rm(join(monthPath, day), { recursive: true, force: true });
-          removed += 1;
-        }
-        await removeIfEmpty(monthPath);
-      }
-      await removeIfEmpty(yearPath);
+    try {
+      return await removeDaysPastCutoff(this.root, this.cutoff(now));
+    } finally {
+      this.swept.notify();
     }
-    return removed;
+  }
+
+  /** What a sweep with this retention would remove — the same days `sweep` picks (step 233). Read only. */
+  previewSweep(retentionDays: number, now: number = Date.now()): Promise<StorageSweepPreview | null> {
+    return previewDaysPastCutoff(this.root, retentionCutoff(retentionDays, now));
+  }
+
+  /** Files, bytes and the oldest day of the photos kept now (step 233). Read only. */
+  measure(): Promise<DayFoldersMeasure> {
+    return measureDayFolders(this.root);
+  }
+
+  /** Called after every sweep pass, removed or not (the usage cache is dropped, step 233). */
+  onSwept(listener: () => void): () => void {
+    return this.swept.add(listener);
   }
 
   /** Since when photos are not kept for lack of space; `null` — there is space (health, step 125). */
@@ -205,9 +252,21 @@ export class PassagePhotoStorage {
     return this.lowSpaceSince === null ? null : new Date(this.lowSpaceSince).toISOString();
   }
 
-  /** Photos taken before this are past the retention. */
+  /** Photos taken before this are past the retention — the one in force now. */
   private cutoff(now: number): number {
-    return now - this.retentionDays * DAY_MS;
+    return retentionCutoff(this.storageSettings.current().passagePhotosRetentionDays, now);
+  }
+
+  private async sweepLogged(): Promise<void> {
+    try {
+      const removed = await this.sweep();
+      if (removed > 0) this.logger.log(`Passage photos: ${removed} day(s) past the retention removed`);
+      this.sweepFailing = false;
+    } catch (error) {
+      // One line per failing spell, not one per hour.
+      if (!this.sweepFailing) this.logger.error('Passage photos sweep failed', error instanceof Error ? error.stack : String(error));
+      this.sweepFailing = true;
+    }
   }
 
   private async hasSpace(now: number): Promise<boolean> {
@@ -226,22 +285,13 @@ export class PassagePhotoStorage {
     }
     return enough;
   }
-
-  /** Folders named by digits only: anything else in the directory is not ours to delete. */
-  private async folders(dir: string): Promise<string[]> {
-    try {
-      const entries = await readdir(dir, { withFileTypes: true });
-      return entries.filter((entry) => entry.isDirectory() && /^\d{1,4}$/.test(entry.name)).map((entry) => entry.name);
-    } catch {
-      return [];
-    }
-  }
 }
 
-async function removeIfEmpty(dir: string): Promise<void> {
-  try {
-    if ((await readdir(dir)).length === 0) await rm(dir, { recursive: true, force: true });
-  } catch {
-    // Gone already, or not readable: nothing to tidy.
-  }
+/**
+ * Photos taken before this are past a retention of `retentionDays`. One function
+ * for the sweep, the preview and `isPastRetention` (step 233): the preview
+ * cannot drift from what the sweep removes.
+ */
+function retentionCutoff(retentionDays: number, now: number): number {
+  return now - retentionDays * DAY_MS;
 }

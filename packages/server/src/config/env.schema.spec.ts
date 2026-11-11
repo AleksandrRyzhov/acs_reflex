@@ -109,7 +109,7 @@ describe('parseEnv', () => {
   });
 
   describe('устройства', () => {
-    it('значения по умолчанию: фон включён, частные сети, кадры 90 дней', () => {
+    it('значения по умолчанию: фон включён, частные сети, срок кадров не задан', () => {
       const env = parseEnv(valid);
 
       expect(env.DEVICE_WORKERS_ENABLED).toBe(true);
@@ -117,7 +117,8 @@ describe('parseEnv', () => {
       expect(env.DEVICE_CLOCK_TRUST).toBe('auto');
       expect(env.DEVICE_ALLOWED_NETWORKS).toEqual(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']);
       expect(env.PASSAGE_PHOTOS_DIR).toBe('data/passage-photos');
-      expect(env.PASSAGE_PHOTOS_RETENTION_DAYS).toBe(90);
+      // Срок — в storage_settings (ADR-0047, п. 2): без переменной — не задан.
+      expect(env.PASSAGE_PHOTOS_RETENTION_DAYS).toBeUndefined();
     });
 
     it('DEVICE_WORKERS_ENABLED=false выключает фон — строка "false" не превращается в true', () => {
@@ -158,14 +159,18 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...valid, INTERCOM_RTP_PORTS: '40000-40000' })).toThrow(/INTERCOM_RTP_PORTS/);
     });
 
-    it('срок хранения кадров — не меньше дня', () => {
-      expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' })).toThrow();
+    it('сроки хранения — только первый запуск: заданное число передаётся, вне диапазона запуск не роняет (ADR-0047)', () => {
+      expect(parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '180' }).PASSAGE_PHOTOS_RETENTION_DAYS).toBe(180);
+      expect(parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: '0' }).PASSAGE_PHOTOS_RETENTION_DAYS).toBe(0);
+      expect(parseEnv({ ...valid, INTERCOM_SNAPSHOT_RETENTION_DAYS: '30' }).INTERCOM_SNAPSHOT_RETENTION_DAYS).toBe(30);
+      expect(parseEnv(valid).INTERCOM_SNAPSHOT_RETENTION_DAYS).toBeUndefined();
+      expect(() => parseEnv({ ...valid, PASSAGE_PHOTOS_RETENTION_DAYS: 'abc' })).toThrow(/PASSAGE_PHOTOS_RETENTION_DAYS/);
     });
 
-    it('оригиналы документов: по умолчанию год, 0 — не хранить, отрицательный срок — падает (ADR-0041)', () => {
+    it('оригиналы документов: срок не задан, 0 — не хранить, отрицательный срок — падает (ADR-0041, ADR-0047)', () => {
       const env = parseEnv(valid);
       expect(env.REPORT_ORIGINALS_DIR).toBe('data/report-originals');
-      expect(env.REPORT_ORIGINALS_RETENTION_DAYS).toBe(365);
+      expect(env.REPORT_ORIGINALS_RETENTION_DAYS).toBeUndefined();
       expect(parseEnv({ ...valid, REPORT_ORIGINALS_RETENTION_DAYS: '0' }).REPORT_ORIGINALS_RETENTION_DAYS).toBe(0);
       expect(() => parseEnv({ ...valid, REPORT_ORIGINALS_RETENTION_DAYS: '-1' })).toThrow(/REPORT_ORIGINALS_RETENTION_DAYS/);
     });

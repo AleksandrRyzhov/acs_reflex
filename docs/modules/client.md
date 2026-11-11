@@ -60,7 +60,7 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/positions`, `/departments`, `/schedules`, `/schedules/new`, `/schedules/$scheduleId`, `/access-groups` | Справочники | `*.view` |
 | `/users` | Операторы | `users.view` |
 | `/notifications?tab=rules\|deliveries\|recipients\|log\|bot` | Рассылки: правила, отчёты по расписанию, получатели Telegram, журнал отправки и бот (см. ниже); `&open=<id>` — открыть шторку правила или рассылки (ссылка из журнала, шаг 167) | `notifications.view` |
-| `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием | `system.view` |
+| `/system` | Система: состояние сервера, лицензия (замена ключа в grace/ограниченном режиме), время и пояс; вкладка «Мониторинг» (`?tab=monitoring`) — процессор, память, диск, сеть в реальном времени (ADR-0028); карточка «Документы отчётов» — ключ подписи с копированием; вкладка «Хранение» (`?tab=storage`, шаг 238, `components/system/storage/`) — карта памяти по частям, журнал и архив (оценка «≈»), автоархив, перенос и возврат месяцев с итогом и ходом задачи, сроки кадров, снимков и оригиналов PDF; прогноз заполнения карты (шаг 243, ADR-0048: `ForecastBlock` — `forecastStorageFill` по введённым срокам, «до ≈ … ГБ» под полем срока, колонка «В день»); «Сохранить» — `POST /storage/settings/preview`, при удалении или переносе — подтверждение, затем `PUT /storage/settings`; без `system.storage` — только смотреть. SSE: `storage.settingsChanged`, `journal.monthArchived/monthRestored` → `storage`, `storage.archiveProgress` → задача | `system.view` |
 
 ## Правила
 

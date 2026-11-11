@@ -67,6 +67,7 @@ export class TimesheetDaysReport implements ReportDefinition<'timesheetDays'> {
       period,
       now: ctx.now,
       timeZone,
+      source: ctx.eventsSource,
     });
     const calendar = await loadCalendar(this.holidays, tx, period.from, period.to);
     const exitButtonOnlyDoors = (await this.devices.findExitButtonOnlyDoors(tx)).map((door) => door.name);

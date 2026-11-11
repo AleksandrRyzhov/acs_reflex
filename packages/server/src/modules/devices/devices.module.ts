@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../storage/storage.module';
 import { SipDiagnosticsModule } from '../intercom/sip/sip-diagnostics.module';
 import { SipAccountsRepository, SipPasswordCipher } from '../intercom/sip/sip-accounts.repository';
 import { IntercomPhonebookRepository } from './intercom/intercom-phonebook.repository';
@@ -165,7 +166,8 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
 // PASSAGE_CONFIRMATION_SETTINGS — запас окна, ожидание, глубина.
 // Кадры проходов (шаг 102): DevicePassagePhotos — выгрузка кадров на терминале
 // по переключателю устройства и приём кадров из потока, PassagePhotoStorage — файлы
-// по дням и срок хранения; PASSAGE_PHOTO_SETTINGS — лимиты и интервалы,
+// по дням и их уборка раз в час, срок — StorageSettingsService (шаг 232, StorageModule);
+// PASSAGE_PHOTO_SETTINGS — лимиты и интервалы,
 // FREE_DISK_SPACE — свободное место (тесты «заполняют диск» подменой).
 // Чтение журнала — JournalModule (ADR-0023): он импортирует этот модуль ради имён
 // устройств и кадров проходов (PassagePhotoStorage экспортируется).
@@ -227,7 +229,7 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
 // (тесты шлют фейку на loopback), SERVER_NETWORKS — сети интерфейсов сервера,
 // DEVICE_DISCOVERY_SETTINGS — окно и лимиты.
 @Module({
-  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, SipDiagnosticsModule],
+  imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, SipDiagnosticsModule, StorageModule],
   controllers: [DevicesController, PersonaDevicesController],
   providers: [
     DevicesRepository,

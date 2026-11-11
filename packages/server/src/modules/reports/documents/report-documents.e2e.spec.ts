@@ -13,10 +13,12 @@ import {
   type SystemInfo,
 } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { setStorageSettings } from '../../../testing/storage-settings';
 import { TEST_PIN_MASTER_KEY } from '../../../testing/test-app-config';
 import { LicenseService } from '../../license/license.service';
 import { QR_FACTORY, createQrMatrix, type QrFactory } from '../pdf/qr';
 import { REPORT_TIME_ZONE } from '../report-definition';
+import { ReportOriginalStore } from './report-original-store';
 import { ReportSigner } from './report-signer';
 
 const TZ = 'Europe/Moscow';
@@ -53,10 +55,11 @@ describe('Документы отчётов и проверка подлинно
   beforeAll(async () => {
     originalsDir = await mkdtemp(join(tmpdir(), 'reflex-report-originals-'));
     e2e = await createE2eApp('report-documents', {
-      config: { reportOriginalsDir: originalsDir, reportOriginalsRetentionDays: 365 },
+      config: { reportOriginalsDir: originalsDir },
       override: (builder) =>
         builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
     });
+    await setStorageSettings(e2e, { reportOriginalsRetentionDays: 365 });
     viewer = await e2e.operator(['reports.view']);
   });
 
@@ -159,7 +162,7 @@ describe('Документы отчётов и проверка подлинно
       original: 'available',
       originalKeptUntil: expect.any(String),
     });
-    // Срок хранения — год от выгрузки (REPORT_ORIGINALS_RETENTION_DAYS = 365 у этого приложения).
+    // Срок хранения — год от выгрузки (срок оригиналов 365 у этого приложения).
     const keptFor = Date.parse(res.body.originalKeptUntil!) - Date.parse(res.body.generatedAt);
     expect(keptFor).toBe(365 * 24 * 60 * 60_000);
     // Ничего из содержимого отчёта: ни строк, ни показателей, ни подзаголовка.
@@ -311,19 +314,23 @@ describe('Документы отчётов и проверка подлинно
 
 describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
   let e2e: E2eApp;
+  let originalsDir: string;
   const qr = recordingQr();
 
   beforeAll(async () => {
+    originalsDir = await mkdtemp(join(tmpdir(), 'reflex-report-originals-url-'));
     e2e = await createE2eApp('report-documents-url', {
-      // Заодно — оригиналы выключены (срок 0, как во всех e2e по умолчанию): одно приложение на два сценария.
-      config: { publicBaseUrl: PUBLIC_BASE_URL, reportOriginalsRetentionDays: 0 },
+      config: { publicBaseUrl: PUBLIC_BASE_URL, reportOriginalsDir: originalsDir },
       override: (builder) =>
         builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
     });
+    // Заодно — оригиналы выключены (срок 0, как во всех e2e по умолчанию): одно приложение на два сценария.
+    await setStorageSettings(e2e, { reportOriginalsRetentionDays: 0 });
   });
 
   afterAll(async () => {
     await e2e?.close();
+    if (originalsDir) await rm(originalsDir, { recursive: true, force: true });
   });
 
   it('PUBLIC_BASE_URL задан — QR ведёт туда', async () => {
@@ -336,7 +343,7 @@ describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
     expect(qr.texts[0]).toMatch(new RegExp(`^${PUBLIC_BASE_URL}/verify/${number}#${KEY_PATTERN}$`));
   });
 
-  it('REPORT_ORIGINALS_RETENTION_DAYS = 0 — оригинал не хранится: missing, срока нет, запрос — 404', async () => {
+  it('срок оригиналов 0 — оригинал не хранится: missing, срока нет, запрос — 404', async () => {
     const viewer = await e2e.operator(['reports.view']);
     const res = await viewer.raw(PDF_PATH, { method: 'POST' });
     expect(res.status).toBe(200);
@@ -353,5 +360,28 @@ describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
     });
     expect(original.status).toBe(404);
     expect(((await original.json()) as ErrorResponse).code).toBe('reports.originalMissing');
+  });
+
+  it('срок 0 у оригиналов включается на лету: 0 — документ без оригинала, 365 — следующий с оригиналом (ADR-0047, п. 3)', async () => {
+    const viewer = await e2e.operator(['reports.view']);
+    const state = async (): Promise<ReportDocumentPublic> => {
+      const res = await viewer.raw(PDF_PATH, { method: 'POST' });
+      expect(res.status).toBe(200);
+      const { number } = parseVerifyLink(qr.texts.at(-1)!)!;
+      return (await e2e.anonymous().get<ReportDocumentPublic>(`/verify/${number}`)).body;
+    };
+
+    expect((await state()).original).toBe('missing');
+
+    await setStorageSettings(e2e, { reportOriginalsRetentionDays: 365 });
+    const kept = await state();
+    expect(kept.original).toBe('available');
+    expect(kept.originalKeptUntil).not.toBeNull();
+    expect((await readdir(originalsDir, { recursive: true })).some((name) => name.endsWith('.rxo'))).toBe(true);
+
+    // И обратно: срок 0 — очередная уборка удаляет и сегодняшний оригинал.
+    await setStorageSettings(e2e, { reportOriginalsRetentionDays: 0 });
+    await e2e.get(ReportOriginalStore).sweepSoon();
+    expect((await readdir(originalsDir, { recursive: true })).some((name) => name.endsWith('.rxo'))).toBe(false);
   });
 });

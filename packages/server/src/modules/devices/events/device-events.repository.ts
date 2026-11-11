@@ -169,6 +169,25 @@ export class DeviceEventsRepository {
   }
 
   /**
+   * Late events of a month already in the archive (step 234, ADR-0047, п. 13):
+   * into `events_archive`, still INSERT only, deduplicated by the same unique
+   * key. The archive has no id default — the ids come from the `events`
+   * sequence, so `(occurred_at, id)` stays one numbering for the journal with
+   * its archive (the feed reads through both, step 237). A duplicate skipped
+   * leaves a gap in the numbers, as in `events`.
+   */
+  async insertArchivedEvents(db: PrismaLike, rows: readonly TerminalEventRow[]): Promise<number> {
+    if (rows.length === 0) return 0;
+    const ids = await db.$queryRaw<Array<{ id: bigint }>>`
+      SELECT nextval(pg_get_serial_sequence(current_schema() || '.events', 'id')) AS id
+      FROM generate_series(1, ${rows.length}::int)
+    `;
+    const data = rows.map((row, i) => ({ ...row, id: ids[i]!.id }));
+    const { count } = await db.eventArchive.createMany({ data, skipDuplicates: true });
+    return count;
+  }
+
+  /**
    * Refusals of unknown cards since `occurredSince`, newest first (step 124).
    * Bounded by the partition key and the primary key; one card presented many
    * times is many rows — the caller keeps the newest.

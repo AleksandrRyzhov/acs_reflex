@@ -17,6 +17,7 @@ import {
 } from '@reflex/shared';
 import { cooperativeMap } from '../../../common/async/cooperative-map';
 import { fromDbDate } from '../../../common/time/date-only';
+import type { Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { PersonasRepository } from '../../personas/personas.repository';
 import { AbsencesRepository } from '../../work-time/absences.repository';
@@ -39,6 +40,8 @@ export interface AttendanceLoadParams {
   readonly period: Pick<ResolvedReportPeriod, 'from' | 'to'>;
   readonly now: Date;
   readonly timeZone: string;
+  /** Источник строк журнала — `ReportContext.eventsSource` (ADR-0047, п. 16). */
+  readonly source: Prisma.Sql;
 }
 
 export interface PersonaAttendance {
@@ -92,7 +95,7 @@ export class AttendanceLoader {
   ) {}
 
   async load(tx: PrismaLike, params: AttendanceLoadParams): Promise<PersonaAttendance[]> {
-    const { personaScope, period, now, timeZone } = params;
+    const { personaScope, period, now, timeZone, source } = params;
 
     const personas = await this.personas.findActiveForReport(tx, personaScope, ATTENDANCE_MAX_PERSONAS + 1);
     if (personas.length > ATTENDANCE_MAX_PERSONAS) {
@@ -132,6 +135,7 @@ export class AttendanceLoader {
     const moveRows = await tx.$queryRaw<MoveRow[]>`
       SELECT p.persona_id, p.occurred_at, p.from_territory_id, p.to_territory_id
       FROM (${effectivePassagesSql({
+        source,
         from: zonedDayStart(dayBefore, timeZone),
         to: zonedDayStart(addDays(period.to, 1 + MOVES_TAIL_DAYS), timeZone),
         personaIds: ids,

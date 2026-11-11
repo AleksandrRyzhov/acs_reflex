@@ -12,6 +12,7 @@
 | Механизм | Хранение | Пишет | Читает |
 |---|---|---|---|
 | **Журнал** `events` | БД, бессрочно, только `INSERT` | `AuditWriter` (аудит), `DeviceEvents` (терминал) | `JournalService`, `PhotoControlService` |
+| **Архив журнала** `events_archive` | БД, та же структура, месяцы раньше границы ([ADR-0047](../adr/0047-storage-retention-and-events-archive.md)) | перенос месяца (шаг 235); `DeviceEvents` — только `INSERT` поздних событий | отчёты и журнал с галочкой (шаги 236–237) |
 | **Доменные события** (`DomainEventMap`) | память процесса | `withDomainEvents` после коммита; `DeviceEvents` и `PassageConfirmations` — после своей записи (шаг 164) | подписчики: сброс кэшей прав/сессий, `SyncTrigger`, `NotificationRouter`, `SystemNotifications` |
 | **SSE** | `event_outbox` (минуты) / транзитные — нигде | `AuditWriter` (outbox), `TransientEventsPublisher` | браузер → `invalidateQueries` |
 
@@ -57,6 +58,25 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 запись отказывает с `common.journalUnavailable` (503), а не «внутренней ошибкой». Хранение бессрочное, партиции не
 удаляются.
 
+Архив (шаг 234, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 7–13):
+
+- Сервис ведёт **две** родительские таблицы — `events` и `events_archive` (белый список `JOURNAL_TABLES`,
+  `events-partitions.catalog.ts`). Имена партиций общие (`events_ГГГГ_ММ`): месяц меняет родителя без переименования.
+- Новая партиция создаётся сразу с CHECK `"<имя>_bounds"` (границы месяца) одной командой.
+  `ensureBoundsConstraint(partition)` добавляет его старой партиции (`NOT VALID`, затем `VALIDATE`, вне очереди DDL;
+  повтор ничего не делает) — шаг 235 зовёт её перед переносом.
+- **Перенос месяца** (шаг 235) — `EventsArchiveMover` (`events-archive-mover.ts`): `DETACH` от одной таблицы и `ATTACH`
+  к другой в одной транзакции `withDomainEvents` с `lock_timeout` и аудитом, через публичную очередь DDL
+  `EventsPartitionService.serialized`; затем `EventsArchiveState.refresh()`. Аудит — `journal.monthArchived` /
+  `journal.monthRestored` («Месяц март 2023 перенесён в архив», `system.view`; автоархив — без оператора). Задача и
+  автоархив — [storage](storage.md#архив-журнала).
+- **Граница** — `EventsArchiveState` (`events-archive-state.ts`): `boundary()` из памяти — наибольшая верхняя граница
+  партиций архива, `null` — архив пуст; `refresh()` — перечитать каталог (при старте; `ensurePartitionsFor` обновляет
+  её тем же чтением каталога); `tableFor(occurredAt)` — раньше границы → `events_archive`, ровно граница → `events`.
+- `ensurePartitionsFor` создаёт месяц раньше границы в архиве; запас вперёд (`maintain`) — всегда в `events`.
+  `oldestPartitionStart` — по обеим таблицам: поздние события архивного месяца не «неправдоподобны».
+- Тесты переносят месяц голым SQL — `testing/events-archive.ts` (`moveMonthToArchiveForTest`).
+
 ## journal — чтение единого журнала
 
 `JournalService.getPage(query, permissions)`: лента `ORDER BY occurred_at DESC, id DESC` (keyset-курсор), фильтры
@@ -71,6 +91,20 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 Фильтр `territories` (номера через запятую) — строки терминала, где зона — откуда или куда; записи аудита при нём не
 выводятся (у них нет «где»). Индекса по зонам нет: запрос ограничен периодом и идёт обратным проходом по PK
 (замер — `journal-territory.load.spec.ts`).
+
+**Лента с архивом** (шаг 237, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 18). Параметр
+`archive` — `1 | 0`, по умолчанию `0`. Ответ всегда содержит `archive: { boundary: 'ГГГГ-ММ-01' | null, skipped }`:
+`boundary` — первый месяц не в архиве (`EventsArchiveState`), `skipped` — граница есть, `archive=0`, а начало периода
+раньше границы (клиент пишет «Более ранние события — в архиве»). Порядок — **оперативные → архив**: с `archive=1` и
+периодом до границы страница сначала читается из `events` (`take: 51`); если строк ≤ 50, остаток добирается из
+`events_archive` тем же фильтром и курсором (`take: 51 − уже`). Архив строго старше границы, поэтому склейка уже в
+порядке `(occurred_at, id)` и сортировки не требует. Курсор раньше границы (страницы после перехода) — `events` не
+читается вовсе. `JournalRepository.findPage(db, filter, table = 'events', take)` строит одно условие
+(`journalWhere`) для обеих таблиц — структура та же (п. 7), строки архива — `Event`. С `after` (живой хвост)
+`archive` не действует и `skipped = false`. Строки архива проходят тот же `toEntries`: имена, кадр по ключу события
+(маршрут `…/photo` от таблицы не зависит; кадра обычно нет — срок 90 дней, `photoExpired`), итог прохода, снимок
+звонящего, права по `requiredPermission` типа. Свежие тревоги двери (`door-alarms`) и последние события в карточке
+сотрудника архив не читают.
 
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
@@ -93,6 +127,8 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 `journal.passageDecided`, `photoControl.passage`, `intercom.talkChanged` (шаг 176, ключ — устройство, право
 `intercom.use`), `intercom.callForMe` (шаг 215, ключ — вызов; начало звонка без троттлинга, дальше —
 `TransientEventsPublisher`). `callForMe` не рассылается всем: только `sendTransientToUsers` адресатам снимка.
+`storage.archiveProgress` (шаг 235, право `system.view`, ключ один — задача одна): ход переноса журнала в архив,
+кадр `{ ids: {}, progress: { done, total, month } }` после каждого месяца.
 Служебные (одному соединению): `sse.heartbeat` (25 с),
 `sse.resyncRequired`.
 

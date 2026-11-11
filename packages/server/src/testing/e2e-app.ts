@@ -1,3 +1,4 @@
+import { TEST_CATALOG_MODEL } from './catalog-model';
 import 'reflect-metadata';
 
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -54,8 +55,7 @@ export interface E2eApp {
   close(): Promise<void>;
 }
 
-/** Модель устройства, которую тесты получают по умолчанию, — единственная в справочнике (ADR-0046). */
-export const TEST_CATALOG_MODEL = 'iflow.f-kd-3323pmc';
+export { TEST_CATALOG_MODEL };
 
 /**
  * `POST /devices` без модели — с моделью по умолчанию: тестам, которые не

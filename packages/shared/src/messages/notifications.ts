@@ -209,6 +209,8 @@ export const NOTIFICATION_MESSAGES = {
       'database.unavailable': 'база данных не отвечает',
       'disk.critical': 'на диске почти не осталось места',
       'disk.low': 'мало места на диске',
+      'disk.fillingSoon': 'по прогнозу место на карте памяти кончится меньше чем через месяц',
+      'disk.fillingFast': 'по прогнозу место на карте памяти кончится меньше чем через неделю',
       'pinKey.mismatch': 'ключ пин-кодов не совпадает с сохранёнными',
       'deviceKey.mismatch': 'пароли части устройств зашифрованы другим ключом',
       'photoPreview.unavailable': 'не установлена утилита превью фото',
@@ -226,6 +228,7 @@ export const NOTIFICATION_MESSAGES = {
       'mail.authFailed': 'почтовый сервер не принимает логин или пароль',
       'mail.keyMismatch': 'пароль почты зашифрован другим ключом',
       'intercom.sipNotRegistered': 'терминал на связи не зарегистрирован на SIP-станции',
+      'events.archiveFailing': 'автоархив журнала событий не удался',
     } satisfies Record<HealthProblem, string>,
   },
   /**

@@ -3,6 +3,9 @@ import { dirname } from 'node:path';
 import {
   BACKUP_STALE_HOURS,
   HEALTH_FATAL_PROBLEMS,
+  STORAGE_FORECAST_RESERVE_BYTES,
+  STORAGE_FORECAST_URGENT_DAYS,
+  STORAGE_FORECAST_WARN_DAYS,
   type DevicesHealth,
   type HealthProblem,
   type HealthResponse,
@@ -21,9 +24,14 @@ import { TelegramBotState } from '../notifications/telegram/telegram-bot-state';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
 import { BackupStatusService } from '../system/backup-status.service';
+import { EventsAutoArchive } from '../storage/events-auto-archive';
+import { StorageForecastMonitor } from '../storage/storage-forecast-monitor';
 
-/** Меньше — предупреждение: тот же порог, ниже которого перестают сохраняться кадры проходов. */
-export const DISK_LOW_BYTES = 1024 * 1024 * 1024;
+/**
+ * Меньше — предупреждение: тот же порог, ниже которого перестают сохраняться кадры проходов,
+ * и он же — «карта заполнилась» в прогнозе (ADR-0048, п. 7).
+ */
+export const DISK_LOW_BYTES = STORAGE_FORECAST_RESERVE_BYTES;
 /**
  * Меньше — сервер считается неработающим: на Pi база лежит на той же SD-карте,
  * и Postgres вот-вот перестанет принимать запись (журнал проходов, аудит).
@@ -55,6 +63,8 @@ export class HealthService implements OnModuleInit {
     private readonly telegram: TelegramBotState,
     private readonly mail: MailState,
     private readonly feed: ServerHealthFeed,
+    private readonly autoArchive: EventsAutoArchive,
+    private readonly forecast: StorageForecastMonitor,
   ) {}
 
   /** Рассылка «проблемы сервера» (шаг 168) берёт тот же расчёт, без HTTP. */
@@ -73,9 +83,13 @@ export class HealthService implements OnModuleInit {
       freeBytes,
       low: freeBytes !== null && freeBytes < DISK_LOW_BYTES,
       critical: freeBytes !== null && freeBytes < DISK_CRITICAL_BYTES,
+      daysLeft: this.forecast.daysLeft(),
     };
     if (disk.critical) problems.push('disk.critical');
     else if (disk.low) problems.push('disk.low');
+    // Прогноз (шаг 242, ADR-0048, п. 10) — пока место есть; кончилось — уже disk.low.
+    else if (disk.daysLeft !== null && disk.daysLeft < STORAGE_FORECAST_URGENT_DAYS) problems.push('disk.fillingFast');
+    else if (disk.daysLeft !== null && disk.daysLeft < STORAGE_FORECAST_WARN_DAYS) problems.push('disk.fillingSoon');
 
     if (this.pinKeyCheck.mismatch) problems.push('pinKey.mismatch');
     if (!this.preview.available) problems.push('photoPreview.unavailable');
@@ -106,6 +120,8 @@ export class HealthService implements OnModuleInit {
     if (this.mail.keyMismatch) problems.push('mail.keyMismatch');
     if (this.mail.authFailed()) problems.push('mail.authFailed');
     if (this.mail.unreachable(now)) problems.push('mail.unreachable');
+    // Автоархив журнала (шаг 235): последняя его задача не удалась, повтор — следующей ночью.
+    if (this.autoArchive.isFailing) problems.push('events.archiveFailing');
 
     return {
       status: statusOf(problems),

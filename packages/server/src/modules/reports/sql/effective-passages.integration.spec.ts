@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { EXIT_BUTTON_PRESSED_CODE } from '@reflex/shared';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
+import { eventsSourceSql } from '../../events/events-source.sql';
 import { effectivePassagesSql, type PassageScope } from './effective-passages.sql';
 
 interface PassageRow {
@@ -76,6 +77,7 @@ describe('effectivePassagesSql — состоявшиеся проходы', () 
 
   async function passages(scope: Partial<PassageScope>): Promise<PassageRow[]> {
     return prisma.$queryRaw<PassageRow[]>`SELECT * FROM (${effectivePassagesSql({
+      source: eventsSourceSql(false),
       from: at(-60),
       to: at(24 * 60),
       ...scope,

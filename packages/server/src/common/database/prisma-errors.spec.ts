@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../testing/e2e-database';
-import { isForeignKeyViolation, isQueryCanceled, isUniqueViolation, violatedConstraint } from './prisma-errors';
+import {
+  isForeignKeyViolation,
+  isMissingEventsPartition,
+  isMissingJournalPartition,
+  isQueryCanceled,
+  isUniqueViolation,
+  violatedConstraint,
+} from './prisma-errors';
 
 /**
  * Интеграционный тест на реальные нарушения ограничений — форма
@@ -67,6 +74,21 @@ describe('prisma-errors', () => {
 
     expect(isQueryCanceled(error)).toBe(true);
     expect(isUniqueViolation(error)).toBe(false);
+  });
+
+  it('строка без партиции — в events и в events_archive (шаг 234); CHECK — не «нет партиции»', async () => {
+    const at = new Date(Date.UTC(1990, 0, 10));
+    const journal = await captureError(() => prisma.event.create({ data: { occurredAt: at, type: 'system.started', summary: 'x' } }));
+    const archive = await captureError(() =>
+      prisma.eventArchive.create({ data: { id: 1n, occurredAt: at, type: 'system.started', summary: 'x' } }),
+    );
+    const check = await captureError(() => prisma.event.create({ data: { type: 'system.started' } }));
+
+    expect(isMissingJournalPartition(journal)).toBe(true);
+    expect(isMissingEventsPartition(journal)).toBe(true);
+    expect(isMissingJournalPartition(archive)).toBe(true);
+    expect(isMissingJournalPartition(check)).toBe(false);
+    expect(isMissingJournalPartition(new Error('no partition of relation "events"'))).toBe(false);
   });
 });
 

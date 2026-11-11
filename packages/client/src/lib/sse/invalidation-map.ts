@@ -73,6 +73,12 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'system.clockConfirmed': [queryKeys.devices.all],
   // ADR-0027: новый ключ — баннеры лицензии и раздел «Система».
   'system.licenseReplaced': [queryKeys.activationStatus, queryKeys.system, queryKeys.health],
+  // Шаг 238: вкладка «Хранение» — сроки другого оператора и перенесённые месяцы (обзор и задача).
+  'storage.settingsChanged': [queryKeys.storage.all],
+  'journal.monthArchived': [queryKeys.storage.all],
+  'journal.monthRestored': [queryKeys.storage.all],
+  // Транзитный: ход задачи; после переподключения перечитывается через TRANSIENT_INVALIDATION_KEYS.
+  'storage.archiveProgress': [queryKeys.storage.job],
 
   // Дополнены queryKeys.personas.all (шаг 60): в списке сотрудников
   // показываются имена подразделения/должности/группы доступа.

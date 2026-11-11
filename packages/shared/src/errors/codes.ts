@@ -890,9 +890,10 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Сервер формирует другие отчёты. Повторите через минуту',
   },
+  // `seconds` — 30, с архивом 120 (ADR-0047, п. 17); с архивом в params ещё `archive: 1`.
   'reports.timeout': {
     status: ErrorStatus.serviceUnavailable,
-    template: 'Отчёт не успел сформироваться за 30 секунд. Сузьте период или область и повторите',
+    template: 'Отчёт не успел сформироваться за {seconds} секунд. Сузьте период или область и повторите',
   },
   // Табло «Кто на объекте» (шаг 145): мимо очереди отчётов, но не дольше 5 с.
   'reports.presenceTimeout': {
@@ -1030,6 +1031,30 @@ export const ERROR_CATALOG = {
   'photo.tooManyPixels': {
     status: ErrorStatus.unprocessable,
     template: 'Изображение слишком большое: не больше {maxMegapixels} Мп',
+  },
+  // --- Архив журнала событий (шаг 235, ADR-0047, п. 10, 12) ---
+  // {latestName} — «август 2026» (UI_MESSAGES.system.archiveMonthName): ФИО и месяцы не склоняются.
+  'storage.archiveTooRecent': {
+    status: ErrorStatus.unprocessable,
+    template:
+      'Текущий и прошлый месяц остаются в оперативном журнале: на них табель, и в них ещё приходят события терминалов. Самый поздний месяц, который можно перенести в архив, — {latestName}',
+  },
+  'storage.restoreBelowAutoArchive': {
+    status: ErrorStatus.conflict,
+    template:
+      'Автоархив держит в архиве месяцы раньше этого: {autoBoundaryName}. Возвращённые месяцы следующей ночью ушли бы обратно — увеличьте срок автоархива или выключите его',
+  },
+  'storage.archiveBusy': {
+    status: ErrorStatus.conflict,
+    template: 'Перенос журнала в архив или возврат из архива уже идёт — дождитесь его окончания',
+  },
+  'storage.archiveNothingToMove': {
+    status: ErrorStatus.unprocessable,
+    template: 'Переносить нечего: таких месяцев в журнале нет',
+  },
+  'storage.archiveLockTimeout': {
+    status: ErrorStatus.serviceUnavailable,
+    template: 'Журнал сейчас занят отчётом — перенос не удался после нескольких попыток. Повторите позже',
   },
   'photo.tooSmall': {
     status: ErrorStatus.unprocessable,

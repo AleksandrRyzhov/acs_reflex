@@ -155,20 +155,25 @@ export const envSchema = z.object({
    */
   PASSAGE_PHOTOS_DIR: z.string().trim().min(1).default('data/passage-photos'),
 
-  /** Срок хранения кадров проходов в днях: фото в сотни раз тяжелее строки события, SD не выдержит бессрочно. */
-  PASSAGE_PHOTOS_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
+  // Три срока хранения ниже — только первый запуск (ADR-0047, п. 2): сервер переносит их в
+  // строку storage_settings, дальше срок меняется на экране «Система → Хранение», а переменная
+  // не действует. Без default: «не задана» и «задана 90» — разные случаи. Значение вне
+  // диапазона STORAGE_LIMITS запуск не роняет — берётся срок по умолчанию.
+
+  /** Устарело (ADR-0047, п. 2): срок кадров проходов в днях, только первый запуск. */
+  PASSAGE_PHOTOS_RETENTION_DAYS: z.coerce.number().int().min(0).optional(),
 
   /** Каталог зашифрованных оригиналов документов отчётов (ADR-0041); путь — как у PASSAGE_PHOTOS_DIR. */
   REPORT_ORIGINALS_DIR: z.string().trim().min(1).default('data/report-originals'),
 
-  /** Срок хранения оригиналов в днях (ADR-0041, п. 3); `0` — оригиналы не хранятся. */
-  REPORT_ORIGINALS_RETENTION_DAYS: z.coerce.number().int().min(0).default(365),
+  /** Устарело (ADR-0047, п. 2): срок оригиналов в днях, `0` — не хранить; только первый запуск. */
+  REPORT_ORIGINALS_RETENTION_DAYS: z.coerce.number().int().min(0).optional(),
 
   /** Снимки звонящего у пропущенных вызовов домофона (шаг 217); путь — как у PASSAGE_PHOTOS_DIR. */
   INTERCOM_SNAPSHOTS_DIR: z.string().trim().min(1).default('data/intercom-snapshots'),
 
-  /** Срок хранения снимков пропущенных вызовов в днях; `0` — снимки не хранятся. */
-  INTERCOM_SNAPSHOT_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
+  /** Устарело (ADR-0047, п. 2): срок снимков пропущенных вызовов в днях, только первый запуск. */
+  INTERCOM_SNAPSHOT_RETENTION_DAYS: z.coerce.number().int().min(0).optional(),
 
   /**
    * Файл состояния резервного копирования (шаг 83): его пишет

@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { BackgroundWork } from '../../common/lifecycle/background-work';
 import { PrismaService } from '../../database/prisma.service';
+import { EventsArchiveState } from './events-archive-state';
+import { listJournalPartitions, type JournalPartition, type JournalTable } from './events-partitions.catalog';
 import {
   EVENTS_PARTITION_LOOKAHEAD_MONTHS,
   EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS,
@@ -8,17 +10,22 @@ import {
 } from './events-partition.constants';
 
 /**
- * Партиционированная таблица (ADR-0008) — с ADR-0023 одна: единый журнал.
- * Имя попадает в текст DDL как идентификатор, поэтому — константа, а не
- * строка от вызывающего.
+ * Имя партиции для первого числа месяца, например events_2026_09. Не зависит
+ * от родителя (шаг 234, ADR-0047, п. 8): месяц переходит из `events` в
+ * `events_archive` и обратно без переименования таблицы.
  */
-const TABLE = 'events';
-
-/** Имя партиции для первого числа месяца, например events_2026_09. */
 export function partitionName(monthStart: Date): string {
   const year = monthStart.getUTCFullYear();
   const month = String(monthStart.getUTCMonth() + 1).padStart(2, '0');
-  return `${TABLE}_${year}_${month}`;
+  return `events_${year}_${month}`;
+}
+
+/** Имя партиции журнала — единственный вид идентификатора, который попадает в DDL от вызывающего. */
+const PARTITION_NAME = /^events_(\d{4})_(\d{2})$/;
+
+/** Имя CHECK границ месяца партиции (ADR-0047, п. 9). */
+export function boundsConstraintName(partition: string): string {
+  return `${partition}_bounds`;
 }
 
 /**
@@ -81,6 +88,7 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(EVENTS_PARTITION_MAINTENANCE_INTERVAL_MS) private readonly intervalMs: number,
+    private readonly archive: EventsArchiveState,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -144,6 +152,10 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
    * Вызывать **до** транзакции, которая вставляет строки: создание партиции
    * берёт на родителе исключительную блокировку, и держать её до конца
    * транзакции страницы — значит остановить чтение журнала.
+   *
+   * Месяц раньше границы архива создаётся в `events_archive` (шаг 234,
+   * ADR-0047, п. 13): туда же приём положит его поздние события. Каталог
+   * читается по обеим таблицам — тем же чтением обновляется и граница.
    */
   async ensurePartitionsFor(dates: readonly Date[]): Promise<void> {
     const months = new Map<number, Date>();
@@ -154,10 +166,14 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     if (months.size === 0) return;
 
     await this.serialized(async () => {
-      const existing = new Set((await this.listPartitions()).map((partition) => partition.name));
-      for (const name of existing) this.knownPartitions.add(name);
+      const current = await this.listPartitions('events');
+      const archived = await this.listPartitions('events_archive');
+      this.archive.apply(archived);
+      for (const partition of current) this.knownPartitions.add(partition.name);
+      // Имена партиций у двух таблиц общие: месяц, который уже в архиве, второй раз не создаётся.
+      const existing = new Set([...current, ...archived].map((partition) => partition.name));
       for (const start of months.values()) {
-        if (!existing.has(partitionName(start))) await this.createPartition(start);
+        if (!existing.has(partitionName(start))) await this.createPartition(this.archive.tableFor(start), start);
       }
     });
   }
@@ -167,9 +183,12 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
    * Приём событий устройства (шаг 100) считает время раньше этого
    * неправдоподобным: тогда системы на объекте ещё не было. Партиции
    * помесячные, поэтому начало — верхняя граница минус месяц.
+   *
+   * С архивом (шаг 234) — самая старая партиция обеих таблиц: месяц, ушедший в
+   * архив, не делает свои поздние события «неправдоподобными».
    */
   async oldestPartitionStart(): Promise<Date | null> {
-    const partitions = await this.listPartitions();
+    const partitions = [...(await this.listPartitions('events')), ...(await this.listPartitions('events_archive'))];
     if (partitions.length === 0) return null;
     const oldestUpper = partitions.reduce((min, p) => (p.upperBound < min ? p.upperBound : min), partitions[0]!.upperBound);
     return addMonths(monthStartOf(oldestUpper), -1);
@@ -189,7 +208,11 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
     return Math.max(0, months);
   }
 
-  private serialized<T>(task: () => Promise<T>): Promise<T> {
+  /**
+   * Очередь DDL журнала: задача ждёт предыдущую. Публичная для переноса месяца
+   * в архив (шаг 235, ADR-0047, п. 14): создание партиций и перенос не перемешиваются.
+   */
+  serialized<T>(task: () => Promise<T>): Promise<T> {
     const run = this.ddlQueue.then(task, task);
     this.ddlQueue = run.catch(() => undefined);
     return run;
@@ -198,56 +221,81 @@ export class EventsPartitionService implements OnModuleInit, OnModuleDestroy {
   private async ensureUpcomingPartitions(now: Date): Promise<void> {
     const currentMonthStart = monthStartOf(now);
     for (let i = 0; i <= EVENTS_PARTITION_LOOKAHEAD_MONTHS; i++) {
-      await this.createPartition(addMonths(currentMonthStart, i));
+      // Месяцы впереди — всегда оперативный журнал.
+      await this.createPartition('events', addMonths(currentMonthStart, i));
     }
     this.coveredUntil = addMonths(currentMonthStart, EVENTS_PARTITION_LOOKAHEAD_MONTHS + 1);
   }
 
-  private async createPartition(from: Date): Promise<void> {
+  /**
+   * Партиция месяца в `table` — сразу с CHECK границ `"<имя>_bounds"` (ADR-0047,
+   * п. 9): с ним перенос месяца между таблицами (`ATTACH`) не читает партицию.
+   * У пустой таблицы CHECK мгновенный; одна команда — одна транзакция DDL.
+   */
+  private async createPartition(table: JournalTable, from: Date): Promise<void> {
     const to = addMonths(from, 1);
+    const name = partitionName(from);
     // $executeRawUnsafe, а не тегированный $executeRaw + Prisma.raw():
     // имя таблицы и партиции — идентификаторы, не значения, и должны попасть
-    // в текст запроса как есть. Безопасно: TABLE — константа, имя партиции
-    // собрано здесь же из неё и Date (тот же приём, что и в
-    // testing/e2e-database.ts для DDL). Границы — ISO с 'Z': для timestamp
-    // without time zone Postgres пояс отбрасывает, остаётся полночь UTC при
-    // любом поясе сессии. IF NOT EXISTS — идемпотентно на каждый тик: обычный
-    // случай "партиция уже создана в прошлый раз" не должен ничего писать.
+    // в текст запроса как есть. Безопасно: `table` — значение из белого
+    // списка JOURNAL_TABLES (тип), имя партиции собрано здесь же из Date.
+    // Границы — ISO с 'Z': для timestamp without time zone Postgres пояс
+    // отбрасывает, остаётся полночь UTC при любом поясе сессии. IF NOT EXISTS —
+    // идемпотентно на каждый тик: обычный случай "партиция уже создана в
+    // прошлый раз" не должен ничего писать.
     await this.prisma.$executeRawUnsafe(
-      `CREATE TABLE IF NOT EXISTS "${partitionName(from)}" PARTITION OF "${TABLE}" FOR VALUES FROM ('${from.toISOString()}') TO ('${to.toISOString()}')`,
+      `CREATE TABLE IF NOT EXISTS "${name}" PARTITION OF "${table}" (` +
+        `CONSTRAINT "${boundsConstraintName(name)}" CHECK (${boundsCheck(from, to)})` +
+        `) FOR VALUES FROM ('${from.toISOString()}') TO ('${to.toISOString()}')`,
     );
-    this.knownPartitions.add(partitionName(from));
+    if (table === 'events') this.knownPartitions.add(name);
   }
 
   /**
-   * Партиции с верхней границей.
-   *
-   * Родитель ищется по имени + current_schema(), а не 'events'::regclass:
-   * regclass резолвится по search_path в момент планирования запроса,
-   * и в изолированной тестовой схеме (testing/e2e-database.ts, схема
-   * на файл) это один раз привело к попаданию в чужую (public) events —
-   * там же лежит "боевая" таблица сервера, запущенного для другого теста.
-   * current_schema() — то же значение, что реально видит эта сессия.
-   *
-   * Верхняя граница вынимается через split_part по одинарной кавычке,
-   * а не regexp_match: pg_get_expr отдаёт текст вида
-   * "FOR VALUES FROM ('2026-09-01 00:00:00') TO ('2026-10-01 00:00:00')",
-   * где 4-й фрагмент между кавычками — искомая дата. regexp_match
-   * с классом \( \) здесь ломался в JS template literal — обратный слеш
-   * перед скобкой не валидный JS-escape и молча терялся при сборке
-   * строки запроса, отчего regex переставал матчить и upperBound
-   * приходил NULL (ADR-0008, «Что делать разработчику»).
+   * CHECK границ месяца у существующей партиции без него (ADR-0047, п. 9) —
+   * перед первым переносом месяца (шаг 235). Две команды, **вне** транзакции
+   * переноса: `ADD CONSTRAINT … NOT VALID` (без чтения, короткая блокировка
+   * партиции) и `VALIDATE CONSTRAINT` — читает месяц, но не мешает записи и
+   * чтению журнала; чтение карту не изнашивает. CHECK уже есть и проверен —
+   * ничего не делает (проверка по `pg_constraint`). Не через очередь DDL:
+   * проверка месяца долгая, а создание партиций для приёма ждать её не должно.
    */
-  private listPartitions(): Promise<Array<{ name: string; upperBound: Date }>> {
-    return this.prisma.$queryRaw<Array<{ name: string; upperBound: Date }>>`
-      SELECT
-        c.relname AS name,
-        split_part(pg_get_expr(c.relpartbound, c.oid), chr(39), 4)::timestamp AS "upperBound"
-      FROM pg_inherits i
-      JOIN pg_class c ON c.oid = i.inhrelid
-      JOIN pg_class p ON p.oid = i.inhparent
-      JOIN pg_namespace n ON n.oid = p.relnamespace
-      WHERE p.relname = ${TABLE} AND n.nspname = current_schema()
+  async ensureBoundsConstraint(partition: string): Promise<void> {
+    const match = PARTITION_NAME.exec(partition);
+    const from = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)) : null;
+    // Имя попадает в DDL: только «events_ГГГГ_ММ», собранное обратно из своей даты.
+    if (from === null || partitionName(from) !== partition) throw new Error(`Not a journal partition name: ${partition}`);
+    const constraint = boundsConstraintName(partition);
+
+    const found = await this.prisma.$queryRaw<Array<{ validated: boolean | null }>>`
+      SELECT (
+        SELECT con.convalidated FROM pg_constraint con WHERE con.conrelid = c.oid AND con.conname = ${constraint}
+      ) AS validated
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relname = ${partition} AND n.nspname = current_schema()
     `;
+    if (found.length === 0) throw new Error(`Journal partition not found: ${partition}`);
+    const validated = found[0]!.validated;
+    if (validated === true) return;
+    if (validated === null) {
+      await this.prisma.$executeRawUnsafe(
+        `ALTER TABLE "${partition}" ADD CONSTRAINT "${constraint}" CHECK (${boundsCheck(from, addMonths(from, 1))}) NOT VALID`,
+      );
+    }
+    await this.prisma.$executeRawUnsafe(`ALTER TABLE "${partition}" VALIDATE CONSTRAINT "${constraint}"`);
   }
+
+  /** Партиции таблицы журнала с верхней границей (`events-partitions.catalog.ts`). */
+  private listPartitions(table: JournalTable): Promise<JournalPartition[]> {
+    return listJournalPartitions(this.prisma, table);
+  }
+}
+
+/**
+ * Тело CHECK границ месяца — то же, что ограничение партиции: по нему `ATTACH`
+ * доказывает, что строки в границах, не читая их (`occurred_at` и так NOT NULL).
+ */
+function boundsCheck(from: Date, to: Date): string {
+  return `occurred_at >= '${from.toISOString()}' AND occurred_at < '${to.toISOString()}'`;
 }

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import {
   addDays,
   zonedDateString,
@@ -14,6 +14,7 @@ import { fakeBotToken, startFakeTelegram, type FakeTelegram, type FakeTelegramSe
 import { ClockTrust, type ClockTrustState } from '../../devices/runtime/clock-trust';
 import { PermissionsService } from '../../permissions/permissions.service';
 import { REPORT_CLOCK, REPORT_TIME_ZONE } from '../../reports/report-definition';
+import { ReportsService } from '../../reports/reports.service';
 import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { ReportDeliveryScheduler } from './report-delivery-scheduler';
 
@@ -290,6 +291,31 @@ describe('Отчёты по расписанию (e2e)', () => {
     const stored = await row(created.id);
     expect(stored.lastRunAt).toBeNull();
     expect(stored.lastRunStatus).toBeNull();
+  });
+
+  it('рассылка набора с «+ архивные события» строит отчёт с архивом', async () => {
+    const withArchive = await preset(owner, {
+      name: 'Проходы с архивом',
+      reportType: 'passages',
+      period: 'yesterday',
+      includeArchive: true,
+    });
+    const created = await delivery({ presetId: withArchive.id });
+    const document = spyOn(e2e.get(ReportsService), 'document');
+    try {
+      now = new Date();
+      const from = telegram.sent.length;
+      expect((await owner.post(`/report-deliveries/${created.id}/run`)).status).toBe(202);
+      await scheduler().whenIdle();
+      await until(() => toChat(from).length > 0);
+
+      expect(document).toHaveBeenCalledTimes(1);
+      const [type, query] = document.mock.calls[0]!;
+      expect(type).toBe('passages');
+      expect(query.archive).toBe(true);
+    } finally {
+      document.mockRestore();
+    }
   });
 
   it('формат summary — без документа', async () => {

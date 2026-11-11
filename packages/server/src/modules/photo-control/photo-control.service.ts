@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   AppException,
-  PHOTO_CONTROL_LOOKBACK_MINUTES,
   describeAccessEvent,
   personaFullName,
   type PhotoControlDevice,
@@ -20,8 +19,6 @@ import { PersonasRepository } from '../personas/personas.repository';
 import { TerritoriesRepository } from '../territories/territories.repository';
 import { movementTerritoryIds, toTerritoryMovement } from '../territories/territory-movement';
 import { PhotoControlRepository } from './photo-control.repository';
-
-const MINUTE_MS = 60_000;
 
 /**
  * Photo control: per device, its latest passage with the frame the
@@ -81,8 +78,8 @@ export class PhotoControlService {
   }
 
   /**
-   * The newest passage or refusal of a device within the last minutes; no
-   * history — the window shows what is happening at the door now. What the
+   * The newest passage or refusal of a device, however old; how long to show
+   * it is the window's setting. No history — only the last one. What the
    * row does not keep is resolved here: the name (a deleted persona too — the
    * passage happened), the department, the database photo of a persona not
    * deleted, and the frame if its file is there.
@@ -91,13 +88,9 @@ export class PhotoControlService {
     const names = await this.devices.findNamesByIds(this.prisma, [deviceId]);
     if (!names.has(deviceId)) throw new AppException('common.notFound');
 
-    const now = Date.now();
-    const row = await this.repository.findLatestPassage(
-      this.prisma,
-      deviceId,
-      new Date(now - PHOTO_CONTROL_LOOKBACK_MINUTES * MINUTE_MS),
-    );
+    const row = await this.repository.findLatestPassage(this.prisma, deviceId);
     if (row === null) return { passage: null };
+    const now = Date.now();
 
     const personaIds = row.personaId === null ? [] : [row.personaId];
     const [personas, personaPhotos, departments, frame, territories] = await Promise.all([

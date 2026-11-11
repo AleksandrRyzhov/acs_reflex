@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Center, Group, List, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
-import { UI_MESSAGES, formatDowntime, type HealthStatus } from '@reflex/shared';
+import { HEALTH_URGENT_PROBLEMS, UI_MESSAGES, formatDowntime, type HealthStatus } from '@reflex/shared';
 import { useQuery } from '@tanstack/react-query';
 import { healthApi } from '../../api/health';
 import { formatDateTime } from '../../lib/format';
@@ -57,7 +57,18 @@ export function SystemStatusCard() {
           {data.problems.length > 0 && (
             <List spacing={4} size="sm" icon={<IconAlertTriangle size={14} color={`var(--mantine-color-${STATUS_COLORS[data.status]}-6)`} />}>
               {data.problems.map((problem) => (
-                <List.Item key={problem}>{T.problems[problem]}</List.Item>
+                // Срочные (место кончается, база молчит) — красным даже при «работает с замечаниями» (шаг 242).
+                <List.Item
+                  key={problem}
+                  c={HEALTH_URGENT_PROBLEMS.includes(problem) ? 'red' : undefined}
+                  icon={
+                    HEALTH_URGENT_PROBLEMS.includes(problem) ? (
+                      <IconAlertTriangle size={14} color="var(--mantine-color-red-6)" />
+                    ) : undefined
+                  }
+                >
+                  {T.problems[problem]}
+                </List.Item>
               ))}
             </List>
           )}

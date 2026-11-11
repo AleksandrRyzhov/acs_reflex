@@ -62,6 +62,8 @@ const SESSION_ONLY_ROUTES = [
   'GET /intercom/calls/missed/:id/snapshot',
   // Голос в разговоре: владелец проверяется в сервисе, право `intercom.use` не требуется (шаг 216).
   'POST /intercom/talk/:talkId/audio',
+  // Граница нужна отчётам и журналу без `system.view`, ADR-0047, п. 19 (шаг 235).
+  'GET /events-archive/state',
 ];
 
 /**

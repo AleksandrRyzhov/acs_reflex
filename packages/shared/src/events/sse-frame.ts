@@ -1,3 +1,5 @@
+import type { ArchiveProgress } from '../storage/archive';
+
 /**
  * Данные кадра общего потока SSE (шаг 194, ADR-0036) — контракт сервера и
  * клиента, один для записей аудита и транзитных кадров.
@@ -43,6 +45,8 @@ export interface SseFrameData {
   readonly summary?: string;
   /** Досылка по Last-Event-ID: данные перечитать, уведомление не показывать. */
   readonly replayed?: true;
+  /** Ход задачи переноса журнала — только у транзитного `storage.archiveProgress` (шаг 235). */
+  readonly progress?: ArchiveProgress;
 }
 
 /**
@@ -83,6 +87,15 @@ export function parseSseFrameData(raw: string): SseFrameData | null {
   }
   if (typeof parsed.summary === 'string') data.summary = parsed.summary;
   if (parsed.replayed === true) data.replayed = true;
+  const progress = parsed.progress;
+  if (
+    isRecord(progress) &&
+    typeof progress.done === 'number' &&
+    typeof progress.total === 'number' &&
+    typeof progress.month === 'string'
+  ) {
+    data.progress = { done: progress.done, total: progress.total, month: progress.month };
+  }
   return data;
 }
 

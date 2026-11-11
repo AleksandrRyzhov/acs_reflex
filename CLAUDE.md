@@ -22,10 +22,12 @@
 | Этап 5: рассылки (Telegram и почта) | [docs/plan/stage5-notifications.md](docs/plan/stage5-notifications.md), ADR-0032, ADR-0034, ADR-0035 (надёжная доставка) |
 | Этап 6: домофония, номера, SIP-станция | [docs/plan/stage6-intercom.md](docs/plan/stage6-intercom.md), ADR-0033, ADR-0042 |
 | SSE, уведомления по вкладке, тревоги | [docs/modules/journal-sse.md](docs/modules/journal-sse.md), ADR-0036 (шаги 192–199) |
+| Сроки хранения файлов, архив журнала `events_archive`, «+ архивные события» | [ADR-0047](docs/adr/0047-storage-retention-and-events-archive.md) (шаги 232–240) |
+| Прогноз заполнения карты памяти, `disk.fillingSoon/Fast` | [ADR-0048](docs/adr/0048-storage-fill-forecast.md) (шаги 241–244) |
 
 ## Работа по шагам
 
-Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–229) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
+Задание на шаг — `docs/plan/steps/NNN-*.md` (шаги 1–78 и 130–244) или раздел «Шаги» в `stage2-devices.md` (85–129). Делай
 **ровно один шаг** за раз и ровно то, что в нём написано.
 
 - Не забегай вперёд: не создавай файлы будущих шагов, даже если «логично сразу».
@@ -45,7 +47,7 @@
 3. **`Bun.password`, а не bcrypt/argon2.** Хэширование паролей операторов — только встроенным модулем. Пин-коды
    сотрудников **не хэшируются, а шифруются** встроенным `node:crypto`: терминалам нужен пин в открытом виде (ADR-0009).
 4. **События неизменяемы.** Никаких `UPDATE`/`DELETE` по таблице `events` из кода приложения (то же для
-   `persona_changes`, `passage_outcomes`, `report_documents`, `intercom_missed_calls` и
+   `events_archive`, `persona_changes`, `passage_outcomes`, `report_documents`, `intercom_missed_calls` и
    `intercom_missed_call_recipients`).
 5. **Никаких секретов в репозитории.** Приватный ключ лицензий, пароли БД, ключ пин-кодов — только в env и `.gitignore`.
 6. **Пин-код нигде не логируется и не отдаётся** — ни в логах, ни в событиях, ни в истории изменений, ни в ответах
@@ -116,7 +118,8 @@ throw new AppException('persona.cardTaken', { cardNo, fio, personaId });
 - Журнал `events` — **один на всё** ([ADR-0023](docs/adr/0023-unified-events-journal.md)): записи аудита (`type`
   задан) и события терминала (`type IS NULL`). Партиционирован ручным SQL, частично вне контроля Prisma, без FK,
   хранится бессрочно. Перед `migrate dev` читай [ADR-0008](docs/adr/0008-events-partitioning.md) и ADR-0023.
-  Читая события терминала устройства в тесте, фильтруй `type: null`.
+  Читая события терминала устройства в тесте, фильтруй `type: null`. Архив — `events_archive` той же структуры
+  ([ADR-0047](docs/adr/0047-storage-retention-and-events-archive.md)); новая колонка — в обе таблицы.
 - Лимиты (5 карт, 5 номеров, 1 пин, 8 интервалов, 128 групп) — колонка `slot` + CHECK + unique-индекс, **а не
   проверка `COUNT` в коде** — иначе гонки.
 - Мягко удалённые сотрудники (`deletedAt`) фильтруются **только в `PersonasRepository`**. Прямой

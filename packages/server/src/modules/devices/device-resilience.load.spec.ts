@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { normalizePersonaName, type DeviceAdoptionInspection, type DeviceItem, type DeviceStatus } from '@reflex/shared';
 import { PrismaClient } from '../../../generated/prisma/client';
+import { TEST_CATALOG_MODEL } from '../../testing/catalog-model';
 import { createE2eDatabase, type E2eDatabase } from '../../testing/e2e-database';
 import { startFakeIsapiDevice, type FakeIsapiDevice } from '../../testing/fake-isapi-device';
 import { ServerProcess } from '../../testing/server-process';
@@ -117,7 +118,9 @@ describe('Устойчивость к остановке и падению (се
     // места, а audit.committed принятия запускает полную заливку.
     for (const id of [eventsDeviceId, syncDeviceId]) {
       const inspection = await call<DeviceAdoptionInspection>('POST', `/devices/${id}/adoption/inspect`, {});
-      await call('POST', `/devices/${id}/adoption`, { expectedPersons: inspection.persons, serialNumber: inspection.serialNumber });
+      // «Очистить терминал» — то же, что делало принятие шага 116; числа — что показала проверка (шаг 225).
+      const { persons, own, ownElsewhere, strangers, serialNumber } = inspection;
+      await call('POST', `/devices/${id}/adoption`, { mode: 'clear', expected: { persons, own, ownElsewhere, strangers }, serialNumber });
     }
     await waitFor('курсор событий', 30_000, async () => (await prisma.deviceEventCursor.count({ where: { deviceId: eventsDeviceId } })) === 1);
 
@@ -231,7 +234,8 @@ describe('Устойчивость к остановке и падению (се
   }
 
   async function addDevice(name: string, fake: FakeIsapiDevice): Promise<string> {
-    const device = await call<DeviceItem>('POST', '/devices', { name });
+    // Модель обязательна с шага 230 (ADR-0046): сервер-подпроцесс — не e2e-клиент, который подставляет её сам.
+    const device = await call<DeviceItem>('POST', '/devices', { name, catalogModel: TEST_CATALOG_MODEL });
     await call('PUT', `/devices/${device.id}/connection`, {
       host: '127.0.0.1',
       port: fake.port,

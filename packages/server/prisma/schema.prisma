@@ -81,6 +81,8 @@ model User {
   /// Кто последним сохранил настройки Telegram-бота (шаг 159).
   telegramBotUpdates              TelegramBot[]           @relation("TelegramBotUpdatedBy")
   mailSettingsUpdates             MailSettings[]          @relation("MailSettingsUpdatedBy")
+  /// Кто последним менял сроки хранения (шаг 232).
+  storageSettingsUpdates          StorageSettings[]       @relation("StorageSettingsUpdatedBy")
   notificationRecipients          NotificationRecipient[] @relation("NotificationRecipientUser")
   confirmedNotificationRecipients NotificationRecipient[] @relation("NotificationRecipientConfirmedBy")
 
@@ -1271,6 +1273,140 @@ model Event {
   @@map("events")
 }
 
+/// Архив журнала событий (шаг 234, ADR-0047, п. 7): вторая партиционированная
+/// таблица, структура = Event. Новая колонка Event — и сюда: иначе упадёт
+/// events-archive-structure.integration.spec.ts, а перенос месяца — ATTACH PARTITION.
+/// Партиции те же `events_ГГГГ_ММ`: месяц переходит из events сюда целиком, без
+/// копирования строк (шаг 235). CHECK `events_kind`/`events_movement` — с теми же
+/// именами, что у events: ATTACH сопоставляет CHECK партиции с родителем по имени.
+/// Из кода — только INSERT поздних событий (запрет №4).
+model EventArchive {
+  /// Порядковый номер строки — второй ключ сортировки ленты после времени
+  /// (ADR-0023, п. 3). BIGINT, а не cuid: у событий терминала суррогатного
+  /// ключа не было, 8 байт на строку вместо ~25.
+  /// Без @default: строка переносится из events с готовым id, а у позднего события
+  /// id берётся из последовательности events (ADR-0047, п. 13) — одна нумерация
+  /// на журнал с архивом, ключ (occurred_at, id) сквозной.
+  id BigInt
+
+  /// Время события — ключ партиционирования (шаг 42). UTC. У события терминала —
+  /// время устройства, если оно правдоподобно; иначе received_at, а время
+  /// устройства — в device_reported_at.
+  occurredAt DateTime @default(now()) @map("occurred_at")
+
+  /// Тип записи аудита строкой из каталога shared/src/events/catalog.ts (шаг 34).
+  /// Не enum Prisma: каталог пополняется без миграции. NULL — событие терминала.
+  type String?
+
+  // --- О ком и где: общее для обоих видов ---
+
+  /// Сотрудник: о ком запись аудита / кто прошёл (по employeeNo = personas.terminal_no,
+  /// включая мягко удалённых). ФИО у события терминала не хранится — разрешается
+  /// при чтении (ADR-0015, п. 8).
+  personaId           String? @map("persona_id") @db.Uuid
+  personaNameSnapshot String? @map("persona_name_snapshot")
+
+  /// Устройство: о каком запись аудита / чей журнал. Имя — снимок: строка
+  /// читается и после удаления устройства.
+  deviceId           String? @map("device_id") @db.Uuid
+  deviceNameSnapshot String? @map("device_name_snapshot")
+
+  /// У записи аудита — подразделение, о котором она; у события терминала —
+  /// подразделение сотрудника на момент прохода (отчёты верны задним числом).
+  departmentId           String? @map("department_id") @db.Uuid
+  departmentNameSnapshot String? @map("department_name_snapshot")
+
+  // --- Запись аудита ---
+
+  /// Кто совершил действие. NULL — системное событие (запуск, связь
+  /// устройств) или неаутентифицированный запрос (неудачный вход).
+  actorUserId        String? @map("actor_user_id") @db.Uuid
+  actorNameSnapshot  String? @map("actor_name_snapshot")
+  actorLoginSnapshot String? @map("actor_login_snapshot")
+
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+
+  /// Целевой пользователь операции (например, «кому изменили права») —
+  /// не путать с actorUserId, тем, кто это сделал.
+  userId            String? @map("user_id") @db.Uuid
+  userLoginSnapshot String? @map("user_login_snapshot")
+
+  accessGroupId           String? @map("access_group_id") @db.Uuid
+  accessGroupNameSnapshot String? @map("access_group_name_snapshot")
+
+  scheduleId           String? @map("schedule_id") @db.Uuid
+  scheduleNameSnapshot String? @map("schedule_name_snapshot")
+
+  /// Короткое человекочитаемое описание для журнала (уже готовая строка,
+  /// не собирается на клиенте из params — независимость от каталога сообщений).
+  /// Есть у каждой записи аудита; у события терминала — NULL (название из каталога кодов).
+  summary String?
+
+  /// Численная деталь массовых операций («изменено N персон» и т.п.) —
+  /// отдельной nullable-колонкой, а не строкой с разбором. Если колонок
+  /// такого рода наберётся больше десятка — повод остановиться, не плодить
+  /// EAV по частям.
+  affectedCount Int? @map("affected_count")
+
+  /// Универсальная ссылка на сущность без выделенной предметной колонки
+  /// выше (например, будущие типы событий, под которые ещё нет полей).
+  entityId   String? @map("entity_id")
+  entityType String? @map("entity_type")
+
+  // --- Событие терминала (шаг 98, ADR-0015) ---
+
+  /// Номер события в журнале терминала. BIGINT: терминал принимает
+  /// endSerialNo до 3 000 000 000, за пределами integer.
+  serialNo BigInt? @map("serial_no")
+
+  /// Код события ISAPI (docs/iflow/event-codes.md). Вид, категория и название
+  /// не хранятся — из каталога по major:minor при чтении (каталог меняется
+  /// без миграций).
+  major Int? @db.SmallInt
+  minor Int? @db.SmallInt
+
+  /// employeeNo как пришёл с устройства — и когда сотрудник не найден.
+  employeeNo     String? @map("employee_no")
+  /// Имя с устройства — только если сотрудник не найден (чужой человек на терминале).
+  deviceUserName String? @map("device_user_name")
+
+  cardNo           String?   @map("card_no")
+  /// Способ прохода (currentVerifyMode терминала, например `cardOrfaceOrPw`).
+  verifyMode       String?   @map("verify_mode")
+  attendanceStatus String?   @map("attendance_status")
+  doorNo           Int?      @map("door_no") @db.SmallInt
+  readerNo         Int?      @map("reader_no") @db.SmallInt
+  /// Когда сервер принял событие терминала.
+  receivedAt       DateTime? @map("received_at")
+  /// Время устройства — только когда оно неправдоподобно и в occurred_at
+  /// записано received_at. Обычно NULL.
+  deviceReportedAt DateTime? @map("device_reported_at")
+
+  /// Откуда и куда прошёл (ADR-0025, п. 5): номера зон по размещению двери на момент
+  /// приёма. NULL у одного — снаружи; оба NULL — направления нет. Без FK, как всё здесь.
+  fromTerritoryId Int? @map("from_territory_id")
+  toTerritoryId   Int? @map("to_territory_id")
+
+  // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
+  // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.
+  // Файл находится по (device_id, serial_no, время устройства).
+
+  // (occurred_at, id) — в таком порядке (ADR-0023, п. 4): PK партиционированной
+  // таблицы обязан включать ключ партиций, и он же индекс ленты — ORDER BY
+  // occurred_at DESC, id DESC идёт обратным проходом по нему.
+  @@id([occurredAt, id])
+  // Дедупликация повторно прочитанной страницы терминала (createMany с
+  // skipDuplicates) и выборка «события устройства за период». У записей
+  // аудита serial_no IS NULL — уникальность их не касается.
+  @@unique([deviceId, occurredAt, serialNo])
+  // Частичные индексы — только в миграции (Prisma их не описывает):
+  // (persona_id, occurred_at DESC, id DESC) WHERE persona_id IS NOT NULL,
+  // (type, occurred_at DESC) WHERE type IS NOT NULL,
+  // (actor_user_id, occurred_at DESC) WHERE actor_user_id IS NOT NULL.
+  @@map("events_archive")
+}
+
 /// Итог прохода по датчику двери (ADR-0024): подтверждён ли проход открытием
 /// двери. Строка на каждый сопоставленный проход устройства в режиме
 /// `doorSensor`; нет строки — проход по предъявлению или ещё не решён.
@@ -1417,6 +1553,8 @@ model ReportPreset {
   groupBy          String?   @map("group_by")
   /// Порог в минутах (опоздания, нарушения) — 0..10080.
   thresholdMinutes Int?      @map("threshold_minutes")
+  /// «+ архивные события» (шаг 236, ADR-0047, п. 17): отчёт и рассылка набора — вместе с архивом журнала.
+  includeArchive   Boolean   @default(false) @map("include_archive")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
@@ -2225,4 +2363,28 @@ model IntercomMissedCallRecipient {
   @@id([missedCallId, userId])
   @@index([userId])
   @@map("intercom_missed_call_recipients")
+}
+
+/// Сроки хранения файлов и автоархива журнала (шаг 232, ADR-0047, п. 1). Ровно одна строка (CHECK id = 1).
+/// Строку создаёт сервер при первом запуске, а не миграция: значения берутся из `.env` прежних версий (п. 2).
+/// Диапазоны — CHECK `storage_settings_<колонка>_range` в миграции, те же, что `STORAGE_LIMITS` в shared.
+model StorageSettings {
+  id Int @id @default(1) @db.SmallInt
+
+  /// Кадры проходов, дней: 7…1095, по умолчанию 90.
+  passagePhotosRetentionDays     Int  @default(90) @map("passage_photos_retention_days") @db.SmallInt
+  /// Снимки звонящих у пропущенных вызовов домофона, дней: 7…1095, по умолчанию 90.
+  intercomSnapshotsRetentionDays Int  @default(90) @map("intercom_snapshots_retention_days") @db.SmallInt
+  /// Оригиналы PDF документов отчётов, дней: 0 — не хранить, иначе 30…3650; по умолчанию 365.
+  reportOriginalsRetentionDays   Int  @default(365) @map("report_originals_retention_days") @db.SmallInt
+  /// Автоархив событий старше N месяцев: 3…120, `NULL` — выключен; по умолчанию 36.
+  eventsArchiveAfterMonths       Int? @default(36) @map("events_archive_after_months") @db.SmallInt
+
+  /// Время последнего изменения через API; при создании строки — время первого запуска.
+  updatedAt       DateTime @default(now()) @map("updated_at")
+  /// Кто последним менял сроки. SetNull: удаление оператора не трогает настройки. `NULL` и при создании строки.
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedBy       User?    @relation("StorageSettingsUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("storage_settings")
 }

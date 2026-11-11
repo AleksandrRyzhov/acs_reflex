@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../../storage/storage.module';
 import { DevicesModule } from '../../devices/devices.module';
 import { IntercomMissedCallsRepository } from './intercom-missed-calls.repository';
 import {
@@ -11,7 +12,7 @@ import {
 // уборку по таймеру не надо заводить дважды. Отдельным модулем, чтобы журнал
 // давал ссылку на снимок, не втягивая всю домофонию. DevicesModule — место на диске.
 @Module({
-  imports: [DevicesModule],
+  imports: [DevicesModule, StorageModule],
   providers: [
     IntercomSnapshotStore,
     IntercomMissedCallsRepository,

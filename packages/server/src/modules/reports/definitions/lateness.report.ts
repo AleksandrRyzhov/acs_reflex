@@ -84,6 +84,7 @@ export class LatenessReport implements ReportDefinition<'lateness'> {
       period,
       now: ctx.now,
       timeZone,
+      source: ctx.eventsSource,
     });
 
     const cases = attendance.flatMap((item) => casesOf(item, threshold));

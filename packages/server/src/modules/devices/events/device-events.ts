@@ -9,6 +9,8 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import type { TransactionClient } from '../../../database/transaction.types';
 import { AuditWriter, type AuditWriteInput } from '../../audit/audit.writer';
+import { isMissingJournalPartition } from '../../../common/database/prisma-errors';
+import { EventsArchiveState } from '../../events/events-archive-state';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { PersonasRepository, type TerminalNoPersona } from '../../personas/personas.repository';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
@@ -223,6 +225,7 @@ export class DeviceEvents {
     private readonly repository: DeviceEventsRepository,
     private readonly personas: PersonasRepository,
     private readonly partitions: EventsPartitionService,
+    private readonly archive: EventsArchiveState,
     private readonly audit: AuditWriter,
     private readonly domainEvents: DomainEventsService,
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
@@ -674,16 +677,41 @@ export class DeviceEvents {
             params: { name: device.name, from: gap.from.toString(), to: gap.to.toString() },
           };
     let committed: readonly TerminalEventRow[] = [];
-    await this.db(() =>
-      this.transaction(audit, async (tx) => {
-        const rows = await this.toRows(tx, device, stored, position.catchUpUntil);
-        await this.repository.insertEvents(tx, rows);
-        const catchUpDone = position.catchUpUntil !== null && cursor >= position.catchUpUntil;
-        const next = { lastSerialNo: cursor, ...(lastEventAt && { lastEventAt }), ...(catchUpDone && { catchUpDone }) };
-        if (!(await this.repository.moveCursor(tx, device.id, position, next))) throw new CursorMovedError();
-        committed = rows;
-      }),
-    );
+    let archived = 0;
+    const write = () =>
+      this.db(() =>
+        this.transaction(audit, async (tx) => {
+          const rows = await this.toRows(tx, device, stored, position.catchUpUntil);
+          // Late events of a month already in the archive go there (step 234,
+          // ADR-0047, п. 13): split by the boundary, both parts in this
+          // transaction together with the cursor.
+          const current: TerminalEventRow[] = [];
+          const late: TerminalEventRow[] = [];
+          for (const row of rows) {
+            (this.archive.tableFor(row.occurredAt as Date) === 'events_archive' ? late : current).push(row);
+          }
+          await this.repository.insertEvents(tx, current);
+          await this.repository.insertArchivedEvents(tx, late);
+          const catchUpDone = position.catchUpUntil !== null && cursor >= position.catchUpUntil;
+          const next = { lastSerialNo: cursor, ...(lastEventAt && { lastEventAt }), ...(catchUpDone && { catchUpDone }) };
+          if (!(await this.repository.moveCursor(tx, device.id, position, next))) throw new CursorMovedError();
+          committed = rows;
+          archived = late.length;
+        }),
+      );
+    try {
+      await write();
+    } catch (error) {
+      if (!isMissingJournalPartition(error)) throw error;
+      // A month moved between the boundary's read and the insert (step 235):
+      // the row's table changed. Reread the boundary and try once more — a
+      // second refusal is an error as before.
+      await this.archive.refresh();
+      await this.partitions.ensurePartitionsFor(stored.map((event) => event.occurredAt));
+      await write();
+    }
+    // One line per page, not per event (SD).
+    if (archived > 0) this.logger.debug(`${archived} late events stored in archive`);
     position.lastSerialNo = cursor;
     position.lastEventAt = lastEventAt;
     if (position.catchUpUntil !== null && cursor >= position.catchUpUntil) position.catchUpUntil = null;

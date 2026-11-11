@@ -1,4 +1,5 @@
 import type { ReportQueryDto, ReportResult, ReportType, ResolvedReportPeriod } from '@reflex/shared';
+import type { Prisma } from '../../../generated/prisma/client';
 import type { TransactionClient } from '../../database/transaction.types';
 import type { PassageScope } from './sql/effective-passages.sql';
 
@@ -30,6 +31,12 @@ export interface ReportContext {
   readonly rowLimit: number;
   /** Строки периода и области — общие для всех отчётов, готовые для `ReportResult.subtitle`. */
   readonly subtitle: readonly string[];
+  /** Отчёт строится вместе с архивом журнала (`archive=1`, ADR-0047, п. 17). */
+  readonly includeArchive: boolean;
+  /** Источник строк журнала — `eventsSourceSql(includeArchive)`; он же в `scope.source`. */
+  readonly eventsSource: Prisma.Sql;
+  /** Граница архива на момент запроса; `null` — архив пуст. */
+  readonly archiveBoundary: Date | null;
 }
 
 /**
