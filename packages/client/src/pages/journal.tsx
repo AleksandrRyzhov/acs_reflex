@@ -1,21 +1,22 @@
-import { Alert, Button, Group, Image, Loader, Modal, Paper, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Divider, Group, Image, Loader, Modal, Paper, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { JOURNAL_PAGE_SIZE, UI_MESSAGES, type JournalEntry, type JournalSource } from '@reflex/shared';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { memo, useMemo, useState } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { PermissionGate } from '../components/PermissionGate';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { NoAccess } from '../components/common/NoAccess';
 import { PageHeader } from '../components/common/PageHeader';
 import { IconFilter, IconHistory } from '../components/icons';
 import { EventCell, PersonaCell, PhotoCell, SourceCell, TimeCell, type JournalLinks } from '../components/journal/JournalCells';
+import { ArchiveSkippedAlert } from '../components/journal/ArchiveToggle';
 import { JournalActiveFilters } from '../components/journal/JournalActiveFilters';
 import { clearFilters, filterCount, journalParams, type JournalSearch } from '../components/journal/journal-search';
 import { useJournalFeed } from '../components/journal/useJournalFeed';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { usePermission } from '../hooks/usePermission';
 import { usePrependScrollAnchor } from '../hooks/usePrependScrollAnchor';
-import { formatDateTime } from '../lib/format';
+import { archiveBoundaryInstant, formatArchiveBoundary, formatDateTime } from '../lib/format';
 import { journalEntryKey } from '../lib/journal-feed';
 import { journalRoute } from '../routes/journal';
 
@@ -64,6 +65,19 @@ function JournalPage() {
   const change = (patch: Partial<JournalSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
   const filters = filterCount(search);
+
+  // Архив (ADR-0047, п. 18): сведения первой страницы — граница и «период дошёл до архива, а он не включён».
+  const archive = query.data?.pages[0]?.archive;
+  const boundaryText = archive?.boundary ? formatArchiveBoundary(archive.boundary) : null;
+  const archiveSkipped = archive?.skipped === true && boundaryText !== null;
+  const showArchive = () => change({ archive: 1 });
+  // С архивом — разделитель перед первой архивной строкой (строки — новые сверху).
+  const archiveStart = useMemo(() => {
+    if (search.archive !== 1 || !archive?.boundary) return -1;
+    const boundaryMs = archiveBoundaryInstant(archive.boundary).getTime();
+    return rows.findIndex((entry) => new Date(entry.occurredAt).getTime() < boundaryMs);
+  }, [rows, archive?.boundary, search.archive]);
+  const archiveDivider = boundaryText && <Divider label={T.archiveDivider(boundaryText)} labelPosition="center" />;
   const reset = () => void navigate({ search: clearFilters(search), replace: true });
 
   return (
@@ -102,16 +116,15 @@ function JournalPage() {
         </Alert>
       )}
 
+      {archiveSkipped && <ArchiveSkippedAlert boundary={boundaryText} onShow={showArchive} />}
+
       {rows.length > 0 && narrow && (
         <Stack gap="xs">
-          {rows.map((entry) => (
-            <JournalCard
-              key={journalEntryKey(entry)}
-              entry={entry}
-              fresh={fresh.has(journalEntryKey(entry))}
-              links={links}
-              onPhoto={setPhoto}
-            />
+          {rows.map((entry, index) => (
+            <Fragment key={journalEntryKey(entry)}>
+              {index === archiveStart && archiveDivider}
+              <JournalCard entry={entry} fresh={fresh.has(journalEntryKey(entry))} links={links} onPhoto={setPhoto} />
+            </Fragment>
           ))}
         </Stack>
       )}
@@ -130,14 +143,15 @@ function JournalPage() {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {rows.map((entry) => (
-                <JournalRow
-                  key={journalEntryKey(entry)}
-                  entry={entry}
-                  fresh={fresh.has(journalEntryKey(entry))}
-                  links={links}
-                  onPhoto={setPhoto}
-                />
+              {rows.map((entry, index) => (
+                <Fragment key={journalEntryKey(entry)}>
+                  {index === archiveStart && (
+                    <Table.Tr>
+                      <Table.Td colSpan={5}>{archiveDivider}</Table.Td>
+                    </Table.Tr>
+                  )}
+                  <JournalRow entry={entry} fresh={fresh.has(journalEntryKey(entry))} links={links} onPhoto={setPhoto} />
+                </Fragment>
               ))}
             </Table.Tbody>
           </Table>
@@ -184,7 +198,18 @@ function JournalPage() {
         </Group>
       )}
 
-      {query.isSuccess && !query.hasNextPage && rows.length > JOURNAL_PAGE_SIZE && (
+      {/* Период дошёл до архива, а он не включён: лента кончилась не на начале периода. */}
+      {query.isSuccess && !query.hasNextPage && archiveSkipped && rows.length > 0 && (
+        <Group justify="center" gap="xs">
+          <Text size="sm" c="dimmed">
+            {T.archiveEndOfList}
+          </Text>
+          <Button variant="subtle" size="compact-sm" onClick={showArchive}>
+            {T.archiveShow}
+          </Button>
+        </Group>
+      )}
+      {query.isSuccess && !query.hasNextPage && !archiveSkipped && rows.length > JOURNAL_PAGE_SIZE && (
         <Text size="sm" c="dimmed" ta="center">
           {T.endOfList}
         </Text>

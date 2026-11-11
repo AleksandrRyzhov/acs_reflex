@@ -18,7 +18,9 @@ import {
   TerritoryFilter,
   TypeFilter,
 } from '../components/journal/JournalFilterFields';
-import { clearFilters, filterCount, type JournalSearch } from '../components/journal/journal-search';
+import { ArchiveToggle } from '../components/journal/ArchiveToggle';
+import { clearFilters, filterCount, periodBounds, type JournalSearch } from '../components/journal/journal-search';
+import { useArchiveBoundary } from '../components/journal/useArchiveBoundary';
 import { journalFilterRoute } from '../routes/journalFilter';
 
 const T = UI_MESSAGES.journal;
@@ -33,6 +35,8 @@ function JournalFilterPage() {
   const navigate = useNavigate();
   const [draft, setDraft] = useState<JournalSearch>(search);
   const change = (patch: Partial<JournalSearch>) => setDraft((prev) => ({ ...prev, ...patch }));
+  const { reachesArchive } = useArchiveBoundary();
+  const archiveReached = reachesArchive(periodBounds(draft, Date.now()).from);
 
   const back = () => void navigate({ to: '/journal', search });
   const apply = () => {
@@ -41,7 +45,13 @@ function JournalFilterPage() {
     const emptyCustom = draft.period === 'custom' && !draft.from && !draft.to;
     void navigate({
       to: '/journal',
-      search: { ...draft, q: q || undefined, period: emptyCustom ? undefined : draft.period },
+      search: {
+        ...draft,
+        q: q || undefined,
+        period: emptyCustom ? undefined : draft.period,
+        // Галочка, скрытая сменой периода (весь свежий), в URL не уходит; граница не пришла — остаётся.
+        archive: draft.archive === 1 && archiveReached !== false ? 1 : undefined,
+      },
     });
   };
 
@@ -58,7 +68,14 @@ function JournalFilterPage() {
         >
           <Stack gap="lg">
             <FormSection icon={<IconCalendar size={16} />} title={T.sectionPeriod}>
-              <PeriodFilter search={draft} onChange={change} />
+              <Stack gap="sm">
+                <PeriodFilter search={draft} onChange={change} />
+                <ArchiveToggle
+                  reachesArchive={archiveReached}
+                  checked={draft.archive === 1}
+                  onChange={(checked) => change({ archive: checked ? 1 : undefined })}
+                />
+              </Stack>
             </FormSection>
 
             <FormSection icon={<IconUsers size={16} />} title={T.sectionWho}>

@@ -45,12 +45,12 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
 | `/personas`, `/personas/new`, `/personas/$personaId` | Сотрудники: список, карточка | `personas.view` |
 | `/personas/bulk` | Массовые операции | `personas.bulk` |
 | `/personas/deleted` | Корзина | `personas.view` |
-| `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный) | `journal.view` |
+| `/journal`, `/journal/filter` | Единый журнал и фильтр (мобильный); `archive=1` — «+ архивные события» (шаг 239) | `journal.view` |
 | `/access-events` | Старый адрес журнала проходов → редирект в `/journal` | — |
 | `/photo-control` | Фотоконтроль | `photoControl.view` |
 | `/presence?zone=&department=` | Кто на объекте: плашки зон, список, эвакуационный список (см. ниже) | `reports.view` |
 | `/reports` | Каталог отчётов: разделы по `group`, карточка без права — приглушена с подсказкой | `reports.view` |
-| `/reports/$reportType` | Экран отчёта (общий): параметры в URL (`?period=&from=&to=&departments=&includeNested=0&personas=&territories=&devices=`) | право отчёта из `REPORT_CATALOG` |
+| `/reports/$reportType` | Экран отчёта (общий): параметры в URL (`?period=&from=&to=&departments=&includeNested=0&personas=&territories=&devices=&archive=1`) | право отчёта из `REPORT_CATALOG` |
 | `/remote` | Двери и перезагрузка терминалов; «все двери» — пожар, блокировка, отбой (от 2 устройств) | `devices.control` |
 | `/devices`, `/devices/$deviceId` | Устройства, карточка (связь, принятие, синхронизация, параметры, сеть; у модели с домофоном — видео и кнопка «Центр») | `devices.view` |
 | `/intercom/numbers?open=` | Справочник номеров домофона: список, кнопка «Центр», окно номера (`open` — открыть номер) | `intercom.manage` |
@@ -432,6 +432,35 @@ React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-с
   (`queryKeys.reportPresets.detail`), список — `queryKeys.reportPresets.list`; SSE `reportPreset.*` →
   `queryKeys.reportPresets.all`. «Сформировать» оставляет `preset` в URL; чужой или удалённый набор (404) — экран
   как без него.
+
+## Архив в отчётах и журнале (шаг 239)
+
+Сервер — [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 17–19.
+
+- **Граница** — `useArchiveBoundary()` (`components/journal/useArchiveBoundary.ts`): `GET /events-archive/state`,
+  `queryKeys.eventsArchive.state`, `staleTime` 5 мин; SSE `journal.monthArchived/monthRestored` перечитывают её
+  (вместе со `storage`). `reachesArchive(from)` сравнивает **моменты**: начало периода раньше полуночи UTC 1-го числа
+  границы. Восточнее UTC первые часы месяца после границы — ещё архив, и галочка у такого периода есть. Граница не
+  пришла — `undefined`.
+- **`ArchiveToggle`** (`components/journal/ArchiveToggle.tsx`) — `Checkbox` «+ архивные события» с подсказкой о
+  скорости. Рендерится, **только** если период задевает архив. При отправке формы галочка, скрытая сменой периода,
+  в URL не уходит (пока граница не пришла — остаётся как есть). `ArchiveSkippedAlert` — оранжевый `Alert` «Часть
+  периода — до … — в архиве» с кнопкой `subtle` «Показать с архивом».
+- **Дата границы** — `formatArchiveBoundary` (`lib/format.ts`): «01.03.2026», время — только если в поясе экрана это
+  не полночь («01.03.2026 03:00»). Пояс — браузера: экранам журнала и отчётов сервер свой пояс не отдаёт, и журнал
+  показывает время событий так же.
+- **Отчёты**: у `REPORT_CATALOG[тип].archivable` — `ArchiveToggle` под периодом. Начало периода — `draftPeriodStart`
+  (`resolveReportPeriod` в поясе браузера). В URL — `archive=1`, считается в «Параметры (N)». `archive` у
+  неархивного отчёта (ссылка, набранная руками) экран отбрасывает. Свой `Alert` не рисуется: примечание сервера
+  `kind: 'archiveNotIncluded'` получает в `ReportView` кнопку «Показать с архивом» (`onShowArchive`, ставит
+  `archive=1`). Пока строится отчёт с архивом — `Loader` и «Читаем архив…». «Мои отчёты»: `includeArchive` набора ↔
+  `archive` (`searchFromPreset`, `presetInputFromSearch`, переименование), на карточке — `Badge` «с архивом».
+- **Журнал**: `ArchiveToggle` — на странице фильтра, под периодом (`periodBounds(...).from`; «последние сутки» без
+  `from` архива не задевают). `archive=1` в URL → `JournalListParams.archive`; плашка «С архивом» над лентой
+  (снимается крестиком, в «Фильтр · N» не считается). По `archive` первой страницы: `skipped` — `ArchiveSkippedAlert`
+  над лентой и в конце ленты «Более ранние события — в архиве» + «Показать с архивом» вместо «Это все события…»; с
+  архивом — `Divider` «Архив — события до …» перед первой строкой старше границы (в таблице — строкой `colSpan`).
+- Карточка сотрудника (последние события) архив не показывает: её «Весь журнал» ведёт в журнал, где галочка есть.
 
 ## Кто на объекте (шаг 146)
 

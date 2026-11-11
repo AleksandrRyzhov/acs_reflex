@@ -45,9 +45,11 @@ const KPI_COLORS: Record<ReportTone, string | undefined> = {
 /**
  * Результат отчёта на экране (шаг 144, ADR-0029, п. 1) — общий для всех
  * отчётов: подзаголовок, показатели, примечания, разделы — таблицы и графики (шаг 156). О
- * конкретных отчётах не знает: всё берёт из `ReportResult`.
+ * конкретных отчётах не знает: всё берёт из `ReportResult`. Примечание
+ * `archiveNotIncluded` (ADR-0047, п. 17) — с кнопкой «Показать с архивом»,
+ * если экран её даёт (`onShowArchive`).
  */
-export function ReportView({ result }: { result: ReportResult }) {
+export function ReportView({ result, onShowArchive }: { result: ReportResult; onShowArchive?: () => void }) {
   const empty = result.rowCount === 0 && result.sections.every(isReportSectionEmpty);
 
   return (
@@ -75,7 +77,14 @@ export function ReportView({ result }: { result: ReportResult }) {
 
       {result.notes.map((note) => (
         <Alert key={note.text} variant="light" color={note.tone === 'warning' ? 'orange' : 'gray'}>
-          {note.text}
+          <Stack gap="xs" align="flex-start">
+            <span>{note.text}</span>
+            {note.kind === 'archiveNotIncluded' && onShowArchive && (
+              <Button variant="subtle" size="compact-sm" onClick={onShowArchive}>
+                {T.archiveShow}
+              </Button>
+            )}
+          </Stack>
         </Alert>
       ))}
 

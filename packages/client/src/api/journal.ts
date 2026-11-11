@@ -1,6 +1,7 @@
 import type {
   AccessJournalEntry,
   EventSeverity,
+  EventsArchiveStateResponse,
   JournalPage,
   JournalSource,
   JournalType,
@@ -25,6 +26,8 @@ export interface JournalListParams {
   cursor?: string;
   /** Только строки новее этого ключа — хвост живой ленты. */
   after?: string;
+  /** «+ архивные события» (ADR-0047, п. 18): лента продолжается в архив. */
+  archive?: boolean;
 }
 
 const list = (values: readonly string[] | undefined) => (values?.length ? values.join(',') : undefined);
@@ -46,10 +49,13 @@ export const journalApi = {
         search: params.search,
         cursor: params.cursor,
         after: params.after,
+        archive: params.archive ? '1' : undefined,
       },
     }),
   // Итоги доступа по датчику двери за последние минуты (ADR-0024).
   passageOutcomes: () => api.get<PassageOutcomeMark[]>('/events/passage-outcomes'),
   // Свежие тревоги двери для нотификации (шаг 105).
   doorAlarms: () => api.get<AccessJournalEntry[]>('/events/door-alarms'),
+  // Граница архива (ADR-0047, п. 19): первый месяц не в архиве; `null` — архив пуст.
+  archiveState: () => api.get<EventsArchiveStateResponse>('/events-archive/state'),
 };

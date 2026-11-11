@@ -5,6 +5,7 @@ import {
   REPORT_PERIOD_KINDS,
   dateOnlySchema,
   entityIdSchema,
+  resolveReportPeriod,
   type ReportPeriodKind,
   type ReportPreset,
   type ReportPresetParams,
@@ -39,6 +40,8 @@ const rawSearchSchema = z.object({
   territories: stringParam,
   devices: stringParam,
   threshold: z.coerce.number().int().min(1).max(REPORT_MAX_THRESHOLD_MINUTES).optional().catch(undefined),
+  // «+ архивные события» (шаг 239): только `archive=1`, выключено — параметра нет.
+  archive: z.literal(1).optional().catch(undefined),
   // Открыт из сохранённого отчёта (шаг 147): id набора, параметры — рядом, как обычно.
   preset: entityIdSchema.optional().catch(undefined),
 });
@@ -55,6 +58,8 @@ export interface ReportSearch {
   devices?: string;
   /** Порог, минуты (шаг 155); 0 — без порога, в URL не пишется. */
   threshold?: number;
+  /** «+ архивные события» (ADR-0047, п. 17); выключено — в URL не пишется. */
+  archive?: 1;
   /** Сохранённый отчёт, из которого открыт экран; в запрос отчёта не уходит. */
   preset?: string;
 }
@@ -74,6 +79,7 @@ export function parseReportSearch(search: Record<string, unknown>): ReportSearch
     territories: joinIds(splitIds(raw.territories, (id) => TERRITORY_ID.test(id))),
     devices: joinIds(splitIds(raw.devices, isEntityId)),
     threshold: raw.threshold,
+    archive: raw.archive,
     preset: raw.preset,
   };
 }
@@ -104,6 +110,7 @@ export function reportQueryParams(search: ReportSearch): ReportQueryParams {
     territories: search.territories,
     devices: search.devices,
     threshold: search.threshold ? String(search.threshold) : undefined,
+    archive: search.archive === 1 ? '1' : undefined,
   };
 }
 
@@ -119,6 +126,8 @@ export interface ReportDraft {
   devices: string[];
   /** Минуты; 0 — без порога. */
   threshold: number;
+  /** «+ архивные события». */
+  archive: boolean;
 }
 
 export function draftFromSearch(search: ReportSearch, defaultPeriod: ReportPeriodKind): ReportDraft {
@@ -132,6 +141,7 @@ export function draftFromSearch(search: ReportSearch, defaultPeriod: ReportPerio
     territories: splitIds(search.territories, (id) => TERRITORY_ID.test(id)),
     devices: splitIds(search.devices, isEntityId),
     threshold: search.threshold ?? 0,
+    archive: search.archive === 1,
   };
 }
 
@@ -149,13 +159,26 @@ export function searchFromDraft(draft: ReportDraft, defaultPeriod: ReportPeriodK
     territories: joinIds(draft.territories),
     devices: joinIds(draft.devices),
     threshold: draft.threshold > 0 ? draft.threshold : undefined,
+    archive: draft.archive ? 1 : undefined,
   };
+}
+
+/**
+ * Начало периода черновика — момент, с которого отчёт читает журнал: по нему
+ * решается, задевает ли период архив (`ArchiveToggle`). Пояс — экрана: сервер
+ * свой пояс экранам отчётов не отдаёт, а пульт стоит на том же объекте. Свой
+ * период без дат — неизвестно.
+ */
+export function draftPeriodStart(draft: Pick<ReportDraft, 'period' | 'from' | 'to'>, now: Date = new Date()): Date | undefined {
+  if (draft.period === 'custom' && (!draft.from || !draft.to)) return undefined;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return resolveReportPeriod({ period: draft.period, from: draft.from ?? undefined, to: draft.to ?? undefined }, now, timeZone).fromInstant;
 }
 
 /** Сколько условий задано — число на кнопке «Параметры» узкого экрана: период не по умолчанию и непустые списки. */
 export function reportParamCount(search: ReportSearch): number {
-  const { period, departments, personas, territories, devices, threshold } = search;
-  return [period, departments, personas, territories, devices, threshold].filter(Boolean).length;
+  const { period, departments, personas, territories, devices, threshold, archive } = search;
+  return [period, departments, personas, territories, devices, threshold, archive].filter(Boolean).length;
 }
 
 /** Одинаковы ли параметры: повторное «Сформировать» с теми же — перезапрос, а не переход. */
@@ -178,6 +201,7 @@ export function searchFromPreset(preset: ReportPresetParams & Pick<ReportPreset,
       territories: preset.territories.map((item) => String(item.id)),
       devices: preset.devices.map((item) => item.id),
       threshold: preset.threshold,
+      archive: preset.includeArchive,
     },
     REPORT_CATALOG[preset.reportType].defaultPeriod,
   );
@@ -198,5 +222,6 @@ export function presetInputFromSearch(search: ReportSearch, reportType: ReportTy
     territories: draft.territories.map(Number),
     devices: draft.devices,
     threshold: draft.threshold,
+    includeArchive: draft.archive,
   };
 }
