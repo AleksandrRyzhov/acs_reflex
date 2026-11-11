@@ -2,7 +2,7 @@
 
 - **Дата:** 2026-10-23
 - **Статус:** принято
-- **Шаг:** вне плана — шаги 200–204 ([PROGRESS](../plan/PROGRESS.md#вне-плана-скорость-тестов)). Меняет
+- **Шаг:** вне плана — шаги 200–204 ([PROGRESS](../plan/archive/progress-stages-1-6.md#вне-плана-скорость-тестов)). Меняет
   «Тест с БД берёт отдельную схему Postgres» (CLAUDE.md, «Тесты»; [DEV_GUIDE](../DEV_GUIDE.md#тесты)); снимает
   ограничение снимка схемы из [ADR-0008](0008-events-partitioning.md), [ADR-0015](0015-access-events-storage.md) и
   [ADR-0026](0026-access-by-zones.md), п. 1.

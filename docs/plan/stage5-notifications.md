@@ -4,7 +4,7 @@
 > [ADR-0032](../adr/0032-telegram-notifications.md) (Telegram, правила, источник событий) и
 > [ADR-0034](../adr/0034-email-notifications.md) (почта, общая модель каналов), [ADR-0035](../adr/0035-durable-notification-delivery.md)
 > (надёжная доставка: неотправленное в БД, повторы без срока). Задания — `steps/159-…` … `172-…` и `183-…` … `191-…`,
-> статус — [PROGRESS.md](PROGRESS.md#этап-5--рассылки-telegram-и-почта).
+> статус — [PROGRESS.md](archive/progress-stages-1-6.md#этап-5--рассылки-telegram-и-почта).
 
 ## Зачем
 

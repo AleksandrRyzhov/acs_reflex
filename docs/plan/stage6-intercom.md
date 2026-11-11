@@ -3,7 +3,7 @@
 > Этот файл — **план этапа**: что уже известно о терминале, решения, шаги, приёмка. Решения подробно —
 > [ADR-0033](../adr/0033-intercom-operator-media.md) (видео и звук) и [ADR-0042](../adr/0042-intercom-numbers-sip-station.md)
 > (номера, сервер — SIP-станция). Задания — `steps/173…182`, `steps/210…217`, статус —
-> [PROGRESS.md](PROGRESS.md#этап-6--домофония).
+> [PROGRESS.md](archive/progress-stages-1-6.md#этап-6--домофония).
 
 ## Зачем
 

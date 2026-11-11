@@ -2,7 +2,7 @@
 
 - **Дата:** 2026-10-18
 - **Статус:** принято
-- **Шаг:** вне плана — шаги 192–199 ([PROGRESS](../plan/PROGRESS.md#вне-плана-уведомления-по-вкладке-и-производительность-sse)).
+- **Шаг:** вне плана — шаги 192–199 ([PROGRESS](../plan/archive/progress-stages-1-6.md#вне-плана-уведомления-по-вкладке-и-производительность-sse)).
   Дополняет [ADR-0006](0006-poke-in-with-domain-events.md), [ADR-0007](0007-sse-heartbeat-event-and-watchdog.md),
   [ADR-0013](0013-transient-sse.md); меняет «Кадр содержит тип и id сущностей, но не данные»
   ([journal-sse.md](../modules/journal-sse.md#sse--поток)).
