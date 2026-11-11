@@ -166,6 +166,8 @@ function renameInput(preset: ReportPreset, name: string) {
     personas: preset.personas.map((item) => item.id),
     territories: preset.territories.map((item) => item.id),
     devices: preset.devices.map((item) => item.id),
+    // Без поля схема поставила бы `0` — набор опозданий терял бы порог.
+    threshold: preset.threshold,
     // Без поля схема поставила бы `false` — набор с архивом терял бы галочку (шаг 236, хвост).
     includeArchive: preset.includeArchive,
   };

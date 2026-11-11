@@ -3,7 +3,7 @@ import { UI_MESSAGES } from '@reflex/shared';
 import { Link, useMatchRoute } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { usePermissions } from '../../hooks/usePermission';
-import { BrandMark } from '../icons';
+import { BrandMark, IconHome } from '../icons';
 import { NAV_SECTIONS } from './nav-items';
 
 export interface AppNavbarProps {
@@ -31,13 +31,23 @@ export function AppNavbar({ onNavigate, footer }: AppNavbarProps) {
       </AppShell.Section>
 
       <AppShell.Section grow component={ScrollArea} px="sm" pb="md">
+        {/* Главная — всем вошедшим, без права; вне NAV_SECTIONS: у неё нет раздела уведомлений (ADR-0036). */}
+        <div style={{ height: 8 }} />
+        <NavLink
+          component={Link}
+          to="/"
+          label={UI_MESSAGES.nav.home}
+          leftSection={<IconHome size={18} />}
+          active={Boolean(matchRoute({ to: '/' }))}
+          onClick={onNavigate}
+        />
         {NAV_SECTIONS.map((section) => {
           const items = section.items.filter((item) => permissions.has(item.permission));
           if (items.length === 0) return null;
 
           return (
             <div key={section.title ?? items[0]!.to}>
-              {section.title ? <div className="rx-nav-section">{section.title}</div> : <div style={{ height: 8 }} />}
+              {section.title ? <div className="rx-nav-section">{section.title}</div> : null}
               {items.map((item) => (
                 <NavLink
                   key={item.to}
