@@ -12,7 +12,9 @@ import {
   REPORT_MESSAGES,
   reportQuerySchema,
   type DeliveryChannel,
+  isMailedHealthProblem,
   type HealthProblem,
+  type MailedHealthProblem,
   type JournalEventType,
   type NotificationContent,
   type NotificationPriority,
@@ -100,9 +102,9 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
   private readonly running = new Set<Promise<void>>();
   private readonly offline = new Map<string, OfflineDevice>();
   /** Проблемы сервера на прошлой проверке; `null` — проверки ещё не было. */
-  private healthKnown: ReadonlySet<HealthProblem> | null = null;
-  private readonly healthAnnounced = new Set<HealthProblem>();
-  private readonly healthGoneAt = new Map<HealthProblem, number>();
+  private healthKnown: ReadonlySet<MailedHealthProblem> | null = null;
+  private readonly healthAnnounced = new Set<MailedHealthProblem>();
+  private readonly healthGoneAt = new Map<MailedHealthProblem, number>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
@@ -343,13 +345,14 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
   private async processHealth(now: number): Promise<void> {
     const reading = this.health.problems(new Date(now));
     if (reading === null) return;
-    const current = new Set(await reading);
+    // Прогноз заполнения карты в рассылку не идёт — его видит администратор (HEALTH_PROBLEMS_NOT_MAILED).
+    const current = new Set((await reading).filter(isMailedHealthProblem));
     const known = this.healthKnown;
     this.healthKnown = current;
     // Первая проверка после старта только запоминает: иначе каждый перезапуск — рассылка о старых проблемах.
     if (known === null) return;
 
-    const changes: { problem: HealthProblem; resolved: boolean }[] = [];
+    const changes: { problem: MailedHealthProblem; resolved: boolean }[] = [];
     for (const problem of current) {
       if (known.has(problem)) continue;
       const goneAt = this.healthGoneAt.get(problem);

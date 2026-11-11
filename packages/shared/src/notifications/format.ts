@@ -1,7 +1,7 @@
 import { describeAccessEvent } from '../events/access-catalog';
 import { formatEventSummary } from '../events/catalog';
 import { NOTIFICATION_MESSAGES } from '../messages/notifications';
-import type { HealthProblem } from '../schemas/health';
+import type { MailedHealthProblem } from '../schemas/health';
 import type { PersonaGender } from '../schemas/persona';
 import { zonedParts } from '../time/zoned';
 import type { NotificationText } from './content';
@@ -193,7 +193,7 @@ export function loginNotificationText(data: {
 }
 
 /** «⚠️ Сервер: мало места на диске» / «✅ Устранено: мало места на диске». */
-export function healthNotificationText(problem: HealthProblem, resolved: boolean): NotificationTextWithIcon {
+export function healthNotificationText(problem: MailedHealthProblem, resolved: boolean): NotificationTextWithIcon {
   const text = S.healthProblems[problem];
   return resolved
     ? { icon: S.healthResolvedIcon, title: S.healthResolved(text), lines: [] }
