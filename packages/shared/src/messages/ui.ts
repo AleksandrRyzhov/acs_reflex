@@ -1063,6 +1063,9 @@ export const UI_MESSAGES = {
       forecastEventsLine: (rowsPerDay: number, bytesPerDay: number) =>
         `Журнал событий: ${rateWords(rowsPerDay)}, ≈ ${formatBytes(bytesPerDay * 365)} в год — хранится бессрочно`,
       columnPerDay: 'В день',
+      /** Обход папок с файлами не удался (шаг 244): сроки и журнал при этом работают. */
+      filesFailed: 'Не удалось посчитать место, занятое файлами',
+      forecastUnavailable: 'Прогноз недоступен: не удалось посчитать файлы',
       /** Ячейка «В день»: «≈ 1 200 · 340 МБ». */
       perDayCell: (filesPerDay: number, bytesPerDay: number) =>
         `≈ ${filesPerDay < 10 ? filesPerDay.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) : Math.round(filesPerDay).toLocaleString('ru-RU')} · ${formatBytes(bytesPerDay)}`,

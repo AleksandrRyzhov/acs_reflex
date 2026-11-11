@@ -2795,3 +2795,15 @@ nginx (`end(slow)`), сц. 8 (5 замеров), сц. 11 (событие в ж�
   тёмная тема, 390 px, срок кадров 1095 — «с новыми сроками» и потолок под полем, подменённый рост — 19 дней
   (оранжевым) и 4 дня (красным), «мало данных». Два ответа 429 `/api/sse` в сценарии — лимит потоков одного
   пользователя от быстро открытых подряд сессий скрипта, не экран.
+
+### Шаг 244 (2026-11-11). [UI] Вкладка «Хранение» без ожидания обхода файлов
+
+- **Сделано:** `GET /storage` — только быстрое (`settings`, `disk`, `database`, `job`); новый `GET /storage/files`
+  (`system.view`) — `StorageFilesOverview { files, growth }` (`StorageUsageService.filesOverview`).
+  `StorageForecastMonitor` берёт обе части. Клиент: `queryKeys.storage.files`, `storageApi.files`; вместо спиннера —
+  `StorageTabSkeleton`; `DiskUsageCard` — скелет полосы, размеров файлов и «остального», `ForecastSkeleton`;
+  `FilesCard` — скелеты ячеек и подписи под полем (подпись держит место всегда — строка не прыгает), сбой — плашка
+  с «Повторить» и прочерки. Тексты `filesFailed`, `forecastUnavailable`.
+- **Проверка:** `typecheck` — зелёный; `bun run test` — 3637 из 3637; кириллица — пусто; `ui:check` — «No console
+  errors or failed API calls.»; разовый сценарий с задержанным на минуту `GET /storage/files` — вкладка видна через
+  ~1,4 с (это загрузка кода страницы в dev), скелетоны в светлой, тёмной и на 390 px; сбой — плашка и прочерки.

@@ -40,9 +40,14 @@ function setup() {
       return () => undefined;
     },
   };
+  // Обзор и файлы (шаг 244) — из одного подделанного ответа.
   const usage = {
     overview: async () => {
       state.calls += 1;
+      if (state.next instanceof Error) throw state.next;
+      return state.next;
+    },
+    filesOverview: async () => {
       if (state.next instanceof Error) throw state.next;
       return state.next;
     },

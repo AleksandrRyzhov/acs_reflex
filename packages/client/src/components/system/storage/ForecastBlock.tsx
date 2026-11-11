@@ -7,7 +7,7 @@ import {
   UI_MESSAGES,
   forecastStorageFill,
   type StorageFileStore,
-  type StorageOverview,
+  type StorageFilesOverview,
   type StorageSettingsValues,
 } from '@reflex/shared';
 
@@ -20,19 +20,20 @@ const T = UI_MESSAGES.system.storage;
  * действовать: меньше 30 дней оранжевым, меньше 7 — красным.
  */
 export function ForecastBlock({
-  overview,
+  files: filesOverview,
   freeBytes,
   settings,
   draft,
 }: {
-  overview: StorageOverview;
+  /** Файлы и рост — `GET /storage/files` (шаг 244). */
+  files: StorageFilesOverview;
   freeBytes: number;
   settings: StorageSettingsValues;
   /** Сроки в форме изменены: прогноз — «с новыми сроками». */
   draft: boolean;
 }) {
-  const { growth } = overview;
-  const files = Object.fromEntries(STORAGE_FILE_STORES.map((store) => [store, overview.files[store].bytes])) as Record<
+  const { growth } = filesOverview;
+  const files = Object.fromEntries(STORAGE_FILE_STORES.map((store) => [store, filesOverview.files[store].bytes])) as Record<
     StorageFileStore,
     number
   >;

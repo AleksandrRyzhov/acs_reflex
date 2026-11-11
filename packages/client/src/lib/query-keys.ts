@@ -36,6 +36,8 @@ export const queryKeys = {
   storage: {
     all: ['storage'] as const,
     overview: ['storage', 'overview'] as const,
+    // Медленная часть — обход папок с файлами и рост (шаг 244).
+    files: ['storage', 'files'] as const,
     job: ['storage', 'job'] as const,
   },
   journal: {

@@ -71,17 +71,20 @@ export class StorageForecastMonitor implements OnModuleInit, OnModuleDestroy {
   /** Пересчитать сейчас. Сбой — строка лога, прошлый итог остаётся. */
   async refresh(now: Date = new Date()): Promise<StorageForecast | null> {
     try {
-      const overview = await this.usage.overview(this.settings.view(), null, now);
+      const [overview, filesOverview] = await Promise.all([
+        this.usage.overview(this.settings.view(), null, now),
+        this.usage.filesOverview(this.settings.current(), now),
+      ]);
       if (overview.disk === null) {
         this.last = null;
         return null;
       }
-      const files = Object.fromEntries(STORAGE_FILE_STORES.map((store) => [store, overview.files[store].bytes])) as Record<
+      const files = Object.fromEntries(STORAGE_FILE_STORES.map((store) => [store, filesOverview.files[store].bytes])) as Record<
         StorageFileStore,
         number
       >;
       this.last = forecastStorageFill(
-        { freeBytes: overview.disk.freeBytes, files, growth: overview.growth },
+        { freeBytes: overview.disk.freeBytes, files, growth: filesOverview.growth },
         this.settings.current(),
       );
     } catch (error) {

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import {
   DEFAULT_STORAGE_SETTINGS,
   type ErrorResponse,
-  type StorageOverview,
+  type StorageFilesOverview,
+  StorageOverview,
   type StoragePreview,
   type StorageSettings,
   type StorageSettingsValues,
@@ -216,7 +217,11 @@ describe('GET/PUT /storage/settings (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.settings).toEqual(e2e.get(StorageSettingsService).view());
     expect(res.body.disk).toEqual({ totalBytes: 32 * GB, freeBytes: 20 * GB });
-    expect(res.body.files).toEqual({
+    // Шаг 244: быстрая часть файлов не несёт, они — в GET /storage/files.
+    expect(res.body).not.toHaveProperty('files');
+    const filesRes = await viewer.get<StorageFilesOverview>('/storage/files');
+    expect(filesRes.status).toBe(200);
+    expect(filesRes.body.files).toEqual({
       passagePhotos: { files: 3, bytes: 350, oldestDay: dayAgo(2) },
       intercomSnapshots: { files: 1, bytes: 10, oldestDay: dayAgo(3) },
       reportOriginals: { files: 0, bytes: 0, oldestDay: null },
@@ -232,7 +237,7 @@ describe('GET/PUT /storage/settings (e2e)', () => {
 
     // Рост (шаг 241): самый старый день — 3 дня назад, значит, наблюдение не меньше 3 дней, а файлы окна —
     // те же 350 байт, разделённые на дни наблюдения. Сегодняшнего дня здесь нет.
-    const { growth } = res.body;
+    const { growth } = filesRes.body;
     expect(growth.observedDays).toBeGreaterThanOrEqual(3);
     expect(growth.files.passagePhotos.bytesPerDay * growth.observedDays).toBeCloseTo(350);
     expect(growth.files.passagePhotos.filesPerDay * growth.observedDays).toBeCloseTo(3);
@@ -242,6 +247,7 @@ describe('GET/PUT /storage/settings (e2e)', () => {
 
   it('GET /storage без system.view — 403', async () => {
     const other = await e2e.operator(['personas.view']);
+    expect((await other.get('/storage/files')).status).toBe(403);
     expect((await other.get('/storage')).status).toBe(403);
   });
 
@@ -251,12 +257,12 @@ describe('GET/PUT /storage/settings (e2e)', () => {
     const measure = spyOn(storage, 'measure');
     try {
       const viewer = await e2e.operator(['system.view']);
-      expect((await viewer.get('/storage')).status).toBe(200);
-      expect((await viewer.get('/storage')).status).toBe(200);
+      expect((await viewer.get('/storage/files')).status).toBe(200);
+      expect((await viewer.get('/storage/files')).status).toBe(200);
       expect(measure).toHaveBeenCalledTimes(1);
 
       await storage.sweep();
-      expect((await viewer.get('/storage')).status).toBe(200);
+      expect((await viewer.get('/storage/files')).status).toBe(200);
       expect(measure).toHaveBeenCalledTimes(2);
     } finally {
       measure.mockRestore();
@@ -269,7 +275,7 @@ describe('GET/PUT /storage/settings (e2e)', () => {
     const measure = spyOn(storage, 'measure');
     try {
       const viewer = await e2e.operator(['system.view']);
-      const responses = await Promise.all([viewer.get('/storage'), viewer.get('/storage'), viewer.get('/storage')]);
+      const responses = await Promise.all([viewer.get('/storage/files'), viewer.get('/storage/files'), viewer.get('/storage/files')]);
       expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
       expect(measure).toHaveBeenCalledTimes(1);
     } finally {
@@ -344,7 +350,7 @@ describe('GET/PUT /storage/settings (e2e)', () => {
     await e2e.get(PassagePhotoStorage).sweepSoon();
     await e2e.get(ReportOriginalStore).sweepSoon();
     const viewer = await e2e.operator(['system.view']);
-    const overview = await viewer.get<StorageOverview>('/storage');
+    const overview = await viewer.get<StorageFilesOverview>('/storage/files');
     expect(overview.body.files.passagePhotos).toEqual({ files: 1, bytes: 10, oldestDay: dayAgo(20) });
     expect(overview.body.files.reportOriginals).toEqual({ files: 0, bytes: 0, oldestDay: null });
     expect(overview.body.files.intercomSnapshots.files).toBe(1);

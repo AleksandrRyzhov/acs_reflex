@@ -76,6 +76,8 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
   идут); `months: [{ month, estimatedRows }]` (шаг 238) — те же месяцы по возрастанию с оценкой строк каждого,
   без партиций наперёд: по ним экран считает итог окна переноса и возврата; `archive` — та же форма по партициям `events_archive`, `null` — архив пуст; `boundary` — граница архива
   `ГГГГ-ММ-01` из `EventsArchiveState`, `null` — архив пуст;
+- *с шага 244 `files` и `growth` — в `GET /storage/files` (`StorageFilesOverview`), см. ниже; `GET /storage` обходит
+  только каталог Postgres и `statfs` и отвечает за миллисекунды;*
 - `files: { passagePhotos, intercomSnapshots, reportOriginals }` — `{ files, bytes, oldestDay: 'ГГГГ-ММ-ДД' | null }`
   по `measure()` хранилища;
 - `job` — последняя задача переноса или возврата (`ArchiveJob`), `null` — с запуска сервера задач не было.
@@ -171,7 +173,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 ## Прогноз заполнения
 
 [ADR-0048](../adr/0048-storage-fill-forecast.md), шаги 241–243. `StorageForecastMonitor` (`storage-forecast-monitor.ts`) считает
-`forecastStorageFill` по обзору (`StorageUsageService.overview` — обход папок из кэша) и **сохранённым** срокам: через
+`forecastStorageFill` по обзору и `filesOverview` (`StorageUsageService.overview` — обход папок из кэша) и **сохранённым** срокам: через
 минуту после запуска, раз в час (`STORAGE_FORECAST_TIMING`) и после смены сроков (`onChange`); итог — в памяти,
 `daysLeft()` синхронно (`null` — мало данных, ОС не сообщила место или дольше 10 лет). Сбой расчёта — строка лога,
 прошлый итог остаётся. Health: меньше `STORAGE_FORECAST_WARN_DAYS` (30) — `disk.fillingSoon`, меньше

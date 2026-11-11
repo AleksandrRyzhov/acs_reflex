@@ -62,10 +62,17 @@ export type StorageOverview = {
   /** Карта памяти с каталогом данных; `null` — ОС не ответила. `freeBytes` — доступно процессу, как у `df`. */
   disk: { totalBytes: number; freeBytes: number } | null;
   database: StorageDatabaseUsage;
-  files: Record<StorageFileStore, StorageFilesUsage>;
   /** Последняя задача переноса или возврата (шаг 235); `null` — с запуска сервера задач не было. */
   job: ArchiveJob | null;
-  /** Скорость роста за последние дни (шаг 241, ADR-0048) — по ней `forecastStorageFill` считает прогноз. */
+};
+
+/**
+ * Ответ `GET /storage/files` (шаг 244): медленная часть обзора — обход папок дней
+ * (на Pi — секунды) и скорость роста за последние дни (шаг 241, ADR-0048), по
+ * которой `forecastStorageFill` считает прогноз.
+ */
+export type StorageFilesOverview = {
+  files: Record<StorageFileStore, StorageFilesUsage>;
   growth: StorageGrowth;
 };
 

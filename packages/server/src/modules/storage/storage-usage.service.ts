@@ -10,6 +10,7 @@ import {
   type StorageEventsMonth,
   type StorageEventsUsage,
   type StorageFileStore,
+  type StorageFilesOverview,
   type StorageFilesUsage,
   type StorageOverview,
   type StoragePreview,
@@ -56,13 +57,30 @@ export class StorageUsageService {
   ) {}
 
   /**
-   * `GET /storage`: сроки и последняя задача переноса — от вызывающего
+   * `GET /storage` — только быстрое (шаг 244): каталог Postgres и `statfs`, без
+   * обхода папок. Сроки и последняя задача переноса — от вызывающего
    * (`StorageSettingsService.view()`, `EventsArchiveJobs.job()`), без цикла сервисов.
    */
   async overview(settings: StorageSettings, job: ArchiveJob | null, now: Date = new Date()): Promise<StorageOverview> {
-    const [disk, journal, firstEventAt, ...measured] = await Promise.all([
+    const [disk, journal] = await Promise.all([
       // Тот же statfs, что у мониторинга сервера и health: диск каталога данных.
       this.system.disk(this.config.photoStorageDir),
+      this.journal(),
+    ]);
+    return {
+      settings,
+      disk: disk === null ? null : { totalBytes: disk.totalBytes, freeBytes: disk.availableBytes },
+      database: this.databaseUsage(journal, now),
+      job,
+    };
+  }
+
+  /**
+   * `GET /storage/files` — медленное (шаг 244): обход папок дней трёх хранилищ
+   * (из кэша) и скорость роста (шаг 241). Экран показывает быстрое, не дожидаясь его.
+   */
+  async filesOverview(settings: StorageSettingsValues, now: Date = new Date()): Promise<StorageFilesOverview> {
+    const [journal, firstEventAt, ...measured] = await Promise.all([
       this.journal(),
       this.repository.firstEventAt(this.prisma),
       ...STORAGE_FILE_STORES.map((store) => this.measure(store, now.getTime())),
@@ -88,14 +106,7 @@ export class StorageUsageService {
       archived: journal.archived.length > 0,
       firstEventAt,
     });
-    return {
-      settings,
-      disk: disk === null ? null : { totalBytes: disk.totalBytes, freeBytes: disk.availableBytes },
-      database: this.databaseUsage(journal, now),
-      files,
-      growth,
-      job,
-    };
+    return { files, growth };
   }
 
   /** База и партиции журнала и архива — из каталога Postgres. */

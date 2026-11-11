@@ -6,6 +6,7 @@ import {
   type ArchiveJob,
   type ArchiveStartDto,
   type RestoreStartDto,
+  type StorageFilesOverview,
   type StorageOverview,
   type StoragePreview,
   type StorageSettings,
@@ -31,11 +32,18 @@ export class StorageController {
     private readonly jobs: EventsArchiveJobs,
   ) {}
 
-  /** Сроки, карта памяти, база, журнал и архив, файлы по хранилищам, последняя задача переноса. */
+  /** Сроки, карта памяти, база, журнал и архив, последняя задача переноса — без обхода папок (шаг 244). */
   @Get()
   @RequirePermissions('system.view')
   overview(): Promise<StorageOverview> {
     return this.usage.overview(this.settings.view(), this.jobs.job());
+  }
+
+  /** Файлы хранилищ и скорость роста — медленная часть обзора (шаг 244): обход папок дней. */
+  @Get('files')
+  @RequirePermissions('system.view')
+  files(): Promise<StorageFilesOverview> {
+    return this.usage.filesOverview(this.settings.current());
   }
 
   @Get('settings')

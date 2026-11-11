@@ -1,10 +1,11 @@
-import { Alert, Button, Center, Group, List, Loader, Modal, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, List, Modal, SimpleGrid, Skeleton, Stack, Text } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import {
   STORAGE_FILE_STORES,
   UI_MESSAGES,
   storageSettingsSchema,
   type ArchiveJob,
+  type StorageFilesOverview,
   type StorageOverview,
   type StoragePreview,
   type StorageSettingsValues,
@@ -39,17 +40,14 @@ const validateSettings = zodFormValidator(storageSettingsSchema);
  * неактивны, кнопок переноса и сохранения нет.
  */
 export function StorageTab() {
+  // Быстрое (сроки, карта, журнал) и медленное (обход папок с файлами) — двумя запросами (шаг 244):
+  // вкладка не ждёт обхода, на месте его цифр — скелетоны.
   const overview = useQuery({ queryKey: queryKeys.storage.overview, queryFn: storageApi.overview });
+  const files = useQuery({ queryKey: queryKeys.storage.files, queryFn: storageApi.files });
   // Задача — отдельным запросом: её будит транзитный storage.archiveProgress, а обход файлов обзора ему ни к чему.
   const job = useQuery({ queryKey: queryKeys.storage.job, queryFn: storageApi.job });
 
-  if (overview.isPending) {
-    return (
-      <Center py="xl">
-        <Loader />
-      </Center>
-    );
-  }
+  if (overview.isPending) return <StorageTabSkeleton />;
 
   if (overview.isError) {
     return (
@@ -61,12 +59,45 @@ export function StorageTab() {
     );
   }
 
-  return <StorageScreen overview={overview.data} job={job.data !== undefined ? job.data : overview.data.job} />;
+  return (
+    <StorageScreen
+      overview={overview.data}
+      files={files.data}
+      filesFailed={files.isError && files.data === undefined}
+      onRetryFiles={() => void files.refetch()}
+      job={job.data !== undefined ? job.data : overview.data.job}
+    />
+  );
+}
+
+/** Первая загрузка (доли секунды): раскладка вкладки скелетами, а не спиннер посреди пустоты. */
+function StorageTabSkeleton() {
+  return (
+    <Stack gap="lg" aria-busy>
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+        <Skeleton height={420} radius="lg" />
+        <Skeleton height={420} radius="lg" />
+      </SimpleGrid>
+      <Skeleton height={330} radius="lg" />
+    </Stack>
+  );
 }
 
 type PendingSave = { dto: StorageSettingsValues; preview: StoragePreview };
 
-function StorageScreen({ overview, job }: { overview: StorageOverview; job: ArchiveJob | null }) {
+function StorageScreen({
+  overview,
+  files,
+  filesFailed,
+  onRetryFiles,
+  job,
+}: {
+  overview: StorageOverview;
+  files: StorageFilesOverview | undefined;
+  filesFailed: boolean;
+  onRetryFiles: () => void;
+  job: ArchiveJob | null;
+}) {
   const queryClient = useQueryClient();
   const canManage = usePermission('system.storage');
   const [pending, setPending] = useState<PendingSave | null>(null);
@@ -127,10 +158,17 @@ function StorageScreen({ overview, job }: { overview: StorageOverview; job: Arch
     <form onSubmit={form.onSubmit((values) => preview.mutate(toStorageDto(values)), revealFormErrors)}>
       <Stack gap="lg">
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-          <DiskUsageCard overview={overview} settings={draft} draft={dirty} />
+          <DiskUsageCard overview={overview} files={files} filesFailed={filesFailed} settings={draft} draft={dirty} />
           <JournalCard overview={overview} job={job} form={form} canManage={canManage} />
         </SimpleGrid>
-        <FilesCard overview={overview} form={form} settings={draft} canManage={canManage} />
+        <FilesCard
+          files={files}
+          filesFailed={filesFailed}
+          onRetryFiles={onRetryFiles}
+          form={form}
+          settings={draft}
+          canManage={canManage}
+        />
 
         <PermissionGate permission="system.storage">
           <Group justify="flex-end" gap="sm">
