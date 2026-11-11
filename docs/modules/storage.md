@@ -178,8 +178,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 `daysLeft()` синхронно (`null` — мало данных, ОС не сообщила место или дольше 10 лет). Сбой расчёта — строка лога,
 прошлый итог остаётся. Health: меньше `STORAGE_FORECAST_WARN_DAYS` (30) — `disk.fillingSoon`, меньше
 `STORAGE_FORECAST_URGENT_DAYS` (7) — `disk.fillingFast`; при `disk.low`/`disk.critical` прогнозных кодов нет. Рассылка
-«проблемы сервера» их **не** рассылает (решение заказчика, ADR-0048, п. 14: `HEALTH_PROBLEMS_NOT_MAILED`) —
-прогноз видит администратор на главной и на вкладке «Хранение». Порог «заполнилась» — `STORAGE_FORECAST_RESERVE_BYTES`
+«проблемы сервера» берёт их тем же путём, что остальные коды. Порог «заполнилась» — `STORAGE_FORECAST_RESERVE_BYTES`
 (1 ГиБ) = `DISK_LOW_BYTES`.
 
 ## Тесты

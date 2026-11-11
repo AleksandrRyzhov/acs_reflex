@@ -48,21 +48,6 @@ export const HEALTH_URGENT_PROBLEMS: readonly HealthProblem[] = [
   'disk.fillingFast',
 ];
 
-/**
- * Проблемы, о которых рассылка «проблемы сервера» не сообщает (решение заказчика
- * 2026-11-11): прогноз заполнения карты — забота администратора, он видит его на
- * главной и на вкладке «Хранение». «Мало места» (`disk.low`, `disk.critical`) —
- * уже не прогноз, о нём рассылка сообщает, как раньше.
- */
-export const HEALTH_PROBLEMS_NOT_MAILED = ['disk.fillingSoon', 'disk.fillingFast'] as const satisfies readonly HealthProblem[];
-
-/** Проблема, о которой сообщает рассылка «проблемы сервера». */
-export type MailedHealthProblem = Exclude<HealthProblem, (typeof HEALTH_PROBLEMS_NOT_MAILED)[number]>;
-
-export function isMailedHealthProblem(problem: HealthProblem): problem is MailedHealthProblem {
-  return !(HEALTH_PROBLEMS_NOT_MAILED as readonly HealthProblem[]).includes(problem);
-}
-
 /** `ok` — всё в порядке; `degraded` — работает с оговорками; `down` — не работает (503). */
 export type HealthStatus = 'ok' | 'degraded' | 'down';
 
