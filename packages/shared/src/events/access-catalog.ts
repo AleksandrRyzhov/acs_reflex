@@ -22,48 +22,20 @@
  */
 
 import { formatTemplate } from '../text/template';
-import type { EventSeverity } from './severity';
-
-export const ACCESS_EVENT_CATEGORIES = {
-  passage: 'Доступ разрешён',
-  denied: 'Отказ',
-  button: 'Кнопка выхода',
-  door: 'Дверь',
-  remote: 'Удалённое управление',
-  alarm: 'Тревога',
-  // «Терминал», а не «Устройство»: в общем фильтре журнала рядом стоит группа
-  // «Устройства» — управление ими и связь (ADR-0023, п. 9).
-  device: 'Терминал',
-  // Кнопка «Центр» на терминале (шаг 178): сам вызов — в записях `intercom.call*`.
-  intercom: 'Домофон',
-} as const;
-
-export type AccessEventCategory = keyof typeof ACCESS_EVENT_CATEGORIES;
+import { EVENT_KIND_CATEGORIES, type EventKindCategory, type EventKindDefinition } from './kinds';
 
 /**
- * `alarm` — требует внимания оператора сейчас (взлом двери, принуждение, потеря
- * событий на устройстве); `warning` — отказ или неисправность; `info` — остальное.
- * Шкала общая с записями аудита (ADR-0023, п. 10).
+ * Категории и описание кода — псевдонимы видов событий (`kinds.ts`, ADR-0049):
+ * этот каталог доживает до шага 251, тест драйвера сверяет его с переводом
+ * кодов в виды (`devices/driver/isapi-event-kinds.spec.ts`).
  */
-export type AccessEventSeverity = EventSeverity;
+export const ACCESS_EVENT_CATEGORIES = EVENT_KIND_CATEGORIES;
 
-export interface AccessEventDefinition {
-  readonly category: AccessEventCategory;
-  readonly severity: AccessEventSeverity;
-  /**
-   * Писать ли в журнал по умолчанию. `false` — шум: событие
-   * дублирует другое или порождено самим сервером. Курсор приёма проходит
-   * и через такие события — решает приём (шаг 100), а не каталог.
-   */
-  readonly storedByDefault: boolean;
-  readonly title: string;
-  /**
-   * Предъявлена карта — номер карты в событии значит «чем прошли». У остальных
-   * кодов терминал всё равно присылает номер карты сотрудника, и у «доступа по
-   * лицу» он только путает (у сотрудника карт может быть несколько).
-   */
-  readonly byCard?: true;
-}
+export type AccessEventCategory = EventKindCategory;
+
+export type AccessEventSeverity = EventKindDefinition['severity'];
+
+export type AccessEventDefinition = EventKindDefinition;
 
 type Catalog = Readonly<Record<number, Readonly<Record<number, AccessEventDefinition>>>>;
 

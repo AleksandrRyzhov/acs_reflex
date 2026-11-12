@@ -15,3 +15,4 @@ export {
   type JournalEventType,
   type TransientEventType,
 } from './catalog';
+export * from './kinds';

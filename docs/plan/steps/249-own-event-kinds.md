@@ -62,7 +62,7 @@ Hikvision → вид» лежит в драйвере. Шаг 250 начнёт �
    - `isEventKind(value: string): value is EventKind` (через `Object.hasOwn`);
    - `eventKindTitle(kind, code: string | null): string` — подставляет `{code}` у неизвестных;
    - наборы: `DOOR_ALARM_KINDS` (`door.forcedOpen`, `door.notClosedInTime`), `DOOR_OPENED_KIND`,
-     `EXIT_BUTTON_PRESSED_KIND`, `DOOR_UNLOCK_CAUSE_KINDS`, `PASSAGE_KINDS` (по категории `passage`),
+     `EXIT_BUTTON_PRESSED_KIND`, `DOOR_UNLOCK_CAUSE_KINDS`, `PASSAGE_EVENT_KINDS` (по категории `passage`),
      `EVENTS_LOST_KINDS` (`alarm.eventStorageFull`, `alarm.passageStorageFull`).
    - Экспорт — из `events/index.ts` и `shared/src/index.ts`.
 3. `packages/shared/src/events/access-catalog.ts`: категории и типы — псевдонимы из `kinds.ts`, остальное без
