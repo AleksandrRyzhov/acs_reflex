@@ -231,7 +231,8 @@ export class SystemNotifications implements OnModuleInit, OnModuleDestroy {
         actor,
         { trustedOrigin: null },
         'manual',
-        { bypassLimiter: true },
+        // Первым в очереди пула фоновых потоков (ADR-0050, п. 4): пожар важнее табеля.
+        { bypassLimiter: true, priority: 'urgent' },
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<null>((resolve) => {

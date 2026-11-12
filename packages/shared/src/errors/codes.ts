@@ -910,6 +910,16 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.unprocessable,
     template: 'В отчёте больше {maxRows} строк — сузьте период или область',
   },
+  // Сборка PDF вышла за потолок памяти пула фоновых потоков (ADR-0050, п. 6): её остановили, сервер работает.
+  'reports.tooHeavy': {
+    status: ErrorStatus.unprocessable,
+    template: 'Отчёт не помещается в память сервера — сузьте период или область',
+  },
+  // Браузер ушёл до ответа (ADR-0050, п. 5): сборка остановлена, документ не выдан. Ответ уже некому показать.
+  'reports.exportCanceled': {
+    status: ErrorStatus.conflict,
+    template: 'Выгрузка отменена',
+  },
   // Проверка подлинности (шаг 143, ADR-0030): номер не разобран или не выдавался.
   'reports.documentNumberInvalid': {
     status: ErrorStatus.badRequest,

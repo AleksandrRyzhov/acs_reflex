@@ -66,6 +66,7 @@ import { DeviceSettingsService } from './settings/device-settings.service';
 import { DeepReconcileService } from './sync/deep-reconcile.service';
 import { DeviceSyncService } from './sync/device-sync.service';
 import { AllowInRestrictedMode } from '../license/allow-in-restricted-mode.decorator';
+import { abandonedBy } from '../../common/http/abandoned-by';
 
 @Controller('devices')
 export class DevicesController {
@@ -558,18 +559,4 @@ export class DevicesController {
       detachAccessGroups: query.detachAccessGroups === 'true',
     });
   }
-}
-
-/**
- * Fires when the browser goes before the answer (step 219): «Отмена», the
- * window closed, the page left. `close` without a finished answer — the
- * connection is gone; a sent answer also closes, but too late to matter.
- */
-function abandonedBy(response: Response): AbortSignal {
-  const abandoned = new AbortController();
-  if (response.destroyed) abandoned.abort();
-  response.once('close', () => {
-    if (!response.writableFinished) abandoned.abort();
-  });
-  return abandoned.signal;
 }

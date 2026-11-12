@@ -6,8 +6,16 @@
 
 ADR-0030. `ReportsService.document(type, query, render)` — тот же отчёт с лимитом строк PDF
 (`REPORT_PDF_MAX_ROWS` = 20 000, токен `REPORT_PDF_ROW_LIMIT`): `truncated` → `reports.tooLarge`, обрезанный документ не
-выдаётся. `render` (сборка PDF и регистрация документа) — под тем же лимитером, что и отчёт, после транзакции чтения.
+выдаётся. Лимитер отчётов охватывает только расчёт; `render` (сборка PDF и регистрация документа) — после него.
 На диск PDF не пишется. Точка входа — `POST …/pdf` (ниже, «Документы и проверка»).
+
+**Сборка — в пуле фоновых потоков** ([ADR-0050](../../adr/0050-background-workers.md)): `ReportPdfRenderer.render(result,
+options, { priority, signal })` ставит задачу `reports.pdf` в `WorkerPool`; рисует `renderReportPdf`
+(`pdf/report-pdf-draw.ts`, без Nest) в потоке, туда уходят `ReportResult`, подвал и **текст** QR (`qrText`, матрицу
+строит поток), обратно — байты передачей. Приоритет: эвакуационный список — `urgent`, выгрузка с экрана —
+`interactive`, рассылка — `background`. Ошибки пула → коды: очередь полна — `reports.busy`, выше потолка памяти —
+`reports.tooHeavy`, отмена — `reports.exportCanceled`. Выгрузка с экрана отменяется, когда браузер ушёл до ответа
+(`abandonedBy`): поток останавливается, документ не регистрируется, `report.exported` не пишется.
 
 **Вёрстка** (`pdf-layout.ts`, два прохода — разложить → нарисовать, поэтому «Стр. N из M» известно):
 
@@ -30,7 +38,7 @@ ADR-0030. `ReportsService.document(type, query, render)` — тот же отч�
 - Метаданные: `Title` — название отчёта, `Author`/`Creator` — «СКУД «Рефлекс»», `Producer`, `CreationDate` =
   `generatedAt`, язык `ru-RU`. Тексты — `REPORT_MESSAGES.pdf`.
 
-**Скорость и память** (замер — `report-pdf.load.spec.ts`, 5000 строк × 6 колонок, 313 страниц): на dev-машине
+**Скорость и память** сборки в потоке (замер — `report-pdf.load.spec.ts`, без пула, 5000 строк × 6 колонок, 313 страниц): на dev-машине
 ~1–2 с и +70 МБ; 20 000 строк — ~6 с и +170 МБ. Держится на трёх решениях — не возвращать:
 
 1. `plainFontkit` (`pdf-fonts.ts`) — fontkit для `registerFontkit` с `layout` без shaping OpenType (`glyphsForString`

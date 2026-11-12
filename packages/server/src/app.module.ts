@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DomainEventsModule } from './common/events/domain-events.module';
+import { WorkersModule } from './common/workers/workers.module';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { AccessGroupsModule } from './modules/access-groups/access-groups.module';
@@ -34,6 +35,7 @@ import { WorkTimeModule } from './modules/work-time/work-time.module';
     AppConfigModule,
     DatabaseModule,
     DomainEventsModule,
+    WorkersModule,
     LicenseModule,
     AuthModule,
     PermissionsModule,

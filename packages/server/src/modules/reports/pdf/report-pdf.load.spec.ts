@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { REPORT_MESSAGES, type ReportResult, type ReportRow } from '@reflex/shared';
 import { PDFDocument } from 'pdf-lib';
-import { ReportPdfRenderer } from './report-pdf-renderer';
+import { renderReportPdf } from './report-pdf-draw';
 
 const ROWS = 5000;
 const LIMIT_MS = 5000;
@@ -59,10 +59,11 @@ function report(): ReportResult {
  */
 describe('PDF отчёта — 5000 строк × 6 колонок', () => {
   it('собирается быстрее 5 с, память растёт меньше чем на 150 МБ', async () => {
-    const renderer = new ReportPdfRenderer('Europe/Moscow');
+    // Рисование без пула: замер — сама сборка, как её выполняет фоновый поток (ADR-0050).
+    const renderer = { render: renderReportPdf };
     const result = report();
     // Прогрев: чтение TTF и JIT — не часть замера одного документа.
-    await renderer.render({ ...result, sections: [] }, { operatorName: 'Иванов И. И.' });
+    await renderer.render({ ...result, sections: [] }, { operatorName: 'Иванов И. И.' }, 'Europe/Moscow');
     Bun.gc(true);
 
     const before = process.memoryUsage().rss;
@@ -71,7 +72,7 @@ describe('PDF отчёта — 5000 строк × 6 колонок', () => {
       peak = Math.max(peak, process.memoryUsage().rss);
     }, 20);
     const started = performance.now();
-    const { bytes, pageCount } = await renderer.render(result, { operatorName: 'Иванов И. И.' });
+    const { bytes, pageCount } = await renderer.render(result, { operatorName: 'Иванов И. И.' }, 'Europe/Moscow');
     const elapsed = performance.now() - started;
     clearInterval(sampler);
     peak = Math.max(peak, process.memoryUsage().rss);

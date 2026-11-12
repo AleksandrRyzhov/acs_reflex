@@ -22,7 +22,7 @@ import { fromDbDate, toDbDate } from '../../../common/time/date-only';
 import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter, type AuditRequestContext } from '../../audit/audit.writer';
-import { QR_FACTORY, type QrFactory } from '../pdf/qr';
+import type { WorkerPriority } from '../../../common/workers/worker-pool';
 import { ReportPdfRenderer } from '../pdf/report-pdf-renderer';
 import { ReportsService } from '../reports.service';
 import { generateOriginalKey, openOriginal, sealOriginal } from './report-original-cipher';
@@ -50,6 +50,13 @@ export interface ExportOptions {
   readonly extraSubtitle?: readonly string[];
   /** Мимо лимитера отчётов: эвакуационный список при пожаре (шаг 168). */
   readonly bypassLimiter?: boolean;
+  /**
+   * Очередь пула фоновых потоков (ADR-0050, п. 4): `urgent` — эвакуационный список,
+   * `interactive` (по умолчанию) — оператор у экрана, `background` — рассылка.
+   */
+  readonly priority?: WorkerPriority;
+  /** Браузер ушёл до ответа: сборка PDF останавливается, документ не выдаётся. */
+  readonly signal?: AbortSignal;
 }
 
 export interface ExportedDocument {
@@ -88,7 +95,6 @@ export class ReportDocumentsService {
     @Inject(OUTBOX_POKER) private readonly outbox: OutboxPoker,
     private readonly config: AppConfigService,
     @Inject(REPORT_SIGNER) private readonly signer: ReportSigner,
-    @Inject(QR_FACTORY) private readonly qr: QrFactory,
     private readonly originals: ReportOriginalStore,
   ) {}
 
@@ -111,10 +117,10 @@ export class ReportDocumentsService {
       async (built) => {
         const result = adjustResult(built, options);
         try {
-          return await this.register(result, actor, context, source);
+          return await this.register(result, actor, context, source, options);
         } catch (error) {
           if (!isUniqueViolation(error) || violatedConstraint(error) !== NUMBER_CONSTRAINT) throw error;
-          return this.register(result, actor, context, source);
+          return this.register(result, actor, context, source, options);
         }
       },
       options.now,
@@ -168,14 +174,21 @@ export class ReportDocumentsService {
     actor: User,
     context: ExportRequestContext,
     source: ReportDocumentSource,
+    options: Pick<ExportOptions, 'priority' | 'signal'>,
   ): Promise<ExportedDocument> {
     const number = generateDocumentNumber(randomBytes(8));
     const originalKey = generateOriginalKey();
-    const { bytes, pageCount } = await this.renderer.render(result, {
-      operatorName: actor.displayName,
-      documentNumber: formatDocumentNumber(number),
-      qr: this.qr(this.qrText(number, originalKey, context.trustedOrigin)),
-    });
+    const { bytes, pageCount } = await this.renderer.render(
+      result,
+      {
+        operatorName: actor.displayName,
+        documentNumber: formatDocumentNumber(number),
+        qrText: this.qrText(number, originalKey, context.trustedOrigin),
+      },
+      { priority: options.priority ?? 'interactive', signal: options.signal },
+    );
+    // Ушёл, пока PDF возвращался из потока: документ, который никто не получил, не выдан (ADR-0050, п. 5).
+    if (options.signal?.aborted) throw new AppException('reports.exportCanceled');
     const fileSha256 = sha256Hex(bytes);
     const signature = this.signer.sign(number, fileSha256);
 

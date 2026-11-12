@@ -127,6 +127,7 @@ flowchart LR
 | После коммита | `withDomainEvents` — единственная точка | Доменные события, `outbox.poke()`, `audit.committed` ([ADR-0006](adr/0006-poke-in-with-domain-events.md), [ADR-0020](adr/0020-audit-committed-signal.md)) |
 | Живое обновление UI | SSE `/api/sse` + `invalidateQueries` | Один поток на вкладку, фильтр по правам, `Last-Event-ID` |
 | Фон устройств | `DeviceSupervisor` + `DeviceLane` на устройство | Один таймер, одна очередь с приоритетами на терминал |
+| Тяжёлая работа | `WorkerPool` (`common/workers/`), задачи — `src/workers/tasks.ts` | PDF (с шага 254 — табель, фото) — в фоновых потоках: очередь с приоритетом, отмена, сторож памяти ([ADR-0050](adr/0050-background-workers.md)) |
 | Остановка | `installGracefulShutdown` (`common/lifecycle/graceful-shutdown.ts`) | `SIGTERM`/`SIGINT` → `app.close()` ≤ 20 с → код 0; повторный сигнал или зависание — принудительный выход |
 
 ## Инварианты (нарушение — ошибка ревью)

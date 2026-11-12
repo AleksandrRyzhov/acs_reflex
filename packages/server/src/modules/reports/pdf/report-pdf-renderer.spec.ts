@@ -1,12 +1,28 @@
 import fontkit from '@pdf-lib/fontkit';
-import { describe, expect, it } from 'bun:test';
-import { REPORT_MESSAGES, type ReportChartSection, type ReportResult, type ReportRow } from '@reflex/shared';
+import { afterAll, describe, expect, it } from 'bun:test';
+import { AppException, REPORT_MESSAGES, type ReportChartSection, type ReportResult, type ReportRow } from '@reflex/shared';
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { pdfFontBytes, plainFontkit } from './pdf-fonts';
 import { layoutChart, pageGeometry } from './pdf-layout';
+import { WorkerPool } from '../../../common/workers/worker-pool';
+import { BACKGROUND_WORKER_ENTRY } from '../../../common/workers/worker-pool.settings';
+import { expectRejects } from '../../../testing/expect-rejects';
+import { renderReportPdf, type PdfRenderOptions } from './report-pdf-draw';
 import { ReportPdfRenderer } from './report-pdf-renderer';
 
-const renderer = new ReportPdfRenderer('Europe/Moscow');
+const TZ = 'Europe/Moscow';
+/** Рисование без пула — те же функции, что выполняет фоновый поток. */
+const renderer = { render: (result: ReportResult, options: PdfRenderOptions) => renderReportPdf(result, options, TZ) };
+
+const pool = new WorkerPool({
+  entry: BACKGROUND_WORKER_ENTRY,
+  threads: 1,
+  maxQueued: 8,
+  idleMs: 60_000,
+  memoryCeilingBytes: Number.MAX_SAFE_INTEGER,
+  memorySampleMs: 100,
+});
+afterAll(() => pool.onModuleDestroy());
 
 /** Байты первого встроенного TrueType-шрифта (`/FontFile2`) документа. */
 function fontFile2(doc: PDFDocument): Uint8Array {
@@ -52,6 +68,27 @@ function report(rowCount: number): ReportResult {
     rowCount,
   };
 }
+
+describe('ReportPdfRenderer — в пуле фоновых потоков (ADR-0050)', () => {
+  const pooled = new ReportPdfRenderer(TZ, pool);
+
+  it('PDF из потока — тот же документ, что без потока', async () => {
+    const options = { operatorName: 'Иванов И. И.', documentNumber: 'ABCD-EFGH-JKMN', qrText: 'reflex:doc:ABCDEFGHJKMN#key' };
+    const viaPool = await pooled.render(report(300), options, { priority: 'interactive' });
+    const direct = await renderReportPdf(report(300), options, TZ);
+    expect(viaPool.pageCount).toBe(direct.pageCount);
+    expect(Buffer.from(viaPool.bytes).equals(Buffer.from(direct.bytes))).toBe(true);
+    expect((await PDFDocument.load(viaPool.bytes)).getPageCount()).toBe(viaPool.pageCount);
+  });
+
+  it('отмена — reports.exportCanceled', async () => {
+    const error = await expectRejects(() =>
+      pooled.render(report(5), { operatorName: 'Иванов И. И.' }, { priority: 'interactive', signal: AbortSignal.abort() }),
+    );
+    expect(error).toBeInstanceOf(AppException);
+    expect((error as AppException).code).toBe('reports.exportCanceled');
+  });
+});
 
 describe('ReportPdfRenderer', () => {
   it('PDF открывается обратно, страниц ожидаемо, метаданные из словаря', async () => {
