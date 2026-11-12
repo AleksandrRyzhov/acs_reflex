@@ -36,7 +36,7 @@ const COVERAGE_THRESHOLDS: Record<string, { lines: number; functions: number }> 
  * Prisma (их уже отсекает bunfig.toml), и словарь текстов интерфейса — его
  * функции (`welcomeMessage(name)`) зовут только компоненты клиента.
  */
-const COVERAGE_IGNORED = [/\/testing\//, /\/generated\//, /\.spec\.tsx?$/, /\/shared\/src\/messages\/ui\.ts$/];
+const COVERAGE_IGNORED = [/\/testing\//, /\/generated\//, /\.spec\.tsx?$/, /\/shared\/src\/messages\/ui\//];
 
 const argv = process.argv.slice(2).filter((arg) => arg !== '--');
 const mode = argv.includes('--all') ? 'all' : argv.includes('--load') ? 'load' : 'unit';

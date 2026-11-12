@@ -69,7 +69,7 @@
   `EventSource` в `SseProvider`. Статус разговора (`GET /intercom/:id/status`) — обычный `useQuery`.
 - SSE → только `invalidateQueries`, никогда `setQueryData`. Исключение по смыслу — ленты журнала: хвост грузится
   отдельным запросом (`after`), слияние по первичному ключу (`lib/journal-feed.ts`).
-- Русских строк в компонентах нет: всё в `UI_MESSAGES` (`shared/src/messages/ui.ts`); ошибки — готовый `message` с
+- Русских строк в компонентах нет: всё в `UI_MESSAGES` (`shared/src/messages/ui/<экран>.ts`); ошибки — готовый `message` с
   сервера, фолбэк `formatErrorMessage('common.internal')`.
 - Новый экран: `PageHeader`, `PermissionGate` + `NoAccess`, состояния загрузки/ошибки/пусто, ключ в `queryKeys`,
   строки в `SSE_INVALIDATION_MAP` и `nav-items.ts` ([чек-лист](../../PATTERNS.md#экран-справочника)). Экран — в

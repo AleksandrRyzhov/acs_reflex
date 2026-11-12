@@ -13,7 +13,7 @@
 | `events/severity.ts`, `sse-timing.ts` | Важность событий; интервалы heartbeat/watchdog SSE | сервер и клиент |
 | `schemas/*.ts` | Zod-схемы DTO + выведенные типы (`*Dto`, `*Item`, `*Detail`) — по файлу на ресурс | `ZodValidationPipe`, формы клиента |
 | `schemas/setup.ts` | `setupZodLocale()` — русские сообщения Zod по умолчанию (вызывается в `main.ts`) | сервер, клиент |
-| `messages/ui.ts` | `UI_MESSAGES` — все тексты интерфейса, секция на экран; функции для текстов с подстановкой и склонением | клиент |
+| `messages/ui/` | `UI_MESSAGES` — все тексты интерфейса, секция на экран; файлы по экранам (`common`, `home`, `auth`, `journal`, `reports`, `system`, `devices`, `directories`, `work-time`, `personas`, `notifications`, `intercom`), `index.ts` собирает объект; `format.ts` — экспортируемые функции подстановки и склонения; `internal.ts` — закрытые общие помощники (не экспортируются) | клиент |
 | `messages/reports.ts` | `REPORT_MESSAGES` — названия отчётов, колонки, показатели, примечания, строки подзаголовка; склонение «проход» | сервер (`modules/reports`), клиент |
 | `reports/*.ts` | Отчёты (ADR-0029): `REPORT_CATALOG` (поле `archivable` — галочка «+ архивные события», ADR-0047; `archive=1` у остальных — 400), модель `ReportResult`, общая форма `reportQuerySchema`, `resolveReportPeriod`, табло присутствия `presenceQuerySchema`/`PresenceSnapshot` | сервер и клиент |
 | `time/zoned.ts` | Календарь в часовом поясе через `Intl`: `zonedDayStart`, `zonedDateString`, `formatZonedDateTime`, арифметика дат | отчёты |

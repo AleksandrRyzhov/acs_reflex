@@ -11,7 +11,8 @@
 4. `CLAUDE.md` каталога, в котором будешь менять код (`packages/client/`, `modules/devices/`, `modules/intercom/`).
 5. Код, который будешь менять, и его тесты. Образец — ближайший похожий модуль, а не память о «как обычно в NestJS».
 
-Не читать целиком: `docs/plan/archive/*`, `BACKLOG.md`, `shared/src/messages/ui.ts` — только поиском.
+Не читать целиком: `docs/plan/archive/*`, `BACKLOG.md` — только поиском. Словарь `shared/src/messages/ui/` — только
+файл своего экрана.
 
 ## 2. Понять, прежде чем писать
 
