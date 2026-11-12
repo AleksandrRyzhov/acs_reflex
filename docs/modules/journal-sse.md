@@ -40,8 +40,8 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 открывают `$transaction` напрямую.
 
 `DomainEventMap`: `user.permissionsChanged`, `user.deactivated`, `user.deleted`, `audit.committed`,
-`journal.committed` (строки терминала, которые `DeviceEvents.commit` только что записал: id, коды, направление, ключ
-кадра — без имён) и `passage.decided` (итоги датчика двери, записанные `PassageConfirmations`). Оба эмитятся **после**
+`journal.committed` (строки терминала, которые `DeviceEvents.commit` только что записал: id, вид события, направление,
+ключ кадра — без имён и без кода производителя) и `passage.decided` (итоги датчика двери, записанные `PassageConfirmations`). Оба эмитятся **после**
 успешной записи, не внутри транзакции: откат страницы не рождает сообщений. Подписчик обоих — маршрутизатор рассылок
 ([notifications](notifications/router.md#маршрутизатор-событий)). Ещё — `doors.allCommanded` (команда «все двери»
 разослана: команда, оператор, сколько дверей приняли и отказали; эмитит `DeviceControlService.doorAll`, кроме «открыть на
@@ -80,9 +80,12 @@ withDomainEvents(prisma, domainEvents, outbox, async (tx) => {
 ## journal — чтение единого журнала
 
 `JournalService.getPage(query, permissions)`: лента `ORDER BY occurred_at DESC, id DESC` (keyset-курсор), фильтры
-по периоду, видам аудита и кодов терминала, сотрудникам, устройствам, подразделениям (с поддеревьями), авторам,
+по периоду, типам аудита и категориям и важности событий терминала (условие `kind IN (…)` — виды каталога, подходящие
+под фильтр, [ADR-0049](../adr/0049-own-event-kinds.md); неизвестный код — в своей категории), сотрудникам, устройствам, подразделениям (с поддеревьями), авторам,
 поиску. Видимые типы пересекаются с правами оператора. Имена разрешаются при чтении одним запросом на вид (текущие
-или снимок). Параметр `after` — живой хвост ленты.
+или снимок). Параметр `after` — живой хвост ленты. Название, категория и важность строки терминала — из
+`EVENT_KINDS` по виду строки; `code` — код производителя для подсказки (`rawEventCode`, единственное место вне
+драйвера, где читаются `major`/`minor`).
 
 Направление ([ADR-0025](../adr/0025-territories-and-door-placement.md), п. 8): строка терминала отдаёт
 `movement: { from: TerritoryRef | null, to: TerritoryRef | null } | null` — `null` у стороны значит «снаружи»,

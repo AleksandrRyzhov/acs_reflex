@@ -1,4 +1,4 @@
-import { PASSAGE_CODES } from '@reflex/shared';
+import { PASSAGE_EVENT_KINDS } from '@reflex/shared';
 import { Prisma } from '../../../../generated/prisma/client';
 
 export interface PassageScope {
@@ -15,15 +15,15 @@ export interface PassageScope {
   readonly deviceIds?: readonly string[];
 }
 
-// Коды «доступ разрешён» по каталогу — один раз при загрузке модуля.
-const PASSAGE_CODES_SQL = Prisma.join(PASSAGE_CODES.map(({ major, minor }) => Prisma.sql`(${major}, ${minor})`));
+// Виды «доступ разрешён» по каталогу видов — один раз при загрузке модуля.
+const PASSAGE_KINDS_SQL = Prisma.join(PASSAGE_EVENT_KINDS.map((kind) => Prisma.sql`${kind}`));
 
 /**
  * Passages that took place (ADR-0029, п. 3): a terminal row with a persona,
- * a «passage» code of the catalog, and no `abandoned` outcome of the door
- * sensor. A subquery for the callers' own WITH/FROM — never filter passage
- * codes anywhere else. Columns: occurred_at, id, device_id, serial_no,
- * persona_id, department_id, from_territory_id, to_territory_id, major, minor,
+ * a «passage» kind of the catalog (ADR-0049), and no `abandoned` outcome of
+ * the door sensor. A subquery for the callers' own WITH/FROM — never filter
+ * passage kinds anywhere else. Columns: occurred_at, id, device_id, serial_no,
+ * persona_id, department_id, from_territory_id, to_territory_id, kind,
  * outcome ('confirmed' | NULL), persona_name_snapshot, department_name_snapshot,
  * device_name_snapshot.
  *
@@ -36,7 +36,7 @@ export function effectivePassagesSql(scope: PassageScope): Prisma.Sql {
     Prisma.sql`e.occurred_at < ${scope.to}`,
     Prisma.sql`e.type IS NULL`,
     Prisma.sql`e.persona_id IS NOT NULL`,
-    Prisma.sql`(e.major, e.minor) IN (${PASSAGE_CODES_SQL})`,
+    Prisma.sql`e.kind IN (${PASSAGE_KINDS_SQL})`,
     Prisma.sql`o.outcome IS DISTINCT FROM 'abandoned'`,
   ];
   const narrow = <T>(ids: readonly T[] | undefined, condition: (ids: T[]) => Prisma.Sql): void => {
@@ -51,7 +51,7 @@ export function effectivePassagesSql(scope: PassageScope): Prisma.Sql {
   );
   narrow(scope.deviceIds, (ids) => Prisma.sql`e.device_id = ANY(${ids}::uuid[])`);
   return Prisma.sql`SELECT e.occurred_at, e.id, e.device_id, e.serial_no, e.persona_id, e.department_id,
-      e.from_territory_id, e.to_territory_id, e.major, e.minor, o.outcome AS outcome,
+      e.from_territory_id, e.to_territory_id, e.kind, o.outcome AS outcome,
       e.persona_name_snapshot, e.department_name_snapshot, e.device_name_snapshot
     FROM ${scope.source} e
     LEFT JOIN passage_outcomes o

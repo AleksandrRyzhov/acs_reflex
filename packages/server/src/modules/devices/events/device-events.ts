@@ -834,7 +834,7 @@ export class DeviceEvents {
         found !== undefined && catchUpUntil !== null && event.serialNo <= catchUpUntil && !sameName(found, event, nameMaxBytes)
           ? undefined
           : found;
-      const movement = eventMovement(event.major, event.minor, placement);
+      const movement = eventMovement(event.kind, placement);
       return {
         deviceId: device.id,
         serialNo: event.serialNo,
@@ -978,8 +978,7 @@ function toCommittedRow(row: TerminalEventRow): CommittedTerminalRow {
   return {
     occurredAt,
     serialNo: row.serialNo,
-    major: row.major,
-    minor: row.minor,
+    kind: row.kind,
     personaId: row.personaId ?? null,
     departmentId: row.departmentId ?? null,
     fromTerritoryId: row.fromTerritoryId,

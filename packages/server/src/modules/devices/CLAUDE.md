@@ -22,6 +22,9 @@ API — по оглавлению [docs/modules/devices.md](../../../../../docs/
 11. Коды событий производителя (`major`/`minor` ISAPI) — только в драйвере и приёме: наружу уходит свой вид события
     (`EventKind`), перевод — `driver/isapi-event-kinds.ts` ([ADR-0049](../../../../../docs/adr/0049-own-event-kinds.md)).
     Новый код — строка таблицы перевода (и вид в `shared/events/kinds.ts`, если смысл новый), не ветка в отчёте.
+    Где коды разрешены (`devices/driver/`, `devices/cli/`, `devices/events/`, `testing/`, список колонок
+    `events/events-source.sql.ts`, подсказка журнала `events/raw-event-code.ts`) — закрытый список тест-сторожа
+    `events/vendor-codes-boundary.spec.ts`.
 12. **Датчик двери: НЗ → `alwaysOpen`, НО → `alwaysClose` — наоборот, чем у кнопки и замка. НЕ «ИСПРАВЛЯТЬ».**
     Проверено заказчиком на живом терминале (шаг 139, разведка В21): иначе замкнутый геркон — «взлом», замок
     закрывается при открытии двери, проход «по датчику» не засчитывается. `devices/settings/door-contacts.ts`.

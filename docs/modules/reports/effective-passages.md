@@ -15,9 +15,9 @@ Telegram. Чистая функция без DI, возвращает подза
 
 1. событие терминала — `type IS NULL` (записи аудита о том же сотруднике не попадают);
 2. с сотрудником — `persona_id IS NOT NULL`, включая мягко удалённых (это история). Неизвестное лицо и кнопка выхода
-   (`0x5/0x17`) человека не знают — не проходы;
-3. с кодом категории «доступ разрешён» — `PASSAGE_CODES` из `shared/src/events/access-catalog.ts`; отказ, тревога,
-   дверь — не проходы;
+   (`button.exitPressed`) человека не знают — не проходы;
+3. с видом категории «доступ разрешён» — `e.kind IN (PASSAGE_EVENT_KINDS)` (`shared/src/events/kinds.ts`,
+   [ADR-0049](../../adr/0049-own-event-kinds.md)); отказ, тревога, дверь — не проходы;
 4. без итога датчика `abandoned` в `passage_outcomes` ([ADR-0024](../../adr/0024-passage-confirmation-door-sensor.md),
    п. 4). Строка без итога — устройство «по предъявлению», доступ ждёт решения датчика или старше 7 дней без решения
    (ADR-0024, п. 6) — **считается состоявшейся**: иначе табло «кто на объекте» мигало бы.
@@ -37,20 +37,22 @@ Telegram. Чистая функция без DI, возвращает подза
 сотрудников обязан быть пустым, а не «по всем». Сортировки внутри нет — её задаёт вызывающий.
 
 **Колонки:** `occurred_at`, `id`, `device_id`, `serial_no`, `persona_id`, `department_id`, `from_territory_id`,
-`to_territory_id`, `major`, `minor`, `outcome` (`'confirmed'` или `NULL` — без итога), снимки имён `persona_name_snapshot`,
+`to_territory_id`, `kind`, `outcome` (`'confirmed'` или `NULL` — без итога), снимки имён `persona_name_snapshot`,
 `department_name_snapshot`, `device_name_snapshot` (имя, когда записи уже нет).
 
-**Запрет.** Свой `WHERE major = … AND minor = …` (или `IN (PASSAGE_CODES)`) и свой `JOIN passage_outcomes` в отчёте —
-ошибка ревью. Фильтры по кодам в приёме событий (`devices/passages/passage-outcomes.repository.ts`) и
-фотоконтроле отчётами не являются и остаются как есть.
+**Запрет.** Свой `WHERE kind IN (…проходы…)` и свой `JOIN passage_outcomes` в отчёте — ошибка ревью. Коды
+производителя (`major`/`minor`) отчёты не читают вовсе — это ловит тест-сторож `events/vendor-codes-boundary.spec.ts`.
+Фильтры по видам в сопоставлении с датчиком двери (`devices/passages/passage-outcomes.repository.ts`) и
+фотоконтроле отчётами не являются.
 
 Индексы: период — по ключу партиций, сотрудник — частичный `(persona_id, occurred_at DESC, id DESC)`
-([ADR-0023](../../adr/0023-unified-events-journal.md)); миграций фрагмент не требует.
+([ADR-0023](../../adr/0023-unified-events-journal.md)); индекса по `kind` нет — условие по виду читается внутри периода
+(как прежнее условие по коду), замеры `test:load` это подтверждают.
 
 **События терминала по категории** — `terminalEventsSql(scope, categories)` (`sql/terminal-events.sql.ts`): строки
-терминала (`type IS NULL`) с кодами категорий каталога (список кодов строится из `ACCESS_EVENT_CATALOG` при загрузке модуля;
-кода нет в каталоге — не попадает), та же `PassageScope`, **без** условия на сотрудника. Категория `passage` в тип не
-входит (`TerminalEventCategory`) — проходы только через `effectivePassagesSql`. Колонки — как у проходов без `outcome`,
+терминала (`type IS NULL`) с видами выбранных категорий (список видов строится из `EVENT_KINDS` при загрузке модуля;
+неизвестный код — `*.unknown` — не попадает), та же `PassageScope`, **без** условия на сотрудника. Категория `passage` в тип не
+входит (`TerminalEventCategory`) — проходы только через `effectivePassagesSql`. Колонки — как у проходов (с `kind`) без `outcome`,
 плюс `card_no`, `employee_no`, `device_user_name`. Тесты — `terminal-events.integration.spec.ts`.
 
 Тесты — `effective-passages.integration.spec.ts` рядом (своя база, строки журнала — `prisma.event.createMany`).

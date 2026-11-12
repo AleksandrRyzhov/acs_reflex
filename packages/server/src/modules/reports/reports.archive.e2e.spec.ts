@@ -119,7 +119,7 @@ describe('Отчёты с архивными событиями (e2e)', () => {
         rows.push(passage(personaId, `${month}-${day}`, 9 * 60 + 10, 'in'));
         rows.push(passage(personaId, `${month}-${day}`, 18 * 60, 'out'));
       }
-      rows.push({ ...passage(personaId, `${month}-04`, 8 * 60, 'in'), ...DENIED_NO_RIGHTS });
+      rows.push({ ...passage(personaId, `${month}-04`, 8 * 60, 'in'), ...DENIED_NO_RIGHTS, kind: isapiEventKind(DENIED_NO_RIGHTS.major, DENIED_NO_RIGHTS.minor) });
     }
     await e2e.get(EventsPartitionService).ensurePartitionsFor(rows.map((row) => new Date(row.occurredAt!)));
     await e2e.prisma.event.createMany({ data: rows });

@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { DOOR_OPENED_CODE, DOOR_UNLOCK_CAUSE_CODES, PASSAGE_CODES, type PassageOutcome } from '@reflex/shared';
+import {
+  DOOR_OPENED_KIND,
+  DOOR_UNLOCK_CAUSE_KINDS,
+  PASSAGE_EVENT_KINDS,
+  type EventKind,
+  type PassageOutcome,
+} from '@reflex/shared';
 import type { PrismaLike } from '../../../database/transaction.types';
 import { SETTINGS_DOOR_NO } from '../settings/device-settings.repository';
 import type { MatchEvent, MatchEventKind } from './match-passages';
@@ -13,13 +19,13 @@ export type DecidedOutcome = {
 /** The journal key of an access row — its terminal row in `events`. */
 export type PassageKey = { readonly deviceId: string; readonly occurredAt: Date; readonly serialNo: bigint };
 
-const codeKey = (major: number, minor: number) => `${major}:${minor}`;
-const KINDS = new Map<string, MatchEventKind>([
-  ...PASSAGE_CODES.map(({ major, minor }) => [codeKey(major, minor), 'passage'] as const),
-  ...DOOR_UNLOCK_CAUSE_CODES.map(({ major, minor }) => [codeKey(major, minor), 'cause'] as const),
-  [codeKey(DOOR_OPENED_CODE.major, DOOR_OPENED_CODE.minor), 'doorOpened'],
+// Виды событий, которые читает сопоставление (ADR-0024, ADR-0049): проходы, причины открыть дверь, «дверь открыта».
+const MATCH_KINDS = new Map<string, MatchEventKind>([
+  ...PASSAGE_EVENT_KINDS.map((kind) => [kind, 'passage'] as const),
+  ...DOOR_UNLOCK_CAUSE_KINDS.map((kind) => [kind, 'cause'] as const),
+  [DOOR_OPENED_KIND, 'doorOpened'],
 ]);
-const CODES = [...PASSAGE_CODES, ...DOOR_UNLOCK_CAUSE_CODES, DOOR_OPENED_CODE];
+const READ_KINDS: EventKind[] = [...PASSAGE_EVENT_KINDS, ...DOOR_UNLOCK_CAUSE_KINDS, DOOR_OPENED_KIND];
 
 /**
  * `passage_outcomes` and what the matching reads of the journal (ADR-0024).
@@ -41,14 +47,15 @@ export class PassageOutcomesRepository {
         deviceId,
         occurredAt: { gte: from },
         type: null,
-        OR: CODES.map(({ major, minor }) => ({ major, minor })),
+        kind: { in: READ_KINDS },
       },
-      select: { occurredAt: true, serialNo: true, major: true, minor: true },
+      select: { occurredAt: true, serialNo: true, kind: true },
       orderBy: [{ occurredAt: 'asc' }, { serialNo: 'asc' }],
       take: limit,
     });
     return rows.map((row) => ({
-      kind: KINDS.get(codeKey(row.major!, row.minor!))!,
+      // The filter selects these kinds only.
+      kind: MATCH_KINDS.get(row.kind!)!,
       occurredAt: row.occurredAt,
       // A terminal row always has its number (CHECK events_kind).
       serialNo: row.serialNo!,

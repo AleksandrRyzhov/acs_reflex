@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
-  ACCESS_EVENT_CATALOG,
-  DOOR_ALARM_CODES,
+  DOOR_ALARM_KINDS,
+  EVENT_KINDS,
   JOURNAL_PAGE_SIZE,
-  describeAccessEvent,
-  isKnownAccessEvent,
-  type AccessEventDefinition,
+  type EventKind,
+  type EventKindDefinition,
   type JournalCursor,
 } from '@reflex/shared';
 import type { Event, Prisma } from '../../../generated/prisma/client';
@@ -28,8 +27,8 @@ export interface JournalFilter {
   readonly to: Date | undefined;
   /** `null` — no audit entries. */
   readonly audit: AuditSelection | null;
-  /** Terminal events whose code's definition matches; `null` — none. */
-  readonly access: ((definition: AccessEventDefinition) => boolean) | null;
+  /** Terminal events whose kind's definition matches; `null` — none. */
+  readonly access: ((definition: EventKindDefinition) => boolean) | null;
   readonly personaIds: readonly string[] | undefined;
   readonly deviceIds: readonly string[] | undefined;
   readonly departmentIds: readonly string[] | undefined;
@@ -92,7 +91,7 @@ export class JournalRepository {
         occurredAt: { gte: window.occurredSince },
         type: null,
         receivedAt: { gte: window.receivedSince },
-        OR: DOOR_ALARM_CODES.map(({ major, minor }) => ({ major, minor })),
+        kind: { in: [...DOOR_ALARM_KINDS] },
       },
       orderBy: NEWEST_FIRST,
       take: window.limit,
@@ -109,8 +108,8 @@ function journalWhere(filter: JournalFilter): Prisma.EventWhereInput | null {
   const kinds: Prisma.EventWhereInput[] = [];
   if (filter.audit && filter.audit.types.length > 0) kinds.push(auditCondition(filter.audit));
   if (filter.access) {
-    const codes = accessCodeCondition(filter.access);
-    if (codes !== null) kinds.push(codes === 'all' ? { type: null } : { type: null, ...codes });
+    const matching = kindCondition(filter.access);
+    if (matching !== null) kinds.push(matching === 'all' ? { type: null } : { type: null, ...matching });
   }
   if (kinds.length === 0) return null;
   for (const list of [filter.personaIds, filter.deviceIds, filter.departmentIds, filter.territoryIds, filter.actorIds]) {
@@ -176,45 +175,19 @@ function keysetCondition(cursor: JournalCursor, op: 'lt' | 'gt'): Prisma.EventWh
   ];
 }
 
-/** A code surely not in the catalog — to get the "unknown code" description of its `major`. */
-const UNKNOWN_MINOR = 0x7fff;
+const ALL_KINDS = Object.keys(EVENT_KINDS) as EventKind[];
 
 /**
- * Terminal codes whose description matches. The category and severity are
- * not stored (ADR-0015, п. 9: the catalog changes without migrations), so
- * the filter is the catalog's codes plus the codes it does not know, which
- * `describeAccessEvent` describes by `major` (0x1 — alarm, others —
- * terminal). `'all'` — every code matches, `null` — none does.
+ * Terminal events whose kind matches (ADR-0049, п. 5): the kind is stored in
+ * the row, the category and severity are read from the catalog of kinds — so
+ * the filter is the list of matching kinds. Unknown codes are kinds too
+ * (`alarm.unknown`, `device.unknown`) and fall into their own category.
+ * `'all'` — every kind matches, `null` — none does.
  */
-export function accessCodeCondition(
-  matches: (definition: AccessEventDefinition) => boolean,
+export function kindCondition(
+  matches: (definition: EventKindDefinition) => boolean,
 ): Prisma.EventWhereInput | 'all' | null {
-  const or: Prisma.EventWhereInput[] = [];
-  const known: Prisma.EventWhereInput[] = [];
-  let everyKnown = true;
-
-  for (const [majorKey, minors] of Object.entries(ACCESS_EVENT_CATALOG)) {
-    const major = Number(majorKey);
-    const all = Object.keys(minors).map(Number);
-    known.push({ major, minor: { in: all } });
-    const picked = all.filter((minor) => matches(minors[minor]!));
-    if (picked.length < all.length) everyKnown = false;
-    if (picked.length > 0) or.push({ major, minor: { in: picked } });
-  }
-
-  const unknownAlarm = matches(describeUnknown(0x1));
-  const unknownOther = matches(describeUnknown(0x2));
-  if (everyKnown && unknownAlarm && unknownOther) return 'all';
-
-  const unknown = { NOT: { OR: known } };
-  if (unknownAlarm) or.push({ AND: [{ major: 0x1 }, unknown] });
-  if (unknownOther) or.push({ AND: [{ major: { not: 0x1 } }, unknown] });
-
-  return or.length === 0 ? null : { OR: or };
-}
-
-function describeUnknown(major: number): AccessEventDefinition {
-  // A guard: should the catalog ever take this number, the description would be someone else's.
-  if (isKnownAccessEvent(major, UNKNOWN_MINOR)) throw new Error(`Access event 0x${major.toString(16)}/0x7fff is in the catalog`);
-  return describeAccessEvent(major, UNKNOWN_MINOR);
+  const picked = ALL_KINDS.filter((kind) => matches(EVENT_KINDS[kind]));
+  if (picked.length === ALL_KINDS.length) return 'all';
+  return picked.length === 0 ? null : { kind: { in: picked } };
 }

@@ -91,8 +91,8 @@ describe('Журнал с архивом — GET /events?archive= (e2e)', () => 
       }
     }
     // Сотрудник и номер карты — по строке в архивном и в оперативном месяце.
-    Object.assign(rows[3]!, { personaId, minor: 0x1, cardNo: '777000123' });
-    Object.assign(rows[3 * PER_MONTH + 5]!, { personaId, minor: 0x1, cardNo: '777000123' });
+    Object.assign(rows[3]!, { personaId, minor: 0x1, kind: 'passage.card', cardNo: '777000123' });
+    Object.assign(rows[3 * PER_MONTH + 5]!, { personaId, minor: 0x1, kind: 'passage.card', cardNo: '777000123' });
     archivedWithPhoto = rows[PER_MONTH + 7]!;
 
     // Попытки входа (видны только с users.view) — в архивном и оперативном месяце.

@@ -452,7 +452,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
       expect(await names({ actors: crypto.randomUUID() })).toEqual([]);
     });
 
-    it('типы: категории терминала и типы аудита вместе; неизвестные коды — по major, как их описывает каталог', async () => {
+    it('фильтр по категории — по виду: неизвестный код в своей категории; категории терминала и типы аудита вместе', async () => {
       expect(await names({ types: 'acs.passage' })).toEqual(['childPass', 'parentPass']);
       expect(await names({ types: 'acs.denied,acs.door' })).toEqual(['denied', 'forced']);
       expect(await names({ types: 'acs.alarm' })).toEqual(['unknownAlarm']);

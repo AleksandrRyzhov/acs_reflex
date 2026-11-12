@@ -5,6 +5,7 @@ import {
   eventKindTitle,
   isEventKind,
   PASSAGE_EVENT_KINDS,
+  storedEventKind,
   UNKNOWN_EVENT_KINDS,
   type EventKind,
 } from './kinds';
@@ -34,6 +35,14 @@ describe('виды событий', () => {
     const withCode = kinds.filter((kind) => EVENT_KINDS[kind].title.includes('{code}'));
     expect(withCode.sort()).toEqual([...UNKNOWN_EVENT_KINDS].sort());
     for (const kind of kinds) expect(EVENT_KINDS[kind].title.replace('{code}', ''), kind).not.toMatch(/[{}]/);
+  });
+
+  it('вид из строки БД: чужой ключ и NULL — device.unknown', () => {
+    expect(storedEventKind('door.forcedOpen')).toBe('door.forcedOpen');
+    expect(storedEventKind('alarm.unknown')).toBe('alarm.unknown');
+    for (const value of [null, '', 'passage.removedLater', 'constructor', '__proto__']) {
+      expect(storedEventKind(value), String(value)).toBe('device.unknown');
+    }
   });
 
   it('isEventKind не принимает чужое и ключи прототипа', () => {

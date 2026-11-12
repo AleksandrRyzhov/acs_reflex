@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { NOTIFICATION_MESSAGES, NOTIFICATION_TRIGGERS } from '@reflex/shared';
+import { NOTIFICATION_MESSAGES, NOTIFICATION_TRIGGERS, storedEventKind } from '@reflex/shared';
 import type { CommittedTerminalRow } from '../../../common/events/domain-events.map';
 import { PrismaService } from '../../../database/prisma.service';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../../devices/events/passage-photo-storage';
@@ -141,12 +141,11 @@ export class MissedEventsService implements OnApplicationBootstrap, OnModuleDest
     for (let start = 0; start < rows.length; start += KEYS_PER_QUERY) {
       const keys = rows.slice(start, start + KEYS_PER_QUERY);
       for (const row of await this.repository.findTerminalRows(this.prisma, first.deviceId, keys)) {
-        if (row.serialNo === null || row.major === null || row.minor === null) continue;
+        if (row.serialNo === null) continue;
         found.set(eventKey(row.occurredAt, row.serialNo), {
           occurredAt: row.occurredAt,
           serialNo: row.serialNo,
-          major: row.major,
-          minor: row.minor,
+          kind: storedEventKind(row.kind),
           personaId: row.personaId,
           departmentId: row.departmentId,
           fromTerritoryId: row.fromTerritoryId,

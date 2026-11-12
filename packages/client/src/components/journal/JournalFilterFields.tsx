@@ -1,7 +1,7 @@
 import { Chip, Group, MultiSelect, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { DatePickerInput, TimeInput } from '@mantine/dates';
 import {
-  ACCESS_EVENT_CATEGORIES,
+  EVENT_KIND_CATEGORIES,
   ACS_JOURNAL_TYPES,
   EVENT_CATALOG,
   EVENT_GROUPS,
@@ -157,7 +157,7 @@ export function SearchFilter({ value, onChange }: FieldProps) {
 
 /** Название типа журнала: категория события терминала или тип аудита из каталога. */
 export function journalTypeLabel(type: JournalType): string {
-  return isAcsJournalType(type) ? ACCESS_EVENT_CATEGORIES[acsCategoryOf(type)] : EVENT_CATALOG[type].title;
+  return isAcsJournalType(type) ? EVENT_KIND_CATEGORIES[acsCategoryOf(type)] : EVENT_CATALOG[type].title;
 }
 
 /**

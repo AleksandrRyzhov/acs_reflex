@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCESS_EVENT_CATEGORIES, type AccessEventCategory } from '../events/access-catalog';
+import { EVENT_KIND_CATEGORIES, type EventKindCategory } from '../events/kinds';
 import { isEventType, isTransientEventType, type JournalEventType } from '../events/catalog';
 import { EVENT_SEVERITIES, type EventSeverity } from '../events/severity';
 import { booleanParam, entityIdSchema, listParam, territoryIdParam } from './common';
@@ -21,28 +21,28 @@ export const JOURNAL_PAGE_SIZE = 50;
 // ---------------------------------------------------------------- типы событий в фильтре
 
 /**
- * Категория события терминала как тип журнала (ADR-0023, п. 9): кодов
- * терминала сотни, оператору нужна категория. Префикс `acs.` (ISAPI
+ * Категория события терминала как тип журнала (ADR-0023, п. 9): видов
+ * событий сотня, оператору нужна категория. Префикс `acs.` (ISAPI
  * AcsEvent) не пересекается с типами каталога аудита.
  */
-export type AcsJournalType = `acs.${AccessEventCategory}`;
+export type AcsJournalType = `acs.${EventKindCategory}`;
 
 const ACS_PREFIX = 'acs.';
 
-export const ACS_JOURNAL_TYPES: readonly AcsJournalType[] = (Object.keys(ACCESS_EVENT_CATEGORIES) as AccessEventCategory[]).map(
+export const ACS_JOURNAL_TYPES: readonly AcsJournalType[] = (Object.keys(EVENT_KIND_CATEGORIES) as EventKindCategory[]).map(
   (category) => `${ACS_PREFIX}${category}` as AcsJournalType,
 );
 
-export function acsJournalType(category: AccessEventCategory): AcsJournalType {
+export function acsJournalType(category: EventKindCategory): AcsJournalType {
   return `${ACS_PREFIX}${category}` as AcsJournalType;
 }
 
 export function isAcsJournalType(value: string): value is AcsJournalType {
-  return value.startsWith(ACS_PREFIX) && Object.hasOwn(ACCESS_EVENT_CATEGORIES, value.slice(ACS_PREFIX.length));
+  return value.startsWith(ACS_PREFIX) && Object.hasOwn(EVENT_KIND_CATEGORIES, value.slice(ACS_PREFIX.length));
 }
 
-export function acsCategoryOf(type: AcsJournalType): AccessEventCategory {
-  return type.slice(ACS_PREFIX.length) as AccessEventCategory;
+export function acsCategoryOf(type: AcsJournalType): EventKindCategory {
+  return type.slice(ACS_PREFIX.length) as EventKindCategory;
 }
 
 /** Тип строки журнала: тип записи аудита или категория события терминала. */
@@ -213,7 +213,7 @@ export interface AuditJournalEntry extends JournalEntryBase {
 
 /**
  * Событие журнала терминала. Название, категория и важность — из каталога
- * кодов (`describeAccessEvent`) при чтении (ADR-0015, п. 9).
+ * видов (`EVENT_KINDS`) по виду строки (ADR-0049, п. 5).
  */
 export interface AccessJournalEntry extends JournalEntryBase {
   kind: 'access';
@@ -221,9 +221,9 @@ export interface AccessJournalEntry extends JournalEntryBase {
   deviceName: string;
   /** Номер события в журнале терминала; строкой — до 3 000 000 000. */
   serialNo: string;
-  /** `0x5/0x4b` — как в event-codes.md. */
+  /** Код производителя для диагностики (`0x5/0x4b` у ISAPI); оператор видит его подсказкой. */
   code: string;
-  category: AccessEventCategory;
+  category: EventKindCategory;
   /** Время терминала, если оно было неправдоподобным и в `occurredAt` записано время приёма. */
   deviceReportedAt: string | null;
   receivedAt: string;

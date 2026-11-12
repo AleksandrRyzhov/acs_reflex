@@ -23,8 +23,8 @@ export interface MissedEventWithRule extends MissedEventRow {
 export interface MissedTerminalRow {
   occurredAt: Date;
   serialNo: bigint | null;
-  major: number | null;
-  minor: number | null;
+  /** Вид события (ADR-0049); `NULL` бывает только у записи аудита — её здесь нет. */
+  kind: string | null;
   personaId: string | null;
   departmentId: string | null;
   fromTerritoryId: number | null;
@@ -85,8 +85,7 @@ export class MissedEventsRepository {
       select: {
         occurredAt: true,
         serialNo: true,
-        major: true,
-        minor: true,
+        kind: true,
         personaId: true,
         departmentId: true,
         fromTerritoryId: true,

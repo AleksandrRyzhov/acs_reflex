@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FIXED_RU_HOLIDAYS, PASSAGE_CODES, addDays, fixedHolidayDate, zonedDateString } from '@reflex/shared';
+import { FIXED_RU_HOLIDAYS, PASSAGE_EVENT_KINDS, addDays, fixedHolidayDate, zonedDateString } from '@reflex/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { isapiEventKind } from '../modules/devices/driver/isapi-event-kinds';
 import { EventsPartitionService } from '../modules/events/events-partition.service';
@@ -215,7 +215,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
   /** Локальная дата + минуты → момент UTC, как хранит `events.occurred_at`. */
   const at = (day: string, minutes: string) =>
     `((${day})::timestamp + (${minutes}) * interval '1 minute') AT TIME ZONE '${tz}' AT TIME ZONE 'UTC'`;
-  const passageCodes = PASSAGE_CODES.map(({ major, minor }) => `(${major}, ${minor})`).join(', ');
+  const passageKinds = PASSAGE_EVENT_KINDS.map((kind) => `'${kind}'`).join(', ');
 
   const rows = await prisma.$transaction(
     async (tx) => {
@@ -363,7 +363,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
         INSERT INTO passage_outcomes (occurred_at, device_id, serial_no, outcome)
         SELECT occurred_at, device_id, serial_no, 'abandoned'
         FROM events
-        WHERE type IS NULL AND persona_id IS NOT NULL AND (major, minor) IN (${passageCodes})
+        WHERE type IS NULL AND persona_id IS NOT NULL AND kind IN (${passageKinds})
           AND random() < ${ABANDONED_SHARE}`);
 
       await tx.$executeRawUnsafe('DROP SEQUENCE load_serial');

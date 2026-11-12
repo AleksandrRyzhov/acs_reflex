@@ -75,7 +75,7 @@ async function seed(e2e: E2eApp, tag: string) {
       return {
         occurredAt,
         serialNo: serial,
-        ...code,
+        kind: isapiEventKind(code.major, code.minor),
         personaId: persona.id,
         departmentId: department.id,
         fromTerritoryId: null,
@@ -88,14 +88,14 @@ async function seed(e2e: E2eApp, tag: string) {
     });
     await e2e.get(EventsPartitionService).ensurePartitionsFor(rows.map((row) => row.occurredAt));
     await prisma.event.createMany({
-      data: rows.map((row) => ({
+      data: rows.map((row, index) => ({
         deviceId: device.id,
         deviceNameSnapshot: 'Склад',
         occurredAt: row.occurredAt,
         serialNo: row.serialNo,
-        major: row.major,
-        minor: row.minor,
-        kind: isapiEventKind(row.major, row.minor),
+        major: codes[index]!.major,
+        minor: codes[index]!.minor,
+        kind: row.kind,
         personaId: row.personaId,
         departmentId: row.departmentId,
         receivedAt: row.receivedAt,

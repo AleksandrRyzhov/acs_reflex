@@ -1,5 +1,5 @@
-import { describeAccessEvent } from '../events/access-catalog';
 import { formatEventSummary } from '../events/catalog';
+import { EVENT_KINDS, eventKindTitle, type EventKind } from '../events/kinds';
 import { NOTIFICATION_MESSAGES } from '../messages/notifications';
 import type { HealthProblem } from '../schemas/health';
 import type { PersonaGender } from '../schemas/persona';
@@ -44,9 +44,8 @@ export interface TerminalNotificationData {
   readonly deviceName: string;
   /** Направление прохода: имена зон, `null` — снаружи; вся пара `null` — у строки нет направления. */
   readonly movement: { readonly from: string | null; readonly to: string | null } | null;
-  /** Код события терминала — название отказа или тревоги из каталога. */
-  readonly major: number;
-  readonly minor: number;
+  /** Вид события терминала — название отказа или тревоги из каталога видов. */
+  readonly kind: EventKind;
   /** Имя, под которым человек записан в самом терминале (неизвестный). */
   readonly deviceUserName: string | null;
   readonly at: Date;
@@ -60,7 +59,9 @@ export interface TerminalNotificationData {
  * (ADR-0032, п. 4).
  */
 export function terminalNotificationText(data: TerminalNotificationData): NotificationTextWithIcon {
-  const definition = describeAccessEvent(data.major, data.minor);
+  const definition = EVENT_KINDS[data.kind];
+  // Неизвестного вида в сообщении не бывает (классификация его не берёт) — код не нужен.
+  const title = eventKindTitle(data.kind, null);
   const time = notificationTime(data.at, data.timeZone);
   const movement = data.movement === null ? null : M.movement(data.movement.from, data.movement.to);
   const place = M.place(data.deviceName, movement);
@@ -74,16 +75,16 @@ export function terminalNotificationText(data: TerminalNotificationData): Notifi
     case 'passage':
       return { icon, title: M.passage(data.fio, data.gender), lines: [place, time] };
     case 'denied':
-      return { icon, title: M.denied(data.fio), lines: [place, definition.title, time] };
+      return { icon, title: M.denied(data.fio), lines: [place, title, time] };
     case 'unknownPerson':
       return {
         icon,
         title: unknownPersonTitle(data.deviceUserName, definition.byCard === true),
-        lines: [place, definition.title, time],
+        lines: [place, title, time],
       };
     case 'doorAlarm':
     case 'deviceTamper':
-      return { icon, title: definition.title, lines: [data.deviceName, time] };
+      return { icon, title, lines: [data.deviceName, time] };
   }
 }
 
@@ -122,15 +123,15 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** Коды событий примера: проход, отказ, чужая карта, взлом двери, вскрытие терминала. */
-const PREVIEW_CODES: Record<TerminalNotificationTrigger, readonly [major: number, minor: number]> = {
-  arrival: [0x5, 0x4b],
-  departure: [0x5, 0x4b],
-  passage: [0x5, 0x4b],
-  denied: [0x5, 0x07],
-  unknownPerson: [0x5, 0x09],
-  doorAlarm: [0x5, 0x1b],
-  deviceTamper: [0x1, 0x404],
+/** Виды событий примера: проход, отказ, чужая карта, взлом двери, вскрытие терминала. */
+const PREVIEW_KINDS: Record<TerminalNotificationTrigger, EventKind> = {
+  arrival: 'passage.face',
+  departure: 'passage.face',
+  passage: 'passage.face',
+  denied: 'denied.outsideSchedule',
+  unknownPerson: 'denied.cardUnknown',
+  doorAlarm: 'door.forcedOpen',
+  deviceTamper: 'alarm.caseTampered',
 };
 
 const S = NOTIFICATION_MESSAGES.system;
@@ -298,7 +299,7 @@ export function formatNotificationPreview(
       return trigger === 'intercomCall' ? intercomCallText(call) : intercomMissedText({ ...call, ringSeconds: 60 });
     }
   }
-  const [major, minor] = PREVIEW_CODES[trigger];
+  const kind = PREVIEW_KINDS[trigger];
   const movement =
     trigger === 'arrival'
       ? { from: null, to: sample.zone }
@@ -313,8 +314,7 @@ export function formatNotificationPreview(
     gender: 'male',
     deviceName: options.deviceName ?? sample.device,
     movement,
-    major,
-    minor,
+    kind,
     deviceUserName: null,
     at: options.at,
     timeZone: options.timeZone,

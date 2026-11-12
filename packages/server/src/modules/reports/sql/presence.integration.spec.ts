@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { EXIT_BUTTON_PRESSED_CODE } from '@reflex/shared';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { DepartmentsRepository } from '../../departments/departments.repository';
@@ -15,6 +14,9 @@ interface PresenceRow {
   since: Date;
   device_id: string;
 }
+
+// «Нажата кнопка выхода» — код, как его пишет терминал (вид — button.exitPressed).
+const EXIT_BUTTON_PRESSED_CODE = { major: 0x5, minor: 0x17 } as const;
 
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
 const MINUTE = 60_000;

@@ -318,6 +318,14 @@ export function isEventKind(value: string): value is EventKind {
   return Object.hasOwn(EVENT_KINDS, value);
 }
 
+/**
+ * Вид из строки журнала (`events.kind`, TEXT). Ключа нет в каталоге (база новее
+ * выпуска) или вида нет вовсе — `device.unknown`: строку показывают, а не роняют.
+ */
+export function storedEventKind(value: string | null): EventKind {
+  return value !== null && isEventKind(value) ? value : 'device.unknown';
+}
+
 export function isUnknownEventKind(kind: EventKind): boolean {
   return (UNKNOWN_EVENT_KINDS as readonly EventKind[]).includes(kind);
 }

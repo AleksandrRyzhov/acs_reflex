@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { EXIT_BUTTON_PRESSED_CODE } from '@reflex/shared';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { eventsSourceSql } from '../../events/events-source.sql';
@@ -11,11 +10,13 @@ interface EventRow {
   occurred_at: Date;
   device_id: string;
   persona_id: string | null;
-  major: number;
-  minor: number;
+  kind: string;
   card_no: string | null;
   device_user_name: string | null;
 }
+
+// «Нажата кнопка выхода» — код, как его пишет терминал (вид — button.exitPressed).
+const EXIT_BUTTON_PRESSED_CODE = { major: 0x5, minor: 0x17 } as const;
 
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
 const FACE_DENIED = { major: 0x5, minor: 0x4c };
@@ -23,10 +24,10 @@ const CARD_UNKNOWN = { major: 0x5, minor: 0x09 };
 const DOOR_BREAK_IN = { major: 0x5, minor: 0x1b };
 const DOOR_OPENED = { major: 0x5, minor: 0x19 };
 const TAMPER = { major: 0x1, minor: 0x404 };
-/** Кода нет в каталоге: запасное описание — категория по major (тревога), но список кодов его не знает. */
+/** Кода нет в таблице драйвера: вид alarm.unknown — категория «тревога», но в отчёт он не попадает. */
 const UNKNOWN_ALARM = { major: 0x1, minor: 0x7777 };
 
-const code = (row: EventRow) => `0x${row.major.toString(16)}/0x${row.minor.toString(16)}`;
+const kindOf = (row: EventRow) => row.kind;
 
 /**
  * `terminalEventsSql` (шаг 156) — строки терминала выбранных категорий каталога
@@ -86,7 +87,7 @@ describe('terminalEventsSql — события терминала по кате�
     )}) t ORDER BY t.occurred_at, t.id`;
   }
 
-  it('категории: отказы — только отказы, двери — только двери, тревоги — по каталогу', async () => {
+  it('категории — по виду: отказы — только отказы, двери — только двери, тревоги без неизвестного кода', async () => {
     const door = crypto.randomUUID();
     await terminal({ deviceId: door, occurredAt: at(1), code: FACE_ACCESS, personaId: crypto.randomUUID() });
     await terminal({ deviceId: door, occurredAt: at(2), code: FACE_DENIED, personaId: crypto.randomUUID() });
@@ -98,12 +99,12 @@ describe('terminalEventsSql — события терминала по кате�
     await terminal({ deviceId: door, occurredAt: at(8), code: UNKNOWN_ALARM });
 
     const denied = await events({ deviceIds: [door] }, ['denied']);
-    expect(denied.map(code)).toEqual(['0x5/0x4c', '0x5/0x9']);
+    expect(denied.map(kindOf)).toEqual(['denied.faceMismatch', 'denied.cardUnknown']);
     // Отказ без сотрудника тоже здесь — условия на сотрудника нет; номер карты — в строке.
     expect(denied[1]).toMatchObject({ persona_id: null, card_no: '0012345678' });
 
-    expect((await events({ deviceIds: [door] }, ['door'])).map(code)).toEqual(['0x5/0x1b', '0x5/0x19']);
-    expect((await events({ deviceIds: [door] }, ['alarm'])).map(code)).toEqual(['0x1/0x404']);
+    expect((await events({ deviceIds: [door] }, ['door'])).map(kindOf)).toEqual(['door.forcedOpen', 'door.opened']);
+    expect((await events({ deviceIds: [door] }, ['alarm'])).map(kindOf)).toEqual(['alarm.caseTampered']);
     expect((await events({ deviceIds: [door] }, ['denied', 'door'])).length).toBe(4);
     expect(await events({ deviceIds: [door] }, [])).toEqual([]);
   });
