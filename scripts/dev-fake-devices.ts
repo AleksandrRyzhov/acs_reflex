@@ -126,7 +126,7 @@ if (intervalSeconds > 0) {
     const people = device.accessRights.users;
     const person = people[Math.floor(Math.random() * people.length)];
     if (person) {
-      // 0x5/0x4b — доступ по лицу (shared/events/access-catalog.ts).
+      // 0x5/0x4b — доступ по лицу (перевод в вид — devices/driver/isapi-event-kinds.ts).
       device.addEvents({ major: 0x5, minor: 0x4b, doorNo: 1, currentVerifyMode: 'cardOrFace', employeeNoString: person.employeeNo, name: person.name });
     } else {
       // 0x5/0x50 — отказ: лицо не распознано.
