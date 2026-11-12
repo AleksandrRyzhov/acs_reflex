@@ -8,7 +8,7 @@
 выбрасывает, а при запуске досылает сохранённое — первым, в прежнем порядке.
 
 Прочитай: [ADR-0035](../../adr/0035-durable-notification-delivery.md), п. 1–4; шаг 184; `delivery/notification-outbox.ts`
-целиком; [docs/modules/notifications.md, «Очередь доставки»](../../modules/notifications.md#очередь-доставки).
+целиком; [docs/modules/notifications.md, «Очередь доставки»](../../modules/notifications/delivery.md#очередь-доставки).
 
 ## 1. Очередь — `delivery/notification-outbox.ts`
 

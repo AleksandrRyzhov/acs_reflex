@@ -15,7 +15,7 @@
 | Текущий этап, статус шагов | [PROGRESS.md](docs/plan/PROGRESS.md) → план этапа [stage7-launch.md](docs/plan/stage7-launch.md) |
 | Задание шага | `docs/plan/steps/NNN-*.md` (шаги 85–129 — раздел «Шаги» в [stage2-devices.md](docs/plan/stage2-devices.md#шаги)) |
 | Как устроена система | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Модуль, который трогаешь | [docs/modules/](docs/modules/) |
+| Модуль, который трогаешь | оглавление `docs/modules/<модуль>.md` ([список](docs/modules/)), затем нужная часть |
 | Таблицы, ограничения БД | [DATA_MODEL.md](docs/DATA_MODEL.md) + `packages/server/prisma/schema.prisma` |
 | Как данные идут через систему | [DATA_FLOW.md](docs/DATA_FLOW.md) |
 | **Перед написанием модуля** — образцы кода | [PATTERNS.md](docs/PATTERNS.md) |
@@ -157,6 +157,7 @@ bun run dev                                 # сервер :3000 + клиент 
 bun run test [-- <пути>]                    # тесты без load; с путями — только они
 bun run test:load                           # замеры скорости
 bun run typecheck
+bun run docs:check                          # ссылки в документах: файл и якорь существуют
 cd packages/server && bunx --bun prisma migrate dev --name <имя>   # Prisma — ВСЕГДА --bun и из packages/server
 ```
 

@@ -29,7 +29,7 @@
   `toDbDate`/`fromDbDate` (`common/time/date-only.ts`). «Сегодня» — `localDateString(new Date())`, не
   `CURRENT_DATE`. Границы 2000-01-01…2037-12-31 (терминалы). Статус вычисляется, не хранится.
 - **Дубликат ФИО** — предупреждение с подтверждением, не запрет.
-- **Пол** (`gender`: `male` / `female`, шаг 164) — обязателен, по умолчанию «Мужской» и в БД (CHECK `personas_gender`),
+- **Пол** (`gender`: `male` / `female`) — обязателен, по умолчанию «Мужской» и в БД (CHECK `personas_gender`),
   и в схеме (`savePersonaSchema`: не передан — `male`), и в форме (выбор «Пол» рядом с отчеством). Нужен рассылкам:
   ФИО не склоняется, а глагол согласуется — «пришёл» / «пришла». В истории — подписью («Мужской» → «Женский»),
   колонки `persona_changes.gender_before/after`. На терминал не уходит.
@@ -72,7 +72,7 @@
 | `POST /api/personas/bulk/update` | `personas.bulk` | `bulkUpdateRequestSchema` | `BulkApplyResult` |
 | `POST /api/personas/bulk/delete` | `personas.bulk` + `personas.delete` | `bulkDeleteRequestSchema` | `BulkApplyResult` |
 | `GET /api/personas/:id/devices` | `personas.view` + `devices.view` | — | `PersonaDeviceSync[]` (контроллер в `devices/sync`) |
-| `GET /api/personas/:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — личные графики с даты и что действует сегодня (контроллер в `work-time`, шаг 150) |
+| `GET /api/personas/:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — личные графики с даты и что действует сегодня (контроллер в `work-time`) |
 | `PUT /api/personas/:id/work-schedules` | `workTime.manage` | `savePersonaWorkScheduleSchema` (`workScheduleId: null` — как у подразделения) | `WorkScheduleAssignments` |
 | `DELETE /api/personas/:id/work-schedules/:validFrom` | `workTime.manage` | — | `WorkScheduleAssignments`; только ещё не вступившее |
 
@@ -81,12 +81,12 @@
 - `devices`: `PersonasRepository`, `PersonaPinsRepository`, `PersonaCardsRepository` подключены провайдерами;
   `PhotoFiles` — для удаления фото после отказа терминала.
 - `journal`, `photo-control`: ФИО по `persona_id`, включая удалённых.
-- `work-time` (шаг 150): `findActiveNameAndDepartment` — назначения графика (удалённый — 404);
+- `work-time`: `findActiveNameAndDepartment` — назначения графика (удалённый — 404);
   `findDepartmentIdsByIdsIncludingDeleted` — текущее подразделение для `WorkScheduleResolver`.
 - `reports`: сырой SQL берёт активных сотрудников только через `activePersonasSql()` из `personas.repository.ts`
-  (шаг 145) — единственное место фильтра удалённых для отчётов.
+  — единственное место фильтра удалённых для отчётов.
 - Клиент: `pages/personas*.tsx`, `pages/persona.tsx` (маршруты — `routes/`), `components/personas/**`. Карточка:
-  слева данные сотрудника, справа пин-код, карты, автономера и (шаг 152, под `workTime.view` — без права блоков нет)
+  слева данные сотрудника, справа пин-код, карты, автономера и (под `workTime.view` — без права блоков нет)
   «Рабочее время» — график и история назначений — и «Отсутствия» — до 5 текущих и ближайших на год вперёд; «Все
   отсутствия» ведёт на вкладку раздела с этим сотрудником (`components/work-time/PersonaWorkTimeBlocks.tsx`).
 

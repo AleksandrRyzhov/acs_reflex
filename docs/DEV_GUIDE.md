@@ -42,6 +42,7 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 | `bun run test -- <пути…>` | Только эти файлы или каталоги, без порога покрытия — во время работы над шагом |
 | `bun run test:load` / `test:all` | Замеры скорости (`*.load.spec.ts`, по одному файлу) / оба подряд |
 | `bun run typecheck` | `tsc --noEmit` во всех пакетах |
+| `bun run docs:check` | Ссылки в документах (`scripts/check-doc-links.ts`): все `*.md`, кроме `node_modules` и `docs/plan/archive/`, и ссылки на `docs/…md#якорь` в `.ts`/`.tsx` — файл существует, якорь совпадает с заголовком по правилам GitHub; битые — «файл:строка → что не найдено» и выход 1 |
 | `bun run build` | Сборка клиента + предсжатие gzip (`scripts/precompress-client.ts`; nginx — `gzip_static`) |
 | `bun run ui:check` | Войти в браузере (Playwright) и снять скриншот в `.ui-check/` |
 | `bun run ui:unlock` | Сбросить лимит попыток входа (`LoginAttempt`), затем перезапустить `dev` |
@@ -294,7 +295,7 @@ GROUP BY g.name, t.name HAVING count(DISTINCT i.schedule_id) > 1;
 скрипт из нескольких шагов переноса данных оборачивать в `BEGIN; … COMMIT;`.
 
 Ловушки терминала (401 без `WWW-Authenticate`, врущий `Content-Type`, `badJsonContent`, сортировка `AcsEvent`) —
-в [modules/devices.md](modules/devices.md#ловушки-терминала).
+в [modules/devices.md](modules/devices/terminal-traps.md#ловушки-терминала).
 
 ## Развёртывание
 

@@ -17,6 +17,7 @@
     "test:all": "bun scripts/test.ts --all",
     "test:load": "bun scripts/test.ts --load",
     "ui:check": "bun scripts/ui-check.ts",
+    "docs:check": "bun scripts/check-doc-links.ts",
     "dev:devices": "bun scripts/dev-fake-devices.ts",
     "ui:unlock": "bun packages/server/src/common/rate-limit/cli/reset-attempts.ts",
     "ui:browser": "node node_modules/playwright/cli.js install chromium",

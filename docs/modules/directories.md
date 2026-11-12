@@ -32,19 +32,19 @@
 | `PUT /:id` | `departments.manage` | `renameDepartmentSchema` | `DepartmentItem` |
 | `POST /:id/move` | `departments.manage` | `moveDepartmentSchema` | `DepartmentItem` |
 | `DELETE /:id` | `departments.manage` | — | 204 |
-| `GET /:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — графики работы с даты и что действует сегодня (контроллер в `work-time`, шаг 150) |
+| `GET /:id/work-schedules` | `workTime.view` | — | `WorkScheduleAssignments` — графики работы с даты и что действует сегодня (контроллер в `work-time`) |
 | `PUT /:id/work-schedules` | `workTime.manage` | `saveDepartmentWorkScheduleSchema` | `WorkScheduleAssignments` |
 | `DELETE /:id/work-schedules/:validFrom` | `workTime.manage` | — | `WorkScheduleAssignments`; только ещё не вступившее |
 
 Назначения графиков уходят каскадом при удалении подразделения; действуют на всех внутри и во вложенных — правило
-даты в [work-time](work-time.md#назначение-графиков-с-даты-шаг-150).
+даты в [work-time](work-time.md#назначение-графиков-с-даты).
 
 ## schedules — расписания
 
 - `schedule_intervals(weekday 1–7, start_minute, end_minute, slot 1..8)`: минуты от полуночи, ≤ 8 интервалов в день
   (лимит Hikvision `weekPlan 7×8`).
 - Пересечения проверяет `shared/src/schedules/intervals.ts` (и на клиенте, и на сервере).
-- Расписание, использованное в группе или в «когда активно» правила рассылки (шаг 163), удалить нельзя (`Restrict`):
+- Расписание, использованное в группе или в «когда активно» правила рассылки, удалить нельзя (`Restrict`):
   отказ перечисляет группы и правила — `schedule.inUse` (только группы, `{accessGroups}`, `accessGroupId`),
   `schedule.inUseByRules` (только правила, `{notificationRules}`, `notificationRuleId`), `schedule.inUseByGroupsAndRules`
   (оба списка). Предварительная проверка + перехват `P2003` с перечитыванием.
@@ -58,7 +58,7 @@
 
 ## access-groups — группы доступа
 
-- Группа — набор строк «зона + расписание + все двери / выбранные двери» (шаг 137, [ADR-0026](../adr/0026-access-by-zones.md)):
+- Группа — набор строк «зона + расписание + все двери / выбранные двери» ([ADR-0026](../adr/0026-access-by-zones.md)):
   `access_group_zones` (PK `(access_group_id, territory_id)` — одна строка на зону) и `access_group_zone_doors`
   (выбранные двери строки). «Все двери» пускают и через дверь, поставленную в зону позже; дверь без зоны не пускает
   никого. Кто куда допущен читается только через `effectiveGrantsSql` (`modules/access-groups/effective-grants.sql.ts`).

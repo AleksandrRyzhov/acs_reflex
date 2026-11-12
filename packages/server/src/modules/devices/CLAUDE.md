@@ -1,8 +1,9 @@
 # Устройства — правила
 
 Дополняет корневой [CLAUDE.md](../../../../../CLAUDE.md). Действует для всего кода, который говорит с терминалом:
-`modules/devices/`, `modules/intercom/`, CLI разведки. Устройство модуля, API и **ловушки терминала** —
-[docs/modules/devices.md](../../../../../docs/modules/devices.md); профиль терминала iFlow F-KD-3323PMC —
+`modules/devices/`, `modules/intercom/`, CLI разведки. **Ловушки терминала** —
+[docs/modules/devices/terminal-traps.md](../../../../../docs/modules/devices/terminal-traps.md); устройство модуля и
+API — по оглавлению [docs/modules/devices.md](../../../../../docs/modules/devices.md); профиль терминала iFlow F-KD-3323PMC —
 [ADR-0011](../../../../../docs/adr/0011-device-profile-iflow-f-kd-3323pmc.md); образцы ответов —
 [docs/iflow/recon/](../../../../../docs/iflow/recon/F-KD-3323PMC-V4.48.40/README.md).
 
