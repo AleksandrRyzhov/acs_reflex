@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { systemApi } from '../../api/system';
 import { queryKeys } from '../../lib/query-keys';
 import { SectionCard } from '../common/SectionCard';
-import { IconCpu, IconMemory, IconNetwork, IconSdCard, IconServer } from '../icons';
+import { IconClock, IconCpu, IconMemory, IconNetwork, IconSdCard, IconServer } from '../icons';
 
 const T = UI_MESSAGES.system.monitoring;
 
@@ -65,6 +65,7 @@ export function SystemMonitoring() {
         <DiskCard disk={data.disk} />
         <NetworkCard network={data.network} />
         <ServerCard metrics={data} />
+        <EventLoopCard lag={data.eventLoop} />
       </SimpleGrid>
     </Stack>
   );
@@ -174,6 +175,37 @@ function ServerCard({ metrics }: { metrics: SystemMetrics }) {
   );
 }
 
+/**
+ * Отзывчивость (шаг 252): насколько цикл событий сервера запаздывает. Крупно —
+ * худшее за минуту; цвет по порогу, число написано текстом (не только цветом).
+ */
+function EventLoopCard({ lag }: { lag: SystemMetrics['eventLoop'] }) {
+  return (
+    <SectionCard title={T.eventLoop} icon={<IconClock size={16} />}>
+      {lag ? (
+        <Stack gap={6}>
+          <Group justify="space-between" align="baseline" gap="xs">
+            <Text fz={28} fw={600} lh={1} c={lagColor(lag.maxMs)} className="rx-metric">
+              {T.milliseconds(lag.maxMs)}
+            </Text>
+            <Text size="sm" c="dimmed">
+              {T.eventLoopWorst}
+            </Text>
+          </Group>
+          <Fact label={T.eventLoopP99} value={T.milliseconds(lag.p99Ms)} />
+        </Stack>
+      ) : (
+        <Text size="sm" c="dimmed">
+          {T.eventLoopPending}
+        </Text>
+      )}
+      <Text size="sm" c="dimmed">
+        {T.eventLoopHint}
+      </Text>
+    </SectionCard>
+  );
+}
+
 /** Крупный процент и полоса; цвет — по порогу, сам процент написан текстом (не только цветом). */
 function Usage({ percent, caption }: { percent: number | null; caption?: ReactNode }) {
   return (
@@ -214,6 +246,12 @@ function percentOf(part: number, whole: number): number | null {
 function usageColor(percent: number | null): string {
   if (percent === null || percent < 75) return 'brand';
   return percent < 90 ? 'orange' : 'red';
+}
+
+/** Порог 20 мс — тот же, что у решения про домофонию (stage7, шаг 255); 100 мс — заметно глазом. */
+function lagColor(ms: number): string | undefined {
+  if (ms < 20) return undefined;
+  return ms < 100 ? 'orange' : 'red';
 }
 
 function bitRate(bytesPerSecond: number | null): string {

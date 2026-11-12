@@ -379,6 +379,13 @@ export const systemMessages = {
     processMemory: 'Память процесса',
     processUptime: 'Работает без перезапуска',
     systemUptime: 'ОС работает',
+    /** Задержка цикла событий (шаг 252): насколько сервер запаздывает с ответом. */
+    eventLoop: 'Отзывчивость сервера',
+    eventLoopWorst: 'Худшая задержка за минуту',
+    eventLoopP99: '99 % задержек — не больше',
+    eventLoopHint: 'Задержка больше 20 мс — может заикаться звук домофона и опаздывать проходы в журнал',
+    eventLoopPending: 'Замер начнётся через 10 секунд после запуска',
+    milliseconds: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} мс`,
     percent: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`,
     usedOf: (used: number, total: number) => `${formatBytes(used)} из ${formatBytes(total)}`,
     bytes: (bytes: number) => formatBytes(bytes),

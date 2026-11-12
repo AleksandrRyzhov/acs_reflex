@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { EventLoopLag } from '@reflex/shared';
 import { cpuUsagePercent, rate, SystemMetricsSampler } from './system-metrics.sampler';
 import {
   isVirtualInterface,
@@ -95,7 +96,7 @@ describe('SystemMetricsSampler', () => {
 
   it('первый снимок — без загрузки и скоростей, второй — за интервал между ними', async () => {
     const step = { value: 0 };
-    const sampler = new SystemMetricsSampler(fakeSource(step), '/data');
+    const sampler = new SystemMetricsSampler(fakeSource(step), '/data', () => null);
 
     const first = await sampler.sample(new Date('2026-10-13T10:00:00Z'));
     expect(first.cpu.usagePercent).toBeNull();
@@ -109,5 +110,14 @@ describe('SystemMetricsSampler', () => {
     const second = await sampler.sample(new Date('2026-10-13T10:00:02Z'));
     expect(second.cpu.usagePercent).toBe(75);
     expect(second.network![0]).toMatchObject({ rxBytesPerSecond: 2000, txBytesPerSecond: 500 });
+  });
+
+  it('кадр несёт задержку цикла из монитора (шаг 252)', async () => {
+    let lag: EventLoopLag | null = null;
+    const sampler = new SystemMetricsSampler(fakeSource({ value: 0 }), '/data', () => lag);
+
+    expect((await sampler.sample()).eventLoop).toBeNull();
+    lag = { p99Ms: 12.5, maxMs: 40.1, windowSeconds: 60 };
+    expect((await sampler.sample()).eventLoop).toEqual({ p99Ms: 12.5, maxMs: 40.1, windowSeconds: 60 });
   });
 });

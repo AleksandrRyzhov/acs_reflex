@@ -3,6 +3,7 @@ import { AppException, SYSTEM_METRICS_EVENT } from '@reflex/shared';
 import type { Response } from 'express';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { AppConfigService } from '../../../config/app-config.service';
+import { EventLoopLagMonitor } from '../event-loop/event-loop-lag-monitor';
 import { SystemMetricsSampler } from './system-metrics.sampler';
 import { SYSTEM_METRICS_SOURCE, type SystemMetricsSource } from './system-metrics.source';
 
@@ -50,6 +51,7 @@ export class SystemMetricsStream implements OnModuleInit, OnModuleDestroy {
     @Inject(SYSTEM_METRICS_INTERVAL) private readonly intervalMs: number,
     private readonly config: AppConfigService,
     private readonly domainEvents: DomainEventsService,
+    private readonly eventLoopLag: EventLoopLagMonitor,
   ) {}
 
   onModuleInit(): void {
@@ -93,7 +95,7 @@ export class SystemMetricsStream implements OnModuleInit, OnModuleDestroy {
   }
 
   private start(): void {
-    this.sampler = new SystemMetricsSampler(this.source, this.config.photoStorageDir);
+    this.sampler = new SystemMetricsSampler(this.source, this.config.photoStorageDir, () => this.eventLoopLag.current());
     void this.tick();
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.timer.unref?.();

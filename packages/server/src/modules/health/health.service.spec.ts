@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth } from '@reflex/shared';
+import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth, type EventLoopLag } from '@reflex/shared';
 import type { BackupStatusReading } from '../system/backup-status.service';
 import { ServerHealthFeed } from '../notifications/router/server-health-feed';
 import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, HealthService } from './health.service';
@@ -34,6 +34,8 @@ interface Stubs {
   archiveFailing: boolean;
   /** Прогноз заполнения карты (шаг 242); `null` — нет прогноза. */
   daysLeft: number | null;
+  /** Задержка цикла событий (шаг 252); `null` — первое окно не прошло. */
+  eventLoop: EventLoopLag | null;
 }
 
 const HEALTHY: Stubs = {
@@ -48,6 +50,7 @@ const HEALTHY: Stubs = {
   telegram: { keyMismatch: false, unreachable: false },
   archiveFailing: false,
   daysLeft: null,
+  eventLoop: null,
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -79,6 +82,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     new ServerHealthFeed(),
     { isFailing: stubs.archiveFailing } as never,
     { daysLeft: () => stubs.daysLeft } as never,
+    { current: () => stubs.eventLoop } as never,
   );
   return { service, asked };
 }
@@ -119,6 +123,16 @@ describe('HealthService', () => {
 
     expect(result.status).toBe('degraded');
     expect(result.problems).toEqual(['events.archiveFailing']);
+  });
+
+  it('задержка цикла в ответе и не проблема (шаг 252)', async () => {
+    const eventLoop: EventLoopLag = { p99Ms: 4_800, maxMs: 5_000, windowSeconds: 60 };
+    const result = await createService({ eventLoop }).service.check();
+
+    expect(result.eventLoop).toEqual(eventLoop);
+    expect(result.status).toBe('ok');
+    expect(result.problems).toEqual([]);
+    expect((await createService().service.check()).eventLoop).toBeNull();
   });
 
   it('всё в порядке — ok, без проблем; версия и время ответа базы на месте', async () => {
