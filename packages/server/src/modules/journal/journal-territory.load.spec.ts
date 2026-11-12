@@ -45,9 +45,9 @@ describe('Журнал — фильтр по зоне на 1,55 млн стро�
     const started = performance.now();
     await prisma.$executeRawUnsafe(`
       INSERT INTO "events"
-        ("occurred_at", "device_id", "device_name_snapshot", "serial_no", "major", "minor", "received_at",
+        ("occurred_at", "device_id", "device_name_snapshot", "serial_no", "major", "minor", "kind", "received_at",
          "from_territory_id", "to_territory_id")
-      SELECT ts, '00000000-0000-4000-8000-000000000134'::uuid, 'Проходная', g, 5, 75, ts,
+      SELECT ts, '00000000-0000-4000-8000-000000000134'::uuid, 'Проходная', g, 5, 75, 'passage.face', ts,
              NULL,
              CASE WHEN g % ${RARE_EVERY} = 0 THEN ${RARE_ZONE} ELSE 1 + g % ${ZONES - 1} END
       FROM generate_series(1, ${TOTAL}) AS g,

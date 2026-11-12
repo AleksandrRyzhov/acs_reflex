@@ -16,6 +16,7 @@ import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { TELEGRAM_POLL_DELAYS, TELEGRAM_POLLING_ENABLED } from '../telegram/telegram-poller';
 import type { TelegramChat, TelegramUser } from '../telegram/telegram-types';
 import { MISSED_EVENTS_LIST_LINES, MISSED_EVENTS_TTL_MS, MissedEventsService } from './missed-events.service';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const HOUR = 3_600_000;
@@ -94,6 +95,7 @@ async function seed(e2e: E2eApp, tag: string) {
         serialNo: row.serialNo,
         major: row.major,
         minor: row.minor,
+        kind: isapiEventKind(row.major, row.minor),
         personaId: row.personaId,
         departmentId: row.departmentId,
         receivedAt: row.receivedAt,

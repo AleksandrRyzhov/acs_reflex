@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { eventsSourceSql } from '../../events/events-source.sql';
 import { effectivePassagesSql, type PassageScope } from './effective-passages.sql';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 interface PassageRow {
   occurred_at: Date;
@@ -65,6 +66,7 @@ describe('effectivePassagesSql — состоявшиеся проходы', () 
       serialNo: ++serialNo,
       major: code.major,
       minor: code.minor,
+      kind: isapiEventKind(code.major, code.minor),
       receivedAt: row.occurredAt,
       personaId: row.personaId === undefined ? crypto.randomUUID() : row.personaId,
       departmentId: row.departmentId ?? null,

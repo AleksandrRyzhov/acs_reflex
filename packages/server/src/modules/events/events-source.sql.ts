@@ -45,6 +45,7 @@ export const EVENT_COLUMNS = [
   'id',
   'from_territory_id',
   'to_territory_id',
+  'kind',
 ] as const;
 
 // Имена — константы модуля, не ввод: собираются в SQL один раз.

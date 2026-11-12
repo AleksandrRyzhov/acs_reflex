@@ -12,6 +12,7 @@ import { toDbDate } from '../../common/time/date-only';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 import { EventsPartitionService } from '../events/events-partition.service';
 import { REPORT_CLOCK, REPORT_TIME_ZONE } from './report-definition';
+import { isapiEventKind } from '../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
@@ -121,6 +122,7 @@ describe('Отчёт «Посещаемость подразделений» —
         serialNo: BigInt(++serial),
         major: FACE_ACCESS.major,
         minor: FACE_ACCESS.minor,
+        kind: isapiEventKind(FACE_ACCESS.major, FACE_ACCESS.minor),
         receivedAt: move.at,
         personaId,
         fromTerritoryId: move.from,

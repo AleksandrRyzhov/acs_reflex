@@ -10,6 +10,7 @@ import { toDbDate } from '../../common/time/date-only';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
 import { EventsPartitionService } from '../events/events-partition.service';
 import { REPORT_CLOCK, REPORT_TIME_ZONE } from './report-definition';
+import { isapiEventKind } from '../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
@@ -150,6 +151,7 @@ describe('Отчёт «Нарушения» — GET /reports/violations (e2e)', 
           serialNo: BigInt(++serial),
           major: input.code.major,
           minor: input.code.minor,
+          kind: isapiEventKind(input.code.major, input.code.minor),
           receivedAt: input.at,
           personaId: input.personaId ?? null,
           departmentId: input.personaId ? departmentId : null,

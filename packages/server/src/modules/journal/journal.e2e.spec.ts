@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { encodeJournalCursor, type AccessJournalEntry, type JournalEntry, type JournalPage } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { withEventKind } from '../../testing/terminal-events';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../devices/events/passage-photo-storage';
 import { EventsPartitionService } from '../events/events-partition.service';
 
@@ -43,7 +44,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
   function row(data: Partial<Prisma.EventCreateManyInput> & { at: number }): Prisma.EventCreateManyInput {
     const { at, ...rest } = data;
     serial += 1;
-    return {
+    return withEventKind({
       deviceId: ids.deviceA,
       serialNo: BigInt(serial),
       occurredAt: new Date(at),
@@ -52,7 +53,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
       minor: 0x4b,
       receivedAt: new Date(at),
       ...rest,
-    };
+    });
   }
 
   /** An audit entry as AuditWriter writes it, at a chosen time. */

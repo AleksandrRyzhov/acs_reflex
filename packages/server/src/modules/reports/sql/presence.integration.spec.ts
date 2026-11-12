@@ -6,6 +6,7 @@ import { DepartmentsRepository } from '../../departments/departments.repository'
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { EventsArchiveState } from '../../events/events-archive-state';
 import { PRESENCE_LOOKBACK_DAYS, presenceSql, type PresenceScope } from './presence.sql';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 interface PresenceRow {
   persona_id: string;
@@ -76,6 +77,7 @@ describe('presenceSql — кто на объекте', () => {
       serialNo: ++serialNo,
       major: code.major,
       minor: code.minor,
+      kind: isapiEventKind(code.major, code.minor),
       receivedAt: row.occurredAt,
       personaId: row.personaId,
       departmentId: row.departmentId ?? departmentId,

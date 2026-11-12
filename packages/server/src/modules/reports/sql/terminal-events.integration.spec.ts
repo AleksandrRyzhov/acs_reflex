@@ -5,6 +5,7 @@ import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-
 import { eventsSourceSql } from '../../events/events-source.sql';
 import type { PassageScope } from './effective-passages.sql';
 import { terminalEventsSql, type TerminalEventCategory } from './terminal-events.sql';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 interface EventRow {
   occurred_at: Date;
@@ -67,6 +68,7 @@ describe('terminalEventsSql — события терминала по кате�
       serialNo: ++serialNo,
       major: row.code.major,
       minor: row.code.minor,
+      kind: isapiEventKind(row.code.major, row.code.minor),
       receivedAt: row.occurredAt,
       personaId: row.personaId ?? null,
       departmentId: row.departmentId ?? null,

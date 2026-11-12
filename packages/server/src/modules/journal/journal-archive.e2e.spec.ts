@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { encodeJournalCursor, type AccessJournalEntry, type JournalEntry, type JournalPage } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { withEventKind } from '../../testing/terminal-events';
 import { moveMonthToArchiveForTest } from '../../testing/events-archive';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../devices/events/passage-photo-storage';
 import { EventsArchiveState } from '../events/events-archive-state';
@@ -47,7 +48,7 @@ describe('Журнал с архивом — GET /events?archive= (e2e)', () => 
   let serial = 0;
   function row(at: Date, data: Partial<Prisma.EventCreateManyInput> = {}): Prisma.EventCreateManyInput {
     serial += 1;
-    return {
+    return withEventKind({
       deviceId,
       serialNo: BigInt(serial),
       occurredAt: at,
@@ -56,7 +57,7 @@ describe('Журнал с архивом — GET /events?archive= (e2e)', () => 
       minor: 0x4b,
       receivedAt: at,
       ...data,
-    };
+    });
   }
 
   beforeAll(async () => {

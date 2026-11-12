@@ -306,6 +306,7 @@ describe('Направление в событиях (e2e)', () => {
       deviceNameSnapshot: 'Дверь (снимок)',
       major: 5,
       minor: 0x4b,
+      kind: 'passage.face',
       receivedAt: new Date(),
     };
     await expectRejects(() =>

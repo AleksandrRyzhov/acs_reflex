@@ -62,6 +62,7 @@ describe('EventsPartitionService', () => {
         deviceNameSnapshot: 'Проходная',
         major: 5,
         minor: 75,
+        kind: 'passage.face',
         receivedAt: new Date(),
       },
     });

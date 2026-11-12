@@ -44,6 +44,7 @@ describe('recon samples', () => {
       serialNo: 1155n,
       major: 5,
       minor: 75,
+      kind: 'passage.face',
       // 00:23:57+03:00
       occurredAt: new Date('2026-09-27T21:23:57.000Z'),
       receivedAt: RECEIVED_AT,
@@ -56,6 +57,17 @@ describe('recon samples', () => {
       doorNo: 1,
       readerNo: 1,
     });
+  });
+
+  test('вид события — перевод кода драйвером', () => {
+    expect(normalized(event({ major: 0x5, minor: 0x4b })).kind).toBe('passage.face');
+    expect(normalized(event({ major: 0x5, minor: 0x15 })).kind).toBe('door.lockOpened');
+    // minor уникален только внутри major
+    expect(normalized(event({ major: 0x2, minor: 0x400 })).kind).toBe('device.powerOn');
+    expect(normalized(event({ major: 0x3, minor: 0x400 })).kind).toBe('remote.doorOpened');
+    // Неизвестный код не теряется: класс тревог — тревогой, остальное — событием устройства
+    expect(normalized(event({ major: 0x5, minor: 0x999 })).kind).toBe('device.unknown');
+    expect(normalized(event({ major: 0x1, minor: 0x999 })).kind).toBe('alarm.unknown');
   });
 
   test('событие двери — без сотрудника и карты', () => {

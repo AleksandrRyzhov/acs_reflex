@@ -13,6 +13,7 @@ import { WorkScheduleAssignmentsRepository } from '../../work-time/work-schedule
 import { WorkScheduleResolver } from '../../work-time/work-schedule-resolver';
 import { WorkSchedulesRepository } from '../../work-time/work-schedules.repository';
 import { AttendanceLoader } from './attendance-loader';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
@@ -112,6 +113,7 @@ describe('AttendanceLoader — расчёт табеля за период', () 
           serialNo: ++serialNo,
           major: FACE_ACCESS.major,
           minor: FACE_ACCESS.minor,
+          kind: isapiEventKind(FACE_ACCESS.major, FACE_ACCESS.minor),
           receivedAt: occurredAt,
           personaId,
           fromTerritoryId: direction === 'in' ? null : 1,

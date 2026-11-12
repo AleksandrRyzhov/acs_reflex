@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import type { CapturedCard, DeviceCaptureSource, DeviceItem, SaveDeviceConnectionDto, UnknownCard } from '@reflex/shared';
 import type { Prisma } from '../../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { withEventKind } from '../../../testing/terminal-events';
 import { notSupportResponse, startFakeIsapiDevice, type FakeIsapiDevice } from '../../../testing/fake-isapi-device';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from '../connection/device-connection.constants';
@@ -297,15 +298,16 @@ describe('Снятие лица и карты терминалом (e2e)', () =>
   it('недавние неизвестные карты: отказы 0x5/0x09, по карте — последний, без выданных и старше суток', async () => {
     let serial = 1_000;
     const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * MINUTE);
-    const row = (data: Partial<Prisma.EventCreateManyInput> & { occurredAt: Date }): Prisma.EventCreateManyInput => ({
-      deviceId,
-      serialNo: BigInt((serial += 1)),
-      deviceNameSnapshot: 'Проходная снятия',
-      major: 5,
-      minor: 0x09,
-      receivedAt: data.occurredAt,
-      ...data,
-    });
+    const row = (data: Partial<Prisma.EventCreateManyInput> & { occurredAt: Date }): Prisma.EventCreateManyInput =>
+      withEventKind({
+        deviceId,
+        serialNo: BigInt((serial += 1)),
+        deviceNameSnapshot: 'Проходная снятия',
+        major: 5,
+        minor: 0x09,
+        receivedAt: data.occurredAt,
+        ...data,
+      });
     const rows = [
       row({ cardNo: '111', occurredAt: at(30) }),
       row({ cardNo: '111', occurredAt: at(5) }),
