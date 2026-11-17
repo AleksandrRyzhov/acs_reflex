@@ -24,6 +24,13 @@ const DETAIL_LINES = 60;
 const CYRILLIC_ROOTS = ['packages/client/src', 'packages/server/src/modules/reports'];
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 
+/** Строка, с которой Bun отмечает падение: тест, `beforeAll`/`afterAll` (`(fail) (unnamed)`), ошибка между тестами. */
+const FAILURE_MARK = /^(\(fail\)|✗|# Unhandled error)/;
+/** Заголовок файла в выводе `bun test`: `packages\…\x.spec.ts:`. */
+const FILE_HEADER = /\.(spec|test)\.tsx?:$/;
+/** Сколько строк до отметки показывать: Bun печатает текст ошибки и стек до строки `(fail)`. */
+const FAILURE_CONTEXT = 14;
+
 interface Outcome {
   readonly name: string;
   readonly ok: boolean;
@@ -162,7 +169,7 @@ async function loadTests(): Promise<Outcome> {
   return { name: 'load', ok: run.code === 0, seconds: run.seconds, ...testReport(run, 'замеры') };
 }
 
-/** Итог `bun test`: счётчики и покрытие — в строку; у красного — имена упавших и хвост вывода. */
+/** Итог `bun test`: счётчики и покрытие — в строку; у красного — каждое падение с файлом и текстом ошибки. */
 function testReport(run: Captured, scope: string): Pick<Outcome, 'summary' | 'details'> {
   const pick = (pattern: RegExp): string | undefined => run.lines.find((line) => pattern.test(line))?.trim();
   const counts = [pick(/^\s*\d+ pass$/), pick(/^\s*\d+ fail$/), pick(/^\s*\d+ skip$/)].filter(Boolean).join(', ');
@@ -170,15 +177,37 @@ function testReport(run: Captured, scope: string): Pick<Outcome, 'summary' | 'de
   const summary = [scope, counts || 'счётчиков нет — тесты не запустились', coverage].filter(Boolean).join(' · ');
   if (run.code === 0) return { summary, details: [] };
 
-  const failedTests = run.lines.filter((line) => /^\(fail\)|^✗/.test(line.trim()));
+  const failures = failureBlocks(run.lines);
   const belowThreshold = run.lines.filter((line) => /Coverage below threshold|uncovered lines|\(min \d/.test(line));
   const details = [
-    ...(failedTests.length > 0 ? ['Упавшие тесты:', ...head(failedTests, 40), ''] : []),
+    ...(failures.length > 0 ? ['Падения (файл, ошибка, тест):', ...head(failures, 150), ''] : []),
     ...(belowThreshold.length > 0 ? [...head(belowThreshold, 20), ''] : []),
     'Конец вывода:',
-    ...tail(run.lines, failedTests.length > 0 || belowThreshold.length > 0 ? 25 : DETAIL_LINES),
+    ...tail(run.lines, failures.length > 0 || belowThreshold.length > 0 ? 12 : DETAIL_LINES),
   ];
   return { summary, details };
+}
+
+/**
+ * Куски вывода вокруг каждого падения: заголовок файла, текст ошибки, строка `(fail)`. Без этого при падении в
+ * подготовке файла (строки `(fail)` нет) или при длинном выводе агент видел только хвост с итоговыми счётчиками
+ * и перезапускал прогон, чтобы узнать, что упало.
+ */
+function failureBlocks(lines: string[]): string[] {
+  const out: string[] = [];
+  let header = -1;
+  let shownUntil = -1;
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (FILE_HEADER.test(trimmed)) header = index;
+    if (!FAILURE_MARK.test(trimmed)) return;
+    // От заголовка файла (или последнего показанного падения), но не дальше FAILURE_CONTEXT строк назад.
+    const from = Math.max(header, shownUntil + 1, index - FAILURE_CONTEXT);
+    if (header >= 0 && from > header) out.push(`[${lines[header]!.trim()}]`);
+    out.push(...lines.slice(from, index + 1).filter((item) => item.trim() !== ''), '');
+    shownUntil = index;
+  });
+  return out;
 }
 
 interface Captured {
@@ -193,7 +222,9 @@ async function capture(name: string, args: string[]): Promise<Captured> {
   const child = Bun.spawn([process.execPath, ...args], { cwd: ROOT, env: process.env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   // Управляющие последовательности цвета — мусор для чтения и для разбора строк.
-  const text = `${out}\n${err}`.replace(/\u001b\[[0-9;]*m/g, '').replaceAll('\r', '');
+  // stderr первым: в нём вывод bun test, а служебные строки scripts/test.ts (stdout) не должны попадать в контекст
+  // падения.
+  const text = `${err}\n${out}`.replace(/\u001b\[[0-9;]*m/g, '').replaceAll('\r', '');
   await mkdir(`${ROOT}/${LOG_DIR}`, { recursive: true });
   await Bun.write(`${ROOT}/${LOG_DIR}/${name}.log`, text);
   return { code, seconds: (performance.now() - started) / 1000, lines: text.split('\n') };
