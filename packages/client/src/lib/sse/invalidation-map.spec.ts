@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
-import { invalidationKeysFor, invalidationNeedsData, TRANSIENT_INVALIDATION_KEYS } from './invalidation-map';
+import {
+  invalidationKeysFor,
+  invalidationNeedsData,
+  TRANSIENT_INVALIDATION_KEYS,
+  URGENT_INVALIDATION_KEYS,
+} from './invalidation-map';
 
 const JOURNAL = [queryKeys.journal.newerAll, queryKeys.journal.recentAll];
 
@@ -89,5 +95,31 @@ describe('ключи по данным кадра', () => {
   test('остальным типам данные кадра не нужны', () => {
     expect(invalidationNeedsData('user.created')).toBe(false);
     expect(invalidationNeedsData('journal.appended')).toBe(false);
+  });
+});
+
+describe('домофония выключена (ADR-0052)', () => {
+  test('ключи домофонии без смонтированных запросов: инвалидация не падает и ничего не запрашивает', async () => {
+    // Экран без домофонии: в кэше только чужие запросы, запросов домофонии не заводил никто.
+    const client = new QueryClient();
+    let fetches = 0;
+    client.setQueryData(queryKeys.users.all, []);
+    const keys = [
+      ...(['intercom.callForMe', 'intercom.callMissed', 'intercom.numberDeleted', 'user.updated'] as const).flatMap((type) =>
+        invalidationKeysFor(type),
+      ),
+      ...invalidationKeysFor('intercom.talkChanged', { ids: { deviceId: 'd1' } }),
+      ...TRANSIENT_INVALIDATION_KEYS,
+      ...URGENT_INVALIDATION_KEYS,
+    ];
+    expect(keys).toContainEqual(queryKeys.intercom.calls);
+
+    client.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'fetch') fetches += 1;
+    });
+    for (const queryKey of keys) await client.invalidateQueries({ queryKey });
+
+    expect(fetches).toBe(0);
+    expect(client.getQueryCache().findAll({ queryKey: queryKeys.intercom.all })).toHaveLength(0);
   });
 });

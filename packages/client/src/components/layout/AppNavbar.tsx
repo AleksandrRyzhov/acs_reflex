@@ -2,9 +2,10 @@ import { AppShell, Group, NavLink, ScrollArea, Stack, Text, UnstyledButton } fro
 import { UI_MESSAGES } from '@reflex/shared';
 import { Link, useMatchRoute } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { useFeatures } from '../../hooks/useFeature';
 import { usePermissions } from '../../hooks/usePermission';
 import { BrandMark, IconHome } from '../icons';
-import { NAV_SECTIONS } from './nav-items';
+import { NAV_SECTIONS, visibleNavSections } from './nav-items';
 
 export interface AppNavbarProps {
   /** Закрыть меню после перехода — на узком экране оно перекрывает страницу. */
@@ -16,12 +17,14 @@ export interface AppNavbarProps {
 /**
  * Боковое меню разделов (шаг 45).
  *
- * Пункт, на который у оператора нет права, не рендерится вовсе — раздел
- * без видимых пунктов не рендерит и заголовок группы, иначе в меню
- * оставался бы пустой подзаголовок.
+ * Пункт, на который у оператора нет права (или функция которого выключена,
+ * ADR-0052), не рендерится вовсе — раздел без видимых пунктов не рендерит и
+ * заголовок группы, иначе в меню оставался бы пустой подзаголовок
+ * (`visibleNavSections`).
  */
 export function AppNavbar({ onNavigate, footer }: AppNavbarProps) {
   const permissions = usePermissions();
+  const features = useFeatures();
   const matchRoute = useMatchRoute();
 
   return (
@@ -41,27 +44,22 @@ export function AppNavbar({ onNavigate, footer }: AppNavbarProps) {
           active={Boolean(matchRoute({ to: '/' }))}
           onClick={onNavigate}
         />
-        {NAV_SECTIONS.map((section) => {
-          const items = section.items.filter((item) => permissions.has(item.permission));
-          if (items.length === 0) return null;
-
-          return (
-            <div key={section.title ?? items[0]!.to}>
-              {section.title ? <div className="rx-nav-section">{section.title}</div> : null}
-              {items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  component={Link}
-                  to={item.to}
-                  label={item.label}
-                  leftSection={<item.icon size={18} />}
-                  active={Boolean(matchRoute({ to: item.to, fuzzy: true }))}
-                  onClick={onNavigate}
-                />
-              ))}
-            </div>
-          );
-        })}
+        {visibleNavSections(NAV_SECTIONS, permissions, features).map(({ title, items }) => (
+          <div key={title ?? items[0]!.to}>
+            {title ? <div className="rx-nav-section">{title}</div> : null}
+            {items.map((item) => (
+              <NavLink
+                key={item.to}
+                component={Link}
+                to={item.to}
+                label={item.label}
+                leftSection={<item.icon size={18} />}
+                active={Boolean(matchRoute({ to: item.to, fuzzy: true }))}
+                onClick={onNavigate}
+              />
+            ))}
+          </div>
+        ))}
       </AppShell.Section>
 
       {footer && (

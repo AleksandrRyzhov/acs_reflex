@@ -2,7 +2,9 @@ import { Alert, ColorSwatch, Divider, Group, Progress, SimpleGrid, Skeleton, Sta
 import { UI_MESSAGES, type StorageFilesOverview, type StorageOverview, type StorageSettingsValues } from '@reflex/shared';
 import { SectionCard } from '../../common/SectionCard';
 import { IconAlertTriangle, IconSdCard } from '../../icons';
+import { useFeatures } from '../../../hooks/useFeature';
 import { ForecastBlock } from './ForecastBlock';
+import { visibleFileStores } from './storage-form';
 
 const T = UI_MESSAGES.system.storage;
 
@@ -56,12 +58,17 @@ export function DiskUsageCard({
   draft: boolean;
 }) {
   const { disk, database } = overview;
+  const features = useFeatures();
+  // Хранилища — в порядке STORAGE_FILE_STORES; снимков звонящих при выключенной домофонии нет (ADR-0052):
+  // их байты, если остались на карте, — в «Остальном».
   const known: Part[] = [
     { key: 'events', bytes: database.events.bytes, color: PART_COLORS.events },
     { key: 'archive', bytes: database.archive?.bytes ?? 0, color: PART_COLORS.archive },
-    { key: 'passagePhotos', bytes: files?.files.passagePhotos.bytes ?? null, color: PART_COLORS.passagePhotos },
-    { key: 'intercomSnapshots', bytes: files?.files.intercomSnapshots.bytes ?? null, color: PART_COLORS.intercomSnapshots },
-    { key: 'reportOriginals', bytes: files?.files.reportOriginals.bytes ?? null, color: PART_COLORS.reportOriginals },
+    ...visibleFileStores(features).map((store) => ({
+      key: store,
+      bytes: files?.files[store].bytes ?? null,
+      color: PART_COLORS[store],
+    })),
   ];
 
   if (disk === null) {

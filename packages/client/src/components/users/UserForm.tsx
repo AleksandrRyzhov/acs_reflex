@@ -6,7 +6,6 @@ import {
   UI_MESSAGES,
   createUserSchema,
   expandPermissions,
-  groupPermissionsByCategory,
   updateUserSchema,
   type CreateUserDto,
   type Permission,
@@ -17,8 +16,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import { USERS_KEY, usersApi } from '../../api/users';
 import { notify } from '../../lib/notify';
+import { useFeatures } from '../../hooks/useFeature';
 import { usePermissions } from '../../hooks/usePermission';
+import { FeatureGate } from '../FeatureGate';
 import { UserIntercomNumbers } from '../intercom/UserIntercomNumbers';
+import { togglePermission, visiblePermissionGroups } from './permission-form';
 import { revealFormErrors } from '../../lib/forms';
 
 const PERMISSION_TITLES: Record<Permission, string> = Object.fromEntries(
@@ -144,7 +146,12 @@ export function UserForm({ user, onSuccess }: UserFormProps) {
           {...form.getInputProps('isActive', { type: 'checkbox' })}
         />
 
-        {user && <UserIntercomNumbers userId={user.id} />}
+        {/* Номера, где оператор адресат: домофония выключена — блока и запроса нет (ADR-0052). */}
+        {user && (
+          <FeatureGate feature="intercom">
+            <UserIntercomNumbers userId={user.id} />
+          </FeatureGate>
+        )}
 
         <Divider label={UI_MESSAGES.users.permissionsTitle} labelPosition="left" />
 
@@ -200,8 +207,12 @@ interface PermissionCheckboxesProps {
  * отмеченном производном и не поймёт, почему сервер вернул не тот
  * набор, что он выбрал (см. задание шага 32). Раскрытие — через
  * expandPermissions из shared, вторую копию этой логики не пишем.
+ *
+ * Группы выключенной функции (ADR-0052) не показываются, но их права из
+ * набора не выбрасываются: `togglePermission` меняет только нажатое.
  */
 function PermissionCheckboxes({ value, onChange, available, locked }: PermissionCheckboxesProps) {
+  const features = useFeatures();
   const selected = locked ? new Set<Permission>(ALL_PERMISSIONS) : new Set(value);
 
   // Права, которые нельзя снять, потому что их включает какое-то
@@ -214,16 +225,12 @@ function PermissionCheckboxes({ value, onChange, available, locked }: Permission
   }
 
   function toggle(permission: Permission, checked: boolean): void {
-    if (checked) {
-      onChange([...expandPermissions([...selected, permission])]);
-      return;
-    }
-    onChange(value.filter((item) => item !== permission));
+    onChange(togglePermission(value, permission, checked));
   }
 
   return (
     <Stack gap="sm">
-      {groupPermissionsByCategory().map((group) => (
+      {visiblePermissionGroups(features).map((group) => (
         <div key={group.group}>
           <Text size="sm" fw={500} mb={4}>
             {group.title}

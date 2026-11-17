@@ -9,6 +9,7 @@
 - SSE обновляет данные **только через `invalidateQueries`** (`SSE_INVALIDATION_MAP`), не `setQueryData`. Исключение —
   поток мониторинга сервера: в нём сами данные, без GET-запроса ([ADR-0028](../../docs/adr/0028-system-metrics-stream.md)).
 - Права — `<PermissionGate>` / `usePermission`. Клиентская проверка — UX, а не безопасность.
+- Элементы скрываемой функции (домофония, ADR-0052) — через `useFeature` / `<FeatureGate>`, не через `features` напрямую.
 
 ## Тексты
 

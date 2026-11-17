@@ -10,6 +10,8 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { EmptyBlock } from '../components/common/EmptyBlock';
 import { GatedButton } from '../components/common/GatedButton';
 import { NoAccess } from '../components/common/NoAccess';
+import { NotFoundPage } from '../components/common/NotFoundPage';
+import { FeatureGate } from '../components/FeatureGate';
 import { PageHeader } from '../components/common/PageHeader';
 import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconDialpad, IconDoor, IconSearch } from '../components/icons';
 import { PermissionGate } from '../components/PermissionGate';
@@ -305,9 +307,12 @@ function DoorMark({ open }: { open: boolean }) {
 
 /** Компонент маршрута — грузится лениво. */
 export function IntercomNumbersRouteComponent() {
+  // Домофония выключена (ADR-0052) — адреса для оператора нет: тот же экран, что у несуществующего, без запросов.
   return (
-    <PermissionGate permission="intercom.manage" fallback={<NoAccess />}>
-      <IntercomNumbersPage />
-    </PermissionGate>
+    <FeatureGate feature="intercom" fallback={<NotFoundPage />}>
+      <PermissionGate permission="intercom.manage" fallback={<NoAccess />}>
+        <IntercomNumbersPage />
+      </PermissionGate>
+    </FeatureGate>
   );
 }

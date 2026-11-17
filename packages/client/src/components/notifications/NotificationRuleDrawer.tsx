@@ -39,6 +39,7 @@ import { useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
 import { schedulesApi } from '../../api/schedules';
+import { useFeature, useFeatures } from '../../hooks/useFeature';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
 import { applyServerFieldErrors, revealFormErrors } from '../../lib/forms';
 import { notify } from '../../lib/notify';
@@ -74,8 +75,9 @@ import {
   incompatibleTrigger,
   initialRuleValues,
   kindTriggers,
+  offeredKindTriggers,
+  offeredTriggerKinds,
   toRuleDto,
-  TRIGGER_KINDS,
   validateRuleForm,
   type RuleFormValues,
   type TriggerKind,
@@ -87,6 +89,7 @@ import { hasEmailRecipient, RecipientsSelect, useRecipientDirectory } from './Re
 const T = UI_MESSAGES.notifications.rules;
 const NO_RECIPIENTS: NotificationRuleItem['recipients'] = [];
 const NO_NUMBERS: NotificationRuleItem['numbers'] = [];
+const NO_TRIGGERS: NotificationRuleItem['triggers'] = [];
 
 export type RuleDrawerTarget =
   | { mode: 'create' }
@@ -129,8 +132,11 @@ function RuleForm({
 }) {
   const queryClient = useQueryClient();
   const permissions = usePermissions();
+  const features = useFeatures();
   const canManage = permissions.has('notifications.manage');
   const [serverError, setServerError] = useState<string | null>(null);
+  // События сохранённого правила предлагаются всегда — и выключенной функции (ADR-0052): правило не теряет их.
+  const kept = rule?.triggers ?? NO_TRIGGERS;
 
   const form = useForm<RuleFormValues>({
     initialValues: initialRuleValues(rule, template),
@@ -226,14 +232,14 @@ function RuleForm({
               fullWidth
               value={values.kind}
               onChange={(kind) => changeKind(kind as TriggerKind)}
-              data={TRIGGER_KINDS.map((kind) => ({
+              data={offeredTriggerKinds(features, kept).map((kind) => ({
                 value: kind,
                 label: NOTIFICATION_MESSAGES.triggerGroups[Number(kind)]!.title,
               }))}
             />
             <OptionCheckCards
               value={values.triggers}
-              options={kindTriggers(values.kind)}
+              options={offeredKindTriggers(values.kind, features, kept)}
               title={(trigger) => NOTIFICATION_MESSAGES.triggers[trigger].title}
               description={(trigger) => NOTIFICATION_MESSAGES.triggers[trigger].description}
               disabledReason={triggerDisabledReason}
@@ -402,6 +408,7 @@ type PreviewChannel = 'telegram' | 'email';
  */
 function EmailModeFields({ form }: { form: RuleFormApi }) {
   const mode = formEmailMode(form.values);
+  const intercom = useFeature('intercom');
   const alwaysImmediate = form.values.triggers.some((trigger) => EMAIL_ALWAYS_IMMEDIATE_TRIGGERS.has(trigger));
   return (
     <>
@@ -436,7 +443,7 @@ function EmailModeFields({ form }: { form: RuleFormApi }) {
       </Text>
       {(mode === 'digest' || alwaysImmediate) && (
         <Text size="sm" c="dimmed">
-          {T.emailMode.alwaysImmediateHint}
+          {intercom ? T.emailMode.alwaysImmediateHint : T.emailMode.alwaysImmediateHintNoIntercom}
         </Text>
       )}
     </>

@@ -384,6 +384,8 @@ export const systemMessages = {
     eventLoopWorst: 'Худшая задержка за минуту',
     eventLoopP99: '99 % задержек — не больше',
     eventLoopHint: 'Задержка больше 20 мс — может заикаться звук домофона и опаздывать проходы в журнал',
+    /** Домофония выключена (ADR-0052) — без упоминания её звука. */
+    eventLoopHintNoIntercom: 'Задержка больше 20 мс — могут опаздывать проходы в журнал',
     eventLoopPending: 'Замер начнётся через 10 секунд после запуска',
     milliseconds: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} мс`,
     percent: (value: number) => `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`,

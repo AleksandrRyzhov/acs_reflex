@@ -3,6 +3,7 @@ import { formatDowntime, UI_MESSAGES, type SystemMetrics, type SystemNetworkInte
 import { experimental_streamedQuery as streamedQuery, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { systemApi } from '../../api/system';
+import { useFeature } from '../../hooks/useFeature';
 import { queryKeys } from '../../lib/query-keys';
 import { SectionCard } from '../common/SectionCard';
 import { IconClock, IconCpu, IconMemory, IconNetwork, IconSdCard, IconServer } from '../icons';
@@ -180,6 +181,7 @@ function ServerCard({ metrics }: { metrics: SystemMetrics }) {
  * худшее за минуту; цвет по порогу, число написано текстом (не только цветом).
  */
 function EventLoopCard({ lag }: { lag: SystemMetrics['eventLoop'] }) {
+  const intercom = useFeature('intercom');
   return (
     <SectionCard title={T.eventLoop} icon={<IconClock size={16} />}>
       {lag ? (
@@ -200,7 +202,7 @@ function EventLoopCard({ lag }: { lag: SystemMetrics['eventLoop'] }) {
         </Text>
       )}
       <Text size="sm" c="dimmed">
-        {T.eventLoopHint}
+        {intercom ? T.eventLoopHint : T.eventLoopHintNoIntercom}
       </Text>
     </SectionCard>
   );

@@ -15,7 +15,9 @@ import {
   type NotificationTrigger,
   type NotificationTriggerScope,
   type SaveNotificationRuleInput,
+  type Features,
 } from '@reflex/shared';
+import { isFeatureOn, notificationTriggerFeature } from '../../lib/features';
 import { zodFormValidator } from '../../lib/forms';
 import type { RuleTemplate } from './rule-templates';
 
@@ -26,6 +28,33 @@ export const TRIGGER_KINDS: readonly TriggerKind[] = ['0', '1', '2', '3'];
 
 export function kindTriggers(kind: TriggerKind): readonly NotificationTrigger[] {
   return NOTIFICATION_MESSAGES.triggerGroups[Number(kind)]!.triggers;
+}
+
+/**
+ * Предлагается ли событие в редакторе (ADR-0052): его функция включена — или
+ * оно уже было в сохранённом правиле (`kept`). Правило с вызовом домофона при
+ * выключенной домофонии открывается с ним выбранным и сохраняется без потерь.
+ */
+export function triggerOffered(
+  trigger: NotificationTrigger,
+  features: Features,
+  kept: readonly NotificationTrigger[],
+): boolean {
+  return isFeatureOn(notificationTriggerFeature(trigger), features) || kept.includes(trigger);
+}
+
+/** События вида, которые предлагаются (`triggerOffered`). */
+export function offeredKindTriggers(
+  kind: TriggerKind,
+  features: Features,
+  kept: readonly NotificationTrigger[],
+): NotificationTrigger[] {
+  return kindTriggers(kind).filter((trigger) => triggerOffered(trigger, features, kept));
+}
+
+/** Виды с хотя бы одним предлагаемым событием: «Домофон» при выключенной домофонии — только у правила с вызовом. */
+export function offeredTriggerKinds(features: Features, kept: readonly NotificationTrigger[]): TriggerKind[] {
+  return TRIGGER_KINDS.filter((kind) => offeredKindTriggers(kind, features, kept).length > 0);
 }
 
 /** Вид правила — группа его первого события; нового — «Люди». */

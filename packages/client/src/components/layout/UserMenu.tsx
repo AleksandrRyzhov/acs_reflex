@@ -8,6 +8,7 @@ import { csrfStorage } from '../../api/csrf';
 import { CURRENT_USER_KEY } from '../../hooks/useCurrentUser';
 import { notify } from '../../lib/notify';
 import { IconDeviceLaptop, IconKey, IconLogout, IconSelector } from '../icons';
+import { FeatureGate } from '../FeatureGate';
 import { CallMenuItems } from '../intercom/CallMenuItems';
 import { ChangeOwnPasswordModal } from '../users/ChangeOwnPasswordModal';
 
@@ -79,7 +80,10 @@ export function UserMenu({ displayName, login, placement }: UserMenuProps) {
               <Menu.Divider />
             </>
           )}
-          <CallMenuItems />
+          {/* Домофония выключена (ADR-0052) — пунктов нет и запроса моих номеров тоже. */}
+          <FeatureGate feature="intercom">
+            <CallMenuItems />
+          </FeatureGate>
           <Menu.Item leftSection={<IconDeviceLaptop size={16} />} onClick={() => void navigate({ to: '/sessions' })}>
             {UI_MESSAGES.header.mySessions}
           </Menu.Item>

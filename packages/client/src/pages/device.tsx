@@ -31,6 +31,7 @@ import { useDeviceProbe } from '../components/devices/useDeviceProbe';
 import { PermissionGate } from '../components/PermissionGate';
 import { DevicePlacementModal } from '../components/territories/DevicePlacementModal';
 import { MovementBadge, placementMovement } from '../components/territories/MovementBadge';
+import { useFeature } from '../hooks/useFeature';
 import { usePermission } from '../hooks/usePermission';
 import { formatDateTime } from '../lib/format';
 import { notify } from '../lib/notify';
@@ -103,6 +104,7 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
   const [confirmingCertificate, setConfirmingCertificate] = useState(false);
   const probe = useDeviceProbe({ onConnected: () => setConfirmingCertificate(false) });
   const catalogEntry = findCatalogModel(device.catalogModel);
+  const intercom = useFeature('intercom');
   const catalogLabel = catalogEntry ? UI_MESSAGES.devices.catalogModelLabel(catalogEntry) : null;
 
   // Форму закрыли, не подтвердив сертификат, — подтверждается отсюда. Проверка
@@ -271,10 +273,11 @@ function DeviceDetails({ device, status }: { device: DeviceItem; status: DeviceS
         <DevicePlacementSection device={device} />
       </SimpleGrid>
 
-      {/* Домофония — только у модели, где она есть (справочник, ADR-0046). */}
-      {catalogEntry?.intercom && <DeviceIntercomSection device={device} status={status} />}
+      {/* Домофония — только у модели, где она есть (справочник, ADR-0046), и только включённая (ADR-0052). */}
+      {intercom && catalogEntry?.intercom && <DeviceIntercomSection device={device} status={status} />}
 
-      {catalogEntry?.intercom && device.adoptionState !== 'new' && <DeviceDiagnosticsSection deviceId={device.id} />}
+      {/* Диагностика — SIP и справочник номеров: выключенной домофонии показывать нечего, опроса нет. */}
+      {intercom && catalogEntry?.intercom && device.adoptionState !== 'new' && <DeviceDiagnosticsSection deviceId={device.id} />}
 
       {/* Настройки — у любого устройства: параметры сохраняются и без связи, терминал догонит. */}
       <DeviceSettingsPanel device={device} status={status} />

@@ -1,11 +1,15 @@
 import type { UseFormReturnType } from '@mantine/form';
 import {
+  STORAGE_FILE_STORES,
   STORAGE_LIMITS,
   STORAGE_SETTINGS_FIELDS,
   isStorageValueInRange,
+  type Features,
+  type StorageFileStore,
   type StoragePreview,
   type StorageSettingsValues,
 } from '@reflex/shared';
+import { fileStoreFeature, isFeatureOn } from '../../../lib/features';
 
 /**
  * Форма сроков вкладки «Хранение» (шаг 238): все четыре срока сохраняются одним
@@ -24,6 +28,15 @@ export interface StorageFormValues {
 }
 
 export type StorageForm = UseFormReturnType<StorageFormValues>;
+
+/**
+ * Хранилища файлов на экране: снимки звонящих — только при включённой домофонии
+ * (ADR-0052). Скрытое поле срока остаётся в форме со своим значением —
+ * `toStorageDto` отправляет его как было, сохранение его не обнуляет.
+ */
+export function visibleFileStores(features: Features): StorageFileStore[] {
+  return STORAGE_FILE_STORES.filter((store) => isFeatureOn(fileStoreFeature(store), features));
+}
 
 export function formValuesOf(settings: StorageSettingsValues): StorageFormValues {
   const originals = settings.reportOriginalsRetentionDays;

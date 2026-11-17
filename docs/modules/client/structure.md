@@ -15,9 +15,10 @@
 | `lib/query-client.ts` | `QueryClient`: ошибки мутаций показываются нотификацией автоматически (`mutationCache`) |
 | `lib/sse/SseProvider.tsx` | `EventSource('/api/sse')` после входа, watchdog тишины, переподключение с backoff |
 | `lib/sse/invalidation-map.ts` | `SSE_INVALIDATION_MAP`: тип события → ключи для `invalidateQueries` |
+| `lib/features.ts` | Что принадлежит скрываемой функции: `notificationTriggerFeature`, `journalTypeFeature`, `fileStoreFeature`, `isFeatureOn`; фильтры экранов — рядом с экраном (`visibleNavSections`, `visiblePermissionGroups`, `offeredKindTriggers`, `visibleRuleTemplates`, `visibleFileStores`) |
 | `lib/forms.ts` | `zodFormValidator`, `applyServerFieldErrors` для `@mantine/form` |
 | `lib/format.ts`, `lib/notify.tsx` | Форматирование дат/чисел, нотификации |
-| `hooks/` | `useCurrentUser`, `usePermission`, `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport`, `useNow` (текущее время с тиком — обратный отсчёт) |
+| `hooks/` | `useCurrentUser`, `usePermission`, `useFeature` / `useFeatures` (включённые функции из `CurrentUser.features`, ADR-0052; до ответа — всё выключено), `useActivationStatus`, `useInfiniteScroll`, `usePrependScrollAnchor`, `useColumnVisibility`, `useFitPageSize`, `useNearViewport`, `useNow` (текущее время с тиком — обратный отсчёт) |
 | `components/common/` | Кирпичи: `PageHeader`, `EmptyBlock`, `BackButton`, `SectionCard`, `ConfirmModal`, `GatedButton`, `NoAccess`, `OptionCards` (выбор вариантами-карточками `rx-option-card` с описанием; форма устройства, окно размещения; `OptionCheckCards` — множественный выбор теми же карточками, неактивная — с причиной в подсказке), `QrCode` (QR-код SVG-путём из матрицы `qrcode-generator` 2.0.4, ADR-0030; белая подложка `rx-qr` в любой теме) |
 | `components/layout/` | `AppNavbar`, `ShellControls` (пользователь `UserMenu`, `SseStatusIndicator`, звук, оформление — внизу меню на компьютере, в шапке на телефоне; ADR-0038), `AuthLayout`, `ColorSchemeMenu`, `AlarmSoundToggle` (звук тревог, `lib/alarm-sound.ts`), `ClockSkewBanner` (часы сервера и браузера, `GET /auth/clock`), `nav-items.ts` — **единственный** список пунктов меню |
 | `components/home/` | Дашборд главной: `SystemStatusCard` (`/health`), `DevicesOverviewCard`, `PresenceCard` (`/presence/summary`), `LatestPassagesCard`; частое действие — «Добавить сотрудника» в заголовке (ряда кнопок, повторяющего меню, нет) |
@@ -29,6 +30,7 @@
 | `components/devices/add/` | Мастер «Добавить устройство»: `DeviceAddWizard` (окно, `Stepper`, `useReducer` — `wizard-state.ts`), `FindStep` (поиск в подсети, ввод вручную; почему строку не выбрать — `discovered-state.ts`), `ConnectStep` (пароль → черновик → проверка связи → карточка терминала) — [devices.md](../devices/discovery.md#мастер-добавления) |
 | `components/icons.tsx` | Все иконки (только отсюда) |
 | `components/PermissionGate.tsx` | Скрыть/заменить по праву (UX; сервер проверяет всегда) |
+| `components/FeatureGate.tsx` | Не монтировать, если функция выключена (ADR-0052): ни разметки, ни запросов детей |
 | `components/<экран>/` | Компоненты конкретных экранов |
 | `styles/theme.css` | Доводка классами `rx-*` |
 
@@ -78,6 +80,9 @@
   `if (!applyServerFieldErrors(form, error)) notify.error(error)`.
 - Узкий экран (≤ 48em, телефон охранника): таблицы журнала — карточками, список сотрудников — две колонки; шапка с
   бургером есть только здесь. В заголовке экрана на любой ширине — одна главная кнопка, редкое — в меню «⋯».
+- **Элемент скрываемой функции** (сейчас — домофония, ADR-0052) — под `useFeature` / `FeatureGate`, а не только
+  под правом: выключенная функция не оставляет ни пункта, ни запроса. Компоненты `features` не читают; скрытые
+  значения формы (права оператора, событие правила, срок хранения) при сохранении уходят как были.
 - Действия в строке — `GatedButton` (кнопка дизейблится с подсказкой), а не скрытие.
 - Акцент — палитра `brand` (индиго, ADR-0038); хексы, `.m_*`/`.mantine-*` селекторы и `color="blue"` запрещены.
 - Тестов UI в проекте нет намеренно: проверка — `bun run ui:check` и скриншоты ([DEV_GUIDE](../../DEV_GUIDE.md#визуальная-проверка-ui)).

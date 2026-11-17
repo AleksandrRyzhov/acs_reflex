@@ -331,6 +331,8 @@ export const notificationsMessages = {
       everyMinutes: (minutes: number): string => `раз в ${minutes} минут`,
       digestHint: 'Сводка — одно письмо со всеми событиями за период; удобно для проходов',
       alwaysImmediateHint: 'Пожарная тревога и вызовы домофона приходят сразу всегда',
+      /** Домофония выключена (ADR-0052) — без упоминания вызовов. */
+      alwaysImmediateHintNoIntercom: 'Пожарная тревога приходит сразу всегда',
       immediateHint: 'Письмо на каждое событие',
     },
     previewChannel: 'Канал предпросмотра',
