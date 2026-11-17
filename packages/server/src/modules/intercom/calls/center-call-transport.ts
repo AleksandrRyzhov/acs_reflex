@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { CenterCallCommand } from '../../devices/events/event-stream';
+import { AppConfigService } from '../../../config/app-config.service';
 import { DeviceEventStreams } from '../../devices/events/device-event-streams';
 import { IntercomCalls } from './intercom-calls';
 
@@ -21,9 +22,12 @@ export class CenterCallTransport implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly streams: DeviceEventStreams,
     private readonly calls: IntercomCalls,
+    private readonly config: AppConfigService,
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): «Центр» от терминала не слушаем — звонка нет.
+    if (!this.config.intercomEnabled) return;
     this.unsubscribe = this.streams.onCenterCall((deviceId, cmdType, current) => this.signal(deviceId, cmdType, current));
   }
 

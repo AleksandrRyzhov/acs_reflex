@@ -123,6 +123,11 @@ export class AppConfigService {
     return file ? resolve(file) : null;
   }
 
+  /** Домофония включена (ADR-0052). Читается при запуске; выключена — фоновая часть не стартует, маршруты 404. */
+  get intercomEnabled(): boolean {
+    return this.config.get('INTERCOM_ENABLED', { infer: true });
+  }
+
   /** UDP-порт SIP-станции; `0` — свободный (тесты). */
   get intercomSipPort(): number {
     return this.config.get('INTERCOM_SIP_PORT', { infer: true });

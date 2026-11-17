@@ -7,6 +7,29 @@
 звонок у адресата, справочник номеров: [client/intercom-screens.md](client/intercom-screens.md). Правила кода,
 говорящего с терминалом, — [modules/devices/CLAUDE.md](../../packages/server/src/modules/devices/CLAUDE.md).
 
+## Включение
+
+Домофония целиком включается переменной `INTERCOM_ENABLED` в `.env` (по умолчанию `false`, смена — перезапуск;
+[ADR-0052](../adr/0052-intercom-hidden-by-default.md)). Модуль загружается в обоих положениях.
+
+| | `INTERCOM_ENABLED=false` (по умолчанию) | `INTERCOM_ENABLED=true` |
+|---|---|---|
+| Маршруты контроллеров домофонии (`@RequireFeature('intercom')`) | 404 `feature.disabled`; без сессии — 401 | как описано в частях |
+| `GET /auth/me` | `features.intercom: false`, в `permissions` нет `intercom.*` (и у суперадмина); в БД права остаются | `features.intercom: true`, права как выданы |
+| SIP-станция, RTP | порты не заняты, учётки не читаются | слушают `INTERCOM_SIP_PORT`, `INTERCOM_RTP_PORTS` |
+| Терминал | приоритет вызова, SIP и справочник не читаются и не пишутся; записанное раньше не снимается | заливаются при каждом подключении и изменении |
+| «Центр», вызов по номеру | не слушаются: звонков, пропущенных, записей журнала нет | движок вызовов |
+| Видео и разговор | маршруты закрыты, хаб и разговоры не подписываются | работают |
+| Рассылки о вызовах | `IntercomNotifications` не подписан; правила остаются и не срабатывают | срабатывают |
+| Диагностика устройства | `sip: null`, `phonebook: null` | строки SIP и справочника |
+| Health | `sipNotRegistered: false`, проблемы `intercom.sipNotRegistered` нет | проверка регистрации |
+| Снимки звонящих | обзор и прогноз хранения — нули, уборки нет; файлы и срок не трогаются | хранилище со сроком |
+| Журнал | прежние записи видны | — |
+| Файрвол платы (`allow_device_firewall`) | SIP и RTP не открывает | открывает из `DEVICE_ALLOWED_NETWORKS` |
+
+В тестах (`createTestAppConfig`) домофония включена; тест выключенной — `intercom-disabled.e2e.spec.ts`. Новый
+контроллер в `modules/intercom/**` без `@RequireFeature` роняет сторож `intercom-feature.guard.spec.ts`.
+
 ## Код
 
 `packages/server/src/modules/intercom/`:

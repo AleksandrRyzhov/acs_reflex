@@ -13,6 +13,8 @@
  * себе привилегии через подставное лицо.
  */
 
+import type { FeatureName, Features } from '../schemas/auth';
+
 export const PERMISSION_GROUPS = {
   personas: 'Сотрудники',
   positions: 'Должности',
@@ -201,6 +203,27 @@ export function expandPermissions(permissions: readonly string[]): Set<Permissio
 
   permissions.forEach(visit);
   return expanded;
+}
+
+/**
+ * Функция, к которой относится право (ADR-0052): выключена функция — право не
+ * отдаётся в `CurrentUser.permissions`, и интерфейс прячет его так же, как
+ * неимеющееся. `null` — право работает всегда. По группе каталога: новое право
+ * группы `intercom` попадает под переключатель само.
+ */
+export function permissionFeature(permission: Permission): FeatureName | null {
+  return PERMISSION_CATALOG[permission].group === 'intercom' ? 'intercom' : null;
+}
+
+/** Права без выключенных функций — порядок сохраняется. */
+export function withoutDisabledFeatures<P extends Permission>(
+  permissions: readonly P[],
+  features: Features,
+): P[] {
+  return permissions.filter((permission) => {
+    const feature = permissionFeature(permission);
+    return feature === null || features[feature];
+  });
 }
 
 /** Проверяет, что строка — известное право. */

@@ -2,7 +2,7 @@ import { Controller, Get, HttpCode, HttpStatus, Param, Post, Req, Res } from '@n
 import { MEDIA_CONTENT_TYPE, intercomCallIdSchema, type IncomingCallView, type UserIntercomNumber } from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { SessionOnly } from '../../access/access.decorators';
+import { RequireFeature, SessionOnly } from '../../access/access.decorators';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { IntercomMediaService } from '../intercom-media.service';
 import { IntercomMediaHub } from '../media/intercom-media-hub';
@@ -11,6 +11,7 @@ import { IntercomCalls } from './intercom-calls';
 
 /** Вызов по номеру (шаг 215). Адресат проверяется в сервисе: права `intercom.use` не нужны. */
 @Controller('intercom/calls')
+@RequireFeature('intercom')
 export class IntercomCallsController {
   constructor(
     private readonly calls: IntercomCalls,

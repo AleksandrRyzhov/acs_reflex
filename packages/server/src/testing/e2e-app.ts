@@ -1,7 +1,7 @@
 import { TEST_CATALOG_MODEL } from './catalog-model';
 import 'reflect-metadata';
 
-import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
 import type { INestApplication, Type } from '@nestjs/common';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { type ErrorResponse, setupZodLocale } from '@reflex/shared';
@@ -43,6 +43,8 @@ export interface E2eApp {
   superadmin(): E2eClient;
   /** Клиент от имени нового оператора с заданными правами. */
   operator(permissions?: string[]): Promise<E2eClient>;
+  /** Клиент с новой сессией уже существующего пользователя (например, после `restart`). */
+  clientOf(userId: string): Promise<E2eClient>;
   /** Клиент без сессии. */
   anonymous(): E2eClient;
   /**
@@ -51,6 +53,13 @@ export interface E2eApp {
    * строка или символ — провайдер под DI-токеном (`OUTBOX_POKER`), тип тогда указывает тест.
    */
   get<T>(type: Type<T> | string | symbol): T;
+  /**
+   * Перезапуск сервера на той же базе (ADR-0052: «выключить → включить»): закрывает
+   * это приложение, не удаляя базу, и поднимает новое с прежней лицензией, без
+   * повторной активации. `config` дополняет прежние переопределения. Прежний объект
+   * после вызова не использовать; `close()` нового удалит базу.
+   */
+  restart(config?: Partial<TestAppConfig>): Promise<E2eApp>;
   /** Закрывает приложение и удаляет базу файла. Вызывать в afterAll. */
   close(): Promise<void>;
 }
@@ -66,6 +75,9 @@ function withDefaults(path: string, body: unknown): unknown {
   if (path !== '/devices' || typeof body !== 'object' || body === null || 'catalogModel' in body) return body;
   return { catalogModel: TEST_CATALOG_MODEL, ...body };
 }
+
+/** Ключи вендора лицензий теста: перезапуск подписывает ими же. */
+type VendorKeys = { publicKey: KeyObject; privateKey: KeyObject };
 
 export interface CreateE2eAppOptions extends TestDatabaseOptions {
   readonly config?: Partial<TestAppConfig>;
@@ -93,6 +105,16 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
   const database: E2eDatabase = await createE2eDatabase(label, { durable: options.durable });
 
   const vendor = generateKeyPairSync('ed25519');
+  return bootE2eApp(label, options, database, vendor, true);
+}
+
+async function bootE2eApp(
+  label: string,
+  options: CreateE2eAppOptions,
+  database: E2eDatabase,
+  vendor: VendorKeys,
+  activate: boolean,
+): Promise<E2eApp> {
   const vendorPublicBase64 = (vendor.publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString(
     'base64',
   );
@@ -120,26 +142,8 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
   const baseUrl = `${await app.getUrl()}/api`;
   const prisma = moduleRef.get(PrismaService);
 
-  const licenseKey = signLicense(
-    { v: 1, id: `LIC-TEST-${label.toUpperCase()}-0001`, hwid: DEV_HWID, issued: new Date().toISOString() },
-    vendor.privateKey,
-  );
-
-  const activationResponse = await fetch(`${baseUrl}/activation`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      licenseKey,
-      login: `admin-${label}`,
-      password: 'Passw0rd!',
-      passwordConfirm: 'Passw0rd!',
-    }),
-  });
-
-  if (!activationResponse.ok) {
-    const body = (await activationResponse.json()) as ErrorResponse;
-    throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
-  }
+  // Перезапуск (`restart`) — лицензия и суперадмин уже в базе, подпись того же ключа.
+  if (activate) await activateLicense(baseUrl, label, vendor);
 
   const superadminUser = await prisma.user.findFirstOrThrow({ where: { isSuperadmin: true } });
 
@@ -246,12 +250,42 @@ export async function createE2eApp(label: string, options: CreateE2eAppOptions =
     anonymous(): E2eClient {
       return buildClient();
     },
+    async clientOf(userId: string): Promise<E2eClient> {
+      return buildClient(await createSessionFor(userId));
+    },
     get<T>(type: Type<T> | string | symbol): T {
       return app.get<T>(type);
+    },
+    async restart(config: Partial<TestAppConfig> = {}): Promise<E2eApp> {
+      await app.close();
+      return bootE2eApp(label, { ...options, config: { ...options.config, ...config } }, database, vendor, false);
     },
     async close(): Promise<void> {
       await app.close();
       await database.drop();
     },
   };
+}
+
+async function activateLicense(baseUrl: string, label: string, vendor: VendorKeys): Promise<void> {
+  const licenseKey = signLicense(
+    { v: 1, id: `LIC-TEST-${label.toUpperCase()}-0001`, hwid: DEV_HWID, issued: new Date().toISOString() },
+    vendor.privateKey,
+  );
+
+  const activationResponse = await fetch(`${baseUrl}/activation`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      licenseKey,
+      login: `admin-${label}`,
+      password: 'Passw0rd!',
+      passwordConfirm: 'Passw0rd!',
+    }),
+  });
+
+  if (!activationResponse.ok) {
+    const body = (await activationResponse.json()) as ErrorResponse;
+    throw new Error(`Активация не удалась: ${activationResponse.status} ${JSON.stringify(body)}`);
+  }
 }

@@ -81,6 +81,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Журнал событий не принимает запись с текущей датой сервера. Проверьте часы сервера и повторите через минуту',
   },
+  // Функция выключена установщиком в .env (ADR-0052): маршрут для оператора как будто не существует.
+  // params: { feature } — имя из `Features`.
+  'feature.disabled': {
+    status: ErrorStatus.notFound,
+    template: 'Эта возможность выключена на сервере',
+  },
 
   // --- Лицензия и активация ---
   'license.notActivated': {

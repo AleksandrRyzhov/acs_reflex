@@ -36,6 +36,8 @@ interface Stubs {
   daysLeft: number | null;
   /** Задержка цикла событий (шаг 252); `null` — первое окно не прошло. */
   eventLoop: EventLoopLag | null;
+  /** INTERCOM_ENABLED (ADR-0052). */
+  intercomEnabled: boolean;
 }
 
 const HEALTHY: Stubs = {
@@ -51,6 +53,7 @@ const HEALTHY: Stubs = {
   archiveFailing: false,
   daysLeft: null,
   eventLoop: null,
+  intercomEnabled: true,
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -65,7 +68,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
   };
   const service = new HealthService(
     prisma as never,
-    { photoStorageDir: '/data/photos', nodeEnv: 'production' } as never,
+    { photoStorageDir: '/data/photos', nodeEnv: 'production', intercomEnabled: stubs.intercomEnabled } as never,
     { getState: () => ({ licensed: true, activated: !stubs.license.restricted, ...stubs.license }) } as never,
     { serverStatus: () => stubs.clock } as never,
     { health: async () => stubs.devices } as never,
@@ -216,6 +219,13 @@ describe('HealthService', () => {
     const result = await createService({ devices: { ...HEALTHY_DEVICES, sipNotRegistered: true } }).service.check();
     expect(result.status).toBe('degraded');
     expect(result.problems).toContain('intercom.sipNotRegistered');
+  });
+
+  it('выключена — в состоянии нет проверок домофонии', async () => {
+    const result = await createService({ intercomEnabled: false, devices: { ...HEALTHY_DEVICES, sipNotRegistered: true } }).service.check();
+
+    expect(result.status).toBe('ok');
+    expect(result.problems.some((problem) => problem.startsWith('intercom.'))).toBe(false);
   });
 
   it('Telegram-бот: чужой ключ токена и нет связи дольше 15 минут — свои коды, сервер работает (шаг 159)', async () => {

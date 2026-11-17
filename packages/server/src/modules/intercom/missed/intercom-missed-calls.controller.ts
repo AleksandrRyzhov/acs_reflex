@@ -2,7 +2,7 @@ import { Controller, Get, Param, Query, Req, Res, StreamableFile } from '@nestjs
 import { missedCallIdSchema, missedCallsQuerySchema, type MissedCallView, type MissedCallsQueryDto } from '@reflex/shared';
 import type { Response } from 'express';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { SessionOnly } from '../../access/access.decorators';
+import { RequireFeature, SessionOnly } from '../../access/access.decorators';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
 import { IntercomMissedCallsService } from './intercom-missed-calls.service';
 
@@ -11,6 +11,7 @@ import { IntercomMissedCallsService } from './intercom-missed-calls.service';
  * вызовов: право `intercom.use` не нужно. `all=1` — только с `intercom.manage`.
  */
 @Controller('intercom/calls/missed')
+@RequireFeature('intercom')
 export class IntercomMissedCallsController {
   constructor(private readonly missed: IntercomMissedCallsService) {}
 

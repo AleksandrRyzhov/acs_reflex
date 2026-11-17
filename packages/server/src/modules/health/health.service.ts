@@ -109,7 +109,8 @@ export class HealthService implements OnModuleInit {
     const devices = database.ok ? await this.devicesHealth(now) : null;
     if (devices) {
       if (devices.credentialsKeyMismatch) problems.push('deviceKey.mismatch');
-      if (devices.sipNotRegistered) problems.push('intercom.sipNotRegistered');
+      // Домофония выключена (ADR-0052) — проверки SIP нет (`DeviceDiagnosticsService` её и не считает).
+      if (this.config.intercomEnabled && devices.sipNotRegistered) problems.push('intercom.sipNotRegistered');
       if (devices.eventsPartitionsAhead === null || devices.eventsPartitionsAhead < 1) problems.push('events.partitionsLow');
     }
 

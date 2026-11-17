@@ -39,6 +39,13 @@ export const DEFAULT_INTERCOM_SNAPSHOT_SETTINGS: IntercomSnapshotSettings = {
   takeTimeoutMs: 3_000,
 };
 
+/** Хранилище снимков при выключенной домофонии: пусто, удалять нечего, уборки не бывает. */
+const FROZEN_STORE: MeasuredFileStore = {
+  measure: () => Promise.resolve({ files: 0, bytes: 0, oldestDay: null, days: [] }),
+  previewSweep: () => Promise.resolve(null),
+  onSwept: () => () => undefined,
+};
+
 /**
  * Снимки звонящего у пропущенных вызовов (шаг 217):
  * `INTERCOM_SNAPSHOTS_DIR/ГГГГ/ММ/ДД/<id>.jpg`, день — UTC от `occurred_at`.
@@ -61,6 +68,8 @@ export class IntercomSnapshotStore implements OnModuleInit, OnModuleDestroy, Mea
   private free: { bytes: number; at: number } | null = null;
   private lowSpace = false;
 
+  private readonly intercomEnabled: boolean;
+
   constructor(
     config: AppConfigService,
     private readonly storageSettings: StorageSettingsService,
@@ -69,6 +78,7 @@ export class IntercomSnapshotStore implements OnModuleInit, OnModuleDestroy, Mea
     private readonly files: StorageFilesRegistry,
   ) {
     this.root = config.intercomSnapshotsDir;
+    this.intercomEnabled = config.intercomEnabled;
   }
 
   /** Срок, действующий сейчас, в днях (не меньше 7 — `STORAGE_LIMITS`). */
@@ -82,6 +92,12 @@ export class IntercomSnapshotStore implements OnModuleInit, OnModuleDestroy, Mea
   }
 
   onModuleInit(): void {
+    if (!this.intercomEnabled) {
+      // Домофония выключена (ADR-0052): снимки заморожены. Обзор и прогноз хранения их не
+      // видят (пустое хранилище), уборки нет — ни по таймеру, ни при смене срока.
+      this.files.register('intercomSnapshots', FROZEN_STORE);
+      return;
+    }
     this.files.register('intercomSnapshots', this);
     this.unsubscribe = this.storageSettings.onChange((prev, next) => {
       if (prev.intercomSnapshotsRetentionDays !== next.intercomSnapshotsRetentionDays) void this.sweepSoon();

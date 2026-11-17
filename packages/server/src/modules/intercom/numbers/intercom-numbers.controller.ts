@@ -13,10 +13,12 @@ import {
 } from '@reflex/shared';
 import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedRequest } from '../../auth/session.guard';
+import { RequireFeature } from '../../access/access.decorators';
 import { RequirePermissions } from '../../permissions/require-permissions.decorator';
 import { IntercomNumbersService } from './intercom-numbers.service';
 
 @Controller('intercom')
+@RequireFeature('intercom')
 export class IntercomNumbersController {
   constructor(private readonly numbers: IntercomNumbersService) {}
 

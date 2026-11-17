@@ -8,7 +8,7 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app
 import { ALLOW_IN_RESTRICTED_MODE } from '../license/allow-in-restricted-mode.decorator';
 import { LicenseService } from '../license/license.service';
 import { REQUIRE_PERMISSIONS } from '../permissions/require-permissions.decorator';
-import { ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
+import { ACCESS_FEATURE, ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
 
 /**
  * Матричный тест прав (шаг 79): каждый маршрут приложения × каждый вид
@@ -101,7 +101,7 @@ const RESTRICTED_MODE_MUTATIONS = [
 ];
 
 /** Коды отказа guard'а: всё остальное — значит, запрос прошёл дальше проверки доступа. */
-const ACCESS_CODES = new Set(['auth.sessionExpired', 'auth.csrfTokenInvalid', 'auth.originNotAllowed', 'permission.denied', 'license.notActivated']);
+const ACCESS_CODES = new Set(['auth.sessionExpired', 'auth.csrfTokenInvalid', 'auth.originNotAllowed', 'permission.denied', 'license.notActivated', 'feature.disabled']);
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -114,6 +114,8 @@ interface Route {
   readonly permissions: readonly Permission[] | undefined;
   readonly hasUseGuards: boolean;
   readonly allowedInRestrictedMode: boolean;
+  /** @RequireFeature (ADR-0052) — на методе или классе. */
+  readonly feature: string | undefined;
   readonly key: string;
 }
 
@@ -148,6 +150,7 @@ function collectRoutes(e2e: E2eApp): Route[] {
           permissions,
           hasUseGuards: (classGuards?.length ?? 0) > 0 || (handlerGuards?.length ?? 0) > 0,
           allowedInRestrictedMode: flag(ALLOW_IN_RESTRICTED_MODE, handler),
+          feature: (Reflect.getMetadata(ACCESS_FEATURE, handler) ?? Reflect.getMetadata(ACCESS_FEATURE, controller)) as string | undefined,
           key: `${method} ${pattern}`,
         });
       }
@@ -222,6 +225,12 @@ describe('матрица доступа ко всем маршрутам (шаг
       })
       .map((route) => route.key);
     expect(wrong).toEqual([]);
+  });
+
+  it('@RequireFeature не стоит на публичных маршрутах: их AccessGuard пропускает до проверки функции (ADR-0052)', () => {
+    expect(routes.filter((route) => route.isPublic && route.feature !== undefined).map((route) => route.key)).toEqual([]);
+    // Защита от сломанного сбора: домофония помечена.
+    expect(routes.some((route) => route.feature === 'intercom')).toBe(true);
   });
 
   it('без сессии открыты только эти маршруты', () => {

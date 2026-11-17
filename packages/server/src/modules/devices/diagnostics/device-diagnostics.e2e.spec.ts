@@ -178,9 +178,9 @@ describe('Health и диагностика устройств (e2e)', () => {
     expect(view.stream.lastDataAt).not.toBeNull();
     expect(view.events?.lastFetchAt).not.toBeNull();
     expect(view.events?.error).toBeNull();
-    expect(view.sip.dropped).toBe(0);
-    expect(view.sip.registeredUntil).not.toBeNull();
-    expect(view.sip.line.startsWith('SIP: зарегистрирован до ')).toBe(true);
+    expect(view.sip!.dropped).toBe(0);
+    expect(view.sip!.registeredUntil).not.toBeNull();
+    expect(view.sip!.line.startsWith('SIP: зарегистрирован до ')).toBe(true);
     expect(view.phonebook).toEqual({ matches: true, line: UI_MESSAGES.intercom.phonebookMatches(0) });
   });
 

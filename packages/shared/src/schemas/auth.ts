@@ -29,6 +29,17 @@ export interface ServerClock {
 /** С какого расхождения часов сервера и браузера показывается предупреждение. */
 export const CLOCK_SKEW_WARNING_MS = 5 * 60 * 1000;
 
+/**
+ * Функции, которые установщик включает в `.env` платы (ADR-0052). Не лицензия и не
+ * настройка оператора: значение живёт до перезапуска сервера.
+ * `intercom` — домофония целиком (`INTERCOM_ENABLED`).
+ */
+export interface Features {
+  intercom: boolean;
+}
+
+export type FeatureName = keyof Features;
+
 export interface CurrentUser {
   id: string;
   login: string;
@@ -38,8 +49,12 @@ export interface CurrentUser {
    * Эффективные права (уже раскрытые по implies), отсортированные —
    * иначе TanStack Query считал бы ответ изменившимся при каждом запросе.
    * У суперадмина здесь весь каталог, у оператора без прав — пустой массив.
+   * Права выключенной функции (`permissionFeature`) сюда не попадают — и у
+   * суперадмина; в ролях они остаются (ADR-0052).
    */
   permissions: Permission[];
+  /** Какие функции включены на сервере (ADR-0052). */
+  features: Features;
   /**
    * CSRF-токен текущей сессии. Тот же, что отдаёт вход: новая вкладка
    * (или браузер после перезапуска) получает cookie сессии, но не

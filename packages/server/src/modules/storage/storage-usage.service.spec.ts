@@ -33,6 +33,7 @@ describe('предпросмотр совпадает с уборкой', () => 
       passagePhotosDir: join(root, 'photos'),
       intercomSnapshotsDir: join(root, 'snapshots'),
       reportOriginalsDir: join(root, 'originals'),
+      intercomEnabled: true,
     } as AppConfigService;
     const registry = new StorageFilesRegistry();
     const opts = { freeSpaceCheckMs: 0, sweepIntervalMs: 0 };
@@ -105,6 +106,28 @@ describe('предпросмотр совпадает с уборкой', () => 
     const photos = new PassagePhotoStorage(config, settings, { ...DEFAULT_PASSAGE_PHOTO_SETTINGS, sweepIntervalMs: 0 }, FREE, registry);
     photos.onModuleInit();
     expect(registry.get('passagePhotos')).toBe(photos);
+  });
+
+  it('выключена — обзор хранения без снимков звонящих, уборка их не трогает', async () => {
+    const registry = new StorageFilesRegistry();
+    const settings = fakeStorageSettings({ intercomSnapshotsRetentionDays: 365 });
+    const config = { intercomSnapshotsDir: join(root, 'snapshots'), intercomEnabled: false } as AppConfigService;
+    // Таймер уборки — каждые 5 мс: включённое хранилище за 50 мс убрало бы снимок десятки раз.
+    const store = new IntercomSnapshotStore(config, settings, { ...DEFAULT_INTERCOM_SNAPSHOT_SETTINGS, freeSpaceCheckMs: 0, sweepIntervalMs: 5 }, FREE, registry);
+    // Снимок, записанный ещё при включённой домофонии, 30 дней назад.
+    await store.save('call', new Date(Date.now() - 30 * DAY), BYTES);
+    store.onModuleInit();
+    try {
+      // Срок меньше возраста снимка: включённое хранилище убрало бы его сразу.
+      settings.set({ intercomSnapshotsRetentionDays: 7 });
+      await Bun.sleep(50);
+
+      expect(await registry.get('intercomSnapshots').measure()).toEqual({ files: 0, bytes: 0, oldestDay: null, days: [] });
+      expect(await registry.get('intercomSnapshots').previewSweep(7)).toBeNull();
+      expect((await store.measure()).files).toBe(1);
+    } finally {
+      await store.onModuleDestroy();
+    }
   });
 });
 

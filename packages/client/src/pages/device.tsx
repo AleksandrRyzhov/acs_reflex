@@ -422,8 +422,8 @@ function DeviceDiagnosticsSection({ deviceId }: { deviceId: string }) {
   return (
     <SectionCard title={UI_MESSAGES.devices.diagnosticsTitle} icon={<IconPhone size={16} />}>
       <Stack gap={4}>
-        <Text size="sm">{diagnostics.data.sip.line}</Text>
-        <Text size="sm">{diagnostics.data.phonebook.line}</Text>
+        {diagnostics.data.sip && <Text size="sm">{diagnostics.data.sip.line}</Text>}
+        {diagnostics.data.phonebook && <Text size="sm">{diagnostics.data.phonebook.line}</Text>}
       </Stack>
     </SectionCard>
   );

@@ -4,6 +4,7 @@ import { formatErrorMessage, UI_MESSAGES } from '@reflex/shared';
 import type { AuditCommittedEntry } from '../../../common/events/audit-committed';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { isIntercomModel } from '../../intercom/intercom-catalog';
 import {
@@ -87,9 +88,12 @@ export class IntercomPhonebookSync implements OnModuleInit, OnModuleDestroy {
     private readonly lanes: DeviceLanes,
     private readonly domainEvents: DomainEventsService,
     @Inject(PHONEBOOK_SYNC_SETTINGS) private readonly settings: PhonebookSyncSettings,
+    private readonly config: AppConfigService,
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): правки номеров не копим — сверку и не зовут (`DeviceSupervisor`).
+    if (!this.config.intercomEnabled) return;
     this.unsubscribe = this.domainEvents.on('audit.committed', ({ entries }) => this.note(entries));
   }
 

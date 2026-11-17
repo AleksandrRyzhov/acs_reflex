@@ -1,11 +1,14 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { AppException, type FeatureName } from '@reflex/shared';
 import type { Request } from 'express';
+import { AppConfigService } from '../../config/app-config.service';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { SessionGuard } from '../auth/session.guard';
 import { ActivationGuard } from '../license/activation.guard';
 import { PermissionsGuard } from '../permissions/permissions.guard';
-import { ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
+import { ACCESS_FEATURE, ACCESS_PUBLIC, ACCESS_SESSION_ONLY } from './access.decorators';
+import { serverFeatures } from './features';
 
 /** Методы, которые ничего не меняют: CSRF им не нужен. */
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -18,8 +21,10 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
  * 2. `@Public()` — дальше не проверяется ничего.
  * 3. Сессия (SessionGuard) — подставляет `request.user`.
  * 4. CSRF (CsrfGuard) — на каждом изменяющем методе, без исключений.
- * 5. `@SessionOnly()` — достаточно сессии.
- * 6. Права (PermissionsGuard): маршрут без `@RequirePermissions` получает
+ * 5. `@RequireFeature()` — функция выключена в `.env` — 404 `feature.disabled`
+ *    (ADR-0052). После сессии: аноним не узнаёт, какие функции выключены.
+ * 6. `@SessionOnly()` — достаточно сессии.
+ * 7. Права (PermissionsGuard): маршрут без `@RequirePermissions` получает
  *    отказ, а не открывается.
  *
  * Раньше сессия, CSRF и права вешались на каждый маршрут вручную
@@ -39,6 +44,7 @@ export class AccessGuard implements CanActivate {
     private readonly session: SessionGuard,
     private readonly csrf: CsrfGuard,
     private readonly permissions: PermissionsGuard,
+    private readonly config: AppConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -49,6 +55,14 @@ export class AccessGuard implements CanActivate {
 
     const method = context.switchToHttp().getRequest<Request>().method.toUpperCase();
     if (!SAFE_METHODS.has(method) && !(await this.csrf.canActivate(context))) return false;
+
+    const feature = this.reflector.getAllAndOverride<FeatureName | undefined>(ACCESS_FEATURE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (feature !== undefined && !serverFeatures(this.config)[feature]) {
+      throw new AppException('feature.disabled', { feature });
+    }
 
     if (this.flag(context, ACCESS_SESSION_ONLY)) return true;
     return this.permissions.canActivate(context);

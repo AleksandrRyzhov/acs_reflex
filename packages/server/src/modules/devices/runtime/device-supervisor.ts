@@ -144,7 +144,8 @@ export class DeviceSupervisor implements OnModuleInit, OnModuleDestroy {
     // Door and terminal parameters of the online adopted devices (step 121).
     this.terminalSettings.maintain(devices);
     // Справочник номеров — отдельно от людей: сверка людей от него не просыпается.
-    this.phonebook.maintain(devices);
+    // Домофония выключена (ADR-0052) — справочник терминала не читаем и не пишем.
+    if (this.config.intercomEnabled) this.phonebook.maintain(devices);
     // After the events: a signal finds the device's ingestion entry (step 101).
     this.streams.maintain(devices);
     // After the connections: a device that came online is synced in full (step 109).

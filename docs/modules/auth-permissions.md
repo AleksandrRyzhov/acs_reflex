@@ -48,7 +48,8 @@
 ## Доступ к маршруту — закрыт по умолчанию
 
 Глобальный `AccessGuard` (`modules/access/access.guard.ts`) на каждом запросе: `ActivationGuard` →
-`@Public()`? → `SessionGuard` → `CsrfGuard` (POST/PUT/PATCH/DELETE) → `@SessionOnly()`? → `PermissionsGuard`.
+`@Public()`? → `SessionGuard` → `CsrfGuard` (POST/PUT/PATCH/DELETE) → `@RequireFeature()`? → `@SessionOnly()`? →
+`PermissionsGuard`.
 Маршрут объявляет ровно одно:
 
 ```ts
@@ -71,6 +72,18 @@
 подлинности документов отчётов — `GET /verify/:number`, `POST /verify` (ADR-0030, п. 7; лимит частоты по IP,
 [reports.md](reports/pdf.md#документы-и-проверка)). Публичный `POST` CSRF не проверяет: `AccessGuard` выходит до сессии.
 
+**Выключаемые функции** ([ADR-0052](../adr/0052-intercom-hidden-by-default.md)). `@RequireFeature('intercom')` на классе
+контроллера — функция выключена в `.env` (`INTERCOM_ENABLED=false`) — 404 `feature.disabled` с `params: { feature }`.
+Проверка — после сессии и CSRF, до `@SessionOnly` и прав: без сессии по-прежнему 401. Пометка не заменяет объявление
+доступа; на `@Public` её быть не может (матричный тест). Какие функции включены — `serverFeatures(config)`
+(`modules/access/features.ts`).
+
+**`CurrentUser` из `GET /auth/me`:** `permissions` — эффективные права, отсортированные, **без прав выключенных
+функций** (`withoutDisabledFeatures`; функцию права даёт `permissionFeature` из `shared/permissions/catalog.ts` — по
+группе каталога), и у суперадмина тоже; `features: Features` (`{ intercom: boolean }`) — что включено на сервере.
+В БД права не меняются, `PermissionsGuard` их не фильтрует: маршруты функции закрыты `@RequireFeature`.
+Подразумеваемые права других групп (`devices.view` от `intercom.use`) остаются.
+
 ## Права
 
 | Группа | Права |
@@ -91,7 +104,7 @@
 | Метод и путь | Доступ | Вход | Ответ |
 |---|---|---|---|
 | `POST /api/auth/login` | `@Public` | `loginRequestSchema` | `LoginResponse` (`csrfToken`) + cookie |
-| `GET /api/auth/me` | сессия | — | `CurrentUser` (с эффективными правами) |
+| `GET /api/auth/me` | сессия | — | `CurrentUser` (с эффективными правами без выключенных функций и `features`) |
 | `GET /api/auth/clock` | сессия | — | `ServerClock` — время сервера для баннера расхождения часов (> 5 мин); публично не отдаётся (ADR-0014) |
 | `POST /api/auth/logout` | сессия + CSRF | — | 204 |
 | `GET /api/auth/sessions` | сессия | — | `SessionInfo[]` своих сессий |

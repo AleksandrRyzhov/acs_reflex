@@ -144,6 +144,13 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...valid, DEVICE_ALLOWED_NETWORKS: ' , ' })).toThrow(/DEVICE_ALLOWED_NETWORKS/);
     });
 
+    it('INTERCOM_ENABLED не задана — выключено', () => {
+      expect(parseEnv(valid).INTERCOM_ENABLED).toBe(false);
+      expect(parseEnv({ ...valid, INTERCOM_ENABLED: 'true' }).INTERCOM_ENABLED).toBe(true);
+      expect(parseEnv({ ...valid, INTERCOM_ENABLED: 'false' }).INTERCOM_ENABLED).toBe(false);
+      expect(() => parseEnv({ ...valid, INTERCOM_ENABLED: 'maybe' })).toThrow(/INTERCOM_ENABLED/);
+    });
+
     it('SIP-станция: порт 5060 и все интерфейсы, порт 0 допустим', () => {
       expect(parseEnv(valid).INTERCOM_SIP_PORT).toBe(5060);
       expect(parseEnv(valid).INTERCOM_SIP_BIND).toBe('0.0.0.0');
