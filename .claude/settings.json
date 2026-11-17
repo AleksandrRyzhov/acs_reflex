@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "vercel-plugin@vercel": false
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.ts"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
