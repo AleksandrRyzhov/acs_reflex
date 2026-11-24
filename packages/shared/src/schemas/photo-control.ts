@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AccessEventCategory } from '../events/access-catalog';
+import type { EventKindCategory } from '../events/kinds';
 import type { EventSeverity } from '../events/severity';
 import { entityIdSchema } from './common';
 import type { DeviceConnectionState } from './device';
@@ -33,7 +33,7 @@ export interface PhotoControlPassage {
   occurredAt: string;
   /** Название из каталога кодов терминала. */
   title: string;
-  category: Extract<AccessEventCategory, 'passage' | 'denied'>;
+  category: Extract<EventKindCategory, 'passage' | 'denied'>;
   severity: EventSeverity;
   personaId: string | null;
   /** ФИО; `null` — человека нет в системе (см. `deviceUserName`). */

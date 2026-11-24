@@ -2,18 +2,18 @@
 
 `packages/server/src/modules/storage/` · Shared: `shared/src/storage/settings.ts`, `shared/src/storage/overview.ts`,
 `shared/src/storage/archive.ts` ·
-Решение: [ADR-0047](../adr/0047-storage-retention-and-events-archive.md) · Шаги 232–240
+Решение: [ADR-0047](../adr/0047-storage-retention-and-events-archive.md)
 
 ## Что делает
 
 Сроки хранения трёх файловых хранилищ и срок автоархива журнала событий — одна строка `storage_settings`. Срок
-меняется через API и на экране «Система → Хранение» (`/system?tab=storage`, шаг 238, клиент —
+меняется через API и на экране «Система → Хранение» (`/system?tab=storage`, клиент —
 `components/system/storage/`, см. [client.md](client.md)) и действует сразу, без перезапуска сервера.
 
-С шага 233 модуль ещё показывает, сколько места занимает каждая часть данных (карта памяти, база, журнал по
+Модуль ещё показывает, сколько места занимает каждая часть данных (карта памяти, база, журнал по
 партициям, файлы хранилищ), и что удалит новый срок — до того, как его сохранят.
 
-С шага 235 модуль переносит месяцы журнала событий в архив `events_archive` и обратно — кнопкой и автоархивом
+Модуль переносит месяцы журнала событий в архив `events_archive` и обратно — кнопкой и автоархивом
 (раздел «[Архив журнала](#архив-журнала)»). Сам перенос одного месяца — `EventsArchiveMover` модуля `events`.
 
 | Поле | По умолчанию | Диапазон | Кто читает |
@@ -73,15 +73,15 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - `database: { databaseBytes, events, archive, boundary }` — `pg_database_size(current_database())`; `events: { bytes,
   estimatedRows, oldestMonth, newestMonth }` по партициям `events` (`pg_total_relation_size` и `reltuples`, у ни разу
   не анализированной партиции `-1` → 0; месяцы `ГГГГ-ММ` по нижней границе, партиции наперёд в `newestMonth` не
-  идут); `months: [{ month, estimatedRows }]` (шаг 238) — те же месяцы по возрастанию с оценкой строк каждого,
+  идут); `months: [{ month, estimatedRows }]` — те же месяцы по возрастанию с оценкой строк каждого,
   без партиций наперёд: по ним экран считает итог окна переноса и возврата; `archive` — та же форма по партициям `events_archive`, `null` — архив пуст; `boundary` — граница архива
   `ГГГГ-ММ-01` из `EventsArchiveState`, `null` — архив пуст;
-- *с шага 244 `files` и `growth` — в `GET /storage/files` (`StorageFilesOverview`), см. ниже; `GET /storage` обходит
+- *`files` и `growth` — в `GET /storage/files` (`StorageFilesOverview`), см. ниже; `GET /storage` обходит
   только каталог Postgres и `statfs` и отвечает за миллисекунды;*
 - `files: { passagePhotos, intercomSnapshots, reportOriginals }` — `{ files, bytes, oldestDay: 'ГГГГ-ММ-ДД' | null }`
   по `measure()` хранилища;
 - `job` — последняя задача переноса или возврата (`ArchiveJob`), `null` — с запуска сервера задач не было.
-- `growth` (шаг 241, [ADR-0048](../adr/0048-storage-fill-forecast.md)) — скорость роста: `observedDays` (сколько дней
+- `growth` ([ADR-0048](../adr/0048-storage-fill-forecast.md)) — скорость роста: `observedDays` (сколько дней
   система наблюдается, не больше 14), `files` — по хранилищу `{ bytesPerDay, filesPerDay }` за полные дни окна до
   сегодняшнего (UTC), делённые на `min(14, возраст, срок)`; `events` — `{ bytesPerDay, rowsPerDay }` по полному
   прошлому месяцу (система моложе — всё, что есть, на возраст). Считается чистой функцией `storageGrowth`
@@ -91,7 +91,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
   сроком растут до потолка «рост × срок», журнал — без предела, «заполнится» — свободного меньше 1 ГиБ.
 
 `StoragePreview` — `files` по тем же трём хранилищам: у хранилища, чей срок **уменьшается**, — `previewSweep` с новым
-сроком (`{ files, bytes, fromDay, toDay }` или `null`, если удалять нечего), у остальных — `null`. `archive: { months, estimatedRows } | null` (шаг 235) — что
+сроком (`{ files, bytes, fromDay, toDay }` или `null`, если удалять нечего), у остальных — `null`. `archive: { months, estimatedRows } | null` — что
 унёс бы автоархив с новым сроком: месяцы оперативного журнала целиком старше «начало текущего месяца − N»,
 `reltuples` суммой; `null` — срок не меняется, автоархив выключается или переносить нечего. Срок 0 у оригиналов меньше любого — «удалится всё», включая сегодняшний день. Предпросмотр ничего не
 меняет, а сервер подтверждения не требует: `PUT` и есть решение (ADR-0047, п. 4).
@@ -110,7 +110,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
   дней»). Ничего не изменилось — ни записи, ни аудита, ни `updated_at`. После коммита сервис обновляет память и
   зовёт слушателей `onChange(prev, next)`. Хранилище подписывается в своём `onModuleInit` и зовёт `sweepSoon()`, если
   изменилось его поле. Сама уборка в журнал не пишется (ADR-0047, п. 6).
-- **Итог предпросмотра в аудите** (шаг 233). Перед транзакцией `update()` считает тот же предпросмотр, что
+- **Итог предпросмотра в аудите**. Перед транзакцией `update()` считает тот же предпросмотр, что
   `POST /storage/settings/preview` (обход папок — вне транзакции). `params` событий в базе не хранятся — только
   `summary`, поэтому итог идёт текстом: шаблон «Изменены сроки хранения данных: {changes}{removed}», `{removed}` —
   `UI_MESSAGES.system.storageRemovedSummary` («. По новому сроку удаляются: кадры проходов — 12 340 файлов
@@ -138,7 +138,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 
 ## Архив журнала
 
-Шаг 235, [ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 8–15, 19.
+[ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 8–15, 19.
 
 - **Месяц** в API — `ГГГГ-ММ` (`archiveMonthSchema`), по UTC, как партиции. Архив «до X» уносит месяцы раньше X (X
   не включая), возврат «с X» — месяцы с X включительно.
@@ -172,7 +172,7 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 
 ## Прогноз заполнения
 
-[ADR-0048](../adr/0048-storage-fill-forecast.md), шаги 241–243. `StorageForecastMonitor` (`storage-forecast-monitor.ts`) считает
+[ADR-0048](../adr/0048-storage-fill-forecast.md). `StorageForecastMonitor` (`storage-forecast-monitor.ts`) считает
 `forecastStorageFill` по обзору и `filesOverview` (`StorageUsageService.overview` — обход папок из кэша) и **сохранённым** срокам: через
 минуту после запуска, раз в час (`STORAGE_FORECAST_TIMING`) и после смены сроков (`onChange`); итог — в памяти,
 `daysLeft()` синхронно (`null` — мало данных, ОС не сообщила место или дольше 10 лет). Сбой расчёта — строка лога,
@@ -191,9 +191,9 @@ testing/storage-settings.ts        setStorageSettings(app | prisma, values), fak
 - `day-folders.spec.ts` — дни старше границы по UTC, пустой каталог, чужие файлы, предпросмотр = уборка.
 - `storage-usage.service.spec.ts` — именованный «предпросмотр совпадает с уборкой» (три настоящих хранилища), кэш
   замера, предпросмотр только при уменьшении, `eventsUsage`.
-- `storage.controller.e2e.spec.ts` (шаг 233) — `GET /storage` против разложенных файлов, права, кэш (шпион на
+- `storage.controller.e2e.spec.ts` — `GET /storage` против разложенных файлов, права, кэш (шпион на
   `measure`), предпросмотр, `{removed}` в аудите.
-- `events-archive.e2e.spec.ts` (шаг 235) — пять месяцев данных: именованные «перенос не переписывает строки»,
+- `events-archive.e2e.spec.ts` — пять месяцев данных: именованные «перенос не переписывает строки»,
   «возврат возвращает те же строки», «архив — самые старые месяцы подряд», «перенос не ждёт длинный запрос дольше
   lock_timeout»; аудит в одной транзакции (сбой `ATTACH`), ошибки задачи, кадры хода, сбой второго месяца,
   автоархив (ночь/день/`null`/смена срока/`isFailing`), права, обзор и предпросмотр.

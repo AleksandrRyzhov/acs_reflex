@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describeAccessEvent, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlLatest, type PhotoControlPassage } from '@reflex/shared';
+import { eventKindTitle, type PhotoControlDevice, type PhotoControlDoorAlarm, type PhotoControlLatest, type PhotoControlPassage } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { withEventKind } from '../../testing/terminal-events';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../devices/events/passage-photo-storage';
 import { EventsPartitionService } from '../events/events-partition.service';
 import { photoRelativePath } from '../personas/photo/photo-storage';
@@ -29,7 +30,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
   function row(data: Partial<Prisma.EventCreateManyInput> & { at: number }): Prisma.EventCreateManyInput {
     const { at, ...rest } = data;
     serial += 1;
-    return {
+    return withEventKind({
       deviceId: ids.door,
       serialNo: BigInt(serial),
       occurredAt: new Date(at),
@@ -38,7 +39,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
       minor: 0x4b,
       receivedAt: new Date(at),
       ...rest,
-    };
+    });
   }
 
   async function insert(...rows: Prisma.EventCreateManyInput[]): Promise<void> {
@@ -123,7 +124,7 @@ describe('Фотоконтроль — /photo-control (e2e)', () => {
     expect(mine[0]).toEqual({
       key: expect.any(String),
       deviceId: alarmDoor,
-      title: describeAccessEvent(0x5, 0x1b).title,
+      title: eventKindTitle('door.forcedOpen', null),
       occurredAt: new Date(now - MINUTE).toISOString(),
     });
     expect(JSON.stringify(res.body)).not.toContain(ids.worker);

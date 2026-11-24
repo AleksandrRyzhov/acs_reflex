@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import type { EventKind } from '@reflex/shared';
 import { classifyTerminalEvent, type ClassifiedRow } from './classify-terminal-event';
 
 const PERSONA = '00000000-0000-4000-8000-000000000001';
 
-// 0x5/0x4b — доступ по лицу; 0x5/0x06 — отказ: нет прав; 0x5/0x09 — карта не зарегистрирована;
-// 0x5/0x1b — взлом двери; 0x5/0x1c — дверь не закрыта вовремя; 0x1/0x404 — вскрытие корпуса;
-// 0x5/0x19 — дверь открыта (датчик); 0x2/0x400 — питание включено.
-const row = (major: number, minor: number, extra: Partial<ClassifiedRow> = {}): ClassifiedRow => ({
-  major,
-  minor,
+const row = (kind: EventKind, extra: Partial<ClassifiedRow> = {}): ClassifiedRow => ({
+  kind,
   personaId: null,
   fromTerritoryId: null,
   toTerritoryId: null,
@@ -17,50 +14,75 @@ const row = (major: number, minor: number, extra: Partial<ClassifiedRow> = {}): 
 
 describe('classifyTerminalEvent', () => {
   it('доступ сотрудника без направления — проход', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x4b, { personaId: PERSONA }))).toEqual(['passage']);
+    expect(classifyTerminalEvent(row('passage.face', { personaId: PERSONA }))).toEqual(['passage']);
   });
 
   it('доступ сотрудника снаружи внутрь — приход и проход', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x4b, { personaId: PERSONA, toTerritoryId: 1 }))).toEqual(['arrival', 'passage']);
+    expect(classifyTerminalEvent(row('passage.face', { personaId: PERSONA, toTerritoryId: 1 }))).toEqual([
+      'arrival',
+      'passage',
+    ]);
   });
 
   it('доступ сотрудника изнутри наружу — уход и проход', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x4b, { personaId: PERSONA, fromTerritoryId: 1 }))).toEqual([
+    expect(classifyTerminalEvent(row('passage.card', { personaId: PERSONA, fromTerritoryId: 1 }))).toEqual([
       'departure',
       'passage',
     ]);
   });
 
   it('доступ сотрудника между зонами — только проход', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x4b, { personaId: PERSONA, fromTerritoryId: 1, toTerritoryId: 2 }))).toEqual([
-      'passage',
-    ]);
+    expect(
+      classifyTerminalEvent(row('passage.face', { personaId: PERSONA, fromTerritoryId: 1, toTerritoryId: 2 })),
+    ).toEqual(['passage']);
   });
 
   it('отказ сотруднику — отказ', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x06, { personaId: PERSONA }))).toEqual(['denied']);
+    expect(classifyTerminalEvent(row('denied.noPermission', { personaId: PERSONA }))).toEqual(['denied']);
   });
 
   it('отказ без сотрудника — неизвестный', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x09))).toEqual(['unknownPerson']);
+    expect(classifyTerminalEvent(row('denied.cardUnknown'))).toEqual(['unknownPerson']);
   });
 
   it('доступ без сотрудника — неизвестный', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x4b, { toTerritoryId: 1 }))).toEqual(['unknownPerson']);
+    expect(classifyTerminalEvent(row('passage.face', { toTerritoryId: 1 }))).toEqual(['unknownPerson']);
   });
 
   it('взлом и дверь не закрыта вовремя — тревога двери', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x1b))).toEqual(['doorAlarm']);
-    expect(classifyTerminalEvent(row(0x5, 0x1c))).toEqual(['doorAlarm']);
+    expect(classifyTerminalEvent(row('door.forcedOpen'))).toEqual(['doorAlarm']);
+    expect(classifyTerminalEvent(row('door.notClosedInTime'))).toEqual(['doorAlarm']);
   });
 
   it('тревога не двери — вскрытие терминала', () => {
-    expect(classifyTerminalEvent(row(0x1, 0x404))).toEqual(['deviceTamper']);
+    expect(classifyTerminalEvent(row('alarm.caseTampered'))).toEqual(['deviceTamper']);
+  });
+
+  it('вскрытие терминала — только тревоги важности alarm (T050)', () => {
+    for (const kind of [
+      'alarm.caseTampered',
+      'alarm.readerTampered',
+      'alarm.doorModuleTampered',
+      'alarm.duress',
+      'alarm.eventStorageFull',
+    ] as const) {
+      expect(classifyTerminalEvent(row(kind)), kind).toEqual(['deviceTamper']);
+    }
+    // Восстановление датчика, превышение попыток, неизвестный код тревоги — не повод для 🛠.
+    for (const kind of [
+      'alarm.caseTamperRestored',
+      'alarm.readerTamperRestored',
+      'alarm.cardAttemptsExceeded',
+      'alarm.doorPasswordAttemptsExceeded',
+      'alarm.unknown',
+    ] as const) {
+      expect(classifyTerminalEvent(row(kind)), kind).toEqual([]);
+    }
   });
 
   it('остальное — ничего: дверь открыта, питание, неизвестный код терминала', () => {
-    expect(classifyTerminalEvent(row(0x5, 0x19))).toEqual([]);
-    expect(classifyTerminalEvent(row(0x2, 0x400))).toEqual([]);
-    expect(classifyTerminalEvent(row(0x3, 0x7777))).toEqual([]);
+    expect(classifyTerminalEvent(row('door.opened'))).toEqual([]);
+    expect(classifyTerminalEvent(row('device.powerOn'))).toEqual([]);
+    expect(classifyTerminalEvent(row('device.unknown'))).toEqual([]);
   });
 });

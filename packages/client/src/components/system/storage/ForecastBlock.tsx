@@ -10,6 +10,8 @@ import {
   type StorageFilesOverview,
   type StorageSettingsValues,
 } from '@reflex/shared';
+import { useFeatures } from '../../../hooks/useFeature';
+import { visibleFileStores } from './storage-form';
 
 const T = UI_MESSAGES.system.storage;
 
@@ -33,6 +35,7 @@ export function ForecastBlock({
   draft: boolean;
 }) {
   const { growth } = filesOverview;
+  const features = useFeatures();
   const files = Object.fromEntries(STORAGE_FILE_STORES.map((store) => [store, filesOverview.files[store].bytes])) as Record<
     StorageFileStore,
     number
@@ -65,7 +68,8 @@ export function ForecastBlock({
         {headline}
       </Text>
       <Stack gap={2}>
-        {STORAGE_FILE_STORES.filter((store) => growth.files[store].bytesPerDay > 0).map((store) => (
+        {/* Снимки звонящих при выключенной домофонии (ADR-0052) — без строки, даже если рост остался. */}
+        {visibleFileStores(features).filter((store) => growth.files[store].bytesPerDay > 0).map((store) => (
           <Text key={store} size="sm" c="dimmed">
             {T.forecastFilesLine(
               store,

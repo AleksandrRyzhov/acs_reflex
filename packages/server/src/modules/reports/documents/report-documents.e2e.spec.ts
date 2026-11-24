@@ -16,7 +16,9 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-
 import { setStorageSettings } from '../../../testing/storage-settings';
 import { TEST_PIN_MASTER_KEY } from '../../../testing/test-app-config';
 import { LicenseService } from '../../license/license.service';
-import { QR_FACTORY, createQrMatrix, type QrFactory } from '../pdf/qr';
+import type { TestingModuleBuilder } from '@nestjs/testing';
+import { WorkerPool } from '../../../common/workers/worker-pool';
+import { ReportPdfRenderer } from '../pdf/report-pdf-renderer';
 import { REPORT_TIME_ZONE } from '../report-definition';
 import { ReportOriginalStore } from './report-original-store';
 import { ReportSigner } from './report-signer';
@@ -26,15 +28,42 @@ const PUBLIC_BASE_URL = 'https://skud.example.ru';
 const PDF_PATH = '/reports/passages/pdf?period=today';
 const KEY_PATTERN = '[A-Za-z0-9_-]{22}';
 
-/** Фабрика QR, которая запоминает текст: декодировать картинку не нужно. */
-function recordingQr(): { factory: QrFactory; texts: string[] } {
+/** Рендерер, который запоминает текст QR: декодировать картинку не нужно. */
+interface RecordingQr {
+  override: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+  texts: string[];
+  /** Задержать следующую сборку до `release()`; `entered` — сборка дошла до рендерера. */
+  hold(): { entered: Promise<void>; release: () => void };
+}
+
+function recordingQr(): RecordingQr {
   const texts: string[] = [];
+  let gate: { enter: () => void; released: Promise<void> } | null = null;
+  class RecordingRenderer extends ReportPdfRenderer {
+    override async render(...args: Parameters<ReportPdfRenderer['render']>): ReturnType<ReportPdfRenderer['render']> {
+      if (args[1].qrText !== undefined) texts.push(args[1].qrText);
+      if (gate) {
+        const held = gate;
+        gate = null;
+        held.enter();
+        await held.released;
+      }
+      return super.render(...args);
+    }
+  }
   return {
     texts,
-    factory: (text) => {
-      texts.push(text);
-      return createQrMatrix(text);
+    hold() {
+      const entered = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      gate = { enter: entered.resolve, released: released.promise };
+      return { entered: entered.promise, release: released.resolve };
     },
+    override: (builder) =>
+      builder.overrideProvider(ReportPdfRenderer).useFactory({
+        factory: (pool: WorkerPool) => new RecordingRenderer(TZ, pool),
+        inject: [WorkerPool],
+      }),
   };
 }
 
@@ -57,7 +86,7 @@ describe('Документы отчётов и проверка подлинно
     e2e = await createE2eApp('report-documents', {
       config: { reportOriginalsDir: originalsDir },
       override: (builder) =>
-        builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
+        qr.override(builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ)),
     });
     await setStorageSettings(e2e, { reportOriginalsRetentionDays: 365 });
     viewer = await e2e.operator(['reports.view']);
@@ -119,6 +148,32 @@ describe('Документы отчётов и проверка подлинно
     const key = parseVerifyLink(qr.texts.at(-1)!)!.key!;
     expect(JSON.stringify(event, (_, value) => (typeof value === 'bigint' ? String(value) : value))).not.toContain(key);
     expect(JSON.stringify({ ...document, signature: null })).not.toContain(key);
+  });
+
+  it('PDF собирается в фоновом потоке (ADR-0050)', async () => {
+    const { res } = await exportPdf();
+    expect(res.status).toBe(200);
+    expect(e2e.get(WorkerPool).stats().threads).toBeGreaterThanOrEqual(1);
+  });
+
+  it('обрыв до ответа — документ не выдан, журнал не пишется', async () => {
+    const documentsBefore = await e2e.prisma.reportDocument.count();
+    const exportsBefore = await e2e.prisma.event.count({ where: { type: 'report.exported' } });
+    const held = qr.hold();
+    const abort = new AbortController();
+    const request = viewer.raw(PDF_PATH, { method: 'POST', signal: abort.signal }).catch((error: unknown) => error);
+    await held.entered;
+    abort.abort();
+    expect(await request).toBeInstanceOf(Error);
+    // Сервер видит обрыв по `close` ответа — даём ему дойти, затем отпускаем сборку.
+    await Bun.sleep(100);
+    held.release();
+    await Bun.sleep(300);
+
+    expect(await e2e.prisma.reportDocument.count()).toBe(documentsBefore);
+    expect(await e2e.prisma.event.count({ where: { type: 'report.exported' } })).toBe(exportsBefore);
+    // Следующая выгрузка — как обычно.
+    expect((await exportPdf()).res.status).toBe(200);
   });
 
   it('выгрузка в ограниченном режиме лицензии разрешена', async () => {
@@ -322,7 +377,7 @@ describe('Документы отчётов с PUBLIC_BASE_URL (e2e)', () => {
     e2e = await createE2eApp('report-documents-url', {
       config: { publicBaseUrl: PUBLIC_BASE_URL, reportOriginalsDir: originalsDir },
       override: (builder) =>
-        builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ).overrideProvider(QR_FACTORY).useValue(qr.factory),
+        qr.override(builder.overrideProvider(REPORT_TIME_ZONE).useValue(TZ)),
     });
     // Заодно — оригиналы выключены (срок 0, как во всех e2e по умолчанию): одно приложение на два сценария.
     await setStorageSettings(e2e, { reportOriginalsRetentionDays: 0 });

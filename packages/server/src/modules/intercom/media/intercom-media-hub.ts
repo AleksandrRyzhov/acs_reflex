@@ -4,6 +4,7 @@ import { AppException, encodeMediaFrame, MEDIA_FRAME_TYPES, type JournalEventTyp
 import type { Device } from '../../../../generated/prisma/client';
 import type { AuditCommittedEntry } from '../../../common/events/audit-committed';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
+import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { connectionGap } from '../../devices/connection/device-clients';
 import { DEVICE_SECRET_CIPHER, type DeviceSecretCipher } from '../../devices/credentials/device-secret-cipher';
@@ -84,9 +85,12 @@ export class IntercomMediaHub implements OnModuleInit, OnModuleDestroy {
     @Inject(DEVICE_SECRET_CIPHER) private readonly cipher: DeviceSecretCipher,
     private readonly domainEvents: DomainEventsService,
     @Inject(INTERCOM_MEDIA_SETTINGS) private readonly settings: IntercomMediaSettings,
+    private readonly config: AppConfigService,
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): видео не открывается — и подписки не нужны.
+    if (!this.config.intercomEnabled) return;
     const endUser = ({ userId }: { userId: string }): void => {
       for (const session of this.sessions.values()) session.endUser(userId, 'forbidden');
     };

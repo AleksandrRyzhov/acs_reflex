@@ -1,6 +1,7 @@
-import { UI_MESSAGES, type LiveSection, type Permission } from '@reflex/shared';
+import { UI_MESSAGES, permissionFeature, type Features, type LiveSection, type Permission } from '@reflex/shared';
 import type { LinkProps } from '@tanstack/react-router';
 import type { ComponentType } from 'react';
+import { isFeatureOn } from '../../lib/features';
 import {
   IconBriefcase,
   IconCalendar,
@@ -95,3 +96,24 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
 ];
+
+/**
+ * Пункты, которые видит оператор: есть право и включена функция, которой право
+ * принадлежит (ADR-0052: «Номера домофона» — под `intercom.manage`, домофония
+ * выключена — пункта нет, даже если право пришло). Раздел без пунктов не
+ * возвращается — в меню не остаётся пустого подзаголовка.
+ */
+export function visibleNavSections(
+  sections: readonly NavSection[],
+  permissions: ReadonlySet<Permission>,
+  features: Features,
+): NavSection[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => permissions.has(item.permission) && isFeatureOn(permissionFeature(item.permission), features),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+}

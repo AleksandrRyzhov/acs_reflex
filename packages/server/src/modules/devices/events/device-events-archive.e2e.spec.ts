@@ -130,6 +130,17 @@ describe('Приём событий: поздние события архивн�
     expect(await terminalEventsOf(e2e.prisma, item.id)).toHaveLength(1);
   });
 
+  it('позднее событие в архиве — с видом', async () => {
+    const late = dayOfMonthAgo(7);
+    await moveMonthToArchiveForTest(e2e.prisma, late, state());
+    const item = await started();
+    fake.addEvents({ ...PASS, time: late }, { major: 5, minor: 0x1b, doorNo: 1, time: late });
+
+    await events().fetchOnce(item.id);
+
+    expect((await archivedOf(item.id)).map((row) => row.kind)).toEqual(['passage.face', 'door.forcedOpen']);
+  });
+
   it('позднее событие после переноса посреди приёма: вставка падает «нет партиции», после refresh — в архиве, ошибки наружу нет', async () => {
     const late = dayOfMonthAgo(5);
     const item = await started();

@@ -40,6 +40,10 @@ export const queryKeys = {
     files: ['storage', 'files'] as const,
     job: ['storage', 'job'] as const,
   },
+  // Граница архива журнала `GET /events-archive/state` (шаг 239): галочка «+ архивные события» в отчётах и журнале.
+  eventsArchive: {
+    state: ['eventsArchive', 'state'] as const,
+  },
   journal: {
     /** Всё под 'journal': имена зон в строках журнала (шаг 135) — territory.* перечитывает их. */
     all: ['journal'] as const,

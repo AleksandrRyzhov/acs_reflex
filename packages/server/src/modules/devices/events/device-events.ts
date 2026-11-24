@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { describeAccessEvent, eventMovement, formatErrorMessage, isDoorAlarm, type ErrorCode } from '@reflex/shared';
+import {
+  DOOR_ALARM_KINDS,
+  EVENT_KINDS,
+  EVENTS_LOST_KINDS,
+  eventMovement,
+  formatErrorMessage,
+  isUnknownEventKind,
+  type ErrorCode,
+  type EventKind,
+} from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import type { CommittedTerminalRow } from '../../../common/events/domain-events.map';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -106,9 +115,16 @@ export const DEFAULT_DEVICE_EVENT_SETTINGS: DeviceEventSettings = {
  */
 const FALLBACK_PAGE_SIZE = 30;
 
-/** 0x1/0x40b, 0x1/0x442 — the terminal had no memory for offline events: some are lost ON the device. */
-const STORAGE_ALARM_MAJOR = 0x1;
-const STORAGE_ALARM_MINORS: ReadonlySet<number> = new Set([0x40b, 0x442]);
+/**
+ * Неизвестные коды, о которых уже предупредили за этот запуск, — не больше
+ * стольких: сломанный терминал с тысячей разных кодов не раздует память
+ * (ADR-0049, п. 7). После предела предупреждения не пишутся.
+ */
+const UNKNOWN_CODES_LOGGED_MAX = 256;
+
+/** Тревоги двери — сигнал оператору; потеря событий на самом терминале — для health (ADR-0049, п. 9). */
+const DOOR_ALARMS: ReadonlySet<EventKind> = new Set(DOOR_ALARM_KINDS);
+const EVENTS_LOST: ReadonlySet<EventKind> = new Set(EVENTS_LOST_KINDS);
 
 /** `employeeNo` as we write it: `String(terminal_no)` — no sign, no leading zeros, an int4. */
 const TERMINAL_NO = /^[1-9]\d{0,9}$/;
@@ -218,6 +234,8 @@ export class DeviceEvents {
   private readonly logger = new Logger(DeviceEvents.name);
   private readonly entries = new Map<string, Entry>();
   private readonly work = new BackgroundWork();
+  /** Неизвестные коды ISAPI, о которых уже предупредили за этот запуск (`0x5/0x99`). */
+  private readonly unknownCodes = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -659,9 +677,10 @@ export class DeviceEvents {
     gap: { from: bigint; to: bigint } | null,
   ): Promise<void> {
     const events = received.flatMap((item) => (item.event ? [item.event] : []));
+    this.warnUnknownCodes(device, events);
     // Noise (our stream's arm/disarm, «lock opened» next to the passage) moves
-    // the cursor but is not kept — the catalog decides (step 99).
-    const stored = events.filter((event) => describeAccessEvent(event.major, event.minor).storedByDefault);
+    // the cursor but is not kept — the kind decides (step 99, ADR-0049, п. 8).
+    const stored = events.filter((event) => EVENT_KINDS[event.kind].storedByDefault);
     await this.partitions.ensurePartitionsFor(stored.map((event) => event.occurredAt));
 
     let lastEventAt = position.lastEventAt;
@@ -728,12 +747,12 @@ export class DeviceEvents {
     if (stored.length > 0) this.transientEvents.publish({ type: 'journal.appended' });
     // Photo control rereads this device's window: a passage or a refusal was written.
     const shownCategories: readonly string[] = ['passage', 'denied'];
-    if (stored.some((event) => shownCategories.includes(describeAccessEvent(event.major, event.minor).category))) {
+    if (stored.some((event) => shownCategories.includes(EVENT_KINDS[event.kind].category))) {
       this.transientEvents.publish({ type: 'photoControl.passage', deviceId: device.id });
     }
     // Step 105: operators with the right get a notification — the signal
     // wakes their reread of fresh door alarms (JournalService).
-    if (stored.some((event) => isDoorAlarm(event.major, event.minor))) {
+    if (stored.some((event) => DOOR_ALARMS.has(event.kind))) {
       this.transientEvents.publish({ type: 'journal.doorAlarm', deviceId: device.id });
       // Step 198: the photo control frames the door's window in red.
       this.transientEvents.publish({ type: 'photoControl.doorAlarm', deviceId: device.id });
@@ -815,7 +834,7 @@ export class DeviceEvents {
         found !== undefined && catchUpUntil !== null && event.serialNo <= catchUpUntil && !sameName(found, event, nameMaxBytes)
           ? undefined
           : found;
-      const movement = eventMovement(event.major, event.minor, placement);
+      const movement = eventMovement(event.kind, placement);
       return {
         deviceId: device.id,
         serialNo: event.serialNo,
@@ -823,6 +842,7 @@ export class DeviceEvents {
         deviceNameSnapshot: device.name,
         major: event.major,
         minor: event.minor,
+        kind: event.kind,
         personaId: persona?.id ?? null,
         departmentId: persona?.departmentId ?? null,
         employeeNo: event.employeeNo,
@@ -843,10 +863,26 @@ export class DeviceEvents {
   /** Kept for health (step 125); a new alarm is logged once — a state change, not a line per poll. */
   private noteStorageAlarms(device: RuntimeDevice, entry: Entry, events: readonly NormalizedAcsEvent[]): void {
     for (const event of events) {
-      if (event.major !== STORAGE_ALARM_MAJOR || !STORAGE_ALARM_MINORS.has(event.minor)) continue;
+      if (!EVENTS_LOST.has(event.kind)) continue;
       if (entry.storageAlarmAt !== null && event.occurredAt <= entry.storageAlarmAt) continue;
       entry.storageAlarmAt = event.occurredAt;
       this.logger.warn(`Device ${device.id}: the terminal reports no memory for offline events (serial ${event.serialNo})`);
+    }
+  }
+
+  /**
+   * Код, которого нет в таблице перевода драйвера, хранится видом `*.unknown`
+   * (ADR-0049, п. 7); разработчику — одно предупреждение на код за запуск, чтобы
+   * пополнить таблицу. Только код и id устройства — тело события в лог не идёт
+   * (devices/AGENTS.md, п. 1).
+   */
+  private warnUnknownCodes(device: RuntimeDevice, events: readonly NormalizedAcsEvent[]): void {
+    for (const event of events) {
+      if (!isUnknownEventKind(event.kind)) continue;
+      const code = `0x${event.major.toString(16)}/0x${event.minor.toString(16)}`;
+      if (this.unknownCodes.has(code) || this.unknownCodes.size >= UNKNOWN_CODES_LOGGED_MAX) continue;
+      this.unknownCodes.add(code);
+      this.logger.warn(`Unknown ISAPI event code ${code} stored as ${event.kind} (device ${device.id})`);
     }
   }
 
@@ -942,8 +978,7 @@ function toCommittedRow(row: TerminalEventRow): CommittedTerminalRow {
   return {
     occurredAt,
     serialNo: row.serialNo,
-    major: row.major,
-    minor: row.minor,
+    kind: row.kind,
     personaId: row.personaId ?? null,
     departmentId: row.departmentId ?? null,
     fromTerritoryId: row.fromTerritoryId,

@@ -39,6 +39,16 @@ export type MemoryProfile = {
   readonly databasePoolSize: number;
   /** Одновременных вызовов домофона (шаг 215): набор, звонок, ответ и разговор. */
   readonly intercomCalls: number;
+  /**
+   * Фоновых потоков (ADR-0050): PDF, с шага 254 — табель и фото. Не больше «ядер − 1»
+   * (`worker-pool.settings.ts`): одно ядро — основному потоку.
+   */
+  readonly workerThreads: number;
+  /**
+   * Потолок RSS сервера, выше которого пул останавливает фоновую задачу. Ниже
+   * `systemd.memoryHigh`: сервер не доходит до отбора памяти ядром и перезапуска юнита.
+   */
+  readonly workerMemoryCeilingMb: number;
 };
 
 export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>> = {
@@ -57,6 +67,9 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     bunFlags: ['--smol'],
     databasePoolSize: 5,
     intercomCalls: 2,
+    // Одна PDF за раз: 5000 строк — ~150 МБ сверх сервера (шаг 142).
+    workerThreads: 1,
+    workerMemoryCeilingMb: 400,
   },
   // ~2 ГБ: прежние значения postgresql.pi.conf («рассчитано на 2 ГБ»).
   medium: {
@@ -72,6 +85,8 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     bunFlags: [],
     databasePoolSize: 10,
     intercomCalls: 4,
+    workerThreads: 2,
+    workerMemoryCeilingMb: 704,
   },
   // 4 ГБ и больше: целевое железо плана; сервер ~300 МБ на 40 терминалов (шаг 119).
   large: {
@@ -87,6 +102,8 @@ export const MEMORY_PROFILES: Readonly<Record<MemoryProfileName, MemoryProfile>>
     bunFlags: [],
     databasePoolSize: 10,
     intercomCalls: 8,
+    workerThreads: 2,
+    workerMemoryCeilingMb: 960,
   },
 };
 

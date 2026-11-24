@@ -2,8 +2,9 @@
 
 > Извлечено из `Access Control Event Types and Event Linkage Types.pdf` (та же папка) скриптом:
 > PDF в проекте нечитаем для агентов (текст закодирован). Описания — как в оригинале, на английском.
-> Каталог видов событий этапа 2 (`ACCESS_EVENT_CATALOG`, см. [stage2-devices.md](../plan/stage2-devices.md))
-> строится по этой таблице; сверять коды с живым терминалом — шаг 85.
+> По этой таблице драйвер переводит коды в свои виды событий системы
+> ([ADR-0049](../adr/0049-own-event-kinds.md)): таблица перевода — `packages/server/src/modules/devices/driver/isapi-event-kinds.ts`,
+> виды — `packages/shared/src/events/kinds.ts`. Сверять коды с живым терминалом — скриптом разведки.
 >
 > В ответе `POST /ISAPI/AccessControl/AcsEvent` коды приходят числами в полях `major` и `minor`
 > (в потоке тревог — `majorEventType` / `subEventType`). Minor уникален только внутри своего major:

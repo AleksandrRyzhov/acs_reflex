@@ -41,14 +41,15 @@
   (тот же `passwordSchema`, все сессии оператора закрываются, аудит `user.passwordChanged` без оператора).
 - Пароль: 8–128 символов, не из словаря частых паролей (`passwordSchema`).
 - Суперадмин один (частичный unique-индекс), его нельзя удалить или отключить и нельзя менять его права; логин и
-  пароль меняет только он сам (шаг 31, 6 инвариантов).
+  пароль меняет только он сам (6 инвариантов суперадмина).
 - Отключение, удаление или смена прав отзывают сессии через доменные события `user.deactivated` / `user.deleted` /
   `user.permissionsChanged` → сброс кэша сессий.
 
 ## Доступ к маршруту — закрыт по умолчанию
 
 Глобальный `AccessGuard` (`modules/access/access.guard.ts`) на каждом запросе: `ActivationGuard` →
-`@Public()`? → `SessionGuard` → `CsrfGuard` (POST/PUT/PATCH/DELETE) → `@SessionOnly()`? → `PermissionsGuard`.
+`@Public()`? → `SessionGuard` → `CsrfGuard` (POST/PUT/PATCH/DELETE) → `@RequireFeature()`? → `@SessionOnly()`? →
+`PermissionsGuard`.
 Маршрут объявляет ровно одно:
 
 ```ts
@@ -68,8 +69,20 @@
 
 **Публичные маршруты** (закрытый список `PUBLIC_ROUTES` матричного теста): активация (`POST /activation`,
 `/activation/replace`, `/activation/setup`, `GET /activation/status`), `POST /auth/login`, `GET /health` и проверка
-подлинности документов отчётов — `GET /verify/:number`, `POST /verify` (шаг 143, ADR-0030, п. 7; лимит частоты по IP,
-[reports.md](reports.md#документы-и-проверка)). Публичный `POST` CSRF не проверяет: `AccessGuard` выходит до сессии.
+подлинности документов отчётов — `GET /verify/:number`, `POST /verify` (ADR-0030, п. 7; лимит частоты по IP,
+[reports.md](reports/pdf.md#документы-и-проверка)). Публичный `POST` CSRF не проверяет: `AccessGuard` выходит до сессии.
+
+**Выключаемые функции** ([ADR-0052](../adr/0052-intercom-hidden-by-default.md)). `@RequireFeature('intercom')` на классе
+контроллера — функция выключена в `.env` (`INTERCOM_ENABLED=false`) — 404 `feature.disabled` с `params: { feature }`.
+Проверка — после сессии и CSRF, до `@SessionOnly` и прав: без сессии по-прежнему 401. Пометка не заменяет объявление
+доступа; на `@Public` её быть не может (матричный тест). Какие функции включены — `serverFeatures(config)`
+(`modules/access/features.ts`).
+
+**`CurrentUser` из `GET /auth/me`:** `permissions` — эффективные права, отсортированные, **без прав выключенных
+функций** (`withoutDisabledFeatures`; функцию права даёт `permissionFeature` из `shared/permissions/catalog.ts` — по
+группе каталога), и у суперадмина тоже; `features: Features` (`{ intercom: boolean }`) — что включено на сервере.
+В БД права не меняются, `PermissionsGuard` их не фильтрует: маршруты функции закрыты `@RequireFeature`.
+Подразумеваемые права других групп (`devices.view` от `intercom.use`) остаются.
 
 ## Права
 
@@ -80,19 +93,19 @@
 | Устройства | `devices.view`, `devices.manage`, `devices.control` (дверь) |
 | Операторы | `users.view`, `.create`, `.update`, `.delete` |
 | Журнал / охрана | `journal.view`, `photoControl.view` |
-| Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`) и их выгрузка в PDF (`POST /api/reports/*/pdf`, открыта в ограниченном режиме лицензии); не требует `personas.view` (ADR-0029, п. 6). `reports.timesheet` (→ view) — «Табель» и «Табель по дням» (`GET/POST /api/reports/timesheet*`, шаг 154), дальше — опоздания и нарушения (шаги 155–156) |
+| Отчёты | `reports.view` — отчёты о проходах, присутствии, нарушениях, посещаемости, эвакуации (`GET /api/reports/*`) и их выгрузка в PDF (`POST /api/reports/*/pdf`, открыта в ограниченном режиме лицензии); не требует `personas.view` (ADR-0029, п. 6). `reports.timesheet` (→ view) — «Табель», «Табель по дням» и «Опоздания и ранние уходы» (`GET/POST /api/reports/timesheet*`, `/lateness*`); «Не пришли сегодня», «Нарушения» и «Посещаемость подразделений» — под `reports.view`: «Нарушения» нужны охране без доступа к табелям (разделы «Работа в выходные» и «Дни без выхода» в них видны тоже) |
 | Рабочее время | `workTime.view` — графики работы (позже праздники, назначения, отсутствия); `workTime.manage` (→ view) — их изменение (ADR-0031, п. 8). Табель и опоздания — не здесь: `reports.timesheet` (группа «Отчёты») |
-| Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера, ключ подписи документов `reportSigningKey`), сроки хранения (`GET /api/storage/settings`). `system.storage` (→ view) — «Хранение данных и архив событий»: менять сроки хранения файлов (`PUT /api/storage/settings`, шаг 232), позже — переносить месяцы журнала в архив и обратно ([ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 5; [storage](storage.md)) |
+| Система | `system.view` — раздел «Система» (`GET /api/system`: версия, лицензия, часы и пояс сервера, ключ подписи документов `reportSigningKey`), сроки хранения (`GET /api/storage/settings`). `system.storage` (→ view) — «Хранение данных и архив событий»: менять сроки хранения файлов (`PUT /api/storage/settings`) и переносить месяцы журнала в архив и обратно ([ADR-0047](../adr/0047-storage-retention-and-events-archive.md), п. 5; [storage](storage.md)) |
 | Рассылки | `notifications.view`, `notifications.manage` (→ view) — Telegram-бот ([notifications](notifications.md)) |
-| Домофония | `intercom.use` (→ `devices.view`) — видео и звук терминала (`GET /api/intercom/:deviceId/media`, шаг 175), разговор с терминалом (шаг 176); дверь из разговора — по-прежнему `devices.control`. `intercom.manage` (→ `users.view`, `devices.view`) — справочник номеров и кнопка «Центр» (шаг 211); быть адресатом права не требует ([intercom](intercom.md#справочник-номеров-шаг-211)) |
+| Домофония | `intercom.use` (→ `devices.view`) — видео и звук терминала (`GET /api/intercom/:deviceId/media`), разговор с терминалом; дверь из разговора — `devices.control`. `intercom.manage` (→ `users.view`, `devices.view`) — справочник номеров и кнопка «Центр»; быть адресатом права не требует ([intercom](intercom/numbers.md#справочник-номеров)) |
 
 ## API
 
 | Метод и путь | Доступ | Вход | Ответ |
 |---|---|---|---|
 | `POST /api/auth/login` | `@Public` | `loginRequestSchema` | `LoginResponse` (`csrfToken`) + cookie |
-| `GET /api/auth/me` | сессия | — | `CurrentUser` (с эффективными правами) |
-| `GET /api/auth/clock` | сессия | — | `ServerClock` — время сервера для баннера расхождения часов (> 5 мин, шаг 81); публично не отдаётся (ADR-0014) |
+| `GET /api/auth/me` | сессия | — | `CurrentUser` (с эффективными правами без выключенных функций и `features`) |
+| `GET /api/auth/clock` | сессия | — | `ServerClock` — время сервера для баннера расхождения часов (> 5 мин); публично не отдаётся (ADR-0014) |
 | `POST /api/auth/logout` | сессия + CSRF | — | 204 |
 | `GET /api/auth/sessions` | сессия | — | `SessionInfo[]` своих сессий |
 | `DELETE /api/auth/sessions/:id` | сессия + CSRF | — | 204 |

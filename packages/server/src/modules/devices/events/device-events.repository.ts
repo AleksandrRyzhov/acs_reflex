@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PlacementDirection, PlacementForMovement } from '@reflex/shared';
+import type { EventKind, PlacementDirection, PlacementForMovement } from '@reflex/shared';
 import type { DeviceEventCursor, Prisma } from '../../../../generated/prisma/client';
 import type { PrismaLike } from '../../../database/transaction.types';
 
@@ -17,6 +17,8 @@ export type TerminalEventRow = Prisma.EventCreateManyInput & {
   deviceNameSnapshot: string;
   major: number;
   minor: number;
+  /** Вид события (ADR-0049, п. 5): CHECK events_kind требует его у строки терминала. */
+  kind: EventKind;
   receivedAt: Date;
   /** Direction by the door's placement (ADR-0025, п. 5); both null — none. */
   fromTerritoryId: number | null;

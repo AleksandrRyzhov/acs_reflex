@@ -9,6 +9,7 @@ import {
   type ReportType,
 } from '@reflex/shared';
 import type { Response } from 'express';
+import { abandonedBy } from '../../common/http/abandoned-by';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AppConfigService } from '../../config/app-config.service';
 import { trustedOriginOf } from '../auth/csrf.guard';
@@ -203,11 +204,19 @@ export class ReportsController {
     request: AuthenticatedRequest,
     response: Response,
   ): Promise<StreamableFile> {
-    const { bytes, number, result } = await this.documents.export(type, query, request.user, {
-      trustedOrigin: trustedOriginOf(request, this.config.allowedOrigins),
-      ipAddress: request.ip,
-      userAgent: request.headers['user-agent'],
-    });
+    const { bytes, number, result } = await this.documents.export(
+      type,
+      query,
+      request.user,
+      {
+        trustedOrigin: trustedOriginOf(request, this.config.allowedOrigins),
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'],
+      },
+      'manual',
+      // Оператор у экрана; ушёл до ответа — сборка PDF останавливается (ADR-0050, п. 5).
+      { priority: 'interactive', signal: abandonedBy(response) },
+    );
     const formatted = formatDocumentNumber(number);
     const fileName = REPORT_MESSAGES.pdf.fileName(result.title, result.period);
     response.setHeader('Content-Type', 'application/pdf');

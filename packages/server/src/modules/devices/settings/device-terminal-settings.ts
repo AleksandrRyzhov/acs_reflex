@@ -161,7 +161,7 @@ export class DeviceTerminalSettings {
         if (resources.length === 0) entry.error = null;
         continue;
       }
-      const intercom = isIntercomModel(device.catalogModel);
+      const intercom = this.managesIntercom(device);
       const advertised = intercom ? (this.config.intercomSipAdvertisedHost ?? '') : '';
       const sipPort = intercom ? this.sip.boundPort : 0;
       const target = `${onlineSince}:v${FIXED_TERMINAL_SETTINGS_VERSION}:${intercom ? device.name : ''}:${advertised}:${sipPort}:${JSON.stringify(resources)}`;
@@ -319,7 +319,7 @@ export class DeviceTerminalSettings {
           this.connections.expectDowntime(device.id, Date.now() + EXPECTED_DOWNTIME_MS);
         }
       }
-      if (isIntercomModel(device.catalogModel) && this.connections.onlineSince(device.id) === onlineSince) {
+      if (this.managesIntercom(device) && this.connections.onlineSince(device.id) === onlineSince) {
         const extra = await this.bringIntercom(device, client, lane, onlineSince);
         if (extra.wrote) wrote = true;
         retrySoon = extra.retrySoon;
@@ -387,6 +387,15 @@ export class DeviceTerminalSettings {
       signal,
     });
     return { wrote: true, rebootRequired: written.rebootRequired, unsupported: plan.unsupported };
+  }
+
+  /**
+   * Настройки домофона (приоритет вызова, SIP) держим только у терминала домофона и при
+   * включённой домофонии. Выключена (ADR-0052) — не читаем, не пишем и записанное раньше
+   * не снимаем: сервер о домофонии молчит.
+   */
+  private managesIntercom(device: SupervisedDevice): boolean {
+    return this.config.intercomEnabled && isIntercomModel(device.catalogModel);
   }
 
   /**

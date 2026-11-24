@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { notificationsApi } from '../../api/notifications';
+import { useFeatures } from '../../hooks/useFeature';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
 import { notify } from '../../lib/notify';
 import { queryKeys } from '../../lib/query-keys';
@@ -19,7 +20,7 @@ import { GatedButton } from '../common/GatedButton';
 import { IconBell, IconChevronDown } from '../icons';
 import { isBotReady, isMailReady } from './bot-readiness';
 import { NotificationRuleDrawer, type RuleDrawerTarget } from './NotificationRuleDrawer';
-import { RULE_TEMPLATES, templatePermissions } from './rule-templates';
+import { templatePermissions, visibleRuleTemplates, type RuleTemplate } from './rule-templates';
 import { useOpenFromSearch } from './use-open-from-search';
 
 const T = UI_MESSAGES.notifications.rules;
@@ -257,8 +258,9 @@ function RuleRow({ rule, onEdit, onDelete }: RuleRowProps) {
  * оператор выбирает сам. Шаблон с событием, на которое у оператора нет права, —
  * неактивен: такое правило он не сохранит (ADR-0032, п. 4).
  */
-function TemplateMenu({ onPick }: { onPick: (template: (typeof RULE_TEMPLATES)[number]) => void }) {
+function TemplateMenu({ onPick }: { onPick: (template: RuleTemplate) => void }) {
   const permissions = usePermissions();
+  const features = useFeatures();
   if (!permissions.has('notifications.manage')) {
     return (
       <GatedButton permission="notifications.manage" variant="default" rightSection={<IconChevronDown size={16} />}>
@@ -274,7 +276,7 @@ function TemplateMenu({ onPick }: { onPick: (template: (typeof RULE_TEMPLATES)[n
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
-        {RULE_TEMPLATES.map((template) => (
+        {visibleRuleTemplates(features).map((template) => (
           <Menu.Item
             key={template.key}
             disabled={!templatePermissions(template).every((permission) => permissions.has(permission))}

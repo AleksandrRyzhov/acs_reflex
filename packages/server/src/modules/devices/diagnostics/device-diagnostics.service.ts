@@ -6,6 +6,7 @@ import {
   type DeviceDiagnostics,
   type DevicesHealth,
 } from '@reflex/shared';
+import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { DeviceConnections } from '../connection/device-connections';
@@ -51,6 +52,7 @@ export class DeviceDiagnosticsService {
     private readonly partitions: EventsPartitionService,
     private readonly sip: SipDiagnostics,
     private readonly phonebook: IntercomPhonebookSync,
+    private readonly config: AppConfigService,
   ) {}
 
   private readonly watch = new SipRegistrationWatch();
@@ -70,8 +72,9 @@ export class DeviceDiagnosticsService {
       stream: { ...stream, subscribeSlots: device.capabilities?.subscribeSlots ?? null },
       events: this.events.statusOf(deviceId),
       passagePhotos: this.passagePhotos.statusOf(deviceId),
-      sip: this.sip.view(deviceId),
-      phonebook: await this.phonebook.lineOf(deviceId),
+      // Домофония выключена (ADR-0052): строк SIP и справочника нет.
+      sip: this.config.intercomEnabled ? this.sip.view(deviceId) : null,
+      phonebook: this.config.intercomEnabled ? await this.phonebook.lineOf(deviceId) : null,
     };
   }
 
@@ -107,6 +110,21 @@ export class DeviceDiagnosticsService {
       }
     }
 
+    return {
+      total: statuses.length,
+      byState,
+      events,
+      sync,
+      eventsPartitionsAhead: this.partitions.monthsAhead(new Date(now)),
+      passagePhotosLowSpace: this.passagePhotoStorage.lowSpace() !== null,
+      credentialsKeyMismatch: this.secretKeyCheck.mismatch,
+      sipNotRegistered: await this.sipNotRegistered(statuses, now),
+    };
+  }
+
+  /** Домофония выключена (ADR-0052) — проверки SIP нет: регистрации и не ждём. */
+  private async sipNotRegistered(statuses: Awaited<ReturnType<DeviceConnections['statuses']>>, now: number): Promise<boolean> {
+    if (!this.config.intercomEnabled) return false;
     const online = new Set(statuses.filter((status) => status.state === 'online').map((status) => status.deviceId));
     const adopted = await this.prisma.device.findMany({
       where: { enabled: true, adoptionState: 'adopted' },
@@ -119,16 +137,6 @@ export class DeviceDiagnosticsService {
       this.watch.observe(device.id, online.has(device.id) && !this.sip.registered(device.id), now);
     }
     this.watch.retain(watching);
-
-    return {
-      total: statuses.length,
-      byState,
-      events,
-      sync,
-      eventsPartitionsAhead: this.partitions.monthsAhead(new Date(now)),
-      passagePhotosLowSpace: this.passagePhotoStorage.lowSpace() !== null,
-      credentialsKeyMismatch: this.secretKeyCheck.mismatch,
-      sipNotRegistered: this.watch.stale(now, SIP_REGISTRATION_GRACE_MS),
-    };
+    return this.watch.stale(now, SIP_REGISTRATION_GRACE_MS);
   }
 }

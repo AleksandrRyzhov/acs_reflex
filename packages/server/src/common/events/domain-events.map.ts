@@ -12,6 +12,7 @@
  * Добавлять сюда только события, у которых уже есть подписчик
  * (см. запрет «событий на будущее» в шаге 37).
  */
+import type { EventKind } from '@reflex/shared';
 import type { AuditCommittedEntry } from './audit-committed';
 
 /**
@@ -21,8 +22,8 @@ import type { AuditCommittedEntry } from './audit-committed';
 export interface CommittedTerminalRow {
   readonly occurredAt: Date;
   readonly serialNo: bigint;
-  readonly major: number;
-  readonly minor: number;
+  /** What happened (ADR-0049): the vendor code stays in the driver and the raw columns. */
+  readonly kind: EventKind;
   readonly personaId: string | null;
   /** The person's department at the time of the passage (ADR-0015, п. 8). */
   readonly departmentId: string | null;

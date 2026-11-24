@@ -1,4 +1,5 @@
 import type { DevicesHealth } from './device-diagnostics';
+import type { EventLoopLag } from './system';
 
 /**
  * Проблемы, которые видит `/api/health` (шаг 81), — коды для мониторинга и
@@ -93,4 +94,9 @@ export interface HealthResponse {
    * (`BACKUP_STATUS_FILE` не задан). Подробности — в `/api/system`.
    */
   backup: { lastSuccessAt: string | null; ok: boolean } | null;
+  /**
+   * Задержка цикла событий за последнюю минуту — для прогона на плате и мониторинга.
+   * Только число: в `problems` не попадает (решение шага 252). `null` — первое окно не прошло.
+   */
+  eventLoop: EventLoopLag | null;
 }

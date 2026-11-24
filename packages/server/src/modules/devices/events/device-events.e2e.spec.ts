@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import type { DeviceItem, SaveDeviceConnectionDto } from '@reflex/shared';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
 import { terminalEventsOf } from '../../../testing/terminal-events';
@@ -430,5 +430,45 @@ describe('Приём событий по курсору (e2e)', () => {
     await fetchOnce(item.id);
     expect(await serials(item.id)).toEqual([1, 2]);
     expect(events().statusOf(item.id)?.storageAlarmAt).not.toBeNull();
+  });
+
+  it('приём пишет вид события в строку журнала', async () => {
+    const item = await started();
+    // Проход, отказ «лицо не найдено», тревога двери; minor 0x400 у major 3 — удалённое открытие.
+    fake.addEvents(PASS, { major: 5, minor: 0x50, doorNo: 1 }, { major: 5, minor: 0x1b, doorNo: 1 }, { major: 3, minor: 0x400 });
+
+    await fetchOnce(item.id);
+    expect((await rows(item.id)).map((row) => row.kind)).toEqual([
+      'passage.face',
+      'denied.faceUnknown',
+      'door.forcedOpen',
+      'remote.doorOpened',
+    ]);
+  });
+
+  it('неизвестный код хранится как device.unknown, предупреждение — один раз', async () => {
+    const item = await started();
+    // Шпион — на логгере этого приёма, а не на Logger.prototype: строки других тестов не мешают.
+    const warn = spyOn(events()['logger'], 'warn').mockImplementation(() => undefined);
+    try {
+      fake.addEvents({ major: 5, minor: 0x7ff1, doorNo: 1 }, { major: 5, minor: 0x7ff1, doorNo: 1 });
+      await fetchOnce(item.id);
+      fake.addEvents({ major: 5, minor: 0x7ff1, doorNo: 1 }, { major: 1, minor: 0x7ff1 });
+      await fetchOnce(item.id);
+
+      expect((await rows(item.id)).map((row) => [row.major, row.minor, row.kind])).toEqual([
+        [5, 0x7ff1, 'device.unknown'],
+        [5, 0x7ff1, 'device.unknown'],
+        [5, 0x7ff1, 'device.unknown'],
+        [1, 0x7ff1, 'alarm.unknown'],
+      ]);
+      const lines = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('Unknown ISAPI event code'));
+      expect(lines).toEqual([
+        `Unknown ISAPI event code 0x5/0x7ff1 stored as device.unknown (device ${item.id})`,
+        `Unknown ISAPI event code 0x1/0x7ff1 stored as alarm.unknown (device ${item.id})`,
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

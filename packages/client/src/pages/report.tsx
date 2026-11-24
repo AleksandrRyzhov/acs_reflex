@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Drawer, Stack, Text } from '@mantine/core';
+import { Alert, Button, Card, Drawer, Group, Loader, Stack, Text } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { REPORT_CATALOG, REPORT_MESSAGES, UI_MESSAGES, type ReportType } from '@reflex/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -31,12 +31,17 @@ const RESULT_STALE_MS = 30_000;
  * сразу; правка параметров — только по «Сформировать».
  */
 function ReportPage({ type }: { type: ReportType }) {
-  const search = reportRoute.useSearch();
+  const urlSearch = reportRoute.useSearch();
   const navigate = useNavigate({ from: reportRoute.fullPath });
   const narrow = useMediaQuery('(max-width: 48em)') ?? false;
   const [paramsOpened, { open: openParams, close: closeParams }] = useDisclosure();
   const meta = REPORT_CATALOG[type];
   const messages = REPORT_MESSAGES.types[type];
+  // `archive=1` у отчёта «на сейчас» (ссылка, набранная руками) сервер отбил бы 400 — отбрасываем.
+  const search = useMemo(
+    () => (meta.archivable || urlSearch.archive === undefined ? urlSearch : { ...urlSearch, archive: undefined }),
+    [meta.archivable, urlSearch],
+  );
 
   const params = useMemo(() => reportQueryParams(search), [search]);
   const query = useQuery({
@@ -121,9 +126,22 @@ function ReportPage({ type }: { type: ReportType }) {
         </Alert>
       )}
 
+      {/* Отчёт с архивом читает карту памяти дольше — строка, чтобы ожидание не казалось зависанием. */}
+      {query.isFetching && search.archive === 1 && (
+        <Group gap="xs" justify="center">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">
+            {T.archiveLoading}
+          </Text>
+        </Group>
+      )}
+
       {query.data ? (
         <div className="rx-report-result" data-stale={query.isFetching || undefined}>
-          <ReportView result={query.data} />
+          <ReportView
+            result={query.data}
+            onShowArchive={meta.archivable ? () => void navigate({ search: { ...search, archive: 1 } }) : undefined}
+          />
         </div>
       ) : (
         query.isFetching && <ReportViewSkeleton />

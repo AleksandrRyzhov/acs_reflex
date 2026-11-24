@@ -274,6 +274,8 @@ export class SipStation implements OnModuleInit, OnModuleDestroy, SipDiagnostics
   }
 
   async onModuleInit(): Promise<void> {
+    // Домофония выключена (ADR-0052): порт не занимаем, учётки не читаем, на аудит не подписываемся.
+    if (!this.config.intercomEnabled) return;
     await this.start();
   }
 

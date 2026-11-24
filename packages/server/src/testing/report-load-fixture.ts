@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { FIXED_RU_HOLIDAYS, PASSAGE_CODES, addDays, fixedHolidayDate, zonedDateString } from '@reflex/shared';
+import { FIXED_RU_HOLIDAYS, PASSAGE_EVENT_KINDS, addDays, fixedHolidayDate, zonedDateString } from '@reflex/shared';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { isapiEventKind } from '../modules/devices/driver/isapi-event-kinds';
 import { EventsPartitionService } from '../modules/events/events-partition.service';
 import { EventsArchiveState } from '../modules/events/events-archive-state';
 
@@ -214,7 +215,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
   /** Локальная дата + минуты → момент UTC, как хранит `events.occurred_at`. */
   const at = (day: string, minutes: string) =>
     `((${day})::timestamp + (${minutes}) * interval '1 minute') AT TIME ZONE '${tz}' AT TIME ZONE 'UTC'`;
-  const passageCodes = PASSAGE_CODES.map(({ major, minor }) => `(${major}, ${minor})`).join(', ');
+  const passageKinds = PASSAGE_EVENT_KINDS.map((kind) => `'${kind}'`).join(', ');
 
   const rows = await prisma.$transaction(
     async (tx) => {
@@ -266,11 +267,15 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
           AND random() >= ${SKIP_SHARE}`);
 
       // Проходы: вход, обед (у пятидневки и «без графика»), выход; сегодня — только вход, недавно.
-      const terminal = `(occurred_at, device_id, device_name_snapshot, serial_no, major, minor, received_at,
+      /** Вид по коду ISAPI — как его пишет приём (ADR-0049): CASE по выражению minor той же строки. */
+      const kindOf = (minors: readonly number[], minorSql: string) =>
+        `CASE ${minorSql} ${minors.map((minor) => `WHEN ${minor} THEN '${isapiEventKind(ACCESS_MAJOR, minor)}'`).join(' ')} END`;
+      const faceKind = `'${isapiEventKind(ACCESS_MAJOR, FACE_PASSAGE_MINOR)}'`;
+      const terminal = `(occurred_at, device_id, device_name_snapshot, serial_no, major, minor, kind, received_at,
           persona_id, department_id, employee_no, from_territory_id, to_territory_id)`;
       const passages = await tx.$executeRawUnsafe(`
         INSERT INTO events ${terminal}
-        SELECT m.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${FACE_PASSAGE_MINOR}, m.ts,
+        SELECT m.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${FACE_PASSAGE_MINOR}, ${faceKind}, m.ts,
                w.persona_id, w.department_id, w.terminal_no::text,
                CASE WHEN m.dir = 'in' THEN NULL ELSE w.zone END,
                CASE WHEN m.dir = 'in' THEN w.zone ELSE NULL END
@@ -291,7 +296,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
       // 10 % рабочих дней (кроме сегодня) — в соседнюю зону и обратно через межзонную дверь.
       const transitions = await tx.$executeRawUnsafe(`
         INSERT INTO events ${terminal}
-        SELECT m.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${FACE_PASSAGE_MINOR}, m.ts,
+        SELECT m.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${FACE_PASSAGE_MINOR}, ${faceKind}, m.ts,
                t.persona_id, t.department_id, t.terminal_no::text, m.from_zone, m.to_zone
         FROM (
           SELECT w.*, lz.zone AS next_zone, ${at('w.day', '600 + random() * 60')} AS out_at
@@ -325,7 +330,8 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
       await tx.$executeRawUnsafe(`
         INSERT INTO events ${terminal.replace('employee_no,', 'employee_no, card_no,')}
         SELECT s.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR},
-               ${pick([DENIED_PERSONA_MINOR, DENIED_UNKNOWN_CARD_MINOR])}, s.ts,
+               ${pick([DENIED_PERSONA_MINOR, DENIED_UNKNOWN_CARD_MINOR])},
+               ${kindOf([DENIED_PERSONA_MINOR, DENIED_UNKNOWN_CARD_MINOR], pick([DENIED_PERSONA_MINOR, DENIED_UNKNOWN_CARD_MINOR]))}, s.ts,
                p.id, p.department_id, p.terminal_no::text, CASE WHEN p.id IS NULL THEN '9' || g END, NULL, NULL
         FROM generate_series(1, ${denied}) AS g
         CROSS JOIN LATERAL (SELECT ${randomMoment} AS ts) s
@@ -338,8 +344,8 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
         [doorNoise, DOOR_OPENED_CLOSED_MINORS],
       ] as const) {
         await tx.$executeRawUnsafe(`
-          INSERT INTO events (occurred_at, device_id, device_name_snapshot, serial_no, major, minor, received_at)
-          SELECT s.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${pick(minors)}, s.ts
+          INSERT INTO events (occurred_at, device_id, device_name_snapshot, serial_no, major, minor, kind, received_at)
+          SELECT s.ts, dr.device_id, dr.name, nextval('load_serial'), ${ACCESS_MAJOR}, ${pick(minors)}, ${kindOf(minors, pick(minors))}, s.ts
           FROM generate_series(1, ${count}) AS g
           CROSS JOIN LATERAL (SELECT ${randomMoment} AS ts) s
           ${doorOf}`);
@@ -357,7 +363,7 @@ export async function seedReportLoad(prisma: PrismaClient, now: Date, timeZone: 
         INSERT INTO passage_outcomes (occurred_at, device_id, serial_no, outcome)
         SELECT occurred_at, device_id, serial_no, 'abandoned'
         FROM events
-        WHERE type IS NULL AND persona_id IS NOT NULL AND (major, minor) IN (${passageCodes})
+        WHERE type IS NULL AND persona_id IS NOT NULL AND kind IN (${passageKinds})
           AND random() < ${ABANDONED_SHARE}`);
 
       await tx.$executeRawUnsafe('DROP SEQUENCE load_serial');

@@ -165,6 +165,8 @@ export class IntercomCalls implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): ни вызовов SIP, ни подписок — звонков не бывает.
+    if (!this.config.intercomEnabled) return;
     this.station.onInvite((incoming) => this.accept(incoming));
     this.talks.onEnded((talkId, userId, reason) => this.onTalkEnded(talkId, userId, reason));
     const hide = ({ userId }: { userId: string }): void => this.hide(userId);

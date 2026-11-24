@@ -25,7 +25,7 @@ import { NotificationOutbox, type OutgoingNotification } from '../delivery/notif
 import { MailDigest } from '../mail/mail-digest';
 import { MissedEventsService } from '../missed/missed-events.service';
 import { BurstFolder, summarizeBurst, type BurstItem } from './burst-folder';
-import { classifyTerminalEvent, isPassageCode } from './classify-terminal-event';
+import { classifyTerminalEvent, isPassageKind } from './classify-terminal-event';
 import {
   formatBurstLine,
   formatRangeTime,
@@ -248,7 +248,7 @@ export class NotificationRouter implements OnModuleInit, OnApplicationBootstrap,
         if (triggers.length === 0) continue;
         const candidate: Candidate = { deviceId: item.deviceId, row, triggers };
         const since = device?.doorSensorSince ?? null;
-        if (since !== null && isPassageCode(row.major, row.minor) && row.occurredAt >= since) {
+        if (since !== null && isPassageKind(row.kind) && row.occurredAt >= since) {
           this.waiting.set(rowKey(item.deviceId, row), { ...candidate, expiresAt: now + this.settings.doorOutcomeWaitMs });
         } else {
           ready.push(candidate);

@@ -226,7 +226,7 @@ work|holiday|short|weekend]`, точка переноса — `[data-transfer]`,
 
 ## Тексты и доступность
 
-- Любой текст — из `shared/src/messages/ui.ts` (правило `AGENTS.md`), включая `aria-label` кнопок-иконок.
+- Любой текст — из словаря `shared/src/messages/ui/` (правило `AGENTS.md`), включая `aria-label` кнопок-иконок.
 - Кнопка-иконка без подписи обязана иметь `aria-label`.
 - Не передавай смысл только цветом: бейдж статуса всегда с текстом.
 - Анимации короткие (≤ 160 мс) и отключаются при `prefers-reduced-motion` — уже в `theme.css`.

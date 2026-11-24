@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth } from '@reflex/shared';
+import { DEVICE_CONNECTION_STATES, type BackupStatus, type DevicesHealth, type EventLoopLag } from '@reflex/shared';
 import type { BackupStatusReading } from '../system/backup-status.service';
 import { ServerHealthFeed } from '../notifications/router/server-health-feed';
 import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, HealthService } from './health.service';
@@ -34,6 +34,10 @@ interface Stubs {
   archiveFailing: boolean;
   /** Прогноз заполнения карты (шаг 242); `null` — нет прогноза. */
   daysLeft: number | null;
+  /** Задержка цикла событий (шаг 252); `null` — первое окно не прошло. */
+  eventLoop: EventLoopLag | null;
+  /** INTERCOM_ENABLED (ADR-0052). */
+  intercomEnabled: boolean;
 }
 
 const HEALTHY: Stubs = {
@@ -48,6 +52,8 @@ const HEALTHY: Stubs = {
   telegram: { keyMismatch: false, unreachable: false },
   archiveFailing: false,
   daysLeft: null,
+  eventLoop: null,
+  intercomEnabled: true,
 };
 
 function createService(overrides: Partial<Stubs> = {}): { service: HealthService; asked: string[] } {
@@ -62,7 +68,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
   };
   const service = new HealthService(
     prisma as never,
-    { photoStorageDir: '/data/photos', nodeEnv: 'production' } as never,
+    { photoStorageDir: '/data/photos', nodeEnv: 'production', intercomEnabled: stubs.intercomEnabled } as never,
     { getState: () => ({ licensed: true, activated: !stubs.license.restricted, ...stubs.license }) } as never,
     { serverStatus: () => stubs.clock } as never,
     { health: async () => stubs.devices } as never,
@@ -79,6 +85,7 @@ function createService(overrides: Partial<Stubs> = {}): { service: HealthService
     new ServerHealthFeed(),
     { isFailing: stubs.archiveFailing } as never,
     { daysLeft: () => stubs.daysLeft } as never,
+    { current: () => stubs.eventLoop } as never,
   );
   return { service, asked };
 }
@@ -119,6 +126,16 @@ describe('HealthService', () => {
 
     expect(result.status).toBe('degraded');
     expect(result.problems).toEqual(['events.archiveFailing']);
+  });
+
+  it('задержка цикла в ответе и не проблема (шаг 252)', async () => {
+    const eventLoop: EventLoopLag = { p99Ms: 4_800, maxMs: 5_000, windowSeconds: 60 };
+    const result = await createService({ eventLoop }).service.check();
+
+    expect(result.eventLoop).toEqual(eventLoop);
+    expect(result.status).toBe('ok');
+    expect(result.problems).toEqual([]);
+    expect((await createService().service.check()).eventLoop).toBeNull();
   });
 
   it('всё в порядке — ok, без проблем; версия и время ответа базы на месте', async () => {
@@ -202,6 +219,13 @@ describe('HealthService', () => {
     const result = await createService({ devices: { ...HEALTHY_DEVICES, sipNotRegistered: true } }).service.check();
     expect(result.status).toBe('degraded');
     expect(result.problems).toContain('intercom.sipNotRegistered');
+  });
+
+  it('выключена — в состоянии нет проверок домофонии', async () => {
+    const result = await createService({ intercomEnabled: false, devices: { ...HEALTHY_DEVICES, sipNotRegistered: true } }).service.check();
+
+    expect(result.status).toBe('ok');
+    expect(result.problems.some((problem) => problem.startsWith('intercom.'))).toBe(false);
   });
 
   it('Telegram-бот: чужой ключ токена и нет связи дольше 15 минут — свои коды, сервер работает (шаг 159)', async () => {

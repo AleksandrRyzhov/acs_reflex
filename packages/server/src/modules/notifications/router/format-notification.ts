@@ -1,5 +1,6 @@
 import {
-  describeAccessEvent,
+  EVENT_KINDS,
+  eventKindTitle,
   NOTIFICATION_MESSAGES,
   notificationHhmm,
   notificationHhmmss,
@@ -69,8 +70,7 @@ export function formatNotification(event: NotificationEvent, options: FormatOpti
     gender: event.persona?.gender ?? 'male',
     deviceName: event.deviceName,
     movement: moved ? { from: event.fromName, to: event.toName } : null,
-    major: row.major,
-    minor: row.minor,
+    kind: row.kind,
     deviceUserName: row.deviceUserName,
     at: row.occurredAt,
     timeZone: options.timeZone,
@@ -90,12 +90,12 @@ export function formatNotification(event: NotificationEvent, options: FormatOpti
 /** Строка сводки всплеска: «14:02 Иванов И. И. → Офис», «14:02 ⛔ Иванов И. И. · Склад». */
 export function formatBurstLine(event: NotificationEvent, timeZone: string): string {
   const { trigger, row } = event;
-  const definition = describeAccessEvent(row.major, row.minor);
+  const definition = EVENT_KINDS[row.kind];
   const subject = event.persona
     ? personaShortName(event.persona)
     : trigger === 'unknownPerson'
       ? unknownPersonTitle(row.deviceUserName, definition.byCard === true)
-      : definition.title;
+      : eventKindTitle(row.kind, null);
   const passageLike = trigger === 'arrival' || trigger === 'departure' || trigger === 'passage';
   const moved = row.fromTerritoryId !== null || row.toTerritoryId !== null;
   const where = passageLike && moved ? M.burstTo(event.toName) : M.burstAt(event.deviceName);

@@ -82,6 +82,8 @@ export function JournalActiveFilters({
     });
   if (types.length) chips.push({ key: 'types', text: T.filterChip(T.filterTypes, listText(types.map(journalTypeLabel))), clear: { types: undefined } });
   if (search.q) chips.push({ key: 'q', text: T.filterChip(T.search, T.filterChipQuoted(search.q)), clear: { q: undefined } });
+  // Архив условием не сужает, но ленту меняет — видно, что он включён, и снимается тем же крестиком.
+  if (search.archive === 1) chips.push({ key: 'archive', text: T.archiveChip, clear: { archive: undefined } });
 
   if (chips.length === 0) return null;
   return (

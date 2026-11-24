@@ -1226,9 +1226,9 @@ model Event {
   /// endSerialNo до 3 000 000 000, за пределами integer.
   serialNo BigInt? @map("serial_no")
 
-  /// Код события ISAPI (docs/iflow/event-codes.md). Вид, категория и название
-  /// не хранятся — из каталога по major:minor при чтении (каталог меняется
-  /// без миграций).
+  /// Сырой код события производителя (у ISAPI — docs/iflow/event-codes.md):
+  /// для диагностики и повторного перевода. Смысл ему придаёт только драйвер
+  /// устройства; читатели журнала работают с видом `kind` (ADR-0049, п. 6).
   major Int? @db.SmallInt
   minor Int? @db.SmallInt
 
@@ -1253,6 +1253,12 @@ model Event {
   /// приёма. NULL у одного — снаружи; оба NULL — направления нет. Без FK, как всё здесь.
   fromTerritoryId Int? @map("from_territory_id")
   toTerritoryId   Int? @map("to_territory_id")
+
+  /// Вид события терминала (`EVENT_KINDS`, shared/src/events/kinds.ts): переводит
+  /// драйвер при приёме (ADR-0049, п. 5). Строка, не enum: каталог видов
+  /// пополняется без миграции. CHECK events_kind (только в миграции): у события
+  /// терминала задан, у записи аудита — NULL.
+  kind String?
 
   // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
   // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.
@@ -1360,9 +1366,9 @@ model EventArchive {
   /// endSerialNo до 3 000 000 000, за пределами integer.
   serialNo BigInt? @map("serial_no")
 
-  /// Код события ISAPI (docs/iflow/event-codes.md). Вид, категория и название
-  /// не хранятся — из каталога по major:minor при чтении (каталог меняется
-  /// без миграций).
+  /// Сырой код события производителя (у ISAPI — docs/iflow/event-codes.md):
+  /// для диагностики и повторного перевода. Смысл ему придаёт только драйвер
+  /// устройства; читатели журнала работают с видом `kind` (ADR-0049, п. 6).
   major Int? @db.SmallInt
   minor Int? @db.SmallInt
 
@@ -1387,6 +1393,12 @@ model EventArchive {
   /// приёма. NULL у одного — снаружи; оба NULL — направления нет. Без FK, как всё здесь.
   fromTerritoryId Int? @map("from_territory_id")
   toTerritoryId   Int? @map("to_territory_id")
+
+  /// Вид события терминала (`EVENT_KINDS`, shared/src/events/kinds.ts): переводит
+  /// драйвер при приёме (ADR-0049, п. 5). Строка, не enum: каталог видов
+  /// пополняется без миграции. CHECK events_kind (только в миграции): у события
+  /// терминала задан, у записи аудита — NULL.
+  kind String?
 
   // Кадр прохода в строке не отмечается (шаг 102, ADR-0017): он приходит в
   // потоке, отдельно от выборки, которая пишет строку, а строка неизменяема.

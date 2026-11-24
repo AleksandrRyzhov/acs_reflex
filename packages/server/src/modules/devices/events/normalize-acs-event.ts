@@ -2,12 +2,14 @@
  * One `AcsEvent` `InfoList` item → the columns of a terminal row in `events`
  * (step 99; stage2 plan, «События устройств»; ADR-0015). Pure: step 100
  * adds what needs the database — the persona by `employeeNo`, the department,
- * the device name snapshot — and decides what to store (`describeAccessEvent`).
+ * the device name snapshot — and decides what to store (by the event kind).
  *
  * The item is device data: nothing here trusts its shape. What cannot be read
  * becomes NULL; only an event without a usable `serialNo` or code is refused —
  * without them there is no primary key and no meaning.
  */
+import type { EventKind } from '@reflex/shared';
+import { isapiEventKind } from '../driver/isapi-event-kinds';
 import { parseIsapiDateTime, wallClockToInstant } from '../isapi/time';
 
 /**
@@ -64,6 +66,8 @@ export type NormalizedAcsEvent = {
   serialNo: bigint;
   major: number;
   minor: number;
+  /** Вид события — перевод кода драйвером, один раз при приёме (ADR-0049, п. 5). */
+  kind: EventKind;
   occurredAt: Date;
   receivedAt: Date;
   /** The device's own time — only when it was not used as `occurredAt`. */
@@ -104,6 +108,7 @@ export function normalizeAcsEvent(item: unknown, context: AcsEventContext): AcsE
       serialNo: BigInt(serialNo),
       major,
       minor,
+      kind: isapiEventKind(major, minor),
       occurredAt,
       receivedAt: context.receivedAt,
       deviceReportedAt,

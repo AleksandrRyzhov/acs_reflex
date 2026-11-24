@@ -134,5 +134,5 @@ CREATE UNIQUE INDEX "territories_name_active_key" ON "territories" ("name") WHER
 - Документация в том же коммите: `docs/modules/territories.md` (новый, по образцу `directories.md`: таблица API,
   правила); строка `territories` в таблице модулей [ARCHITECTURE.md](../../ARCHITECTURE.md) (рядом с `positions`…);
   `docs/DATA_MODEL.md` — таблица `territories` и частичный индекс имени.
-- Отметить `[x]` на шаге 130 в [PROGRESS.md](../PROGRESS.md), заметка — в [progress-log.md](../progress-log.md).
+- Отметить `[x]` на шаге 130 в [PROGRESS.md](../PROGRESS.md), заметка — в [progress-log.md](../archive/progress-log-stages-1-6.md).
 - Коммит на русском с атрибуцией.

@@ -10,9 +10,11 @@ import {
 } from '@reflex/shared';
 import { useState } from 'react';
 import { IconCalendar } from '../icons';
+import { ArchiveToggle } from '../journal/ArchiveToggle';
 import { toLocalValue } from '../journal/journal-search';
+import { useArchiveBoundary } from '../journal/useArchiveBoundary';
 import { DepartmentPicker, DevicePicker, PersonaPicker, TerritoryPicker } from '../pickers/ScopePickers';
-import { draftFromSearch, searchFromDraft, type ReportDraft, type ReportSearch } from './report-search';
+import { draftFromSearch, draftPeriodStart, searchFromDraft, type ReportDraft, type ReportSearch } from './report-search';
 
 const T = UI_MESSAGES.reports;
 
@@ -31,7 +33,8 @@ export interface ReportParamsFormProps {
  * Параметры отчёта (шаг 144): период и поля области из `fields` каталога.
  * Правки копятся в черновике и уходят в URL по «Сформировать» — набор текста
  * отчёт не запускает. Свой период проверяется здесь же: обе даты и не
- * длиннее `maxPeriodDays` (сервер проверит всё равно).
+ * длиннее `maxPeriodDays` (сервер проверит всё равно). «+ архивные события» —
+ * у отчётов с `archivable` и только когда период задевает архив (шаг 239).
  */
 export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportParamsFormProps) {
   const [draft, setDraft] = useState<ReportDraft>(() => draftFromSearch(search, meta.defaultPeriod));
@@ -39,6 +42,8 @@ export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportPara
   const change = (patch: Partial<ReportDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const has = (field: ReportDefinitionMeta['fields'][number]) => meta.fields.includes(field);
   const today = toLocalValue(new Date()).slice(0, 10);
+  const { reachesArchive } = useArchiveBoundary();
+  const archiveReached = meta.archivable ? reachesArchive(draftPeriodStart(draft)) : false;
 
   const choosePeriod = (value: string | null) => {
     if (!value) return;
@@ -51,7 +56,8 @@ export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportPara
       if (!draft.from || !draft.to) return setDatesError(T.datesRequired);
       if (daysInclusive(draft.from, draft.to) > meta.maxPeriodDays) return setDatesError(T.datesTooLong(meta.maxPeriodDays));
     }
-    onSubmit(searchFromDraft(draft, meta.defaultPeriod));
+    // Галочка, скрытая сменой периода (весь свежий), в URL не уходит; граница не пришла — остаётся как есть.
+    onSubmit(searchFromDraft({ ...draft, archive: draft.archive && archiveReached !== false }, meta.defaultPeriod));
   };
 
   return (
@@ -87,6 +93,13 @@ export function ReportParamsForm({ meta, search, onSubmit, compact }: ReportPara
                   setDatesError(null);
                   change({ from, to });
                 }}
+              />
+            )}
+            {meta.archivable && (
+              <ArchiveToggle
+                reachesArchive={archiveReached}
+                checked={draft.archive}
+                onChange={(archive) => change({ archive })}
               />
             )}
           </Stack>

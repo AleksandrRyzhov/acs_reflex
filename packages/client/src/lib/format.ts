@@ -33,3 +33,20 @@ export function formatShortTime(iso: string, now: Date = new Date()): string {
   if (date.toDateString() === now.toDateString()) return time;
   return `${date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${time}`;
 }
+
+/**
+ * Граница архива журнала (ADR-0047, п. 11) — `ГГГГ-ММ-01`, начало месяца по UTC — в местном времени:
+ * «01.03.2023», а если в поясе экрана это не полночь — «01.03.2023 03:00» (восточнее UTC первые часы
+ * месяца ещё в архиве).
+ */
+export function formatArchiveBoundary(boundary: string): string {
+  const date = archiveBoundaryInstant(boundary);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+  return date.getHours() === 0 && date.getMinutes() === 0 ? day : `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Граница архива `ГГГГ-ММ-01` → момент: полночь UTC первого числа. */
+export function archiveBoundaryInstant(boundary: string): Date {
+  return new Date(`${boundary}T00:00:00Z`);
+}

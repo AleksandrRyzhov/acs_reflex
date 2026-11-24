@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
   AppException,
-  describeAccessEvent,
+  EVENT_KINDS,
+  eventKindTitle,
   personaFullName,
+  storedEventKind,
   type PhotoControlDevice,
   type PhotoControlDoorAlarm,
   type PhotoControlLatest,
@@ -49,12 +51,13 @@ export class PhotoControlService {
   async doorAlarms(): Promise<PhotoControlDoorAlarm[]> {
     const rows = await this.journal.findRecentDoorAlarms(this.prisma, doorAlarmsWindow(Date.now()));
     return rows.flatMap((row) =>
-      row.deviceId !== null && row.major !== null && row.minor !== null
+      row.deviceId !== null
         ? [
             {
               key: row.id.toString(),
               deviceId: row.deviceId,
-              title: describeAccessEvent(row.major, row.minor).title,
+              // Only door alarms are selected: never an unknown kind, no vendor code needed.
+              title: eventKindTitle(storedEventKind(row.kind), null),
               occurredAt: row.occurredAt.toISOString(),
             },
           ]
@@ -101,14 +104,16 @@ export class PhotoControlService {
       this.territories.findNamesByIdsIncludingDeleted(this.prisma, movementTerritoryIds([row])),
     ]);
 
-    const definition = describeAccessEvent(row.major, row.minor);
+    const kind = storedEventKind(row.kind);
+    const definition = EVENT_KINDS[kind];
     const persona = row.personaId === null ? undefined : personas.get(row.personaId);
     const sha = row.personaId === null ? undefined : personaPhotos.get(row.personaId);
     return {
       passage: {
         id: row.id.toString(),
         occurredAt: row.occurredAt.toISOString(),
-        title: definition.title,
+        // Passages and refusals only: never an unknown kind, no vendor code needed.
+        title: eventKindTitle(kind, null),
         // The repository selects these two categories only.
         category: definition.category as PhotoControlPassage['category'],
         severity: definition.severity,

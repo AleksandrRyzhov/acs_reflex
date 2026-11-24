@@ -6,15 +6,16 @@ import {
   PASSAGE_OUTCOMES_RECENT_MINUTES,
   acsCategoryOf,
   acsJournalType,
-  describeAccessEvent,
+  EVENT_KINDS,
+  eventKindTitle,
   eventSeverity,
-  formatAccessEventCode,
   isAcsJournalType,
   isEventType,
   journalEventTypes,
   missedCallSnapshotUrl,
   personaFullName,
-  type AccessEventCategory,
+  storedEventKind,
+  type EventKindCategory,
   type AccessJournalEntry,
   type AuditJournalEntry,
   type EventSeverity,
@@ -33,6 +34,7 @@ import { PassagePhotoStorage, passagePhotoKeyOfRow, type PassagePhotoKey } from 
 import { PassageOutcomesRepository, passageKeyString } from '../devices/passages/passage-outcomes.repository';
 import { AUDIT_ENTITY_TYPES } from '../audit/audit.writer';
 import { EventsArchiveState } from '../events/events-archive-state';
+import { rawEventCode } from '../events/raw-event-code';
 import { IntercomMissedCallsRepository } from '../intercom/missed/intercom-missed-calls.repository';
 import { IntercomSnapshotStore } from '../intercom/missed/intercom-snapshot-store';
 import { PersonasRepository } from '../personas/personas.repository';
@@ -61,7 +63,7 @@ export function doorAlarmsWindow(now: number): { occurredSince: Date; receivedSi
 }
 
 /** An event of the terminal's log: `type IS NULL` (ADR-0023, п. 1). */
-type AccessRow = Event & { deviceId: string; serialNo: bigint; major: number; minor: number; receivedAt: Date };
+type AccessRow = Event & { deviceId: string; serialNo: bigint; receivedAt: Date };
 
 function isAccessRow(row: Event): row is AccessRow {
   return row.type === null;
@@ -193,7 +195,7 @@ export class JournalService {
       // Passages confirmed or abandoned by the door sensor (ADR-0024); one query for the page.
       this.outcomes.findByPassages(
         this.prisma,
-        rows.filter(isAccessRow).filter((row) => describeAccessEvent(row.major, row.minor).category === 'passage'),
+        rows.filter(isAccessRow).filter((row) => EVENT_KINDS[storedEventKind(row.kind)].category === 'passage'),
       ),
       // Hidden zones too: a row refers to its zone forever (ADR-0025, п. 3).
       this.territories.findNamesByIdsIncludingDeleted(this.prisma, movementTerritoryIds(rows)),
@@ -219,19 +221,22 @@ export class JournalService {
 
       if (!isAccessRow(row)) return toAuditEntry(row, common, snapshots.get(row.id) ?? null);
 
-      const definition = describeAccessEvent(row.major, row.minor);
+      const eventKind = storedEventKind(row.kind);
+      const definition = EVENT_KINDS[eventKind];
+      const code = rawEventCode(row);
       const key = passagePhotoKeyOfRow(row);
       const entry: AccessJournalEntry = {
         ...common,
         kind: 'access',
         type: acsJournalType(definition.category),
-        title: definition.title,
+        title: eventKindTitle(eventKind, code),
         severity: definition.severity,
         deviceId: row.deviceId,
         // The constraint events_kind keeps the snapshot on every terminal row.
         deviceName: deviceName ?? row.deviceNameSnapshot!,
         serialNo: row.serialNo.toString(),
-        code: formatAccessEventCode(row.major, row.minor),
+        // The constraint events_kind keeps the vendor code on every terminal row.
+        code: code ?? '',
         category: definition.category,
         deviceReportedAt: row.deviceReportedAt?.toISOString() ?? null,
         receivedAt: row.receivedAt.toISOString(),
@@ -314,7 +319,7 @@ function toAuditEntry(row: Event, common: CommonFields, photoUrl: string | null)
  * Which rows the query may return. Audit types are what the operator may see
  * (`requiredPermission` of each type — sign-in attempts only with
  * `users.view`, ADR-0023, п. 8) narrowed by the types and severities asked
- * for; terminal events — by category and severity from the codes' catalog.
+ * for; terminal events — by category and severity from the catalog of kinds.
  * The visibility is decided here, on the server, even for types the client
  * names explicitly.
  */
@@ -341,7 +346,7 @@ function selectKinds(
 
   let access: JournalFilter['access'] = null;
   if (!sources || sources.has('access')) {
-    const categories = requestedCategories ? new Set<AccessEventCategory>(requestedCategories) : null;
+    const categories = requestedCategories ? new Set<EventKindCategory>(requestedCategories) : null;
     // A types filter of audit types alone asks for no terminal events.
     if (!query.types || categories!.size > 0) {
       access = (definition) =>

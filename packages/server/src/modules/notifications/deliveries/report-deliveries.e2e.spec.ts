@@ -13,6 +13,7 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-
 import { fakeBotToken, startFakeTelegram, type FakeTelegram, type FakeTelegramSent } from '../../../testing/fake-telegram';
 import { ClockTrust, type ClockTrustState } from '../../devices/runtime/clock-trust';
 import { PermissionsService } from '../../permissions/permissions.service';
+import { ReportPdfRenderer } from '../../reports/pdf/report-pdf-renderer';
 import { REPORT_CLOCK, REPORT_TIME_ZONE } from '../../reports/report-definition';
 import { ReportsService } from '../../reports/reports.service';
 import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
@@ -291,6 +292,23 @@ describe('Отчёты по расписанию (e2e)', () => {
     const stored = await row(created.id);
     expect(stored.lastRunAt).toBeNull();
     expect(stored.lastRunStatus).toBeNull();
+  });
+
+  it('рассылка просит пул фоновых потоков с приоритетом background (ADR-0050)', async () => {
+    const yesterday = await preset(owner, { name: 'Проходы фоном', reportType: 'passages', period: 'yesterday' });
+    const created = await delivery({ presetId: yesterday.id });
+    now = new Date();
+    const from = telegram.sent.length;
+    const render = spyOn(e2e.get(ReportPdfRenderer), 'render');
+    try {
+      expect((await owner.post(`/report-deliveries/${created.id}/run`)).status).toBe(202);
+      await scheduler().whenIdle();
+      await until(() => toChat(from).length > 0);
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render.mock.calls[0]![2].priority).toBe('background');
+    } finally {
+      render.mockRestore();
+    }
   });
 
   it('рассылка набора с «+ архивные события» строит отчёт с архивом', async () => {

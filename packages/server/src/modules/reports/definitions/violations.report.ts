@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
-  DOOR_ALARM_CODES,
+  DOOR_ALARM_KINDS,
   REPORT_CATALOG,
   REPORT_MESSAGES,
   formatReportCount,
@@ -27,12 +27,9 @@ import { terminalEventsSql } from '../sql/terminal-events.sql';
 const TEXT = REPORT_MESSAGES.violations;
 const DAY = REPORT_MESSAGES.attendance;
 
-// Порядок кодов закреплён тестом каталога (access-catalog.spec.ts): взлом, затем «не закрыта вовремя».
-const [BREAK_IN, HELD_OPEN] = DOOR_ALARM_CODES as readonly [
-  (typeof DOOR_ALARM_CODES)[number],
-  (typeof DOOR_ALARM_CODES)[number],
-];
-const DOOR_ALARM_CODES_SQL = Prisma.join(DOOR_ALARM_CODES.map(({ major, minor }) => Prisma.sql`(${major}, ${minor})`));
+// Тревоги двери — виды (ADR-0049): взлом и «не закрыта вовремя».
+const [BREAK_IN, HELD_OPEN] = DOOR_ALARM_KINDS;
+const DOOR_ALARM_KINDS_SQL = Prisma.join(DOOR_ALARM_KINDS.map((kind) => Prisma.sql`${kind}`));
 
 const DENIED_COLUMNS: readonly ReportColumn[] = [
   { key: 'who', title: TEXT.columns.who, kind: 'text', weight: 4 },
@@ -138,14 +135,14 @@ export class ViolationsReport implements ReportDefinition<'violations'> {
       GROUP BY 1, 2, 3, t.device_id`;
     const alarms = await tx.$queryRaw<AlarmRow[]>`
       SELECT t.device_id, max(t.device_name_snapshot) AS device_name_snapshot,
-        (count(*) FILTER (WHERE t.major = ${BREAK_IN.major} AND t.minor = ${BREAK_IN.minor}))::int AS break_in,
-        (count(*) FILTER (WHERE t.major = ${HELD_OPEN.major} AND t.minor = ${HELD_OPEN.minor}))::int AS held_open,
+        (count(*) FILTER (WHERE t.kind = ${BREAK_IN}))::int AS break_in,
+        (count(*) FILTER (WHERE t.kind = ${HELD_OPEN}))::int AS held_open,
         max(t.occurred_at) AS last_at
       FROM (${terminalEventsSql(
         { source: ctx.scope.source, from: ctx.scope.from, to: ctx.scope.to, deviceIds: ctx.scope.deviceIds },
         ['door'],
       )}) t
-      WHERE (t.major, t.minor) IN (${DOOR_ALARM_CODES_SQL})
+      WHERE t.kind IN (${DOOR_ALARM_KINDS_SQL})
       GROUP BY t.device_id`;
 
     const personaNames = await this.personas.findNamesByIdsIncludingDeleted(

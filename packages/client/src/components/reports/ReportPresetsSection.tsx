@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Card, Group, Menu, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Card, Group, Menu, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core';
 import {
   REPORT_CATALOG,
   UI_MESSAGES,
@@ -91,9 +91,16 @@ function PresetRow({ preset, onRename, onDelete }: PresetRowProps) {
         <IconReport size={18} />
       </span>
       <Stack gap={2} style={{ minWidth: 0 }}>
-        <Text fw={600} truncate>
-          {preset.name}
-        </Text>
+        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+          <Text fw={600} truncate>
+            {preset.name}
+          </Text>
+          {preset.includeArchive && (
+            <Badge variant="light" color="gray" style={{ flexShrink: 0 }}>
+              {T.withArchive}
+            </Badge>
+          )}
+        </Group>
         <Text size="sm" c="dimmed" truncate>
           {presetSummary(preset)}
         </Text>
@@ -159,5 +166,9 @@ function renameInput(preset: ReportPreset, name: string) {
     personas: preset.personas.map((item) => item.id),
     territories: preset.territories.map((item) => item.id),
     devices: preset.devices.map((item) => item.id),
+    // Без поля схема поставила бы `0` — набор опозданий терял бы порог.
+    threshold: preset.threshold,
+    // Без поля схема поставила бы `false` — набор с архивом терял бы галочку (шаг 236, хвост).
+    includeArchive: preset.includeArchive,
   };
 }

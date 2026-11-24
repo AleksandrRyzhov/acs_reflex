@@ -41,7 +41,9 @@ bun run dev                          # сервер :3000 + клиент :5173 (
 | `bun run test` | Всё, кроме замеров скорости: потоки по ядрам (не больше 8), покрытие и его порог (`scripts/test.ts`) |
 | `bun run test -- <пути…>` | Только эти файлы или каталоги, без порога покрытия — во время работы над шагом |
 | `bun run test:load` / `test:all` | Замеры скорости (`*.load.spec.ts`, по одному файлу) / оба подряд |
+| `bun run step:check` | **Проверка шага одной командой** (`scripts/step-check.ts`): типы, русские строки вне словарей, ссылки в документах, полный прогон тестов с порогом покрытия. Печатает строку на проверку и подробности только упавшей. `-- <пути…>` — тесты только этих каталогов; `-- --quick` — без тестов; `-- --load` — плюс замеры |
 | `bun run typecheck` | `tsc --noEmit` во всех пакетах |
+| `bun run docs:check` | Ссылки в документах (`scripts/check-doc-links.ts`): все `*.md`, кроме `node_modules` и `docs/plan/archive/`, и ссылки на `docs/…md#якорь` в `.ts`/`.tsx` — файл существует, якорь совпадает с заголовком по правилам GitHub; битые — «файл:строка → что не найдено» и выход 1 |
 | `bun run build` | Сборка клиента + предсжатие gzip (`scripts/precompress-client.ts`; nginx — `gzip_static`) |
 | `bun run ui:check` | Войти в браузере (Playwright) и снять скриншот в `.ui-check/` |
 | `bun run ui:unlock` | Сбросить лимит попыток входа (`LoginAttempt`), затем перезапустить `dev` |
@@ -181,6 +183,8 @@ docker compose -f docker-compose.test.yml up -d --wait
 - `bun run test:load` — шаги [GATE] и шаги, которые меняют запросы отчётов, журнала, списков, синхронизацию или
   приём событий. В CI — на каждый пуш.
 - Потоков — `min(8, ядра)`; другое число — `TEST_PARALLEL=4 bun run test`.
+- «Не должно упасть» — просто `await`, без `.not.toThrow()`. События терминала в тесте — фильтр `type: null`
+  (журнал `events` один на аудит и терминалы, ADR-0023).
 - Ожидаемая ошибка — только `expectRejects(() => …)` (`testing/expect-rejects.ts`). `.rejects` и
   `expect(async…).toThrow()` не работают (см. ловушки).
 - Фон устройств в тестах выключен; нужен терминал — поднимай `startFakeIsapiDevice()` (`testing/fake-isapi-device.ts`)
@@ -235,6 +239,7 @@ bun run ui:check -- --headed                       # видимый браузе
 | `PASSAGE_PHOTOS_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело** (ADR-0047, п. 2): только первый запуск — переносится в `storage_settings`, если в 7…1095. Дальше срок — на экране «Система → Хранение», расхождение — строка лога при запуске |
 | `REPORT_ORIGINALS_DIR` | путь, умолч. `data/report-originals` | Зашифрованные оригиналы документов отчётов (ADR-0041) |
 | `REPORT_ORIGINALS_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело**, как выше: `0` или 30…3650 |
+| `INTERCOM_ENABLED` | `true`/`false`, умолч. `false` | Домофония целиком ([ADR-0052](adr/0052-intercom-hidden-by-default.md)): выключена — порты SIP и RTP не заняты, маршруты домофонии 404, экраны скрыты. **Работаете над домофонией — поставьте `true` в своём `.env`** и перезапустите сервер; в тестах она включена (`createTestAppConfig`) |
 | `INTERCOM_SNAPSHOTS_DIR` | путь, умолч. `data/intercom-snapshots` | Снимки звонящего у пропущенных вызовов домофона (шаг 217) |
 | `INTERCOM_SNAPSHOT_RETENTION_DAYS` | целое ≥ 0, без умолчания | **Устарело**, как выше: 7…1095 (`0` больше не выключает снимки) |
 | `BACKUP_STATUS_FILE` | путь, умолч. пусто; на устройстве `data/backup-status.json` | Итог резервного копирования для health и раздела «Система»; пусто — копии не ведутся (разработка) |
@@ -294,7 +299,7 @@ GROUP BY g.name, t.name HAVING count(DISTINCT i.schedule_id) > 1;
 скрипт из нескольких шагов переноса данных оборачивать в `BEGIN; … COMMIT;`.
 
 Ловушки терминала (401 без `WWW-Authenticate`, врущий `Content-Type`, `badJsonContent`, сортировка `AcsEvent`) —
-в [modules/devices.md](modules/devices.md#ловушки-терминала).
+в [modules/devices.md](modules/devices/terminal-traps.md#ловушки-терминала).
 
 ## Развёртывание
 

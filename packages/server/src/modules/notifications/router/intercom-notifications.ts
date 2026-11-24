@@ -11,6 +11,7 @@ import {
   type NotificationTrigger,
 } from '@reflex/shared';
 import type { IntercomCallStateChanged } from '../../../common/events/domain-events.map';
+import { AppConfigService } from '../../../config/app-config.service';
 import { DomainEventsService, type Unsubscribe } from '../../../common/events/domain-events.service';
 import { IntercomSnapshotStore } from '../../intercom/missed/intercom-snapshot-store';
 import { NotificationOutbox, type OutgoingNotification } from '../delivery/notification-outbox';
@@ -76,9 +77,12 @@ export class IntercomNotifications implements OnModuleInit, OnModuleDestroy {
     private readonly snapshots: IntercomSnapshotStore,
     @Inject(NOTIFICATION_ROUTER_SETTINGS) private readonly settings: NotificationRouterSettings,
     @Inject(NOTIFICATION_TIME_ZONE) private readonly timeZone: string,
+    private readonly config: AppConfigService,
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): о вызовах не шлём — правила остаются в БД и не срабатывают.
+    if (!this.config.intercomEnabled) return;
     this.unsubscribe = this.domainEvents.on('intercom.callStateChanged', (event) => void this.enqueueWork(() => this.handle(event)));
     this.timer = setInterval(() => void this.tick(), this.settings.tickMs);
     this.timer.unref?.();

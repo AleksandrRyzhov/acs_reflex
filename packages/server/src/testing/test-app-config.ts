@@ -78,6 +78,9 @@ export function createTestAppConfig(
     intercomSnapshotRetentionDays: undefined,
     // Бэкап в тестах не ведётся; тест health задаёт файл сам.
     backupStatusFile: null,
+    // Домофония в тестах включена (ADR-0052): её тесты идут как шли и не дают коду сгнить.
+    // Тест выключенной домофонии передаёт `intercomEnabled: false`.
+    intercomEnabled: true,
     // Станция на свободном порту и только loopback: e2e не занимает 5060 и не слушает сеть.
     intercomSipPort: 0,
     intercomSipBind: '127.0.0.1',

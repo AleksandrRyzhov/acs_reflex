@@ -24,6 +24,7 @@ import { TelegramBotState } from '../notifications/telegram/telegram-bot-state';
 import { PHOTO_PREVIEW_GENERATOR, type PhotoPreviewGenerator } from '../personas/photo/photo-preview';
 import { PinKeyCheckService } from '../personas/pin/pin-key-check.service';
 import { BackupStatusService } from '../system/backup-status.service';
+import { EventLoopLagMonitor } from '../system/event-loop/event-loop-lag-monitor';
 import { EventsAutoArchive } from '../storage/events-auto-archive';
 import { StorageForecastMonitor } from '../storage/storage-forecast-monitor';
 
@@ -65,6 +66,7 @@ export class HealthService implements OnModuleInit {
     private readonly feed: ServerHealthFeed,
     private readonly autoArchive: EventsAutoArchive,
     private readonly forecast: StorageForecastMonitor,
+    private readonly eventLoopLag: EventLoopLagMonitor,
   ) {}
 
   /** Рассылка «проблемы сервера» (шаг 168) берёт тот же расчёт, без HTTP. */
@@ -107,7 +109,8 @@ export class HealthService implements OnModuleInit {
     const devices = database.ok ? await this.devicesHealth(now) : null;
     if (devices) {
       if (devices.credentialsKeyMismatch) problems.push('deviceKey.mismatch');
-      if (devices.sipNotRegistered) problems.push('intercom.sipNotRegistered');
+      // Домофония выключена (ADR-0052) — проверки SIP нет (`DeviceDiagnosticsService` её и не считает).
+      if (this.config.intercomEnabled && devices.sipNotRegistered) problems.push('intercom.sipNotRegistered');
       if (devices.eventsPartitionsAhead === null || devices.eventsPartitionsAhead < 1) problems.push('events.partitionsLow');
     }
 
@@ -134,6 +137,8 @@ export class HealthService implements OnModuleInit {
       clock,
       devices,
       backup,
+      // Шаг 252: только число — задержка цикла не проблема и не меняет status.
+      eventLoop: this.eventLoopLag.current(),
     };
   }
 

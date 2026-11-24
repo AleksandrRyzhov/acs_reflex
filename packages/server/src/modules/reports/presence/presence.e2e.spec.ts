@@ -12,6 +12,7 @@ import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { LicenseService } from '../../license/license.service';
 import { REPORT_TIME_ZONE } from '../report-definition';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const MINUTE = 60_000;
@@ -71,6 +72,7 @@ describe('Кто на объекте и эвакуация (e2e)', () => {
       deviceNameSnapshot: 'Дверь (снимок)',
       major: FACE_ACCESS.major,
       minor: FACE_ACCESS.minor,
+      kind: isapiEventKind(FACE_ACCESS.major, FACE_ACCESS.minor),
       receivedAt: occurredAt,
       personaId,
       departmentId,

@@ -4,7 +4,7 @@
 > [ADR-0029](../adr/0029-reports-result-and-effective-passages.md) (модель отчёта, «состоявшийся проход», «кто где»),
 > [ADR-0030](../adr/0030-pdf-documents-authenticity.md) (PDF и подлинность),
 > [ADR-0031](../adr/0031-work-time-accounting.md) (графики, праздники, отсутствия, расчёт). Задания —
-> `steps/140-…` … `158-…`, статус — [PROGRESS.md](PROGRESS.md#этап-4--отчёты-и-учёт-рабочего-времени).
+> `steps/140-…` … `158-…`, статус — [PROGRESS.md](archive/progress-stages-1-6.md#этап-4--отчёты-и-учёт-рабочего-времени).
 
 ## Зачем
 

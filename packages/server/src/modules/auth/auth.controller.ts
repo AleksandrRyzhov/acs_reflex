@@ -17,11 +17,13 @@ import {
   type ServerClock,
   type SessionInfo,
   loginRequestSchema,
+  withoutDisabledFeatures,
 } from '@reflex/shared';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AppConfigService } from '../../config/app-config.service';
 import { Public, SessionOnly } from '../access/access.decorators';
+import { serverFeatures } from '../access/features';
 import { PermissionsService } from '../permissions/permissions.service';
 import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './session.guard';
@@ -79,11 +81,15 @@ export class AuthController {
   async me(@Req() request: AuthenticatedRequest): Promise<CurrentUser> {
     const { id, login, displayName, isSuperadmin } = request.user;
     const effective = await this.permissions.getEffectivePermissions(request.user);
+    const features = serverFeatures(this.config);
     // Сортировка — иначе TanStack Query считал бы ответ изменившимся
-    // при каждом запросе из-за произвольного порядка Set.
-    const permissions = [...effective].sort();
+    // при каждом запросе из-за произвольного порядка Set. Права выключенной
+    // функции не отдаются (ADR-0052): клиент прячет их экраны так же, как
+    // неимеющиеся. В ролях права остаются, PermissionsGuard их не фильтрует —
+    // маршруты функции и так закрыты `@RequireFeature`.
+    const permissions = withoutDisabledFeatures([...effective].sort(), features);
     // CSRF-токен — для вкладки, открытой уже после входа: её sessionStorage пуст.
-    return { id, login, displayName, isSuperadmin, permissions, csrfToken: request.session.csrfToken };
+    return { id, login, displayName, isSuperadmin, permissions, features, csrfToken: request.session.csrfToken };
   }
 
   /**

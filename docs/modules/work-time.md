@@ -12,13 +12,13 @@
 ```
 work-time.module.ts
 work-schedules.controller.ts / .service.ts / .repository.ts
-holidays.controller.ts / .service.ts / .repository.ts      — производственный календарь (шаг 149)
-absences.controller.ts / .service.ts / .repository.ts      — отсутствия (шаг 149)
-work-schedule-assignments.controller.ts / .service.ts / .repository.ts — назначения с даты (шаг 150)
-work-schedule-resolver.ts · department-chain.ts — смены сотрудников на период для отчётов (шаг 150)
+holidays.controller.ts / .service.ts / .repository.ts      — производственный календарь
+absences.controller.ts / .service.ts / .repository.ts      — отсутствия
+work-schedule-assignments.controller.ts / .service.ts / .repository.ts — назначения с даты
+work-schedule-resolver.ts · department-chain.ts — смены сотрудников на период для отчётов
 ```
 
-## Графики работы (шаг 148)
+## Графики работы
 
 Три вида (`WORK_SCHEDULE_KINDS`):
 
@@ -32,45 +32,45 @@ work-schedule-resolver.ts · department-chain.ts — смены сотрудни
   на следующий день; смена относится к дню **начала** (ADR-0031, п. 2).
 - Выходной — без начала и длительности, перерыв 0.
 - Допуски опоздания и раннего ухода — 0..120 минут; способ подсчёта `calculation` — `firstLast` (по умолчанию) или
-  `intervals`; `respect_holidays` — праздники у сменного цикла (у `weekly`/`flexible` действуют всегда, шаг 149).
+  `intervals`; `respect_holidays` — праздники у сменного цикла (у `weekly`/`flexible` действуют всегда).
 - Сохранение — целиком: `PUT` обновляет строку графика (блокирует её от параллельного `PUT`), затем
   `deleteMany` + один `createMany` дней. Без изменений — без записи и события.
 - У не-цикла длина и опорная дата цикла обнуляются схемой, а не отвергаются: форма может прислать их при смене вида.
-- Назначенный график не удаляется (шаг 150, ниже): предварительный подсчёт назначений + перехват `P2003` вокруг
+- Назначенный график не удаляется (ниже): предварительный подсчёт назначений + перехват `P2003` вокруг
   транзакции → `workSchedule.inUse` (409, `params`: `workScheduleId`, `name`, `departments`, `personas` — в любой
   строке истории, сотрудники включая удалённых).
 
 ### «Смена на дату» — `shared/src/work-time/schedule.ts`
 
 `planDay(schedule, date, holiday) → PlannedDay` — `shift` (начало, длительность, перерыв), `norm` (свободный график:
-норма и перерыв), `dayOff` или `holiday`. Одна функция для сервера (табель, шаг 153) и клиента (предпросмотр календаря, шаг
-151). День недели и разница дат считаются в UTC от строки `ГГГГ-ММ-ДД` (`isoWeekday`, `daysInclusive` из
+норма и перерыв), `dayOff` или `holiday`. Одна функция для сервера (табель) и клиента (предпросмотр календаря).
+День недели и разница дат считаются в UTC от строки `ГГГГ-ММ-ДД` (`isoWeekday`, `daysInclusive` из
 `time/zoned.ts`) — пояс машины не сдвигает день. День цикла — математический остаток: даты до опорной тоже
-работают. Праздники — третьим параметром (шаг 149, ниже).
+работают. Праздники — третьим параметром (ниже).
 
 ### API
 
 | Метод и путь | Право | Вход | Ответ |
 |---|---|---|---|
-| `GET /api/work-schedules` | `workTime.view` | — | `WorkScheduleListItem[]` (с днями, по имени; `usage` — шаг 151) |
+| `GET /api/work-schedules` | `workTime.view` | — | `WorkScheduleListItem[]` (с днями, по имени; `usage` — счётчики назначений) |
 | `GET /api/work-schedules/:id` | `workTime.view` | — | `WorkScheduleItem` |
 | `POST /api/work-schedules` | `workTime.manage` | `saveWorkScheduleSchema` | `WorkScheduleItem` |
 | `PUT /api/work-schedules/:id` | `workTime.manage` | `saveWorkScheduleSchema` | `WorkScheduleItem` (дни заменяются целиком) |
 | `DELETE /api/work-schedules/:id` | `workTime.manage` | — | 204 |
 
-- **Счётчики в списке (шаг 151):** `usage: { departments, personas }` — сколько подразделений и **неудалённых**
+- **Счётчики в списке:** `usage: { departments, personas }` — сколько подразделений и **неудалённых**
   сотрудников ссылаются на график в любой строке истории назначений (строка сотрудника «как у подразделения» не
   считается). Два запроса группировки на весь список, а не на график: `WorkScheduleAssignmentsRepository.
   countDepartmentsBySchedule` и `PersonasRepository.countActiveByWorkSchedule` (фильтр удалённых — в репозитории
   сотрудников, `activePersonasSql`). Запрет удаления (`workSchedule.inUse`) считает и удалённых — график, назначенный
-  только удалённому сотруднику, в списке «Не назначен», а удалить его нельзя (хвост шага 150).
+  только удалённому сотруднику, в списке «Не назначен», а удалить его нельзя (T026).
 
 - Ошибки: имя занято — `workSchedule.nameTaken` (409, `fieldErrors.name`); нарушения схемы — 400 с путями
   `days.<i>.startMinute`, `days.<i>.breakMinutes`, `cycleAnchor`, `days` (число дней).
 - Журнал: `workSchedule.created/updated/deleted` (группа «Рабочее время», `workTime.view`), `entityType =
   'workSchedule'`, `entityId` — id графика. SSE на клиенте → `queryKeys.workSchedules.all`.
 
-## Производственный календарь (шаг 149)
+## Производственный календарь
 
 Таблица `holidays` — одна строка на дату (ADR-0031, п. 3). Виды (`HOLIDAY_KINDS`):
 
@@ -101,7 +101,7 @@ work-schedule-resolver.ts · department-chain.ts — смены сотрудни
   (год и число в тексте, `affectedCount`); ничего не добавлено — записи нет. SSE → `queryKeys.holidays.all` (событие
   не знает год).
 
-## Отсутствия (шаг 149)
+## Отсутствия
 
 Таблица `absences` (ADR-0031, п. 5): `vacation` (отпуск), `sick` (больничный), `businessTrip` (командировка),
 `dayOff` (отгул), `other`. Даты включительно, любое прошлое допустимо, длительность ≤ 366 дней. Названия и буквы
@@ -132,7 +132,7 @@ work-schedule-resolver.ts · department-chain.ts — смены сотрудни
   `entityType = 'absence'`. ФИО — именительный падеж: «Иванов Иван: отпуск с 01.11.2026 по 14.11.2026». SSE →
   `queryKeys.absences.all` (список и отсутствия сотрудника).
 
-## Назначение графиков с даты (шаг 150)
+## Назначение графиков с даты
 
 Таблицы `department_work_schedules (department_id, valid_from)` и `persona_work_schedules (persona_id, valid_from)` —
 одна строка на дату, история не переписывается (ADR-0031, п. 4). У сотрудника `work_schedule_id NULL` — с этой даты
@@ -189,10 +189,10 @@ PlannedDay | { kind: 'noSchedule' } }`. Загрузка — **шесть зап
 `work-schedule-resolver.integration.spec.ts` считает запросы через `$extends` (`$allOperations`): 10 и 200 сотрудников
 — одинаково.
 
-## Расчёт дня (шаг 153) — `shared/src/work-time/attendance.ts`
+## Расчёт дня — `shared/src/work-time/attendance.ts`
 
 `computeAttendance({ timeZone, now, days, moves, absences }) → AttendanceDay[]` — одна чистая функция на табель,
-опоздания и нарушения (шаги 154–156): без БД, без `Date.now()` (время — `now`), местное время — только через
+опоздания и нарушения: без БД, без `Date.now()` (время — `now`), местное время — только через
 `time/zoned.ts` (`zonedInstant`, `zonedDayStart`, `zonedDateString`), от пояса процесса не зависит.
 `summarizeAttendance(days)` — строка «Итого». Правила — [ADR-0031](../adr/0031-work-time-accounting.md), п. 6–7,
 уточнённые до кода в задании [шага 153](../plan/steps/153-attendance-engine.md) (номера правил 1–13 — оттуда же, они

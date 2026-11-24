@@ -298,7 +298,8 @@ export class ReportDeliveryScheduler implements OnModuleInit, OnModuleDestroy {
         owner,
         { trustedOrigin: null },
         'schedule',
-        options,
+        // Рассылка пропускает вперёд оператора у экрана и эвакуационный список (ADR-0050, п. 4).
+        { ...options, priority: 'background' },
       );
       result = exported.result;
       document = {

@@ -30,7 +30,6 @@ import {
 } from './documents/report-original-store';
 import { REPORT_SIGNER, ReportSigner } from './documents/report-signer';
 import { VerifyController } from './documents/verify.controller';
-import { QR_FACTORY, createQrMatrix } from './pdf/qr';
 import { ReportPdfRenderer } from './pdf/report-pdf-renderer';
 import { REPORT_CLOCK, REPORT_PDF_ROW_LIMIT, REPORT_ROW_LIMIT, REPORT_TIME_ZONE, type ReportClock } from './report-definition';
 import { ReportLimiter } from './report-limiter';
@@ -82,7 +81,6 @@ import { ReportsService } from './reports.service';
       inject: [AppConfigService],
       useFactory: (config: AppConfigService) => new ReportSigner(config.pinMasterKey),
     },
-    { provide: QR_FACTORY, useValue: createQrMatrix },
     // Пояс сервера — как в SystemService.
     { provide: REPORT_TIME_ZONE, useFactory: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
     { provide: REPORT_CLOCK, useValue: (() => new Date()) satisfies ReportClock },

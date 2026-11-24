@@ -53,6 +53,8 @@ export const journalSearchSchema = z.object({
   territories: z
     .preprocess((value) => (typeof value === 'number' ? String(value) : value), z.string().regex(TERRITORY_LIST).optional())
     .catch(undefined),
+  /** «+ архивные события» (ADR-0047, п. 18; шаг 239): только `archive=1`, выключено — параметра нет. */
+  archive: z.literal(1).optional().catch(undefined),
 });
 
 export type JournalSearch = z.infer<typeof journalSearchSchema>;
@@ -156,6 +158,7 @@ export function journalParams(search: JournalSearch, now: number): JournalListPa
     actors: splitList(search.actor),
     territories: splitTerritories(search.territories),
     search: search.q,
+    archive: search.archive === 1 || undefined,
   };
 }
 

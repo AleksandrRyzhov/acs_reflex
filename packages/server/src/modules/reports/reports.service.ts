@@ -112,9 +112,10 @@ export class ReportsService {
 
   /**
    * Отчёт для документа PDF (шаги 142–143): тот же отчёт с лимитом строк PDF —
-   * сверх лимита `reports.tooLarge`, а не обрезанный документ. `render` (сборка
-   * PDF и регистрация документа) идёт под тем же лимитером: на Pi PDF на 100
-   * страниц собирается секунды (ADR-0030).
+   * сверх лимита `reports.tooLarge`, а не обрезанный документ. Лимитер охватывает
+   * только расчёт; `render` (сборка PDF и регистрация документа) — после него, в
+   * очереди пула фоновых потоков (ADR-0050, п. 7): пока PDF одного оператора
+   * собирается на другом ядре, следующий отчёт уже считается.
    */
   async document<T>(
     type: ReportType,
@@ -127,10 +128,10 @@ export class ReportsService {
     const work = async () => {
       const result = await this.build(type, query, period, now, this.pdfRowLimit);
       if (result.truncated) throw new AppException('reports.tooLarge', { maxRows: this.pdfRowLimit });
-      return render(result);
+      return result;
     };
     // Эвакуационный список при пожаре (шаг 168) не ждёт табеля в очереди: запрос лёгкий.
-    return this.limited(work, query.archive, bypassLimiter);
+    return render(await this.limited(work, query.archive, bypassLimiter));
   }
 
   private async limited<T>(work: () => Promise<T>, includeArchive: boolean, bypassLimiter = false): Promise<T> {

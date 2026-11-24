@@ -1,7 +1,6 @@
 import { Alert, Button, Group, NumberInput, Skeleton, Stack, Switch, Table, Text } from '@mantine/core';
 import {
   STORAGE_FILE_STORE_FIELDS,
-  STORAGE_FILE_STORES,
   STORAGE_LIMITS,
   UI_MESSAGES,
   storageCeiling,
@@ -12,7 +11,8 @@ import {
 import type { ReactNode } from 'react';
 import { SectionCard } from '../../common/SectionCard';
 import { IconAlertTriangle, IconCamera } from '../../icons';
-import type { StorageForm } from './storage-form';
+import { useFeatures } from '../../../hooks/useFeature';
+import { visibleFileStores, type StorageForm } from './storage-form';
 
 const T = UI_MESSAGES.system.storage;
 
@@ -43,6 +43,7 @@ export function FilesCard({
   settings: StorageSettingsValues;
   canManage: boolean;
 }) {
+  const features = useFeatures();
   return (
     <SectionCard title={T.filesTitle} icon={<IconCamera size={16} />}>
       {filesFailed && (
@@ -74,7 +75,7 @@ export function FilesCard({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {STORAGE_FILE_STORES.map((store) => (
+            {visibleFileStores(features).map((store) => (
               <FilesRow
                 key={store}
                 store={store}

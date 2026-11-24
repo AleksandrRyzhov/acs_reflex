@@ -24,6 +24,7 @@ import { REPORT_TIME_ZONE } from './report-definition';
 import { ReportsService, archiveBoundaryText } from './reports.service';
 import { effectivePassagesSql } from './sql/effective-passages.sql';
 import { terminalEventsSql } from './sql/terminal-events.sql';
+import { isapiEventKind } from '../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
@@ -118,7 +119,7 @@ describe('Отчёты с архивными событиями (e2e)', () => {
         rows.push(passage(personaId, `${month}-${day}`, 9 * 60 + 10, 'in'));
         rows.push(passage(personaId, `${month}-${day}`, 18 * 60, 'out'));
       }
-      rows.push({ ...passage(personaId, `${month}-04`, 8 * 60, 'in'), ...DENIED_NO_RIGHTS });
+      rows.push({ ...passage(personaId, `${month}-04`, 8 * 60, 'in'), ...DENIED_NO_RIGHTS, kind: isapiEventKind(DENIED_NO_RIGHTS.major, DENIED_NO_RIGHTS.minor) });
     }
     await e2e.get(EventsPartitionService).ensurePartitionsFor(rows.map((row) => new Date(row.occurredAt!)));
     await e2e.prisma.event.createMany({ data: rows });
@@ -144,6 +145,7 @@ describe('Отчёты с архивными событиями (e2e)', () => {
       serialNo: BigInt(++serial),
       major: FACE_ACCESS.major,
       minor: FACE_ACCESS.minor,
+      kind: isapiEventKind(FACE_ACCESS.major, FACE_ACCESS.minor),
       receivedAt: occurredAt,
       personaId,
       departmentId,

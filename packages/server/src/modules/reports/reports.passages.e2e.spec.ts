@@ -9,6 +9,7 @@ import {
 } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { withEventKind } from '../../testing/terminal-events';
 import { EventsPartitionService } from '../events/events-partition.service';
 import { LicenseService } from '../license/license.service';
 import { PDFDocument } from 'pdf-lib';
@@ -87,7 +88,7 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
     code = FACE_ACCESS,
   ): Promise<{ occurredAt: Date; deviceId: string; serialNo: bigint }> {
     serial += 1;
-    const row: Prisma.EventCreateManyInput = {
+    const row: Prisma.EventCreateManyInput = withEventKind({
       serialNo: BigInt(serial),
       deviceNameSnapshot: 'Дверь (снимок)',
       major: code.major,
@@ -95,7 +96,7 @@ describe('Отчёт «Проходы за период» — GET /reports/passa
       receivedAt: data.occurredAt,
       departmentId,
       ...data,
-    };
+    });
     await e2e.get(EventsPartitionService).ensurePartitionsFor([data.occurredAt]);
     await e2e.prisma.event.createMany({ data: [row] });
     return { occurredAt: data.occurredAt, deviceId: data.deviceId, serialNo: BigInt(serial) };

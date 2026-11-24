@@ -19,6 +19,7 @@ import { TransientEventsPublisher } from '../sse/transient-events.publisher';
 import { EventsArchiveJobs } from './events-archive-jobs';
 import { EventsAutoArchive } from './events-auto-archive';
 import { STORAGE_CLOCK } from './storage-clock';
+import { isapiEventKind } from '../devices/driver/isapi-event-kinds';
 
 /** Ожидание блокировки и пауза между попытками — короткие: тест о поведении, а не о секундах. */
 const MOVE_OPTIONS: EventsArchiveMoveOptions = { lockTimeoutMs: 200, retryDelayMs: 100, attempts: 5 };
@@ -69,6 +70,7 @@ describe('архив журнала: перенос, задача, автоар�
             serialNo: ++serialNo,
             major: 5,
             minor: 75,
+            kind: isapiEventKind(5, 75),
             receivedAt: at(day),
             deviceNameSnapshot: 'Проходная',
           })),

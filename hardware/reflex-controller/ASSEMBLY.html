@@ -1,0 +1,728 @@
+<title>Сборка «Рефлекс-4»</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Лист монтажной инструкции: одна колонка, схемы узлов в стиле ГОСТ, шаги с проверками */
+:root{
+  --bg:#F2F5F3; --panel:#FFFFFF; --ink:#16201C; --muted:#5A6762; --rule:#D3DCD8;
+  --accent:#1D6A50; --accent-soft:#E1EEE8; --copper:#B26F2C; --copper-soft:#F6E9DB;
+  --w12:#CF3427; --w5:#D9740F; --w33:#A88300; --gnd:#4A5450; --sig:#16201C;
+  --sda:#2462C8; --scl:#118A73; --spi:#A33A93; --rs:#6A4BD0;
+  --warn:#B0261B; --warn-soft:#FBEAE7;
+  --font-d:'Unbounded', 'Segoe UI', system-ui, sans-serif;
+  --font-b:'Onest', 'Segoe UI', system-ui, sans-serif;
+  --font-m:'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0F1513; --panel:#17201D; --ink:#E3EBE7; --muted:#98A6A0; --rule:#2B3733;
+  --accent:#55B992; --accent-soft:#173328; --copper:#DA9B5C; --copper-soft:#2E2318;
+  --w12:#F06555; --w5:#F09A3E; --w33:#E2C24B; --gnd:#9AA8A2; --sig:#E3EBE7;
+  --sda:#76A3F2; --scl:#48C7A6; --spi:#DA83CC; --rs:#A693F3;
+  --warn:#FF8E7F; --warn-soft:#3A1F1B; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0F1513; --panel:#17201D; --ink:#E3EBE7; --muted:#98A6A0; --rule:#2B3733;
+  --accent:#55B992; --accent-soft:#173328; --copper:#DA9B5C; --copper-soft:#2E2318;
+  --w12:#F06555; --w5:#F09A3E; --w33:#E2C24B; --gnd:#9AA8A2; --sig:#E3EBE7;
+  --sda:#76A3F2; --scl:#48C7A6; --spi:#DA83CC; --rs:#A693F3;
+  --warn:#FF8E7F; --warn-soft:#3A1F1B; color-scheme:dark }
+
+body{background:var(--bg);color:var(--ink);font:16px/1.55 var(--font-b)}
+.wrap{max-width:1000px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:32px 72px;display:grid;gap:48px}
+h1,h2{font-family:var(--font-d);font-weight:700;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.1}
+h2{font-size:clamp(20px,3vw,26px);line-height:1.2}
+h3{font-size:18px;margin:0;font-weight:600}
+p{margin:0;max-width:68ch}
+section{display:grid;gap:18px}
+.eyebrow{font:600 12px var(--font-m);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.lead{font-size:18px;color:var(--muted)}
+code,.m{font-family:var(--font-m);font-size:.9em}
+.facts{display:flex;flex-wrap:wrap;gap:10px 28px;font-size:15px}
+.facts b{display:block;font:600 20px var(--font-m);color:var(--ink)}
+.facts span{color:var(--muted)}
+.note{background:var(--accent-soft);border-radius:10px;padding:14px 16px;display:grid;gap:6px}
+.warn{background:var(--warn-soft);border-left:4px solid var(--warn);border-radius:6px;padding:12px 16px;display:grid;gap:6px}
+.warn b{color:var(--warn)}
+ul,ol{margin:0;padding-left:22px;display:grid;gap:6px}
+.dg{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:16px;overflow-x:auto}
+.dg svg{display:block;width:100%;height:auto}
+.dg figcaption{font-size:14px;color:var(--muted);margin-top:10px;max-width:none}
+figure{margin:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:15px}
+.legend i{display:inline-block;width:28px;height:6px;border-radius:3px;vertical-align:middle;margin-right:8px}
+.tbl{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:13px;background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td .m{white-space:nowrap}
+.chip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+/* шаги */
+.progress{position:sticky;top:env(safe-area-inset-top, 0px);z-index:5;background:var(--bg);padding-block:10px;border-bottom:1px solid var(--rule);display:flex;align-items:center;gap:14px;font-size:14px}
+.bar{flex:1;height:8px;background:var(--rule);border-radius:4px;overflow:hidden}
+.bar span{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+@media (prefers-reduced-motion: reduce){.bar span{transition:none}}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top, 0px);z-index:10;background:var(--bg)}
+.steps{display:grid;gap:22px}
+.step{background:var(--panel);border:1px solid var(--rule);border-radius:14px;padding:20px;display:grid;gap:14px}
+.step.done{border-color:var(--accent)}
+.step header{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.num{font:700 15px var(--font-m);color:var(--panel);background:var(--ink);border-radius:8px;min-width:34px;height:34px;display:grid;place-items:center}
+.step.done .num{background:var(--accent)}
+.step header div{flex:1;min-width:0}
+.time{font-size:13px;color:var(--muted)}
+.need{display:flex;flex-wrap:wrap;gap:6px}
+.need span{font-size:13px;background:var(--copper-soft);color:var(--ink);border-radius:999px;padding:3px 10px}
+.check{border-top:1px dashed var(--rule);padding-top:12px;display:grid;gap:6px}
+.check h4{margin:0;font-size:14px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em;font-family:var(--font-m)}
+label.done-box{display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;user-select:none;padding:6px 10px;border:1px solid var(--rule);border-radius:8px}
+label.done-box input{width:18px;height:18px;accent-color:var(--accent)}
+label.done-box:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+/* svg */
+.wire{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wire.sig{stroke:var(--sig)} .wire.p12{stroke:var(--w12);stroke-width:3} .wire.p5{stroke:var(--w5);stroke-width:2.5}
+.wire.p33{stroke:var(--w33);stroke-width:2.5} .wire.gndw{stroke:var(--gnd);stroke-width:2.5} .wire.ext{stroke:var(--muted);stroke-dasharray:5 4}
+.body{fill:var(--panel);stroke:var(--ink);stroke-width:2}
+.stroke{stroke:var(--ink);stroke-width:2.2;fill:none;stroke-linecap:round}
+.plate{stroke:var(--ink);stroke-width:3}
+.tri{fill:var(--panel);stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+.gsym{stroke:var(--gnd);stroke-width:2.2}
+.dot{fill:var(--ink)}
+.term{fill:var(--copper-soft);stroke:var(--copper);stroke-width:2.5}
+.chipbox{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.zone{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:6 5}
+.t{fill:var(--ink);font:500 13px var(--font-b)}
+.tb{fill:var(--ink);font:600 14px var(--font-b)}
+.lbl{fill:var(--muted);font:12px var(--font-m)}
+.tl{fill:var(--copper);font:600 12px var(--font-m)}
+.rl{font:600 13px var(--font-m)} .rl.p12{fill:var(--w12)} .rl.p5{fill:var(--w5)} .rl.p33{fill:var(--w33)}
+.case{fill:none;stroke:var(--ink);stroke-width:2.5}
+.pcb{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.mod{fill:var(--panel);stroke:var(--ink);stroke-width:1.5}
+.strip{fill:var(--copper)}
+.harness{stroke:var(--muted);stroke-width:2;fill:none}
+.lid{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:7 5}
+.k-wg{fill:var(--ink)} .k-eth{fill:var(--spi)} .k-i2c{fill:var(--sda)} .k-rs{fill:var(--rs)}
+.k-p33{fill:var(--w33)} .k-p5{fill:var(--w5)} .k-gnd{fill:var(--gnd)} .k-no{fill:var(--muted);font-style:italic}
+.pad{fill:var(--copper-soft);stroke:var(--copper);stroke-width:2}
+.devkit{fill:var(--panel);stroke:var(--ink);stroke-width:2}
+</style>
+
+<div class="wrap">
+
+<header style="display:grid;gap:16px">
+  <div class="eyebrow">Контроллер СКУД · ручная сборка · ред. 1</div>
+  <h1>Сборка «Рефлекс-4»</h1>
+  <p class="lead">Как спаять контроллер на 4 двери и 8 считывателей из готовых модулей: где что стоит, что с чем соединить и в каком порядке. После каждого шага есть проверка: ошибку видно сразу, а не в конце.</p>
+  <div class="facts">
+    <div><b>15 шагов</b><span>от подготовки до финальной проверки</span></div>
+    <div><b>15–18 ч</b><span>первый контроллер; следующие — 5–6 ч</span></div>
+    <div><b>2 платы</b><span>макетные 9×15 см + модуль реле + панель на крышке</span></div>
+  </div>
+  <div class="note">
+    <p><b>Перед началом.</b> Для проверок после шагов 3–13 нужна тестовая прошивка: она находит модули, показывает номер карты, щёлкает реле, измеряет входы. Её подготовит Claude, пока едут детали. Без неё любой шаг всё равно проверяется мультиметром.</p>
+    <p>Сомневаетесь в пайке или полярности — сфотографируйте крупно и пришлите в чат до включения питания.</p>
+  </div>
+</header>
+
+<section id="layout">
+  <div class="eyebrow">Как устроен</div>
+  <h2>Что где лежит в корпусе</h2>
+  <p>Две макетные платы и модуль реле стоят на стойках на монтажной панели настенного корпуса. Плата А внизу, у кабельных вводов: на ней все клеммы и защита. Плата Б — модули. Экран, кнопки и светодиоды — на маленькой плате на крышке, соединяются шлейфом.</p>
+  <figure class="dg"><div id="d-box" data-label="Расположение плат в корпусе"></div>
+    <figcaption>Клеммы платы А: снизу — считыватели 1–4 и двери 1–2, сверху — считыватели 5–8 и двери 3–4, слева — питание 12 В, PoE и пожарный вход, справа — RS-485 A и B. Между платами — 5 см на жгут проводов.</figcaption></figure>
+  <figure class="dg"><div id="d-boarda" data-label="Плата А: порядок клемм и зоны деталей"></div>
+    <figcaption>Плата А, вид сверху. Защита каждого порта ставится прямо за его клеммой. Микросхема ULN2803 №1 обслуживает считыватели 1–4, №2 — считыватели 5–8.</figcaption></figure>
+</section>
+
+<section id="wires">
+  <div class="eyebrow">Договорённость</div>
+  <h2>Цвета проводов</h2>
+  <p>Один цвет — одно назначение, во всех контроллерах одинаково. Через год любой ремонт начинается с того, что видно, где питание, а где сигнал.</p>
+  <div class="legend">
+    <span><i style="background:var(--w12)"></i>+12 В — красный, 0,5 мм²</span>
+    <span><i style="background:var(--w5)"></i>+5 В — оранжевый</span>
+    <span><i style="background:var(--w33)"></i>+3,3 В — жёлтый</span>
+    <span><i style="background:var(--gnd)"></i>общий ⏚ — чёрный (питание — 0,5 мм²)</span>
+    <span><i style="background:var(--sda)"></i>I²C SDA — синий</span>
+    <span><i style="background:var(--scl)"></i>I²C SCL — зелёный</span>
+    <span><i style="background:var(--sig);opacity:.85"></i>сигналы — белый (на схемах — цветом текста)</span>
+  </div>
+</section>
+
+<section id="pins">
+  <div class="eyebrow">Распиновка</div>
+  <h2>Плата ESP32-S3: что к какому выводу</h2>
+  <div class="warn"><p><b>Сверяйтесь с подписями на своей плате, а не с положением вывода.</b> Схема нарисована по оригинальной ESP32-S3-DevKitC-1. У копий порядок выводов может отличаться — подключайте по номеру GPIO, напечатанному рядом с выводом.</p></div>
+  <figure class="dg"><div id="d-pins" data-label="Распиновка ESP32-S3-DevKitC-1"></div>
+    <figcaption>Выводы 35, 36, 37 заняты встроенной памятью N16R8 — к ним ничего не паять. RX (44) и 45 не подключать. Встроенный цветной светодиод платы может мигать при обмене по RS-485 — это нормально.</figcaption></figure>
+  <div class="legend">
+    <span><i style="background:var(--ink)"></i>считыватели и входы</span>
+    <span><i style="background:var(--spi)"></i>Ethernet W5500</span>
+    <span><i style="background:var(--sda)"></i>шина I²C</span>
+    <span><i style="background:var(--rs)"></i>RS-485</span>
+    <span><i style="background:var(--muted)"></i>не подключать</span>
+  </div>
+</section>
+
+<section id="i2c">
+  <div class="eyebrow">Шина I²C</div>
+  <h2>Модули на двух проводах</h2>
+  <p>Семь модулей висят на одной паре проводов SDA и SCL. Каждый отличается адресом — его задают перемычками на самом модуле до пайки.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Модуль</th><th>Адрес</th><th>Как задать</th><th>Что делает</th></tr></thead>
+    <tbody>
+      <tr><td>PCA9555 №1</td><td class="m">0x20</td><td>A0, A1, A2 → ⏚</td><td>LED и BEEP 8 считывателей</td></tr>
+      <tr><td>PCA9555 №2</td><td class="m">0x21</td><td>A0 → 3,3 В; A1, A2 → ⏚</td><td>4 реле, пищалка, 3 светодиода, 4 кнопки, вскрытие, сброс W5500</td></tr>
+      <tr><td>ADS1115 №1</td><td class="m">0x48</td><td>ADDR → ⏚</td><td>двери 1 и 2: кнопки и датчики</td></tr>
+      <tr><td>ADS1115 №2</td><td class="m">0x49</td><td>ADDR → 3,3 В</td><td>двери 3 и 4</td></tr>
+      <tr><td>FRAM MB85RC256V</td><td class="m">0x50</td><td>A0–A2 и WP → ⏚</td><td>указатели журнала, счётчики</td></tr>
+      <tr><td>Часы DS3231 (ZS-042)</td><td class="m">0x68, 0x57</td><td>ничего (0x57 — память на том же модуле)</td><td>время без питания</td></tr>
+      <tr><td>Экран OLED SH1106</td><td class="m">0x3C</td><td>ничего</td><td>адрес, связь с сервером, меню</td></tr>
+    </tbody></table></div>
+  <p>Третий модуль PCA9555 из списка покупок — запасной.</p>
+</section>
+
+<section id="circuits">
+  <div class="eyebrow">Узлы</div>
+  <h2>Схемы того, что паяется вокруг модулей</h2>
+  <p>Обозначения — по ГОСТ: резистор — прямоугольник, диод — треугольник с чертой (черта — катод, на детали это полоска), супрессор — диод с загнутыми концами черты. Кружок — клемма.</p>
+
+  <figure class="dg"><h3>Питание (плата А)</h3><div id="d-power" data-label="Схема питания"></div>
+    <figcaption>От шины +12 В также питаются: модуль реле (JD-VCC), вывод 10 обеих ULN2803, предохранители считывателей MF-R030 ×8 и шин RS-485 MF-R050 ×2. Минус MP1584 — на общий. Шина делается лужёной проволокой 0,8 мм вдоль края платы, общий — так же по другому краю.</figcaption></figure>
+
+  <figure class="dg"><h3>Порт считывателя (×8, плата А)</h3><div id="d-reader" data-label="Схема порта считывателя"></div>
+    <figcaption>* D1 собирается точно так же, как D0, и идёт к своему GPIO. ** BEEP — так же, как LED, к своему выходу ULN2803. Номера выводов — в таблице шага 9.</figcaption></figure>
+
+  <figure class="dg"><h3>Вход двери (×8, плата А)</h3><div id="d-input" data-label="Схема входа двери с контролем линии"></div>
+    <figcaption>Слева — то, что монтажник ставит у самого датчика или кнопки (резисторы кладутся в пакет к контроллеру). Без резисторов вход работает как обычный «замкнуто / разомкнуто» — это переключается в настройках.</figcaption></figure>
+  <div class="tbl"><table>
+    <thead><tr><th>Что на линии</th><th>Напряжение на входе</th><th>Контроллер понимает</th></tr></thead>
+    <tbody>
+      <tr><td>Провод замкнут накоротко</td><td class="m">0 В</td><td>КЗ — саботаж или ошибка монтажа</td></tr>
+      <tr><td>Контакт замкнут (одна 2,2 кОм)</td><td class="m">1,65 В</td><td>норма: дверь закрыта / кнопка не нажата — зависит от датчика</td></tr>
+      <tr><td>Контакт разомкнут (2 × 2,2 кОм)</td><td class="m">2,2 В</td><td>сработал</td></tr>
+      <tr><td>Провод перерезан</td><td class="m">3,3 В</td><td>обрыв</td></tr>
+    </tbody></table></div>
+
+  <figure class="dg"><h3>Пожарный вход (плата А)</h3><div id="d-fire" data-label="Схема пожарного входа"></div>
+    <figcaption><b>Сухой контакт</b> прибора (так чаще всего): перемычка надета, контакт — между ПОЖ− и ⏚. <b>Напряжение 12–24 В</b> от прибора: перемычку снять, «+» на ПОЖ+, «−» на ПОЖ−. С надетой перемычкой напряжение от прибора не подавать.</figcaption></figure>
+
+  <figure class="dg"><h3>Пищалка, светодиод, кнопка (плата Б и панель)</h3><div id="d-misc" data-label="Схемы пищалки, светодиода и кнопки"></div>
+    <figcaption>У светодиода длинная ножка (анод) — к резистору и +3,3 В, короткая — к выводу PCA. BC547 плоской стороной к себе, ножки вниз: слева направо коллектор, база, эмиттер. Подтяжки 10 кОм кнопок ставятся на плате Б рядом с PCA №2.</figcaption></figure>
+</section>
+
+<section id="steps-sec">
+  <div class="eyebrow">Порядок</div>
+  <h2>Сборка по шагам</h2>
+  <p>Шаги идут так, чтобы каждый новый узел включался уже на проверенной основе. Не переходите к следующему шагу, пока не прошла проверка текущего. Отметки «Сделано» сохраняются в этом браузере.</p>
+  <div class="progress" aria-live="polite"><span id="prog-text">Сделано 0 из 15</span><div class="bar"><span id="prog-bar"></span></div></div>
+  <div class="steps" id="steps">
+
+  <article class="step" data-step="0"><header><div class="num">0</div><div><h3>Подготовка модулей</h3><div class="time">≈ 1 ч · без пайки схемы</div></div></header>
+    <div class="need"><span>все модули</span><span>мультиметр</span><span>блок 12 В</span><span>маркер</span></div>
+    <ol>
+      <li>Проверьте, что плата процессора — <b>N16R8</b> (надпись на металлическом экране модуля).</li>
+      <li>Часы DS3231 (ZS-042): выпаяйте резистор 200 Ом или диод рядом с батарейкой — иначе модуль подзаряжает обычную CR2032, и она вздувается.</li>
+      <li>MP1584: подайте 12 В от блока на IN+ / IN−, мультиметр на OUT+ / OUT−, крутите винт потенциометра до <b>5,0 В</b>. Только потом к нему что-то подключать.</li>
+      <li>Адреса модулей — по таблице «Шина I²C»: перемычки или капли припоя на A0–A2 (PCA9555), вывод ADDR (ADS1115). У FRAM A0–A2 и WP должны быть на ⏚ — проверьте прозвонкой.</li>
+      <li>Подпишите маркером: «PCA 1», «PCA 2», «ADS 1», «ADS 2».</li>
+      <li>Модуль реле: найдите и <b>снимите перемычку JD-VCC</b> — пригодится в шаге 7.</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4><p>На выходе MP1584 — 5,0 ± 0,1 В при 12 В на входе. Адреса подписаны.</p></div>
+    <label class="done-box"><input type="checkbox" id="s0"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="1"><header><div class="num">1</div><div><h3>Разметка корпуса</h3><div class="time">≈ 1 ч</div></div></header>
+    <div class="need"><span>корпус</span><span>дрель, сверло 3 мм</span><span>кабельные вводы</span><span>стойки M3</span></div>
+    <ol>
+      <li>Разложите на монтажной панели платы А и Б и модуль реле, как на схеме «Что где лежит»: плата А внизу, над ней на 5 см выше — плата Б, модуль реле — справа от платы А.</li>
+      <li>Разметьте и просверлите отверстия под стойки (по 4 на каждую плату и модуль).</li>
+      <li>Снизу корпуса — отверстия под 8 кабельных вводов.</li>
+      <li>В крышке: окно под экран ≈ 35 × 20 мм, 4 отверстия под кнопки, 4 — под светодиоды, одно маленькое (2–3 мм) — под кнопку «к заводским»: её нажимают скрепкой.</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4><p>Платы встают на стойки, крышка закрывается, экран виден в окне.</p></div>
+    <label class="done-box"><input type="checkbox" id="s1"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="2"><header><div class="num">2</div><div><h3>Плата А: питание</h3><div class="time">≈ 1 ч</div></div></header>
+    <div class="need"><span>клеммы 5,08 × 2 конт. ×2</span><span>держатель + предохранитель 3 А</span><span>1N5822 ×2</span><span>470 мкФ 35 В</span><span>P6KE33A</span><span>лужёная проволока</span></div>
+    <ol>
+      <li>Клеммы «12 В» и «PoE» — на левом краю платы А.</li>
+      <li>По схеме «Питание»: предохранитель, затем 1N5822 (полоской к шине). От клеммы PoE — второй 1N5822 на ту же шину.</li>
+      <li>Шина +12 В — лужёная проволока вдоль верхней части платы; общий ⏚ — вдоль нижней.</li>
+      <li>Конденсатор 470 мкФ: <b>минус (полоска на корпусе) — на ⏚</b>. P6KE33A: полоской к +12 В.</li>
+      <li>Делитель измерения питания (4,7 кОм, 1 кОм, 100 нФ) — сразу здесь, провод к GPIO1 оставьте свободным до шага 13.</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4>
+      <ul><li>Прозвонка: шина +12 и ⏚ не замкнуты.</li>
+      <li>12 В на клемму — на шине ≈ 11,6 В (0,4 В «съедает» диод).</li>
+      <li>Перепутайте полярность на клемме — на шине 0 В, ничего не греется.</li></ul></div>
+    <label class="done-box"><input type="checkbox" id="s2"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="3"><header><div class="num">3</div><div><h3>Плата Б: процессор и 5 В</h3><div class="time">≈ 1 ч</div></div></header>
+    <div class="need"><span>гнездовые линейки 2 × 22</span><span>MP1584</span><span>провод 0,5 мм² красный и чёрный</span><span>470 мкФ</span></div>
+    <ol>
+      <li>Припаяйте две гнездовые линейки под плату ESP32-S3 — плата должна вставляться и выниматься. Ширину проверьте, вставив саму плату, пока линейки только прихвачены.</li>
+      <li>MP1584 — рядом, припаять к макетной плате напрямую.</li>
+      <li>От шины +12 В платы А — красный 0,5 мм² на IN+ MP1584; чёрный — на ⏚.</li>
+      <li>OUT+ MP1584 (5 В) — к гнезду вывода <b>5V</b>; второй 470 мкФ — между 5 В и ⏚.</li>
+      <li>Вдоль платы Б проложите шины +3,3 В (от гнезда <b>3V3</b>) и ⏚ — к ним подключатся все модули.</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4>
+      <ul><li><b>До установки платы ESP32:</b> на гнезде 5V — 5,0 В, на 3V3 — 0 В.</li>
+      <li>Вставить ESP32, включить: светится светодиод питания; на шине 3,3 В — 3,2–3,4 В.</li>
+      <li>USB-кабель в разъём <b>USB</b> (не UART) к компьютеру — появляется новый COM-порт.</li></ul></div>
+    <label class="done-box"><input type="checkbox" id="s3"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="4"><header><div class="num">4</div><div><h3>Шина I²C и модули</h3><div class="time">≈ 1,5 ч</div></div></header>
+    <div class="need"><span>PCA9555 ×2</span><span>ADS1115 ×2</span><span>FRAM</span><span>DS3231</span><span>гнездовые линейки</span><span>синий и зелёный провод</span></div>
+    <ol>
+      <li>Под каждый модуль — гнездовые линейки (модуль съёмный: сгорит — заменить за минуту).</li>
+      <li>Все модули: VCC → +3,3 В, GND → ⏚. <b>Не от 5 В</b> — иначе на выводы ESP32 придут 5 В.</li>
+      <li>SDA (синий) — цепочкой от GPIO41 через все модули; SCL (зелёный) — от GPIO42. Плюс оставьте 4 провода для экрана (шаг 6).</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4><p>Тестовая прошивка (сканер I²C) находит: <code>0x20 0x21 0x48 0x49 0x50 0x57 0x68</code>. Если какого-то нет — проверьте его адресные перемычки и питание.</p></div>
+    <label class="done-box"><input type="checkbox" id="s4"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="5"><header><div class="num">5</div><div><h3>Ethernet W5500</h3><div class="time">≈ 30 мин</div></div></header>
+    <div class="tbl"><table><thead><tr><th>W5500</th><th>Куда</th></tr></thead><tbody>
+      <tr><td class="m">3.3V / GND</td><td>шина +3,3 В / ⏚</td></tr>
+      <tr><td class="m">SCLK</td><td><span class="chip" style="background:var(--spi)"></span>GPIO40</td></tr>
+      <tr><td class="m">MOSI</td><td><span class="chip" style="background:var(--spi)"></span>GPIO39</td></tr>
+      <tr><td class="m">MISO</td><td><span class="chip" style="background:var(--spi)"></span>GPIO47</td></tr>
+      <tr><td class="m">SCS (CS)</td><td><span class="chip" style="background:var(--spi)"></span>GPIO3</td></tr>
+      <tr><td class="m">RST</td><td>PCA9555 №2, вывод P1.5</td></tr>
+      <tr><td class="m">INT</td><td>не подключать</td></tr></tbody></table></div>
+    <p>Провода SPI — короткие, до 10 см: модуль W5500 ставьте рядом с платой ESP32, разъёмом к низу корпуса.</p>
+    <div class="check"><h4>Проверка</h4><p>Сетевой кабель к коммутатору — на разъёме загораются светодиоды. Тестовая прошивка показывает адрес и отвечает на ping.</p></div>
+    <label class="done-box"><input type="checkbox" id="s5"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="6"><header><div class="num">6</div><div><h3>Панель на крышке</h3><div class="time">≈ 1,5 ч</div></div></header>
+    <div class="need"><span>макетка 5×7</span><span>экран OLED</span><span>кнопки ×5</span><span>светодиоды ×4</span><span>1 кОм ×4</span><span>10 кОм ×4</span></div>
+    <ol>
+      <li>На маленькой макетке: экран, 4 кнопки ▲ ▼ OK ✕, кнопка «к заводским» напротив маленького отверстия, 4 светодиода: Питание, Сеть, Сервер, Пожар.</li>
+      <li>Светодиоды — по схеме «Светодиод»: анод через 1 кОм к +3,3 В, катод — к выводу PCA №2. «Питание» — катодом сразу на ⏚.</li>
+      <li>Кнопки — между проводом к PCA и ⏚; подтяжки 10 кОм к +3,3 В — на плате Б.</li>
+      <li>Шлейф 30–40 см к плате Б, 12 проводов:</li>
+    </ol>
+    <div class="tbl"><table><thead><tr><th>Провод</th><th>На плате Б</th></tr></thead><tbody>
+      <tr><td>+3,3 В, ⏚</td><td>шины</td></tr>
+      <tr><td>экран SDA, SCL</td><td><span class="chip" style="background:var(--sda)"></span>шина I²C (GPIO41, GPIO42)</td></tr>
+      <tr><td>▲ ▼ OK ✕</td><td>PCA №2: P1.0, P1.1, P1.2, P1.3 (+ подтяжки 10 кОм)</td></tr>
+      <tr><td>светодиоды Сеть, Сервер, Пожар</td><td>PCA №2: P0.5, P0.6, P0.7</td></tr>
+      <tr><td>«к заводским»</td><td>GPIO0</td></tr></tbody></table></div>
+    <div class="check"><h4>Проверка</h4><p>Сканер находит ещё <code>0x3C</code>, на экране — текст. Каждая кнопка видна в тесте; светодиоды загораются по очереди.</p></div>
+    <label class="done-box"><input type="checkbox" id="s6"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="7"><header><div class="num">7</div><div><h3>Реле и пищалка</h3><div class="time">≈ 40 мин</div></div></header>
+    <div class="tbl"><table><thead><tr><th>Модуль реле</th><th>Куда</th></tr></thead><tbody>
+      <tr><td class="m">JD-VCC</td><td><span class="chip" style="background:var(--w12)"></span>шина +12 В (перемычка JD-VCC снята!)</td></tr>
+      <tr><td class="m">VCC</td><td><span class="chip" style="background:var(--w33)"></span>+3,3 В</td></tr>
+      <tr><td class="m">GND</td><td>⏚</td></tr>
+      <tr><td class="m">IN1 … IN4</td><td>PCA №2: P0.0 … P0.3</td></tr></tbody></table></div>
+    <p>Пищалка с BC547 — на плате Б по схеме «Пищалка»: база через 1 кОм к PCA №2 P0.4.</p>
+    <div class="warn"><p><b>Почему VCC от 3,3 В, а не от 5 В.</b> С 5 В модуль реле не отпускает: выход PCA9555 в «выключено» даёт 3,3 В, а оптрону этого мало, чтобы погаснуть.</p></div>
+    <div class="check"><h4>Проверка</h4><p>Тест щёлкает реле 1–4 по очереди (светодиод на модуле — тоже), пищалка пищит. При включении питания реле <b>не</b> щёлкают сами.</p></div>
+    <label class="done-box"><input type="checkbox" id="s7"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="8"><header><div class="num">8</div><div><h3>Считыватель 1 — полностью</h3><div class="time">≈ 1,5 ч</div></div></header>
+    <div class="need"><span>клемма 3,81 × 6</span><span>P6KE15A ×4</span><span>1N5819 ×2</span><span>4,7 кОм ×2</span><span>1 нФ ×2</span><span>100 Ом ×2</span><span>47 Ом ×2</span><span>MF-R030</span><span>ULN2803 + панелька</span></div>
+    <ol>
+      <li>Клемма считывателя 1 — первая слева на нижнем краю платы А. Порядок контактов: <code>+12 · ⏚ · D0 · D1 · LED · BEEP</code>.</li>
+      <li>D0 и D1 — по схеме «Порт считывателя». Супрессор и диод Шоттки — полоской к клемме.</li>
+      <li>Панелька ULN2803 №1 — у нижнего края, ключом (выемкой) влево. Вывод 10 → +12 В, вывод 9 → ⏚.</li>
+      <li>Провода: D0 → GPIO4, D1 → GPIO5; PCA №1 P0.0 → ULN №1 вывод 1; P0.4 → вывод 5. Выход 18 → 47 Ом → клемма LED, выход 14 → 47 Ом → клемма BEEP.</li>
+    </ol>
+    <div class="check"><h4>Проверка — с настоящим считывателем</h4>
+      <ul><li>На клемме +12 — 11,6 В. Закоротите +12 на ⏚ проводом на секунду — напряжение пропадает только на этом порту, после — возвращается (сработал MF-R030).</li>
+      <li>Поднесите карту — тест показывает её номер.</li>
+      <li>Тест включает LED и BEEP — считыватель меняет цвет и пищит.</li></ul></div>
+    <label class="done-box"><input type="checkbox" id="s8"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="9"><header><div class="num">9</div><div><h3>Считыватели 2–8</h3><div class="time">≈ 4–5 ч</div></div></header>
+    <p>Каждый — как первый. Проверяйте каждый считыватель сразу после пайки, а не все в конце.</p>
+    <div class="tbl"><table><thead><tr><th>Считыватель</th><th>Где</th><th>D0</th><th>D1</th><th>ULN</th><th>LED: PCA №1 → вход → выход</th><th>BEEP: PCA №1 → вход → выход</th></tr></thead><tbody>
+      <tr><td>1</td><td>низ, 1-я</td><td class="m">GPIO4</td><td class="m">GPIO5</td><td>№1</td><td class="m">P0.0 → 1 → 18</td><td class="m">P0.4 → 5 → 14</td></tr>
+      <tr><td>2</td><td>низ, 2-я</td><td class="m">GPIO6</td><td class="m">GPIO7</td><td>№1</td><td class="m">P0.1 → 2 → 17</td><td class="m">P0.5 → 6 → 13</td></tr>
+      <tr><td>3</td><td>низ, 3-я</td><td class="m">GPIO15</td><td class="m">GPIO16</td><td>№1</td><td class="m">P0.2 → 3 → 16</td><td class="m">P0.6 → 7 → 12</td></tr>
+      <tr><td>4</td><td>низ, 4-я</td><td class="m">GPIO17</td><td class="m">GPIO18</td><td>№1</td><td class="m">P0.3 → 4 → 15</td><td class="m">P0.7 → 8 → 11</td></tr>
+      <tr><td>5</td><td>верх, 1-я</td><td class="m">GPIO8</td><td class="m">GPIO9</td><td>№2</td><td class="m">P1.0 → 1 → 18</td><td class="m">P1.4 → 5 → 14</td></tr>
+      <tr><td>6</td><td>верх, 2-я</td><td class="m">GPIO10</td><td class="m">GPIO11</td><td>№2</td><td class="m">P1.1 → 2 → 17</td><td class="m">P1.5 → 6 → 13</td></tr>
+      <tr><td>7</td><td>верх, 3-я</td><td class="m">GPIO12</td><td class="m">GPIO13</td><td>№2</td><td class="m">P1.2 → 3 → 16</td><td class="m">P1.6 → 7 → 12</td></tr>
+      <tr><td>8</td><td>верх, 4-я</td><td class="m">GPIO14</td><td class="m">GPIO21</td><td>№2</td><td class="m">P1.3 → 4 → 15</td><td class="m">P1.7 → 8 → 11</td></tr>
+    </tbody></table></div>
+    <p>ULN2803 №2 — у верхнего края платы А, рядом с клеммами считывателей 5–8, тоже вывод 10 → +12 В, 9 → ⏚.</p>
+    <div class="check"><h4>Проверка</h4><p>Каждый из восьми: карта читается, LED и BEEP работают, КЗ питания отключает только свой порт.</p></div>
+    <label class="done-box"><input type="checkbox" id="s9"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="10"><header><div class="num">10</div><div><h3>Входы дверей</h3><div class="time">≈ 1,5 ч</div></div></header>
+    <div class="need"><span>клеммы 3,81 × 4 ×4</span><span>P6KE33A ×8</span><span>2,2 кОм ×8</span><span>10 кОм ×8</span><span>100 нФ ×8</span></div>
+    <p>Клемма каждой двери: <code>КН · ⏚ · ДТ · ⏚</code> — кнопка выхода, общий, датчик двери (или датчик прохода турникета), общий. Каждый из 8 входов — по схеме «Вход двери».</p>
+    <div class="tbl"><table><thead><tr><th>Дверь</th><th>Где</th><th>Кнопка (КН)</th><th>Датчик (ДТ)</th></tr></thead><tbody>
+      <tr><td>1</td><td>низ, после считывателей</td><td class="m">ADS №1 · A0</td><td class="m">ADS №1 · A1</td></tr>
+      <tr><td>2</td><td>низ</td><td class="m">ADS №1 · A2</td><td class="m">ADS №1 · A3</td></tr>
+      <tr><td>3</td><td>верх</td><td class="m">ADS №2 · A0</td><td class="m">ADS №2 · A1</td></tr>
+      <tr><td>4</td><td>верх</td><td class="m">ADS №2 · A2</td><td class="m">ADS №2 · A3</td></tr></tbody></table></div>
+    <div class="check"><h4>Проверка</h4><p>Тест показывает напряжение каждого входа. Пусто — 3,3 В; перемычка на ⏚ — 0 В; одна 2,2 кОм на ⏚ — 1,65 В; две последовательно — 2,2 В.</p></div>
+    <label class="done-box"><input type="checkbox" id="s10"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="11"><header><div class="num">11</div><div><h3>Пожарный вход</h3><div class="time">≈ 40 мин</div></div></header>
+    <div class="need"><span>клемма 5,08 × 3</span><span>PC817</span><span>2,2 кОм</span><span>10 кОм</span><span>1N4007</span><span>P6KE33A</span><span>2 штыря + перемычка</span></div>
+    <p>Клемма «Пожар» — на левом краю платы А под клеммами питания: <code>ПОЖ+ · ПОЖ− · ⏚</code>. Собрать по схеме «Пожарный вход». Выход оптрона (вывод 4) с подтяжкой 10 кОм → GPIO2, вывод 3 → ⏚. Точка на корпусе PC817 — вывод 1.</p>
+    <div class="check"><h4>Проверка</h4>
+      <ul><li>Перемычка надета, ПОЖ− ↔ ⏚ разомкнуты — на GPIO2 3,3 В; замкнуть — 0 В, тест показывает «Пожар».</li>
+      <li>Перемычку снять, подать 12 В с блока на ПОЖ+ / ПОЖ− — тоже «Пожар».</li></ul></div>
+    <label class="done-box"><input type="checkbox" id="s11"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="12"><header><div class="num">12</div><div><h3>RS-485 A и B</h3><div class="time">≈ 40 мин</div></div></header>
+    <div class="need"><span>модули RS-485 ×2</span><span>клеммы 3,81 × 4 ×2</span><span>MF-R050 ×2</span><span>120 Ом ×2</span><span>штыри + перемычки ×2</span></div>
+    <p>Модули — на плате А у правого края, рядом со своими клеммами <code>A · B · +12 · ⏚</code>. +12 — через MF-R050. Между A и B — 120 Ом последовательно с двумя штырями и перемычкой (терминатор: надевается на последнем контроллере линии).</p>
+    <div class="tbl"><table><thead><tr><th>Модуль</th><th>VCC / GND</th><th>TXD (или DI)</th><th>RXD (или RO)</th></tr></thead><tbody>
+      <tr><td>RS-485 A</td><td>+3,3 В / ⏚</td><td class="m">GPIO43 (TX)</td><td class="m">GPIO38</td></tr>
+      <tr><td>RS-485 B</td><td>+3,3 В / ⏚</td><td class="m">GPIO46</td><td class="m">GPIO48</td></tr></tbody></table></div>
+    <p>Подписи TXD / RXD у разных модулей бывают «со стороны модуля» — если обмен не пойдёт, поменяйте два провода местами, это не опасно.</p>
+    <div class="check"><h4>Проверка</h4><p>На модулях — 3,3 В, на клемме +12 — 11,6 В. Обмен со считывателем OSDP проверим, когда в прошивке появится OSDP.</p></div>
+    <label class="done-box"><input type="checkbox" id="s12"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="13"><header><div class="num">13</div><div><h3>Измерение питания и вскрытие корпуса</h3><div class="time">≈ 30 мин</div></div></header>
+    <ol>
+      <li>Свободный провод делителя из шага 2 → GPIO1.</li>
+      <li>Микропереключатель KW11 — у края корпуса так, чтобы крышка его нажимала. COM → ⏚, NO → PCA №2 P1.4, подтяжка 10 кОм к +3,3 В на плате Б.</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4><p>Тест показывает питание ≈ 11,6 В (сверить с мультиметром, разница ≤ 0,3 В). Открыли крышку — «вскрытие», закрыли — норма.</p></div>
+    <label class="done-box"><input type="checkbox" id="s13"> Сделано</label>
+  </article>
+
+  <article class="step" data-step="14"><header><div class="num">14</div><div><h3>Финальная проверка</h3><div class="time">≈ 1 ч</div></div></header>
+    <ol>
+      <li>Под лупой: нет перемычек из припоя между соседними точками, нет «холодной» пайки (матовые шарики).</li>
+      <li>Прозвонка без питания: +12 ↔ ⏚, +5 ↔ ⏚, +3,3 ↔ ⏚ — не замкнуты.</li>
+      <li>Провода — в жгуты стяжками, жгут не трётся об острые края, ничего не касается контактов реле.</li>
+      <li>Прошить рабочую прошивку, задать адрес.</li>
+      <li>Пройти всё: 8 считывателей, 4 реле, 8 входов в четырёх состояниях, пожар в обоих режимах, экран, кнопки, сеть, вскрытие.</li>
+      <li>Наклейка внутри: серийный номер, дата сборки, MAC-адрес (показывает экран).</li>
+    </ol>
+    <div class="check"><h4>Проверка</h4><p>Сутки под питанием на столе с одним считывателем и замком: нет перезагрузок (счётчик перезапусков на экране), карты читаются.</p></div>
+    <label class="done-box"><input type="checkbox" id="s14"> Сделано</label>
+  </article>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="eyebrow">Правила</div>
+  <h2>Что не делать</h2>
+  <ul>
+    <li>Не паять под питанием. Перед каждой пайкой — вынуть USB и отключить 12 В.</li>
+    <li>Не соединять модули проводами «Дюпон» с надетыми разъёмами: на объекте от вибрации и холода контакт пропадает. Только пайка или гнёзда на плате.</li>
+    <li>Не питать модули от 5 В — кроме MP1584-выхода на вывод 5V платы ESP32 и пищалки.</li>
+    <li>Не путать полярность: электролитический конденсатор, диоды, супрессоры, светодиоды. Полоска на корпусе — катод (минус у конденсатора).</li>
+    <li>Каждый замок — с диодом 1N4007 на катушке (ставит монтажник у замка, полоской к «+»).</li>
+    <li>Проветривать: дым флюса вреден.</li>
+  </ul>
+</section>
+
+<section id="shopping-delta">
+  <div class="eyebrow">Список покупок</div>
+  <h2>Что изменилось после проработки схемы</h2>
+  <p>Список в <code>SHOPPING.md</code> уже обновлён. Если вы заказали по старому, докупить:</p>
+  <div class="tbl"><table><thead><tr><th>Докупить</th><th>Сколько</th><th>Зачем</th></tr></thead><tbody>
+    <tr><td>Диод Шоттки 1N5822 (3 А)</td><td>2</td><td>вход питания и PoE — 1N5819 на такой ток слабоват</td></tr>
+    <tr><td>Транзистор BC547</td><td>1</td><td>пищалка</td></tr>
+    <tr><td>Диод 1N4007</td><td>+1 (всего 5)</td><td>защита оптрона пожарного входа</td></tr>
+    <tr><td>Резисторы 2,2 кОм / 10 кОм</td><td>+6 / +10</td><td>подтяжки кнопок, пожарного входа, вскрытия</td></tr>
+    <tr><td>Корпус настенный ABS ~300×250×120 мм, IP54, с монтажной панелью</td><td>1</td><td>вместо DIN: ручная сборка в DIN-корпус не помещается</td></tr>
+    <tr><td>Кабельный ввод PG11</td><td>8</td><td>провода снизу корпуса</td></tr>
+    <tr><td>Провод МГТФ / PTFE, набор цветов (красный, оранжевый, жёлтый, чёрный, синий, зелёный, белый)</td><td>набор</td><td>договорённость о цветах</td></tr>
+    <tr><td>Провод 0,5 мм² красный и чёрный</td><td>по 2 м</td><td>питание между платами</td></tr>
+    <tr><td>Лужёная медная проволока 0,8 мм</td><td>2 м</td><td>шины +12 В и ⏚ на макетках</td></tr>
+    <tr><td>Макетная плата 5×7 см</td><td>1</td><td>панель на крышке</td></tr>
+    <tr><td>Клемма 3,81 мм × 4 конт.</td><td>+1 (всего 6)</td><td>4 двери + 2 RS-485</td></tr>
+    <tr><td>Клемма 5,08 мм × 3 конт.</td><td>1 вместо 4</td><td>пожарный вход; реле — на своих клеммах модуля</td></tr>
+    <tr><td>Стойки M3×10</td><td>+8 (всего 16)</td><td>модуль реле и панель на крышке</td></tr>
+    <tr><td>Термоусадка, стяжки</td><td>набор</td><td>жгуты</td></tr>
+  </tbody></table></div>
+</section>
+
+</div>
+
+<script>
+(function(){
+var NS='http://www.w3.org/2000/svg';
+function el(t,a,p){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function T(p,x,y,s,cls,anchor){var e=el('text',{x:x,y:y,'class':cls||'t','text-anchor':anchor||'start'},p);e.textContent=s;return e;}
+function pts(a){return a.map(function(p){return p[0]+','+p[1];}).join(' ');}
+function make(id,w,h){
+  var host=document.getElementById(id); if(!host) return null;
+  var svg=el('svg',{viewBox:'0 0 '+w+' '+h,role:'img','aria-label':host.getAttribute('data-label')||''},host);
+  svg.style.minWidth=Math.round(w*0.72)+'px';
+  return kit(svg);
+}
+function kit(g){
+  var k={g:g};
+  k.w=function(p,c){return el('polyline',{points:pts(p),'class':'wire '+(c||'sig')},g);};
+  k.t=function(x,y,s,c,a){return T(g,x,y,s,c,a);};
+  function two(x1,y1,x2,y2,len,body,label,c,side){
+    var hor=Math.abs(y1-y2)<0.5, mx=(x1+x2)/2, my=(y1+y2)/2, h=len/2;
+    var fwd=hor?(x2>x1):(y2>y1);
+    if(hor){k.w([[x1,y1],[fwd?mx-h:mx+h,my]],c);k.w([[fwd?mx+h:mx-h,my],[x2,y2]],c);}
+    else{k.w([[x1,y1],[mx,fwd?my-h:my+h]],c);k.w([[mx,fwd?my+h:my-h],[x2,y2]],c);}
+    body(mx,my,hor,fwd);
+    if(label){
+      if(hor) T(g,mx,side==='below'?my+24:my-13,label,'lbl','middle');
+      else if(side==='left') T(g,mx-14,my+4,label,'lbl','end');
+      else T(g,mx+14,my+4,label,'lbl','start');
+    }
+  }
+  k.res=function(x1,y1,x2,y2,label,c,side){two(x1,y1,x2,y2,34,function(mx,my,hor){
+    if(hor) el('rect',{x:mx-17,y:my-6,width:34,height:12,'class':'body'},g);
+    else el('rect',{x:mx-6,y:my-17,width:12,height:34,'class':'body'},g);},label,c,side);};
+  k.fuse=function(x1,y1,x2,y2,label,c,side){two(x1,y1,x2,y2,34,function(mx,my,hor){
+    if(hor){el('rect',{x:mx-17,y:my-6,width:34,height:12,'class':'body'},g);el('line',{x1:mx-17,y1:my,x2:mx+17,y2:my,'class':'stroke'},g);}
+    else{el('rect',{x:mx-6,y:my-17,width:12,height:34,'class':'body'},g);el('line',{x1:mx,y1:my-17,x2:mx,y2:my+17,'class':'stroke'},g);}},label,c,side);};
+  k.cap=function(x1,y1,x2,y2,label,c,side,polar){two(x1,y1,x2,y2,8,function(mx,my,hor){
+    if(hor){el('line',{x1:mx-4,y1:my-11,x2:mx-4,y2:my+11,'class':'plate'},g);el('line',{x1:mx+4,y1:my-11,x2:mx+4,y2:my+11,'class':'plate'},g);}
+    else{el('line',{x1:mx-11,y1:my-4,x2:mx+11,y2:my-4,'class':'plate'},g);el('line',{x1:mx-11,y1:my+4,x2:mx+11,y2:my+4,'class':'plate'},g);
+      if(polar) T(g,mx-18,my-6,'+','tb','middle');}},label,c,side);};
+  k.diode=function(x1,y1,x2,y2,label,tvs,c,side){two(x1,y1,x2,y2,18,function(mx,my,hor,fwd){
+    var s=fwd?1:-1, tri, bar, w1, w2;
+    if(hor){tri=[[mx-9*s,my-8],[mx-9*s,my+8],[mx+9*s,my]];var bx=mx+9*s;bar=[bx,my-8,bx,my+8];w1=[bx,my-8,bx-5*s,my-8];w2=[bx,my+8,bx+5*s,my+8];}
+    else{tri=[[mx-8,my-9*s],[mx+8,my-9*s],[mx,my+9*s]];var by=my+9*s;bar=[mx-8,by,mx+8,by];w1=[mx-8,by,mx-8,by-5*s];w2=[mx+8,by,mx+8,by+5*s];}
+    el('polygon',{points:pts(tri),'class':'tri'},g);
+    el('line',{x1:bar[0],y1:bar[1],x2:bar[2],y2:bar[3],'class':'stroke'},g);
+    if(tvs){el('line',{x1:w1[0],y1:w1[1],x2:w1[2],y2:w1[3],'class':'stroke'},g);el('line',{x1:w2[0],y1:w2[1],x2:w2[2],y2:w2[3],'class':'stroke'},g);}
+  },label,c,side);};
+  k.gnd=function(x,y){k.w([[x,y],[x,y+8]],'gndw');
+    el('line',{x1:x-10,y1:y+8,x2:x+10,y2:y+8,'class':'gsym'},g);
+    el('line',{x1:x-6,y1:y+12,x2:x+6,y2:y+12,'class':'gsym'},g);
+    el('line',{x1:x-2,y1:y+16,x2:x+2,y2:y+16,'class':'gsym'},g);};
+  k.rail=function(x,y,label,c){k.w([[x-11,y],[x+11,y]],c);T(g,x,y-7,label,'rl '+c,'middle');};
+  k.dot=function(x,y){el('circle',{cx:x,cy:y,r:3.6,'class':'dot'},g);};
+  k.term=function(x,y,label){el('circle',{cx:x,cy:y,r:6.5,'class':'term'},g);if(label)T(g,x,y-13,label,'tl','middle');};
+  k.box=function(x,y,w,h,title,cls){el('rect',{x:x,y:y,width:w,height:h,rx:5,'class':cls||'chipbox'},g);if(title)T(g,x+w/2,y+h/2+5,title,'tb','middle');};
+  k.zone=function(x,y,w,h){el('rect',{x:x,y:y,width:w,height:h,rx:8,'class':'zone'},g);};
+  k.sw=function(x,y1,y2,c){var L=y2-y1,a=y1+L*0.3,b=y1+L*0.7;k.w([[x,y1],[x,a]],c);k.w([[x,b],[x,y2]],c);
+    el('line',{x1:x,y1:a,x2:x+15,y2:b-4,'class':'stroke'},g);el('circle',{cx:x,cy:a,r:2.4,'class':'dot'},g);el('circle',{cx:x,cy:b,r:2.4,'class':'dot'},g);};
+  return k;
+}
+
+/* --- корпус --- */
+(function(){var k=make('d-box',600,480);if(!k)return;var g=k.g;
+  el('rect',{x:20,y:22,width:560,height:428,rx:14,'class':'case'},g);
+  k.t(34,44,'корпус ≈ 300 × 250 мм, вид спереди, крышка снята','lbl');
+  el('rect',{x:50,y:60,width:250,height:150,rx:6,'class':'pcb'},g); k.t(62,80,'Плата Б — модули','tb');
+  [[62,92,130,44,'ESP32-S3'],[200,92,90,44,'W5500'],[62,144,60,26,'PCA 1'],[128,144,60,26,'PCA 2'],[194,144,44,26,'ADS 1'],[244,144,46,26,'ADS 2'],
+   [62,176,50,26,'FRAM'],[118,176,60,26,'Часы'],[184,176,56,26,'5 В'],[246,176,44,26,'Зм']].forEach(function(m){
+    el('rect',{x:m[0],y:m[1],width:m[2],height:m[3],rx:3,'class':'mod'},g);k.t(m[0]+m[2]/2,m[1]+m[3]/2+4,m[4],'lbl','middle');});
+  el('rect',{x:330,y:60,width:220,height:92,rx:8,'class':'lid'},g); k.t(342,80,'На крышке','tb');
+  el('rect',{x:342,y:92,width:84,height:46,rx:3,'class':'mod'},g); k.t(384,120,'экран','lbl','middle');
+  ['▲','▼','OK','✕'].forEach(function(s,i){var x=450+i*24;el('circle',{cx:x,cy:104,r:8,'class':'mod'},g);k.t(x,128,s,'lbl','middle');});
+  [['var(--w33)'],['var(--accent)'],['var(--sda)'],['var(--w12)']].forEach(function(c,i){el('circle',{cx:450+i*24,cy:142,r:4,style:'fill:'+c[0]},g);});
+  el('rect',{x:330,y:170,width:220,height:40,rx:6,'class':'lid'},g); k.t(440,195,'PoE-сплиттер — по желанию','lbl','middle');
+  el('rect',{x:50,y:250,width:250,height:150,rx:6,'class':'pcb'},g);
+  el('rect',{x:58,y:252,width:234,height:9,rx:2,'class':'strip'},g);
+  el('rect',{x:58,y:389,width:234,height:9,rx:2,'class':'strip'},g);
+  el('rect',{x:52,y:290,width:9,height:80,rx:2,'class':'strip'},g);
+  el('rect',{x:289,y:290,width:9,height:80,rx:2,'class':'strip'},g);
+  k.t(175,278,'Считыватели 5–8 · Двери 3–4','lbl','middle');
+  k.t(175,384,'Считыватели 1–4 · Двери 1–2','lbl','middle');
+  k.t(68,304,'12 В','lbl'); k.t(68,320,'PoE','lbl'); k.t(68,336,'Пожар','lbl');
+  k.t(282,312,'RS-485 A','lbl','end'); k.t(282,328,'RS-485 B','lbl','end');
+  k.t(175,352,'Плата А — клеммы и защита','tb','middle');
+  el('rect',{x:330,y:258,width:150,height:104,rx:6,'class':'mod'},g); k.t(405,300,'Модуль реле ×4','tb','middle');
+  el('rect',{x:338,y:348,width:134,height:8,rx:2,'class':'strip'},g); k.t(405,334,'свои клеммы реле','lbl','middle');
+  [150,163,176,189,202].forEach(function(x){k.w([[x,210],[x,250]],'ext');});
+  k.t(214,234,'жгут ≈ 50 проводов','lbl');
+  el('path',{d:'M300 190 H316 V300 H330','class':'harness'},g);
+  el('path',{d:'M300 110 H330','class':'harness','stroke-dasharray':'5 4'},g); k.t(305,104,'шлейф','lbl');
+  [80,140,200,260,320,380,440,500].forEach(function(x){el('circle',{cx:x,cy:450,r:9,'class':'mod'},g);});
+  k.t(300,474,'8 кабельных вводов снизу','lbl','middle');
+})();
+
+/* --- плата А --- */
+(function(){var k=make('d-boarda',760,360);if(!k)return;var g=k.g;
+  el('rect',{x:110,y:40,width:540,height:280,rx:8,'class':'pcb'},g);
+  function block(x,y,w,h,label,pins,vertical){
+    el('rect',{x:x,y:y,width:w,height:h,rx:3,'class':'mod'},g);
+    var n=pins.length;
+    pins.forEach(function(p,i){
+      if(vertical){var cy=y+h*(i+0.5)/n;el('circle',{cx:x+w/2,cy:cy,r:3.2,'class':'term'},g);}
+      else{var cx=x+w*(i+0.5)/n;el('circle',{cx:cx,cy:y+h/2,r:3.2,'class':'term'},g);}
+    });
+    return label;
+  }
+  var bx=124, bw=64, gap=6;
+  for(var i=0;i<4;i++){var x=bx+i*(bw+gap);
+    block(x,300,bw,16,'',['+','⏚','D0','D1','L','B']); k.t(x+bw/2,344,'Счит. '+(i+1),'lbl','middle');
+    block(x,44,bw,16,'',['+','⏚','D0','D1','L','B']); k.t(x+bw/2,32,'Счит. '+(i+5),'lbl','middle');
+    el('rect',{x:x+6,y:226,width:bw-12,height:62,rx:3,'class':'zone'},g);
+    el('rect',{x:x+6,y:72,width:bw-12,height:62,rx:3,'class':'zone'},g);
+  }
+  k.t(124+2*70-3,250,'защита считывателей 1–4','lbl','middle');
+  k.t(124+2*70-3,106,'защита считывателей 5–8','lbl','middle');
+  var dx=124+4*70+6;
+  for(var d=0;d<2;d++){var x2=dx+d*60;
+    block(x2,300,52,16,'',['КН','⏚','ДТ','⏚']); k.t(x2+26,344,'Дверь '+(d+1),'lbl','middle');
+    block(x2,44,52,16,'',['КН','⏚','ДТ','⏚']); k.t(x2+26,32,'Дверь '+(d+3),'lbl','middle');}
+  el('rect',{x:dx,y:226,width:112,height:62,rx:3,'class':'zone'},g); k.t(dx+56,262,'защита входов','lbl','middle');
+  el('rect',{x:dx,y:72,width:112,height:62,rx:3,'class':'zone'},g); k.t(dx+56,108,'защита входов','lbl','middle');
+  k.box(260,190,64,24,'ULN 1'); k.box(260,146,64,24,'ULN 2');
+  block(114,150,16,30,'',['+','⏚'],true); k.t(104,170,'12 В','lbl','end');
+  block(114,186,16,30,'',['+','−'],true); k.t(104,206,'PoE','lbl','end');
+  block(114,226,16,44,'',['+','−','⏚'],true); k.t(104,252,'Пожар','lbl','end');
+  el('rect',{x:140,y:146,width:100,height:72,rx:3,'class':'zone'},g); k.t(190,186,'питание','lbl','middle');
+  block(630,120,16,48,'',['A','B','+','⏚'],true); k.t(656,148,'RS-485 A','lbl');
+  block(630,184,16,48,'',['A','B','+','⏚'],true); k.t(656,212,'RS-485 B','lbl');
+  el('rect',{x:560,y:120,width:60,height:112,rx:3,'class':'zone'},g); k.t(590,180,'модули','lbl','middle'); k.t(590,196,'RS-485','lbl','middle');
+})();
+
+/* --- распиновка --- */
+(function(){var k=make('d-pins',780,660);if(!k)return;var g=k.g;
+  var J1=[['3V3','+3,3 В → шина','p33'],['3V3','—','no'],['RST','—','no'],['4','Считыватель 1 · D0','wg'],['5','Считыватель 1 · D1','wg'],['6','Считыватель 2 · D0','wg'],['7','Считыватель 2 · D1','wg'],['15','Считыватель 3 · D0','wg'],['16','Считыватель 3 · D1','wg'],['17','Считыватель 4 · D0','wg'],['18','Считыватель 4 · D1','wg'],['8','Считыватель 5 · D0','wg'],['3','W5500 · CS','eth'],['46','RS-485 B · TX','rs'],['9','Считыватель 5 · D1','wg'],['10','Считыватель 6 · D0','wg'],['11','Считыватель 6 · D1','wg'],['12','Считыватель 7 · D0','wg'],['13','Считыватель 7 · D1','wg'],['14','Считыватель 8 · D0','wg'],['5V','+5 В от MP1584','p5'],['GND','общий ⏚','gnd']];
+  var J3=[['GND','общий ⏚','gnd'],['43 TX','RS-485 A · TX','rs'],['44 RX','не подключать','no'],['1','Измерение 12 В','wg'],['2','Пожарный вход','wg'],['42','I²C · SCL','i2c'],['41','I²C · SDA','i2c'],['40','W5500 · SCK','eth'],['39','W5500 · MOSI','eth'],['38','RS-485 A · RX','rs'],['37','занят памятью','no'],['36','занят памятью','no'],['35','занят памятью','no'],['0','Кнопка «к заводским»','wg'],['45','не подключать','no'],['48','RS-485 B · RX','rs'],['47','W5500 · MISO','eth'],['21','Считыватель 8 · D1','wg'],['20','USB — не трогать','no'],['19','USB — не трогать','no'],['GND','—','no'],['GND','—','no']];
+  el('rect',{x:300,y:30,width:170,height:600,rx:10,'class':'devkit'},g);
+  el('rect',{x:360,y:44,width:50,height:120,rx:4,'class':'mod'},g); k.t(385,108,'модуль','lbl','middle');
+  el('rect',{x:330,y:604,width:38,height:20,rx:4,'class':'mod'},g); el('rect',{x:402,y:604,width:38,height:20,rx:4,'class':'mod'},g);
+  k.t(385,596,'USB-C × 2','lbl','middle');
+  k.t(300,22,'J1','tb','middle'); k.t(470,22,'J3','tb','middle');
+  function nm(s){return /^\d+$/.test(s)?'GPIO'+s:s;}
+  J1.forEach(function(p,i){var y=56+i*24.5;
+    el('circle',{cx:300,cy:y,r:5,'class':'pad'},g);
+    k.t(312,y+4,nm(p[0]),'lbl');
+    el('line',{x1:288,y1:y,x2:294,y2:y,'class':'stroke'},g);
+    k.t(282,y+4,p[1],'t k-'+p[2],'end');});
+  J3.forEach(function(p,i){var y=56+i*24.5;
+    el('circle',{cx:470,cy:y,r:5,'class':'pad'},g);
+    k.t(458,y+4,nm(p[0]),'lbl','end');
+    el('line',{x1:476,y1:y,x2:482,y2:y,'class':'stroke'},g);
+    k.t(488,y+4,p[1],'t k-'+p[2]);});
+})();
+
+/* --- питание --- */
+(function(){var k=make('d-power',900,340);if(!k)return;
+  k.term(60,70,'12 В +'); k.term(60,120,'12 В ⏚'); k.term(60,200,'PoE +'); k.term(60,250,'PoE −');
+  k.fuse(66,70,200,70,'предохр. 3 А','p12');
+  k.diode(200,70,300,70,'1N5822',false,'p12');
+  k.w([[300,70],[330,70]],'p12'); k.dot(330,70);
+  k.w([[66,200],[180,200]],'p12'); k.diode(180,200,290,200,'1N5822',false,'p12'); k.w([[290,200],[330,200],[330,70]],'p12');
+  k.w([[66,120],[110,120]],'gndw'); k.gnd(110,120); k.w([[66,250],[110,250]],'gndw'); k.gnd(110,250);
+  k.w([[330,70],[840,70]],'p12'); k.t(836,58,'шина +12 В','rl p12','end');
+  k.dot(380,70); k.cap(380,70,380,150,'470 мкФ 35 В','sig','right',true); k.gnd(380,150);
+  k.dot(510,70); k.diode(510,150,510,70,'P6KE33A',true); k.gnd(510,150);
+  k.dot(610,70); k.res(610,70,610,140,'4,7 кОм'); k.dot(610,140); k.res(610,140,610,210,'1 кОм'); k.gnd(610,210);
+  k.w([[610,140],[690,140]]); k.dot(690,140); k.cap(690,140,690,200,'100 нФ'); k.gnd(690,200); k.w([[690,140],[730,140]]); k.t(736,144,'→ GPIO1','t');
+  k.w([[840,70],[840,240]],'p12');
+  k.box(780,240,110,56,''); k.t(835,264,'MP1584','tb','middle'); k.t(835,284,'12 → 5,0 В','lbl','middle');
+  k.w([[780,276],[640,276]],'p5'); k.dot(720,276); k.cap(720,276,720,314,'470 мкФ','sig','right',true); k.gnd(720,314);
+  k.t(634,280,'+5 В → вывод 5V ESP32, пищалка','rl p5','end');
+})();
+
+/* --- порт считывателя --- */
+(function(){var k=make('d-reader',720,410);if(!k)return;var g=k.g;
+  el('rect',{x:22,y:40,width:56,height:330,rx:6,'class':'mod'},g);
+  [['+12',64],['⏚',104],['D0',164],['D1',204],['LED',300],['BEEP',340]].forEach(function(p){k.t(44,p[1]+4,p[0],'tl','middle');el('circle',{cx:72,cy:p[1],r:6,'class':'term'},g);});
+  k.t(22,30,'клемма считывателя','lbl');
+  k.res(78,64,200,64,'MF-R030 · 0,3 А','p12'); k.w([[200,64],[214,64]],'p12'); k.t(220,68,'шина +12 В','rl p12');
+  k.w([[78,104],[200,104]],'gndw'); k.gnd(200,104); k.t(216,110,'общий','lbl');
+  k.w([[78,164],[140,164]]); k.dot(140,164);
+  k.diode(140,250,140,164,'P6KE15A',true); k.gnd(140,250);
+  k.diode(280,164,140,164,'1N5819');
+  k.dot(280,164); k.res(280,164,280,98,'4,7 кОм'); k.rail(280,92,'+3,3 В','p33'); k.w([[280,98],[280,92]],'p33');
+  k.cap(280,164,280,244,'1 нФ'); k.gnd(280,244);
+  k.res(280,164,420,164,'100 Ом'); k.w([[420,164],[470,164]]);
+  k.t(478,168,'→ GPIO на плате Б','t'); k.t(478,186,'свой у каждого считывателя','lbl');
+  k.w([[78,204],[100,204]]); k.t(106,209,'*','tb');
+  k.w([[78,300],[140,300]]); k.dot(140,300);
+  k.diode(140,385,140,300,'P6KE15A',true); k.gnd(140,385);
+  k.res(140,300,280,300,'47 Ом');
+  k.box(280,276,120,48,''); k.t(340,296,'ULN2803A','tb','middle'); k.t(286,316,'выход','lbl'); k.t(394,316,'вход','lbl','end');
+  k.w([[400,300],[470,300]]); k.t(478,304,'← PCA9555 №1 (плата Б)','t');
+  k.t(280,346,'вывод 10 → +12 В, вывод 9 → ⏚','lbl');
+  k.w([[78,340],[100,340]]); k.t(106,345,'**','tb');
+})();
+
+/* --- вход двери --- */
+(function(){var k=make('d-input',720,250);if(!k)return;
+  k.zone(14,34,206,180); k.t(24,54,'у датчика — ставит монтажник','lbl');
+  k.term(256,80,'КН'); k.term(256,170,'⏚');
+  k.w([[250,80],[220,80]],'ext'); k.res(220,80,150,80,'2,2 кОм'); k.dot(150,80); k.w([[150,80],[60,80]]);
+  k.res(60,80,60,170,'2,2 кОм'); k.sw(150,80,170); k.t(166,132,'контакт','lbl');
+  k.w([[60,170],[150,170]]); k.dot(150,170); k.w([[150,170],[220,170]]); k.w([[220,170],[250,170]],'ext');
+  k.w([[262,170],[282,170]],'gndw'); k.gnd(282,170);
+  k.w([[262,80],[320,80]]); k.dot(320,80); k.diode(320,165,320,80,'P6KE33A',true); k.gnd(320,165);
+  k.w([[320,80],[410,80]]); k.dot(410,80); k.res(410,80,410,30,'2,2 кОм'); k.rail(410,24,'+3,3 В','p33'); k.w([[410,30],[410,24]],'p33');
+  k.res(410,80,530,80,'10 кОм'); k.w([[530,80],[600,80]]); k.dot(570,80); k.cap(570,80,570,150,'100 нФ'); k.gnd(570,150);
+  k.t(608,84,'→ ADS1115','t'); k.t(608,102,'(плата Б)','lbl');
+})();
+
+/* --- пожарный вход --- */
+(function(){var k=make('d-fire',780,310);if(!k)return;var g=k.g;
+  k.term(100,110,'ПОЖ+'); k.term(100,190,'ПОЖ−'); k.term(100,260,'⏚');
+  k.w([[106,110],[200,110]]); k.dot(150,110); k.dot(200,110);
+  k.w([[200,110],[200,76]]);
+  el('rect',{x:189,y:36,width:22,height:42,rx:6,'class':'zone'},g);
+  el('circle',{cx:200,cy:68,r:4,'class':'term'},g); el('circle',{cx:200,cy:46,r:4,'class':'term'},g);
+  k.w([[200,42],[200,24]],'p12'); k.rail(200,24,'+12 В','p12');
+  k.t(220,52,'перемычка «сухой контакт»','lbl');
+  k.diode(150,190,150,110,'P6KE33A',true);
+  k.res(200,110,320,110,'2,2 кОм'); k.w([[320,110],[350,110]]); k.dot(350,110);
+  k.diode(350,190,350,110,'1N4007',false,'sig','left');
+  k.w([[106,190],[430,190]]); k.dot(150,190); k.dot(350,190);
+  el('rect',{x:392,y:86,width:150,height:128,rx:6,'class':'chipbox'},g); k.t(467,232,'PC817','lbl','middle');
+  k.w([[350,110],[430,110]]); k.diode(430,110,430,190,'');
+  [[146,138],[160,152]].forEach(function(p){el('line',{x1:444,y1:p[0],x2:464,y2:p[1]-6,'class':'stroke'},g);el('polygon',{points:pts([[466,p[1]-5],[458,p[1]-4],[462,p[1]-11]]),'class':'tri'},g);});
+  el('line',{x1:476,y1:128,x2:476,y2:172,'class':'stroke','stroke-width':3},g);
+  el('line',{x1:476,y1:140,x2:498,y2:124,'class':'stroke'},g); k.w([[498,124],[498,110],[600,110]]);
+  el('line',{x1:476,y1:160,x2:498,y2:176,'class':'stroke'},g); el('polygon',{points:pts([[498,176],[488,175],[493,168]]),'class':'tri'},g);
+  k.w([[498,176],[498,240]]); k.gnd(498,240);
+  k.t(404,104,'1','lbl'); k.t(404,206,'2','lbl'); k.t(530,104,'4','lbl'); k.t(530,206,'3','lbl');
+  k.dot(600,110); k.res(600,110,600,50,'10 кОм'); k.rail(600,44,'+3,3 В','p33'); k.w([[600,50],[600,44]],'p33');
+  k.w([[600,110],[680,110]]); k.t(688,114,'→ GPIO2','t');
+  k.w([[106,260],[160,260]],'gndw'); k.gnd(160,260);
+  k.w([[94,190],[46,190]],'ext'); k.w([[94,260],[46,260]],'ext'); k.sw(46,190,260,'ext');
+  k.t(8,296,'контакт прибора (режим «сухой»)','lbl');
+})();
+
+/* --- пищалка, светодиод, кнопка --- */
+(function(){var k=make('d-misc',720,240);if(!k)return;var g=k.g;
+  k.rail(200,24,'+5 В','p5'); k.w([[200,24],[200,45]],'p5');
+  el('circle',{cx:200,cy:60,r:15,'class':'body'},g); k.t(200,65,'Зм','lbl','middle');
+  k.w([[200,75],[200,106]]);
+  el('line',{x1:188,y1:112,x2:188,y2:150,'class':'stroke','stroke-width':3},g);
+  el('line',{x1:188,y1:121,x2:200,y2:106,'class':'stroke'},g);
+  el('line',{x1:188,y1:141,x2:200,y2:156,'class':'stroke'},g); el('polygon',{points:pts([[200,156],[191,154],[197,148]]),'class':'tri'},g);
+  k.w([[200,156],[200,172]]); k.gnd(200,172);
+  k.res(100,131,188,131,'1 кОм'); k.t(94,135,'P0.4','t','end'); k.t(94,151,'PCA №2','lbl','end');
+  k.t(212,136,'BC547','lbl');
+  k.rail(350,24,'+3,3 В','p33'); k.res(350,24,350,96,'1 кОм'); k.diode(350,96,350,156,''); k.w([[350,156],[350,180]]);
+  k.t(350,198,'→ вывод PCA №2','lbl','middle'); k.t(350,214,'Сеть P0.5 · Сервер P0.6','lbl','middle'); k.t(350,230,'Пожар P0.7','lbl','middle');
+  k.rail(530,24,'+3,3 В','p33'); k.res(530,24,530,90,'10 кОм'); k.dot(530,90); k.w([[530,90],[600,90]]); k.t(606,94,'→ вход PCA №2','t');
+  k.sw(530,90,160); k.gnd(530,160); k.t(548,132,'кнопка','lbl');
+  k.t(530,204,'▲ P1.0 · ▼ P1.1 · OK P1.2 · ✕ P1.3','lbl','middle'); k.t(530,220,'вскрытие P1.4 (COM + NO)','lbl','middle');
+})();
+
+/* --- отметки шагов --- */
+var KEY='reflex4-assembly-steps';
+var state={}; try{state=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){state={};}
+var boxes=[].slice.call(document.querySelectorAll('.step input[type=checkbox]'));
+function render(){var n=0;boxes.forEach(function(b){var art=b.closest('.step');art.classList.toggle('done',b.checked);if(b.checked)n++;});
+  document.getElementById('prog-text').textContent='Сделано '+n+' из '+boxes.length;
+  document.getElementById('prog-bar').style.width=(n/boxes.length*100)+'%';}
+boxes.forEach(function(b){b.checked=!!state[b.id];b.addEventListener('change',function(){state[b.id]=b.checked;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}render();});});
+render();
+})();
+</script>

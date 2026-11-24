@@ -172,8 +172,7 @@ describe('Маршрутизатор событий', () => {
     return {
       occurredAt,
       serialNo: serial,
-      major: 0x5,
-      minor: 0x4b,
+      kind: 'passage.face',
       personaId: ivanId,
       departmentId: departments.shop,
       fromTerritoryId: null,
@@ -253,7 +252,7 @@ describe('Маршрутизатор событий', () => {
   it('дверь по датчику: confirmed — отправлено, abandoned — нет, без итога 10 мин — нет', async () => {
     await rule({ name: 'Проходы и отказы', triggers: ['passage', 'denied'] });
     const [confirmed, abandoned, undecided] = [row(), row(), row()];
-    const denied = row({ minor: 0x06 });
+    const denied = row({ kind: 'denied.noPermission' });
     await committed([confirmed, abandoned, undecided, denied], sensorDeviceId);
     // Отказ не ждёт датчика; доступы — ждут.
     expect(titles()).toEqual(['Иванов Иван: отказ в доступе']);
@@ -303,7 +302,7 @@ describe('Маршрутизатор событий', () => {
     const base = Math.floor(Date.now() / MINUTE) * MINUTE;
     const rows = [
       row({ occurredAt: new Date(base - 7 * HOUR) }),
-      row({ occurredAt: new Date(base - 8 * HOUR), minor: 0x06 }),
+      row({ occurredAt: new Date(base - 8 * HOUR), kind: 'denied.noPermission' }),
     ];
     await committed(rows, otherDeviceId);
     await router().tick(Date.now() + 31_000);

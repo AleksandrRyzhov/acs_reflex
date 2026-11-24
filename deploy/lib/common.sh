@@ -236,6 +236,8 @@ ensure_backup_key() {
 # внутри временных портов, куда уже пускаются ответы SADP. Порт SIP —
 # INTERCOM_SIP_PORT, иначе 5060. RTP — INTERCOM_RTP_PORTS, иначе 40000-40099.
 # 0 — порт выбирает ОС (тесты), правило заранее не поставить.
+# SIP и RTP открываются, только если в .env INTERCOM_ENABLED=true (ADR-0052): выключенная
+# домофония портов не слушает, и открывать их незачем. Открытые раньше правила не снимаются.
 # Нет ufw или REFLEX_SKIP_FIREWALL — ничего не делает (сборка не на плате).
 allow_device_firewall() {
   [[ -n "${REFLEX_SKIP_FIREWALL:-}" ]] && return 0
@@ -245,6 +247,7 @@ allow_device_firewall() {
   if ! grep -q '37020' <<< "$status"; then
     ufw allow proto udp from any port 37020 to any port 32768:60999 comment 'поиск терминалов (SADP), ответы'
   fi
+  [[ "$(env_get INTERCOM_ENABLED)" == true ]] || return 0
   port=$(env_get INTERCOM_SIP_PORT)
   [[ -n "$port" ]] || port=5060
   rtp=$(env_get INTERCOM_RTP_PORTS)

@@ -1,7 +1,7 @@
 import { Chip, Group, MultiSelect, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { DatePickerInput, TimeInput } from '@mantine/dates';
 import {
-  ACCESS_EVENT_CATEGORIES,
+  EVENT_KIND_CATEGORIES,
   ACS_JOURNAL_TYPES,
   EVENT_CATALOG,
   EVENT_GROUPS,
@@ -14,7 +14,9 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { usersApi } from '../../api/users';
+import { useFeatures } from '../../hooks/useFeature';
 import { usePermission, usePermissions } from '../../hooks/usePermission';
+import { isFeatureOn, journalTypeFeature } from '../../lib/features';
 import { queryKeys } from '../../lib/query-keys';
 import { DepartmentPicker, DevicePicker, PersonaPicker, TerritoryPicker } from '../pickers/ScopePickers';
 import { IconCalendar, IconClock, IconSearch } from '../icons';
@@ -157,30 +159,36 @@ export function SearchFilter({ value, onChange }: FieldProps) {
 
 /** Название типа журнала: категория события терминала или тип аудита из каталога. */
 export function journalTypeLabel(type: JournalType): string {
-  return isAcsJournalType(type) ? ACCESS_EVENT_CATEGORIES[acsCategoryOf(type)] : EVENT_CATALOG[type].title;
+  return isAcsJournalType(type) ? EVENT_KIND_CATEGORIES[acsCategoryOf(type)] : EVENT_CATALOG[type].title;
 }
 
 /**
  * Тип события: категории событий терминала первой группой, затем типы
  * аудита по группам каталога — только видимые оператору (их право,
  * `journalEventTypes`): тип, по которому сервер всё равно вернёт пусто, был
- * бы молчаливым тупиком.
+ * бы молчаливым тупиком. Типы выключенной функции (ADR-0052) не предлагаются,
+ * кроме уже выбранных в адресе: выбор не пропадает молча.
  */
 export function TypeFilter({ value, onChange }: FieldProps) {
   const permissions = usePermissions();
+  const features = useFeatures();
+  const selected = splitTypes(value);
+  const selectedKey = selected.join(',');
   const options = useMemo(() => {
+    const offered = (type: JournalType) => isFeatureOn(journalTypeFeature(type), features) || selected.includes(type);
     const groups = new Map<string, { value: string; label: string }[]>();
     groups.set(
       T.typeGroupAccess,
-      ACS_JOURNAL_TYPES.map((type) => ({ value: type, label: journalTypeLabel(type) })),
+      ACS_JOURNAL_TYPES.filter(offered).map((type) => ({ value: type, label: journalTypeLabel(type) })),
     );
-    for (const type of journalEventTypes(permissions)) {
+    for (const type of journalEventTypes(permissions).filter(offered)) {
       const title = EVENT_GROUPS[EVENT_CATALOG[type].group];
       groups.set(title, [...(groups.get(title) ?? []), { value: type, label: journalTypeLabel(type) }]);
     }
     return [...groups.entries()].map(([group, items]) => ({ group, items }));
-  }, [permissions]);
-  const selected = splitTypes(value);
+    // selected — новый массив на каждую отрисовку; по существу меняется только selectedKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permissions, features, selectedKey]);
 
   return (
     <MultiSelect

@@ -74,6 +74,21 @@ export interface SystemMetrics {
   /** Процесс сервера приложения. */
   process: { rssBytes: number; uptimeSeconds: number };
   systemUptimeSeconds: number;
+  /** Задержка цикла событий процесса сервера; `null` — первое окно замера ещё не прошло. */
+  eventLoop: EventLoopLag | null;
+}
+
+/**
+ * Насколько цикл событий сервера запаздывает за последнюю минуту, мс с одним знаком.
+ * Цикл занят (PDF, табель) — звук домофона заикается, проходы опаздывают в журнал.
+ */
+export interface EventLoopLag {
+  /** Худшее запаздывание за минуту. */
+  maxMs: number;
+  /** Худший из 99-х процентилей окон за минуту: процентили окон не складываются, берётся с запасом. */
+  p99Ms: number;
+  /** За сколько секунд показатель (окна, что уже прошли, — до минуты). */
+  windowSeconds: number;
 }
 
 export interface SystemNetworkInterface {

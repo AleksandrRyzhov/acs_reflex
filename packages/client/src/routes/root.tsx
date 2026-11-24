@@ -7,6 +7,7 @@ import { IncomingCallDock } from '../components/intercom/IncomingCallDock';
 import { DoorAlarmNotifier } from '../components/journal/DoorAlarmNotifier';
 import { PhotoRejectionNotifier } from '../components/personas/PhotoRejectionNotifier';
 import { ServerClockBanner } from '../components/devices/ServerClockBanner';
+import { FeatureGate } from '../components/FeatureGate';
 import { PermissionGate } from '../components/PermissionGate';
 import { LicenseReplaceModal } from '../components/license/LicenseReplaceModal';
 import { AppNavbar, BrandLink } from '../components/layout/AppNavbar';
@@ -186,8 +187,12 @@ function RootLayout() {
           {isAuthenticated && <ServerClockBanner />}
           {isAuthenticated && <ClockSkewBanner />}
           {isAuthenticated && <LiveNotices meId={currentUser.data.id} />}
-          {/* Звонок домофона адресату (шаг 179) — на любом экране, право не нужно. */}
-          {isAuthenticated && <IncomingCallDock meId={currentUser.data.id} />}
+          {/* Звонок домофона адресату (шаг 179) — на любом экране, право не нужно; домофония выключена — не монтируется (ADR-0052). */}
+          {isAuthenticated && (
+            <FeatureGate feature="intercom">
+              <IncomingCallDock meId={currentUser.data.id} />
+            </FeatureGate>
+          )}
           {/* На «Фотоконтроле» тревога — рамкой у окна двери, а не уведомлением (шаг 198). */}
           {isAuthenticated && alarmsHere && section !== 'photoControl' && (
             <PermissionGate permission="journal.view">

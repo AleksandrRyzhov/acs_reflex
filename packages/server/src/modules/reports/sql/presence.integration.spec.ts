@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { EXIT_BUTTON_PRESSED_CODE } from '@reflex/shared';
 import type { Prisma, PrismaClient } from '../../../../generated/prisma/client';
 import { createIsolatedPrisma, type IsolatedPrisma } from '../../../testing/e2e-database';
 import { DepartmentsRepository } from '../../departments/departments.repository';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { EventsArchiveState } from '../../events/events-archive-state';
 import { PRESENCE_LOOKBACK_DAYS, presenceSql, type PresenceScope } from './presence.sql';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 interface PresenceRow {
   persona_id: string;
@@ -14,6 +14,9 @@ interface PresenceRow {
   since: Date;
   device_id: string;
 }
+
+// «Нажата кнопка выхода» — код, как его пишет терминал (вид — button.exitPressed).
+const EXIT_BUTTON_PRESSED_CODE = { major: 0x5, minor: 0x17 } as const;
 
 const FACE_ACCESS = { major: 0x5, minor: 0x4b };
 const MINUTE = 60_000;
@@ -76,6 +79,7 @@ describe('presenceSql — кто на объекте', () => {
       serialNo: ++serialNo,
       major: code.major,
       minor: code.minor,
+      kind: isapiEventKind(code.major, code.minor),
       receivedAt: row.occurredAt,
       personaId: row.personaId,
       departmentId: row.departmentId ?? departmentId,

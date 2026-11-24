@@ -12,6 +12,7 @@ import type { User } from '../../../../generated/prisma/client';
 import { DomainEventsService, type Unsubscribe } from '../../../common/events/domain-events.service';
 import { OUTBOX_POKER, type OutboxPoker } from '../../../common/events/outbox-poker';
 import { withDomainEvents } from '../../../common/events/with-domain-events';
+import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter, type AuditActor, type AuditWriteInput } from '../../audit/audit.writer';
 import { SessionCacheService } from '../../auth/session-cache.service';
@@ -117,9 +118,12 @@ export class IntercomTalks implements OnModuleInit, OnModuleDestroy {
     private readonly sessions: SessionCacheService,
     private readonly hub: IntercomMediaHub,
     @Inject(INTERCOM_TALK_SETTINGS) private readonly settings: IntercomTalkSettings,
+    private readonly config: AppConfigService,
   ) {}
 
   onModuleInit(): void {
+    // Домофония выключена (ADR-0052): разговоров нет — подписки не ставим.
+    if (!this.config.intercomEnabled) return;
     const endUser = ({ userId }: { userId: string }): void => this.endWhere((who) => who.userId === userId, 'permissions');
     this.unsubscribes.push(
       this.domainEvents.on('user.permissionsChanged', endUser),

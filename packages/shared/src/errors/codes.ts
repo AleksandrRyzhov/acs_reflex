@@ -81,6 +81,12 @@ export const ERROR_CATALOG = {
     status: ErrorStatus.serviceUnavailable,
     template: 'Журнал событий не принимает запись с текущей датой сервера. Проверьте часы сервера и повторите через минуту',
   },
+  // Функция выключена установщиком в .env (ADR-0052): маршрут для оператора как будто не существует.
+  // params: { feature } — имя из `Features`.
+  'feature.disabled': {
+    status: ErrorStatus.notFound,
+    template: 'Эта возможность выключена на сервере',
+  },
 
   // --- Лицензия и активация ---
   'license.notActivated': {
@@ -909,6 +915,16 @@ export const ERROR_CATALOG = {
   'reports.tooLarge': {
     status: ErrorStatus.unprocessable,
     template: 'В отчёте больше {maxRows} строк — сузьте период или область',
+  },
+  // Сборка PDF вышла за потолок памяти пула фоновых потоков (ADR-0050, п. 6): её остановили, сервер работает.
+  'reports.tooHeavy': {
+    status: ErrorStatus.unprocessable,
+    template: 'Отчёт не помещается в память сервера — сузьте период или область',
+  },
+  // Браузер ушёл до ответа (ADR-0050, п. 5): сборка остановлена, документ не выдан. Ответ уже некому показать.
+  'reports.exportCanceled': {
+    status: ErrorStatus.conflict,
+    template: 'Выгрузка отменена',
   },
   // Проверка подлинности (шаг 143, ADR-0030): номер не разобран или не выдавался.
   'reports.documentNumberInvalid': {

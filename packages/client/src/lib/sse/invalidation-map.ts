@@ -75,8 +75,9 @@ export const SSE_INVALIDATION_MAP: Partial<Record<EventType, readonly QueryKey[]
   'system.licenseReplaced': [queryKeys.activationStatus, queryKeys.system, queryKeys.health],
   // Шаг 238: вкладка «Хранение» — сроки другого оператора и перенесённые месяцы (обзор и задача).
   'storage.settingsChanged': [queryKeys.storage.all],
-  'journal.monthArchived': [queryKeys.storage.all],
-  'journal.monthRestored': [queryKeys.storage.all],
+  // Шаг 239: и граница архива — галочка «+ архивные события» в отчётах и журнале.
+  'journal.monthArchived': [queryKeys.storage.all, queryKeys.eventsArchive.state],
+  'journal.monthRestored': [queryKeys.storage.all, queryKeys.eventsArchive.state],
   // Транзитный: ход задачи; после переподключения перечитывается через TRANSIENT_INVALIDATION_KEYS.
   'storage.archiveProgress': [queryKeys.storage.job],
 

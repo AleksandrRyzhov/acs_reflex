@@ -7,6 +7,7 @@ import { LatestPassagesCard } from '../components/home/LatestPassagesCard';
 import { MissedCallsCard } from '../components/home/MissedCallsCard';
 import { PresenceCard } from '../components/home/PresenceCard';
 import { SystemStatusCard } from '../components/home/SystemStatusCard';
+import { FeatureGate } from '../components/FeatureGate';
 import { PermissionGate } from '../components/PermissionGate';
 import { IconPlus } from '../components/icons';
 
@@ -33,8 +34,11 @@ function IndexPage() {
         }
       />
 
-      {/* Мои пропущенные вызовы домофона за сутки (шаг 217): без права — адресат видит свои; пусто — блока нет. */}
-      <MissedCallsCard />
+      {/* Мои пропущенные вызовы домофона за сутки (шаг 217): без права — адресат видит свои; пусто — блока нет.
+          Домофония выключена (ADR-0052) — карточка не монтируется и не спрашивает сервер. */}
+      <FeatureGate feature="intercom">
+        <MissedCallsCard />
+      </FeatureGate>
 
       {/* Карточки одной высоты — ячейки сетки тянутся по самой высокой (шаг 146). */}
       <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="lg">

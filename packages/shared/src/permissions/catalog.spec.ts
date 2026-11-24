@@ -7,6 +7,8 @@ import {
   isPermission,
   PERMISSION_CATALOG,
   PERMISSION_GROUPS,
+  permissionFeature,
+  withoutDisabledFeatures,
   type Permission,
 } from './catalog';
 
@@ -177,5 +179,23 @@ describe('groupPermissionsByCategory', () => {
         expect(PERMISSION_CATALOG[permission].group).toBe(entry.group);
       }
     }
+  });
+});
+
+describe('permissionFeature (ADR-0052)', () => {
+  it('права домофонии относятся к функции intercom, остальные — ни к какой', () => {
+    expect(permissionFeature('intercom.use')).toBe('intercom');
+    expect(permissionFeature('intercom.manage')).toBe('intercom');
+    expect(permissionFeature('devices.view')).toBeNull();
+    for (const permission of ALL_PERMISSIONS) {
+      expect(permissionFeature(permission) === 'intercom', permission).toBe(permission.startsWith('intercom.'));
+    }
+  });
+
+  it('withoutDisabledFeatures убирает права выключенной функции и сохраняет порядок', () => {
+    const permissions: Permission[] = ['devices.view', 'intercom.manage', 'intercom.use', 'users.view'];
+
+    expect(withoutDisabledFeatures(permissions, { intercom: false })).toEqual(['devices.view', 'users.view']);
+    expect(withoutDisabledFeatures(permissions, { intercom: true })).toEqual(permissions);
   });
 });

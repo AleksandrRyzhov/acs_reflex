@@ -16,6 +16,7 @@ import { TELEGRAM_API_BASE } from '../telegram/telegram-client';
 import { TELEGRAM_POLL_DELAYS, TELEGRAM_POLLING_ENABLED } from '../telegram/telegram-poller';
 import type { TelegramChat, TelegramUser } from '../telegram/telegram-types';
 import { MISSED_EVENTS_LIST_LINES, MISSED_EVENTS_TTL_MS, MissedEventsService } from './missed-events.service';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const HOUR = 3_600_000;
@@ -74,7 +75,7 @@ async function seed(e2e: E2eApp, tag: string) {
       return {
         occurredAt,
         serialNo: serial,
-        ...code,
+        kind: isapiEventKind(code.major, code.minor),
         personaId: persona.id,
         departmentId: department.id,
         fromTerritoryId: null,
@@ -87,13 +88,14 @@ async function seed(e2e: E2eApp, tag: string) {
     });
     await e2e.get(EventsPartitionService).ensurePartitionsFor(rows.map((row) => row.occurredAt));
     await prisma.event.createMany({
-      data: rows.map((row) => ({
+      data: rows.map((row, index) => ({
         deviceId: device.id,
         deviceNameSnapshot: 'Склад',
         occurredAt: row.occurredAt,
         serialNo: row.serialNo,
-        major: row.major,
-        minor: row.minor,
+        major: codes[index]!.major,
+        minor: codes[index]!.minor,
+        kind: row.kind,
         personaId: row.personaId,
         departmentId: row.departmentId,
         receivedAt: row.receivedAt,

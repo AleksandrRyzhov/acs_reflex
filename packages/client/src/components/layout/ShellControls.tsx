@@ -1,5 +1,6 @@
 import { Group, Stack } from '@mantine/core';
 import type { Permission } from '@reflex/shared';
+import { FeatureGate } from '../FeatureGate';
 import { PermissionGate } from '../PermissionGate';
 import { AlarmSoundToggle } from './AlarmSoundToggle';
 import { CallRingToggle } from './CallRingToggle';
@@ -29,12 +30,19 @@ export function ShellControls({ placement, user, alarmPermission }: ShellControl
     </PermissionGate>
   );
 
+  // Домофония выключена (ADR-0052) — выключатель не монтируется и не спрашивает мои номера.
+  const callRing = (
+    <FeatureGate feature="intercom">
+      <CallRingToggle />
+    </FeatureGate>
+  );
+
   if (placement === 'header') {
     return (
       <Group gap="xs" wrap="nowrap">
         <SseStatusIndicator />
         {alarm}
-        <CallRingToggle />
+        {callRing}
         <ColorSchemeMenu position="bottom-end" />
         <UserMenu placement="header" {...user} />
       </Group>
@@ -49,7 +57,7 @@ export function ShellControls({ placement, user, alarmPermission }: ShellControl
           <UserMenu placement="navbar" {...user} />
         </div>
         {alarm}
-        <CallRingToggle />
+        {callRing}
         <ColorSchemeMenu position="top-end" />
       </Group>
     </Stack>

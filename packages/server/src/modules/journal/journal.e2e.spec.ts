@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { encodeJournalCursor, type AccessJournalEntry, type JournalEntry, type JournalPage } from '@reflex/shared';
 import type { Prisma } from '../../../generated/prisma/client';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../testing/e2e-app';
+import { withEventKind } from '../../testing/terminal-events';
 import { PassagePhotoStorage, passagePhotoKeyOfRow } from '../devices/events/passage-photo-storage';
 import { EventsPartitionService } from '../events/events-partition.service';
 
@@ -43,7 +44,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
   function row(data: Partial<Prisma.EventCreateManyInput> & { at: number }): Prisma.EventCreateManyInput {
     const { at, ...rest } = data;
     serial += 1;
-    return {
+    return withEventKind({
       deviceId: ids.deviceA,
       serialNo: BigInt(serial),
       occurredAt: new Date(at),
@@ -52,7 +53,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
       minor: 0x4b,
       receivedAt: new Date(at),
       ...rest,
-    };
+    });
   }
 
   /** An audit entry as AuditWriter writes it, at a chosen time. */
@@ -451,7 +452,7 @@ describe('Журнал событий — GET /events (e2e)', () => {
       expect(await names({ actors: crypto.randomUUID() })).toEqual([]);
     });
 
-    it('типы: категории терминала и типы аудита вместе; неизвестные коды — по major, как их описывает каталог', async () => {
+    it('фильтр по категории — по виду: неизвестный код в своей категории; категории терминала и типы аудита вместе', async () => {
       expect(await names({ types: 'acs.passage' })).toEqual(['childPass', 'parentPass']);
       expect(await names({ types: 'acs.denied,acs.door' })).toEqual(['denied', 'forced']);
       expect(await names({ types: 'acs.alarm' })).toEqual(['unknownAlarm']);

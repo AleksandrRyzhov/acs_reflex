@@ -1,4 +1,4 @@
-import type { SystemMetrics, SystemNetworkInterface } from '@reflex/shared';
+import type { EventLoopLag, SystemMetrics, SystemNetworkInterface } from '@reflex/shared';
 import type { CpuTimes, NetworkCounters, SystemMetricsSource } from './system-metrics.source';
 
 /**
@@ -13,6 +13,8 @@ export class SystemMetricsSampler {
   constructor(
     private readonly source: SystemMetricsSource,
     private readonly dataDir: string,
+    /** Задержка цикла событий — из монитора, он работает и без зрителя (шаг 252). */
+    private readonly eventLoopLag: () => EventLoopLag | null,
   ) {}
 
   async sample(now: Date = new Date()): Promise<SystemMetrics> {
@@ -57,6 +59,7 @@ export class SystemMetricsSampler {
         ),
       process: { rssBytes: this.source.processRssBytes(), uptimeSeconds: this.source.processUptimeSeconds() },
       systemUptimeSeconds: this.source.systemUptimeSeconds(),
+      eventLoop: this.eventLoopLag(),
     };
   }
 }

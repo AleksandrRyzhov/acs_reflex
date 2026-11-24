@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { SYSTEM_METRICS_EVENT, type CurrentUser, type SystemMetrics } from '@reflex/shared';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
 import { createE2eApp, type E2eApp, type E2eClient } from '../../../testing/e2e-app';
+import { EVENT_LOOP_LAG_SETTINGS } from '../event-loop/event-loop-lag-monitor';
 import { SYSTEM_METRICS_INTERVAL, SystemMetricsStream } from './system-metrics.stream';
 import { SYSTEM_METRICS_SOURCE, type SystemMetricsSource } from './system-metrics.source';
 
@@ -38,7 +39,10 @@ describe('поток мониторинга /system/metrics/stream (e2e)', () =>
           .overrideProvider(SYSTEM_METRICS_SOURCE)
           .useValue(fakeSource)
           .overrideProvider(SYSTEM_METRICS_INTERVAL)
-          .useValue(TEST_INTERVAL_MS),
+          .useValue(TEST_INTERVAL_MS)
+          // Окно короче интервала кадров: задержка цикла есть уже во втором-третьем кадре.
+          .overrideProvider(EVENT_LOOP_LAG_SETTINGS)
+          .useValue({ resolutionMs: 5, windowMs: 20, windows: 3 }),
     });
     stream = e2e.get(SystemMetricsStream);
   });
@@ -100,6 +104,16 @@ describe('поток мониторинга /system/metrics/stream (e2e)', () =>
     expect(first!.cpu).toMatchObject({ usagePercent: null, cores: 4, temperatureCelsius: 47.5 });
     expect(second!.cpu.usagePercent).toBe(75);
     expect(second!.network![0]!.rxBytesPerSecond).toBeGreaterThan(0);
+  });
+
+  it('кадр несёт задержку цикла событий (шаг 252)', async () => {
+    const admin = await e2e.operator(['system.view']);
+    const { reader } = await open(admin);
+
+    const lag = (await readFrames(reader, 10)).findLast((frame) => frame.eventLoop !== null)?.eventLoop ?? null;
+    expect(lag).not.toBeNull();
+    expect(lag!.maxMs).toBeGreaterThanOrEqual(lag!.p99Ms);
+    expect(lag!.windowSeconds).toBeGreaterThanOrEqual(0);
   });
 
   it('снятие показаний идёт, только пока есть зритель', async () => {

@@ -36,6 +36,15 @@ describe('профиль памяти (ADR-0039)', () => {
     expect(MEMORY_PROFILES.large.intercomCalls).toBe(8);
   });
 
+  it('фоновых потоков 1, 2 и 2, потолок памяти пула ниже memoryHigh юнита', () => {
+    expect(MEMORY_PROFILE_NAMES.map((name) => MEMORY_PROFILES[name].workerThreads)).toEqual([1, 2, 2]);
+    for (const name of MEMORY_PROFILE_NAMES) {
+      const profile = MEMORY_PROFILES[name];
+      const memoryHighMb = Number.parseInt(profile.systemd.memoryHigh, 10) * (profile.systemd.memoryHigh.endsWith('G') ? 1024 : 1);
+      expect(profile.workerMemoryCeilingMb).toBeLessThan(memoryHighMb);
+    }
+  });
+
   it('устройства берут из пула меньше соединений, чем в нём есть: интерфейсу всегда остаётся', () => {
     for (const name of MEMORY_PROFILE_NAMES) {
       const profile = MEMORY_PROFILES[name];

@@ -174,8 +174,8 @@ describe('залив SIP и справочника на терминал (e2e)',
 
     const view = await admin.get<DeviceDiagnostics>(`/devices/${id}/diagnostics`);
     expect(view.status).toBe(200);
-    expect(view.body.sip.registeredUntil).not.toBeNull();
-    expect(view.body.sip.line.startsWith('SIP: зарегистрирован до ')).toBe(true);
+    expect(view.body.sip!.registeredUntil).not.toBeNull();
+    expect(view.body.sip!.line.startsWith('SIP: зарегистрирован до ')).toBe(true);
     expect(doorA.journal.some((entry) => entry.method === 'DELETE' && entry.path.includes('UserInfo'))).toBe(false);
   });
 
@@ -286,7 +286,7 @@ describe('залив SIP и справочника на терминал (e2e)',
     await settle();
     expect(doorA.intercom.recordsOf().map((record) => record.roomNo)).toEqual(['15']);
     const restored = await admin.get<DeviceDiagnostics>(`/devices/${id}/diagnostics`);
-    expect(restored.body.phonebook.line).toBe(UI_MESSAGES.intercom.phonebookMatches(1));
+    expect(restored.body.phonebook!.line).toBe(UI_MESSAGES.intercom.phonebookMatches(1));
   });
 
   it('пароль SIP не в логах и не в ответах API', async () => {

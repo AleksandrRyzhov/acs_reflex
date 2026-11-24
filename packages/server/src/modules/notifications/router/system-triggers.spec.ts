@@ -18,6 +18,7 @@ import {
 } from './router-settings';
 import { ServerHealthFeed } from './server-health-feed';
 import { SystemNotifications } from './system-notifications';
+import { isapiEventKind } from '../../devices/driver/isapi-event-kinds';
 
 const TZ = 'Europe/Moscow';
 const MINUTE = 60_000;
@@ -279,6 +280,7 @@ describe('Системные триггеры', () => {
           deviceNameSnapshot: 'Дверь в офис',
           major: 5,
           minor: 0x4b,
+          kind: isapiEventKind(5, 0x4b),
           receivedAt: occurredAt,
           personaId: persona.id,
           departmentId: department.id,
