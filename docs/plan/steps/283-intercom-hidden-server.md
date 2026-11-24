@@ -18,7 +18,7 @@
 
 Файл длиннее 300 строк — не целиком: найти названный символ поиском и прочитать его окрестность.
 
-- `packages/server/src/modules/devices/CLAUDE.md`, `packages/server/src/modules/intercom/CLAUDE.md`
+- `packages/server/src/modules/devices/AGENTS.md`, `packages/server/src/modules/intercom/AGENTS.md`
 - `docs/modules/intercom.md` — оглавление; из частей — только «что запускается на сервере» и «что пишется терминалу»
 - `docs/adr/0048-storage-fill-forecast.md` — только как образец оформления ADR (шапка, разделы)
 - код, который меняется:
@@ -126,7 +126,7 @@
 - Удаление кода, таблиц, прав из каталога, текстов словаря.
 - Переключатель на экране, привязка к лицензии.
 - Хвосты домофонии (шаги 263, 264, 255) — отложены до решения заказчика.
-- Не править: корневой `CLAUDE.md`, `docs/plan/AGENTS.md`, `docs/plan/steps/_TEMPLATE.md`, `.claude/`, `scripts/`,
+- Не править: корневой `AGENTS.md`, `docs/plan/AGENTS.md`, `docs/plan/steps/_TEMPLATE.md`, `.claude/`, `scripts/`,
   корневой `package.json` — их в это же время меняет другая сессия. Нужна правка там — написать в итоге.
 
 ## Тесты

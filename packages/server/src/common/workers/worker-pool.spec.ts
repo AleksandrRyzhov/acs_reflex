@@ -29,7 +29,7 @@ function pool(overrides: Partial<WorkerPoolSettings> = {}): WorkerPool {
   return created;
 }
 
-/** Ожидаемая ошибка нужного класса — через  (CLAUDE.md, «Тесты»). */
+/** Ожидаемая ошибка нужного класса — через  (AGENTS.md, «Тесты»). */
 async function rejectsWith<E extends Error>(run: () => unknown, type: new (...args: never[]) => E): Promise<E> {
   const error = await expectRejects(run);
   expect(error).toBeInstanceOf(type);

@@ -21,7 +21,7 @@
 - `docs/adr/0014-device-time.md` — «Решение», «Не сделано на этом шаге»; `docs/adr/0022-device-settings-and-network.md`
   — «Решение»
 - шаг 269 — «Решения» (граница драйвера; если ADR шага 269 уже есть — его «Решение»)
-- `packages/server/src/modules/devices/CLAUDE.md`, `packages/client/CLAUDE.md`
+- `packages/server/src/modules/devices/AGENTS.md`, `packages/client/AGENTS.md`
 - `docs/modules/devices/lifecycle.md` — «Фоновые циклы» (проверка часов)
 - код: `devices/driver/access-device-driver.ts`, `driver/isapi-driver.ts`, `driver/in-memory-driver.ts`,
   `catalog/device-driver.ts`, `runtime/device-clocks.ts`, `runtime/device-time.ts`, `runtime/clock-trust.ts`,

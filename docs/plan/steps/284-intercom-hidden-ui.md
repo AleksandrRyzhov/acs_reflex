@@ -17,7 +17,7 @@
 
 Файл длиннее 300 строк — не целиком: найти названный символ поиском и прочитать его окрестность.
 
-- `packages/client/CLAUDE.md`
+- `packages/client/AGENTS.md`
 - `docs/adr/0052-intercom-hidden-by-default.md` — «Решения»
 - `shared/src/schemas/auth.ts` › `CurrentUser.features`; помощник «право → функция» из шага 283
 - код, который меняется (полный список мест — поиском `intercom` по `packages/client/src`, без `.spec.`):
@@ -100,7 +100,7 @@
 - `docs/modules/client.md` (или его часть про каркас) — `useFeature`, правило «новый элемент домофонии — под
   проверкой функции»
 - `docs/modules/intercom.md`, раздел «Включение» — что видит оператор в каждом положении
-- `packages/client/CLAUDE.md` — одна строка: элементы скрываемой функции — через `useFeature`, не через `features`
+- `packages/client/AGENTS.md` — одна строка: элементы скрываемой функции — через `useFeature`, не через `features`
 
 ## Готово, когда
 

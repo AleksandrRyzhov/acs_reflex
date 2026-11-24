@@ -17,7 +17,7 @@
 ## Прочитать
 
 - `docs/plan/stage7-launch.md` — «Вопросы заказчику», В5
-- `packages/client/CLAUDE.md`
+- `packages/client/AGENTS.md`
 - `docs/modules/notifications/telegram.md` — «Состояние бота», опрос; `notifications/recipients.md` — «Жизненный
   цикл получателя Telegram»; `notifications/mail.md`; `notifications/scheduled-reports.md`
 - код: `telegram/telegram-state.ts` (или где живёт `ok`/`error`), `mail/mail-state.ts`, `shared/src/events/catalog.ts`

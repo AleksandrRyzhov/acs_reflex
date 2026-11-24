@@ -45,7 +45,7 @@ bunx --bun prisma generate                   # клиент — в packages/serv
   именем. Сторож: `events-archive-structure.integration.spec.ts`.
 - Неизменяемые таблицы — только `INSERT`: `events`, `events_archive`, `persona_changes`, `passage_outcomes`,
   `report_documents`, `intercom_missed_calls`, `intercom_missed_call_recipients`. Новая такая таблица — в этот
-  список в корневом `CLAUDE.md` (запрет №4) и свой тест-сторож.
+  список в корневом `AGENTS.md` (запрет №4) и свой тест-сторож.
 
 ## Связи и данные
 

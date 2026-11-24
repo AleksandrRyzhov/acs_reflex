@@ -73,9 +73,9 @@
 
 | Хочу изменить | Файл |
 |---|---|
-| Правило для всего проекта | корневой `CLAUDE.md` — грузится в каждую сессию, поэтому коротко |
+| Правило для всего проекта | корневой `AGENTS.md` — грузится в каждую сессию, поэтому коротко |
 | Порядок выполнения шага | [AGENTS.md](AGENTS.md) |
-| Вид задания | [steps/_TEMPLATE.md](steps/_TEMPLATE.md) и правила в `.claude/skills/write-steps/SKILL.md` |
-| Что проверяет ревью | `.claude/skills/step-review/SKILL.md` |
-| Правила миграций, разведки | `.claude/skills/db-migration/`, `.claude/skills/recon/` |
+| Вид задания | [steps/_TEMPLATE.md](steps/_TEMPLATE.md) и правила в `.agents/skills/write-steps/SKILL.md` |
+| Что проверяет ревью | `.agents/skills/step-review/SKILL.md` |
+| Правила миграций, разведки | `.agents/skills/db-migration/`, `.agents/skills/recon/` |
 | Что проверяет `step:check` | `scripts/step-check.ts` |

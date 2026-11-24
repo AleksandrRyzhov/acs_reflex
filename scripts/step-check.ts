@@ -20,7 +20,7 @@ const LOG_DIR = '.cache/step-check';
 /** Сколько строк подробностей показывать у упавшей проверки. */
 const DETAIL_LINES = 60;
 
-/** Где русских строк быть не должно: тексты — только в словарях `shared/src/messages/` (CLAUDE.md, «Язык»). */
+/** Где русских строк быть не должно: тексты — только в словарях `shared/src/messages/` (AGENTS.md, «Язык»). */
 const CYRILLIC_ROOTS = ['packages/client/src', 'packages/server/src/modules/reports'];
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 

@@ -15,7 +15,7 @@
 
 - `docs/plan/BACKLOG.md` — строки T013, T015, T017, T023, T025, T048, T070, T118
 - `docs/DEV_GUIDE.md` — разделы о `dev:devices`, `ui:check` и известных ловушках
-- `packages/client/CLAUDE.md` — «Проверка UI»
+- `packages/client/AGENTS.md` — «Проверка UI»
 - код: `scripts/dev-fake-devices.ts`, `scripts/ui-check.ts`, `packages/client/vite.config.ts` (прокси),
   `testing/fake-isapi-device.ts` (опция `tls`, адрес), `testing/self-signed-certificate.ts`,
   `modules/sse/sse.hub.ts` (лимит подключений, освобождение по `close`)
@@ -78,7 +78,7 @@
 
 - `docs/DEV_GUIDE.md` — `dev:devices -- --tls` и как добавить фейк мастером; `PLAYWRIGHT_CHROMIUM_PATH`; убрать
   ловушки, которые шаг снял (`MSYS_NO_PATHCONV`, перезапуск `bun run dev` из-за SSE)
-- `packages/client/CLAUDE.md` — «Проверка UI», если там описан обход T015 или T023
+- `packages/client/AGENTS.md` — «Проверка UI», если там описан обход T015 или T023
 - `docs/plan/BACKLOG.md` — удалить T013, T015, T017, T023, T025, T048, T070, T118
 
 ## Готово, когда

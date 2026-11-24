@@ -17,7 +17,7 @@
 
 ## Прочитать
 
-- `packages/server/src/modules/intercom/CLAUDE.md`, `packages/client/CLAUDE.md`
+- `packages/server/src/modules/intercom/AGENTS.md`, `packages/client/AGENTS.md`
 - `docs/adr/0033-intercom-operator-media.md` — «Решение»; `docs/adr/0047-storage-retention-and-events-archive.md` —
   п. 1
 - `docs/plan/stage7-launch.md` — «Вопросы заказчику», В11

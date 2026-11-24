@@ -16,7 +16,7 @@
 
 - `docs/plan/stage7-launch.md` — «Принятые решения», строка «Antipassback»; «Запрет повторного прохода — что входит»
 - `docs/iflow/recon/F-KD-3323PMC-V4.48.40/acs/antipassback-remotecheck-caps.md`, `acsCfg-capabilities.json`, `acsCfg.json`
-- `packages/server/src/modules/devices/CLAUDE.md`; `docs/modules/devices/terminal-traps.md` — оглавление
+- `packages/server/src/modules/devices/AGENTS.md`; `docs/modules/devices/terminal-traps.md` — оглавление
 - ADR границы драйвера (шаг 269) — «Решение»; `docs/adr/0049-own-event-kinds.md` — «Решение»;
   `docs/adr/0016-event-ingestion-protocol.md` — «Решение» (курсор пишет журнал, поток — сигнал)
 - код: `devices/cli/isapi-recon.ts` (шапка, `commands`), `cli/recon-common.ts`, `cli/recon-stream.ts`,

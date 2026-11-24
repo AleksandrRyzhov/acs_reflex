@@ -1,8 +1,8 @@
 # Сервер — правила
 
-Дополняет корневой [CLAUDE.md](../../CLAUDE.md) (запреты, язык, формат ошибок — там). Действует для всего кода в
+Дополняет корневой [AGENTS.md](../../AGENTS.md) (запреты, язык, формат ошибок — там). Действует для всего кода в
 `packages/server/`. Код, который говорит с терминалом, — ещё и
-[modules/devices/CLAUDE.md](src/modules/devices/CLAUDE.md). Образцы кода — [PATTERNS](../../docs/PATTERNS.md).
+[modules/devices/AGENTS.md](src/modules/devices/AGENTS.md). Образцы кода — [PATTERNS](../../docs/PATTERNS.md).
 
 ## Устройство
 
@@ -28,7 +28,7 @@
 
 ## База данных
 
-- **Правка схемы — сначала скилл `db-migration`** (`.claude/skills/db-migration/SKILL.md`): команды Prisma, CHECK
+- **Правка схемы — сначала скилл `db-migration`** (`.agents/skills/db-migration/SKILL.md`): команды Prisma, CHECK
   и частичные индексы руками, партиции `events` и `events_archive`, `onDelete`. Только `prisma migrate dev`,
   никогда `db push`.
 - Журнал `events` — **один на всё** ([ADR-0023](../../docs/adr/0023-unified-events-journal.md)): аудит (`type`

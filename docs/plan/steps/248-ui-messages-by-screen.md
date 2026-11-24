@@ -11,7 +11,7 @@
 
 ## Прочитать
 
-- [packages/client/CLAUDE.md](../../../packages/client/CLAUDE.md), раздел «Тексты»
+- [packages/client/AGENTS.md](../../../packages/client/AGENTS.md), раздел «Тексты»
 - `packages/shared/src/messages/ui.ts` — строки 1–250 (импорты и закрытые помощники) и 3668–4094 (экспортируемые
   функции); секции между ними читать по мере переноса
 - `packages/shared/src/index.ts` — как экспортируются словари
@@ -78,14 +78,14 @@
 | `bun run typecheck` | без ошибок во всех пакетах (типы `as const` сохранились: клиент видит литеральные строки) |
 | `bun run test -- packages/shared` | зелёные, в том числе `ui.spec.ts` |
 | Полный `bun run test` | зелёный, покрытие не ниже порога (тексты используются сервером и клиентом) |
-| Проверка кириллицы из CLAUDE.md | пусто |
+| Проверка кириллицы из AGENTS.md | пусто |
 | `wc -c packages/shared/src/messages/ui/*.ts` | каждый файл ≤ 50 КБ |
 
 ## Обновить документы
 
-- [CLAUDE.md](../../../CLAUDE.md): «Беречь контекст» — вместо `shared/src/messages/ui.ts` —
+- [AGENTS.md](../../../AGENTS.md): «Беречь контекст» — вместо `shared/src/messages/ui.ts` —
   «`shared/src/messages/ui/` — открывать файл своего экрана»; раздел «Язык» — путь словаря.
-- [packages/client/CLAUDE.md](../../../packages/client/CLAUDE.md), «Тексты»: строка — в файл экрана
+- [packages/client/AGENTS.md](../../../packages/client/AGENTS.md), «Тексты»: строка — в файл экрана
   `shared/src/messages/ui/<экран>.ts`; коротко перечислить файлы (без ссылки на это задание).
 - [docs/PATTERNS.md](../../PATTERNS.md) (строки о `messages/ui.ts`), [docs/modules/shared.md](../../modules/shared.md)
   (строка `messages/ui.ts`), [docs/modules/client.md](../../modules/client.md) (если упоминает путь).

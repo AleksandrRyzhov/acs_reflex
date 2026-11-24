@@ -14,7 +14,7 @@
 
 ## Прочитать
 
-- `packages/client/CLAUDE.md` — целиком
+- `packages/client/AGENTS.md` — целиком
 - `docs/modules/antipassback.md` (шаги 278–281) — API, поля ответа
 - `docs/modules/client/territories-screen.md` — «Экран «Территории»» (окно размещения, подтверждение потери доступа);
   `docs/modules/client/structure.md` — «Маршруты», «Правила»
@@ -93,7 +93,7 @@
 
 ## Тесты
 
-Шаг [UI]: e2e на Playwright не писать (`packages/client/CLAUDE.md`). Чистая логика клиента, если появится (подпись
+Шаг [UI]: e2e на Playwright не писать (`packages/client/AGENTS.md`). Чистая логика клиента, если появится (подпись
 «Вход: …», сортировка списка), — `*.spec.ts` рядом.
 
 Визуальная проверка — `bun run ui:check -- --route /antipassback`, `--route /journal`, карточка сотрудника и окно
@@ -113,4 +113,4 @@
 - [ ] С одним `antipassback.reset` — только сброс: из списка, из журнала у отказа, из карточки.
 - [ ] Перенос и удаление двери, ломающие запрет зоны, проходят через подтверждение.
 - [ ] Журнал с новой кнопкой не «поплыл»: скриншоты 1440 и 390 px, светлая и тёмная тема просмотрены, ошибок консоли нет.
-- [ ] `bun run typecheck` зелёный; тесты — по `packages/client/CLAUDE.md` для шагов [UI].
+- [ ] `bun run typecheck` зелёный; тесты — по `packages/client/AGENTS.md` для шагов [UI].

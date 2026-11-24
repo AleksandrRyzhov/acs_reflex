@@ -17,7 +17,7 @@ description: Разведка поведения живого терминала
   `*.log.md`, ответы по каталогам. В каталоге сотни файлов: **не читать подряд** — искать по README и поиском.
 - Ловушки терминала, уже найденные: `docs/modules/devices/terminal-traps.md`. Сначала поиск там — возможно, ответ
   есть.
-- Правила кода, говорящего с терминалом: `packages/server/src/modules/devices/CLAUDE.md`.
+- Правила кода, говорящего с терминалом: `packages/server/src/modules/devices/AGENTS.md`.
 
 ## Правила
 

@@ -1,6 +1,6 @@
 # Клиент — правила
 
-Дополняет корневой [CLAUDE.md](../../CLAUDE.md). Устройство клиента — [docs/modules/client.md](../../docs/modules/client.md),
+Дополняет корневой [AGENTS.md](../../AGENTS.md). Устройство клиента — [docs/modules/client.md](../../docs/modules/client.md),
 дизайн — [docs/ui/DESIGN.md](../../docs/ui/DESIGN.md) (**прочитать перед шагом [UI]**).
 
 ## Данные

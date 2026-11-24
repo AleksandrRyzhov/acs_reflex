@@ -18,7 +18,7 @@
 
 ## Прочитать
 
-- `packages/server/src/modules/intercom/CLAUDE.md`, `modules/devices/CLAUDE.md`, `packages/client/CLAUDE.md`
+- `packages/server/src/modules/intercom/AGENTS.md`, `modules/devices/AGENTS.md`, `packages/client/AGENTS.md`
 - `docs/adr/0033-intercom-operator-media.md`, `docs/adr/0042-intercom-numbers-sip-station.md` — «Решение»
 - шаг 269 — «Решения» (новый разговор с терминалом — через интерфейс драйвера)
 - `docs/modules/intercom/calls.md`, `missed-calls.md`, `sip-station.md`, `talk.md` — разделы о конце вызова,

@@ -15,7 +15,7 @@
 
 ## Прочитать
 
-- `packages/server/src/modules/devices/CLAUDE.md`
+- `packages/server/src/modules/devices/AGENTS.md`
 - `docs/adr/0049-own-event-kinds.md` — «Решение»; `docs/adr/0046-device-catalog.md` — «Решение» (справочник моделей,
   `driverOf`)
 - `docs/modules/devices/structure.md` — целиком; `docs/modules/intercom.md` — оглавление
@@ -72,7 +72,7 @@
   снимки; (г) снятие лица и карты; (д) домофония: SIP, телефонная книга, RTSP, звук; (е) поиск в сети и принятие;
   последний — тест-сторож без списка разрешённых. Номера — следующие свободные; строки в PROGRESS (фаза 1, после
   269) и в таблице фазы 1 плана этапа.
-- `packages/server/src/modules/devices/CLAUDE.md` — правило: новый код говорит с терминалом только через интерфейс
+- `packages/server/src/modules/devices/AGENTS.md` — правило: новый код говорит с терминалом только через интерфейс
   драйвера.
 
 ## Не делать
@@ -88,7 +88,7 @@
 ## Обновить документы
 
 - ADR и `docs/adr/README.md`; `docs/modules/devices/structure.md` — граница драйвера (одним абзацем, ссылка на ADR)
-- `modules/devices/CLAUDE.md` — правило из «Сделать»
+- `modules/devices/AGENTS.md` — правило из «Сделать»
 - `docs/plan/stage7-launch.md` — строки шагов переноса в фазе 1; `docs/plan/PROGRESS.md` — строки со ссылками
 
 ## Готово, когда

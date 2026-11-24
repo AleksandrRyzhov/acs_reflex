@@ -15,7 +15,7 @@
 
 - `docs/adr/0049-own-event-kinds.md` — «Решение», п. 5–7, 10
 - `docs/DATA_MODEL.md` — разделы `events` и `events_archive`
-- [devices/CLAUDE.md](../../../packages/server/src/modules/devices/CLAUDE.md)
+- [devices/AGENTS.md](../../../packages/server/src/modules/devices/AGENTS.md)
 - миграции: `20261005120000_unified_events` (тело CHECK `events_kind`), `20261110181614_events_archive`,
   `20261008183900_access_by_zones` (образец явной транзакции)
 - код: `devices/events/normalize-acs-event.ts`, `devices/events/device-events.ts` (`commit`, `toRows`,

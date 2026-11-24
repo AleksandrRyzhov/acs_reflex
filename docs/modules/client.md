@@ -2,7 +2,7 @@
 
 Веб-интерфейс оператора: React 19 + Mantine 9 + TanStack Query/Router, сборка Vite. Дизайн-система —
 [docs/ui/DESIGN.md](../ui/DESIGN.md) (обязательно перед любым UI). Правила кода клиента, тексты и проверка UI —
-[packages/client/CLAUDE.md](../../packages/client/CLAUDE.md). Сервер экранов — документы модулей:
+[packages/client/AGENTS.md](../../packages/client/AGENTS.md). Сервер экранов — документы модулей:
 [reports](reports.md), [notifications](notifications.md), [intercom](intercom.md), [territories](territories.md),
 [work-time](work-time.md).
 

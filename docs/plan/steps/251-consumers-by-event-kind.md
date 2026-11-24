@@ -112,7 +112,7 @@ SQL), рассылки, фотоконтроль, «кто где», напра�
 - `docs/modules/reports/effective-passages.md`, `docs/modules/reports/attendance.md` — виды вместо кодов
 - `docs/modules/notifications/router.md` — таблица классификации (T050)
 - `docs/modules/journal-sse.md` — фильтр и `journal.committed` по виду
-- `packages/server/src/modules/devices/CLAUDE.md`, п. 11 — список, где коды разрешены
+- `packages/server/src/modules/devices/AGENTS.md`, п. 11 — список, где коды разрешены
 - BACKLOG — удалить T050
 
 ## Готово, когда

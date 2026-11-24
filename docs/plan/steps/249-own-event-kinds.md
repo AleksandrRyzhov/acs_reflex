@@ -15,7 +15,7 @@ Hikvision → вид» лежит в драйвере. Шаг 250 начнёт �
 
 - `docs/adr/0015-access-events-storage.md` — п. 9; `docs/adr/0023-unified-events-journal.md` — п. 9–10;
   `docs/adr/0046-device-catalog.md` — раздел «Итоги проверки», таблица «База», строка `events.major / minor`
-- [devices/CLAUDE.md](../../../packages/server/src/modules/devices/CLAUDE.md)
+- [devices/AGENTS.md](../../../packages/server/src/modules/devices/AGENTS.md)
 - код: `packages/shared/src/events/access-catalog.ts` и `access-catalog.spec.ts` (образец и то, с чем сверять),
   `packages/shared/src/events/index.ts`, `packages/shared/src/index.ts`
 - места, где сейчас используются смысловые наборы кодов (только чтобы покрыть их видами, не править):
@@ -103,7 +103,7 @@ Hikvision → вид» лежит в драйвере. Шаг 250 начнёт �
 - `docs/modules/shared.md` — строка `events/kinds.ts`; строка `access-catalog.ts` — «до шага 251»
 - `docs/modules/devices/structure.md` — строка `driver/`: таблица перевода
 - `docs/iflow/event-codes.md` — шапка: перевод в виды — `isapi-event-kinds.ts`
-- `packages/server/src/modules/devices/CLAUDE.md` — правило: наружу из драйвера — вид, а не код (ADR-0049)
+- `packages/server/src/modules/devices/AGENTS.md` — правило: наружу из драйвера — вид, а не код (ADR-0049)
 
 ## Готово, когда
 

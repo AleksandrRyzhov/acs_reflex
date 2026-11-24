@@ -14,7 +14,7 @@
 
 ## Прочитать
 
-- `docs/ui/DESIGN.md` — целиком (шаг [UI]); `packages/client/CLAUDE.md`
+- `docs/ui/DESIGN.md` — целиком (шаг [UI]); `packages/client/AGENTS.md`
 - `docs/modules/personas-import.md` — целиком; `docs/modules/client/structure.md`
 - код: `pages/personas.tsx` (шапка, `GatedButton`, меню узкого экрана), `pages/personasBulk.tsx` и
   `components/personas/bulk/*` (образец: условия → предпросмотр → подтверждение), `components/personas/PersonaDetailsForm.tsx`
@@ -107,7 +107,7 @@
 ## Не делать
 
 - Выгрузку сотрудников — нет (решение заказчика).
-- Playwright-спеки — нет (`packages/client/CLAUDE.md`); сценарий — разовым скриптом во временном каталоге.
+- Playwright-спеки — нет (`packages/client/AGENTS.md`); сценарий — разовым скриптом во временном каталоге.
 - Новые серверные маршруты — всё есть с шагов 270–274; нехватку — остановиться и сказать.
 
 ## Тесты

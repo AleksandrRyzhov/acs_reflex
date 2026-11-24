@@ -35,7 +35,7 @@
    или «всех». Нет такого прохода — «неизвестно» (`{ known: false }`), запрет пускает в обе стороны. Таблицы «где
    сейчас» нет, как и у табло (ADR-0029, п. 4): одна SQL-функция, общая с `presenceSql`.
 2. **Сброс — строка в неизменяемой таблице** `antipassback_resets`: время, сотрудник (`NULL` — все), источник
-   (`manual` / `scheduled`), кто. Только `INSERT` — таблица добавляется в запрет №4 корневого `CLAUDE.md`. Журнал —
+   (`manual` / `scheduled`), кто. Только `INSERT` — таблица добавляется в запрет №4 корневого `AGENTS.md`. Журнал —
    `antipassback.reset` в той же транзакции (`withDomainEvents`): один сотрудник — с `personaId`; выбранные — одна
    запись с числом (`affectedCount`); все — «всех»; по расписанию — без оператора.
 3. **Выбор «сброс убирает с табло»** (`reset_clears_presence`, по умолчанию `false`). Включён — `presenceSql`
@@ -100,7 +100,7 @@
 - Контроллер: `GET /api/antipassback/inside` (`antipassback.reset`) → `AntipassbackInsideItem[]`;
   `POST /api/antipassback/resets` (`antipassback.reset`, `antipassbackResetSchema`) → `{ count }`. Неизвестный
   сотрудник в списке — `common.validation` (`fieldErrors.personaIds`), удалённый — сбрасывается (вреда нет).
-- `CLAUDE.md` (корень), запрет №4 — `antipassback_resets` в список неизменяемых.
+- `AGENTS.md` (корень), запрет №4 — `antipassback_resets` в список неизменяемых.
 
 ## Не делать
 
@@ -140,7 +140,7 @@
 - `docs/modules/antipassback.md` — «Положение», «Сброс», «Расписание», API
 - `docs/modules/reports/presence.md` — «Правило»: условие сброса при включённом выборе
 - `docs/DATA_MODEL.md` — `antipassback_resets`, новые колонки `antipassback_settings`
-- корневой `CLAUDE.md` — запрет №4
+- корневой `AGENTS.md` — запрет №4
 
 ## Готово, когда
 

@@ -15,7 +15,7 @@
 
 ## Прочитать
 
-- `packages/server/src/modules/devices/CLAUDE.md`
+- `packages/server/src/modules/devices/AGENTS.md`
 - `docs/adr/0046-device-catalog.md` — п. 5; `docs/adr/0044-device-discovery-activation-adoption.md` — п. 12; `docs/adr/0049-own-event-kinds.md` — п. 7
 - `docs/modules/devices/adoption.md` — раздел о «Оставить сотрудников системы»
 - код: `connection/device-clients.ts` (`connectionGap`), `connection/device-connections.ts` (строка с `modelUnknown`
@@ -61,7 +61,7 @@
 - `driver/isapi-event-kinds.ts` — `0xbc: 'denied.cardEncryptionFailed'`; список недокументированных кодов в тесте —
   убрать `0xbc`, если он там есть.
 - Миграция `packages/server/prisma/migrations/<дата>_event_kind_desfire/migration.sql` — `UPDATE` вида строк по п. 4
-  в обеих таблицах (миграция — не код приложения, запрет 4 CLAUDE.md её не касается; так же сделан шаг 250).
+  в обеих таблицах (миграция — не код приложения, запрет 4 AGENTS.md её не касается; так же сделан шаг 250).
 - `events/device-events.load.spec.ts` (новый или ближайший `*.load.spec.ts` приёма) — сценарий T120.
 
 ## Не делать

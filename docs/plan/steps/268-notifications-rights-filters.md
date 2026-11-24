@@ -16,7 +16,7 @@
 ## Прочитать
 
 - `docs/plan/stage7-launch.md` — «Вопросы заказчику», В6, В7
-- `packages/client/CLAUDE.md`
+- `packages/client/AGENTS.md`
 - `docs/modules/notifications/rules.md`, `notifications/router.md`, `notifications/scheduled-reports.md`;
   `docs/modules/auth-permissions.md` — каталог прав, как право проверяется
 - код: `shared/src/permissions/catalog.ts` (`notifications.*`), `router/rule-index.ts` (`setOrNull`), `rules/*`

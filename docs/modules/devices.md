@@ -5,7 +5,7 @@
 iFlow F-KD-3323PMC (Hikvision-совместимый, прошивка V4.48.40), [справочник устройств](devices/catalog.md). Потоки
 данных — [DATA_FLOW §2–3, §7](../DATA_FLOW.md#2-синхронизация-бд--терминалы). План и обоснования —
 [stage2-devices.md](../plan/stage2-devices.md), образцы ответов — [docs/iflow/recon/](../iflow/recon/F-KD-3323PMC-V4.48.40/README.md),
-справочник ISAPI — [docs/iflow/](../iflow/). Правила для кода — [modules/devices/CLAUDE.md](../../packages/server/src/modules/devices/CLAUDE.md).
+справочник ISAPI — [docs/iflow/](../iflow/). Правила для кода — [modules/devices/AGENTS.md](../../packages/server/src/modules/devices/AGENTS.md).
 
 ## Код
 

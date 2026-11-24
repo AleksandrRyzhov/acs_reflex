@@ -4,9 +4,9 @@
 Сервер на Orange/Raspberry Pi управляет терминалами распознавания лиц по ISAPI.
 
 **Правила каталогов** — прочитать, если трогаешь их код:
-[packages/server/CLAUDE.md](packages/server/CLAUDE.md) (сервер, база данных, тесты) ·
-[packages/client/CLAUDE.md](packages/client/CLAUDE.md) (клиент, тексты, дизайн, проверка UI) ·
-[modules/devices/CLAUDE.md](packages/server/src/modules/devices/CLAUDE.md) (всё, что говорит с терминалом, включая
+[packages/server/AGENTS.md](packages/server/AGENTS.md) (сервер, база данных, тесты) ·
+[packages/client/AGENTS.md](packages/client/AGENTS.md) (клиент, тексты, дизайн, проверка UI) ·
+[modules/devices/AGENTS.md](packages/server/src/modules/devices/AGENTS.md) (всё, что говорит с терминалом, включая
 `intercom`).
 
 ## Документы
@@ -71,7 +71,7 @@ typescript 5.9.3 (НЕ 7 — ADR-0003) · react 19.3.0 · @mantine/core 9.6.1 ·
 - **Имена** (переменные, типы, файлы) — английский. **Комментарии в коде** — русский; английские комментарии в
   существующих файлах не переводить.
 - **Тексты для пользователя** — русский, только в словарях `shared/src/messages/` (интерфейс — `ui/<экран>.ts`; правила —
-  [packages/client/CLAUDE.md](packages/client/CLAUDE.md#тексты)). Никаких русских строк в компонентах и сервисах —
+  [packages/client/AGENTS.md](packages/client/AGENTS.md#тексты)). Никаких русских строк в компонентах и сервисах —
   это проверяет `bun run step:check`.
 - **Сообщения для разработчика** (`throw new Error('Root element #root not found')`) — английские, не в словарь.
 - **Общение с пользователем и коммиты** — русский.
@@ -90,7 +90,7 @@ throw new AppException('persona.cardTaken', { cardNo, fio, personaId });
 
 ## Сервер, база данных, тесты
 
-Правила — в [packages/server/CLAUDE.md](packages/server/CLAUDE.md): **прочитать перед любой правкой в
+Правила — в [packages/server/AGENTS.md](packages/server/AGENTS.md): **прочитать перед любой правкой в
 `packages/server/`**. Самое частое, что там нарушают: доступ закрыт по умолчанию (`AccessGuard`, маршрут объявляет
 `@RequirePermissions` / `@SessionOnly` / `@Public`); транзакция с аудитом — только `withDomainEvents`; к терминалу —
 только через драйвер и вне транзакции; Prisma в тестах не мокать; ожидаемая ошибка — `expectRejects`; правка

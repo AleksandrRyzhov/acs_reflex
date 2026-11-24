@@ -226,7 +226,7 @@ class CursorMovedError extends Error {
  * a stream, every 5 min (the safety poll) while it is live.
  *
  * Every exchange goes through the device's lane at the `events` priority and
- * outside a transaction (CLAUDE.md, «Устройства», п. 2, 4); database work is
+ * outside a transaction (AGENTS.md, «Устройства», п. 2, 4); database work is
  * under the devices' semaphore.
  */
 @Injectable()
@@ -874,7 +874,7 @@ export class DeviceEvents {
    * Код, которого нет в таблице перевода драйвера, хранится видом `*.unknown`
    * (ADR-0049, п. 7); разработчику — одно предупреждение на код за запуск, чтобы
    * пополнить таблицу. Только код и id устройства — тело события в лог не идёт
-   * (devices/CLAUDE.md, п. 1).
+   * (devices/AGENTS.md, п. 1).
    */
   private warnUnknownCodes(device: RuntimeDevice, events: readonly NormalizedAcsEvent[]): void {
     for (const event of events) {

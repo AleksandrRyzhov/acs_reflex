@@ -18,7 +18,7 @@
 - ADR шага 277 — «Решение» целиком, особенно канал (п. 4), возможность драйвера (п. 5), время (п. 6);
   `docs/iflow/recon/F-KD-3323PMC-V4.48.40/acs/remote-check.log.md` (разведка 277)
 - ADR границы драйвера (шаг 269) — «Решение»: возможности, общие причины ошибок, как экран узнаёт возможность
-- `packages/server/src/modules/devices/CLAUDE.md`; `docs/modules/devices/terminal-traps.md` — что добавила разведка 277
+- `packages/server/src/modules/devices/AGENTS.md`; `docs/modules/devices/terminal-traps.md` — что добавила разведка 277
 - `docs/modules/devices/structure.md` — `events/`, `settings/`, `runtime/`
 - код: интерфейс драйвера и `IsapiDriver`, `InMemoryDriver` (в том виде, что оставили шаги переноса 269);
   `devices/events/device-event-streams.ts` (`onCenterCall` — образец сигнала из потока), `events/event-stream.ts`;
@@ -85,7 +85,7 @@
    `(device_id, occurred_at, serial_no)`, как у `passage_outcomes` (Д1 разведки: `serialNo` события = номер запроса,
    время = время запроса). Колонки: `persona_id`, `verdict` (CHECK `IN ('denied','exempt','unchecked')` — третье
    значение пишет шаг 281), `reason` (CHECK `IN ('alreadyInside','notInside')`), `territory_id`, `decided_at`.
-   Без FK. Только `INSERT` (с `skipDuplicates`: повтор запроса — та же строка) — в запрет №4 корневого `CLAUDE.md`.
+   Без FK. Только `INSERT` (с `skipDuplicates`: повтор запроса — та же строка) — в запрет №4 корневого `AGENTS.md`.
 9. **Канал «терминал приходит сам»** (если ADR 277 выбрал его): маршрут `@Public()` в модуле устройств, тело ≤
    64 КБ, устройство узнаётся по учётке, которую сервер записал ему в `httpHosts` (на каждое устройство своя, как SIP:
    `accounts.ensure`), и по адресу источника = адресу устройства; иначе 401 без тела. Адрес сервера для терминала —
@@ -123,7 +123,7 @@
 - `antipassback-pending.ts` — п. 6.
 - `antipassback-decisions.ts` — п. 5, 7, 8; подписка на `onRemoteCheck` драйверов.
 - `antipassback.repository.ts` — `insertDecision(db, …)`; `findZoneDoors` — с возможностью устройства (п. 4).
-- Миграция `antipassback_decisions` (п. 8); `CLAUDE.md` (корень) — запрет №4.
+- Миграция `antipassback_decisions` (п. 8); `AGENTS.md` (корень) — запрет №4.
 - (если канал «приходит сам») маршрут и учётка устройства (п. 9).
 
 **BACKLOG** — проверка на живом терминале уже стоит хвостом T126 (`Ф5 · терминал`); дополнить его тем, что не
@@ -171,7 +171,7 @@
   отказ сервера
 - `docs/modules/devices/structure.md` — возможность `remoteCheck` одной строкой; `docs/modules/devices/health.md` —
   строка состояния
-- `docs/DATA_MODEL.md` — `antipassback_decisions`; корневой `CLAUDE.md` — запрет №4
+- `docs/DATA_MODEL.md` — `antipassback_decisions`; корневой `AGENTS.md` — запрет №4
 - ADR шага 277 — цифры замера в «Последствия»
 
 ## Готово, когда

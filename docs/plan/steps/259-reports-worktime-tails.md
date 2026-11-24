@@ -20,7 +20,7 @@
 ## Прочитать
 
 - `docs/plan/stage7-launch.md` — «Вопросы заказчику», строки В1, В2
-- `packages/client/CLAUDE.md`
+- `packages/client/AGENTS.md`
 - `docs/modules/reports/framework.md` — «Лимиты»; `docs/modules/reports/attendance.md` — «Опоздания и „Не пришли
   сегодня“»; `docs/modules/reports/presence.md` — «Присутствие»; `docs/modules/reports/presets.md`;
   `docs/modules/work-time.md` — «Назначение графиков с даты»

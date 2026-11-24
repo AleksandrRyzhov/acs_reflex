@@ -5,7 +5,7 @@
 пропущенные вызовы со снимком. План — [stage6-intercom.md](../plan/stage6-intercom.md); поведение терминала —
 [разведка, «Домофония»](../iflow/recon/F-KD-3323PMC-V4.48.40/README.md#домофония-шаг-173). Клиент — окно разговора,
 звонок у адресата, справочник номеров: [client/intercom-screens.md](client/intercom-screens.md). Правила кода,
-говорящего с терминалом, — [modules/devices/CLAUDE.md](../../packages/server/src/modules/devices/CLAUDE.md).
+говорящего с терминалом, — [modules/devices/AGENTS.md](../../packages/server/src/modules/devices/AGENTS.md).
 
 ## Включение
 
