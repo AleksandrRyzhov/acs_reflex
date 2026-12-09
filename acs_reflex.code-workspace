@@ -1,0 +1,54 @@
+{
+  "folders": [
+    {
+      "name": "reflex",
+      "path": "."
+    },
+    {
+      "name": "server",
+      "path": "packages/server"
+    },
+    {
+      "name": "client",
+      "path": "packages/client"
+    },
+    {
+      "name": "shared",
+      "path": "packages/shared"
+    }
+  ],
+  "settings": {
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "typescript.enablePromptUseWorkspaceTsdk": true,
+    "search.exclude": {
+      "**/node_modules": true,
+      "**/dist": true,
+      "**/.reflex": true,
+      "**/coverage": true,
+      "docs/plan/archive": true
+    },
+    "files.exclude": {
+      "**/.git": true
+    },
+    "files.watcherExclude": {
+      "**/node_modules/**": true,
+      "**/dist/**": true,
+      "**/.reflex/**": true
+    },
+    "editor.formatOnSave": false,
+    "editor.tabSize": 2,
+    "[typescript]": {
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    },
+    "[typescriptreact]": {
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "dbaeumer.vscode-eslint",
+      "esbenp.prettier-vscode",
+      "prisma.prisma"
+    ]
+  }
+}

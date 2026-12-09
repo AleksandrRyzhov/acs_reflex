@@ -1,0 +1,37 @@
+---
+description: СКУД «Рефлекс» — порядок работы агента и ссылки на правила
+alwaysApply: true
+---
+
+# Агент СКУД «Рефлекс»
+
+Этот воркспейс открывать через `acs_reflex.code-workspace` (корень монорепо).
+
+## Обязательно прочитать перед кодом
+
+1. [AGENTS.md](../../AGENTS.md) — запреты и соглашения проекта.
+2. При работе по плану — [docs/plan/AGENTS.md](../../docs/plan/AGENTS.md) (один шаг, `bun run step:check`).
+
+## Скиллы проекта (локально)
+
+- `.agents/skills/step` — выполнить шаг N
+- `.agents/skills/step-review` — ревью шага
+- `.agents/skills/write-steps` — написать задания шагов
+- `.agents/skills/db-migration` — миграции Prisma
+- `.agents/skills/recon` — разведка на терминале
+
+## Частые команды
+
+```bash
+bun run dev
+bun run step:check
+cd packages/server && bunx --bun prisma migrate dev --name <имя>
+```
+
+## Каталоговые правила
+
+- `packages/server/` → [packages/server/AGENTS.md](../../packages/server/AGENTS.md)
+- `packages/client/` → [packages/client/AGENTS.md](../../packages/client/AGENTS.md)
+- `packages/server/src/modules/devices/` → [devices/AGENTS.md](../../packages/server/src/modules/devices/AGENTS.md)
+
+Не читать целиком `docs/plan/archive/*` и `BACKLOG.md` — только поиск по номеру задачи.
