@@ -82,7 +82,9 @@ obj/
 *.log
 .idea/
 .vs/
-.cursor/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
 
 # backup ignore (Windows reinstall)
 node_modules/
@@ -108,4 +110,6 @@ obj/
 *.log
 .idea/
 .vs/
-.cursor/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
