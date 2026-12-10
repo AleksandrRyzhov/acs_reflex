@@ -19,6 +19,7 @@ import {
   DEFAULT_DEVICE_EVENT_STREAM_SETTINGS,
   DEVICE_EVENT_STREAM_SETTINGS,
   DeviceEventStreams,
+  streamSilenceMs,
   type DeviceEventStreamSettings,
 } from './device-event-streams';
 import { DEFAULT_DEVICE_EVENT_SETTINGS, DEVICE_EVENT_SETTINGS, DeviceEvents, type DeviceEventSettings } from './device-events';
@@ -307,7 +308,7 @@ describe('Поток событий терминала как сигнал (e2e)
 
     // The terminal is gone quiet and the stream cut: the next search is due within a poll interval.
     fake.silenceStreams();
-    streams().maintain(list, Date.now() + 31_000);
+    streams().maintain(list, Date.now() + streamSilenceMs(streamSettings) + 1_000);
     await until(() => streams().statusOf(item.id).state !== 'live');
     fake.clearJournal();
     events().maintain(await runtimeDevices(), Date.now() + DEFAULT_DEVICE_EVENT_SETTINGS.pollIntervalMs + 1_000);
@@ -315,16 +316,17 @@ describe('Поток событий терминала как сигнал (e2e)
     expect(searches()).toHaveLength(1);
   });
 
-  it('сторож: поток молчит дольше трёх heartbeat — оборван и открыт заново', async () => {
+  it('сторож: поток молчит дольше бюджета (asked+late)×N — оборван и открыт заново', async () => {
     const item = await device();
     fake.silenceStreams();
     const list = await runtimeDevices();
+    const silence = streamSilenceMs(streamSettings);
 
-    // 25 s of silence is within 3 × 10 s: kept.
-    streams().maintain(list, Date.now() + 25_000);
+    // Inside the budget (with late skew): kept.
+    streams().maintain(list, Date.now() + silence - 5_000);
     expect(streams().statusOf(item.id).state).toBe('live');
 
-    streams().maintain(list, Date.now() + 31_000);
+    streams().maintain(list, Date.now() + silence + 1_000);
     await until(() => streams().statusOf(item.id).state === 'connecting');
     fake.silenceStreams(false);
 
@@ -338,15 +340,36 @@ describe('Поток событий терминала как сигнал (e2e)
     const item = await device();
     streamSettings.backoffInitialMs = 60_000;
     streamSettings.backoffMaxMs = 60_000;
+    // Shorter than stableAfterMs: clean close still uses backoff (not the
+    // immediate reopen path for long-lived streams after a face pass).
+    streamSettings.stableAfterMs = 60_000;
 
     fake.closeStreams();
     await until(() => streams().statusOf(item.id).state === 'connecting');
     await tick();
     expect(subscribes()).toHaveLength(0);
+    // Clean close must not poke deviceInfo (F-KD after a face pass).
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
 
     streams().maintain(await runtimeDevices(), Date.now() + 61_000);
     await until(() => streams().statusOf(item.id).state === 'live');
     expect(subscribes()).toHaveLength(1);
+  });
+
+  it('терминал закрыл долгий поток после прохода — переоткрытие сразу, без deviceInfo', async () => {
+    // livenessInterval far away: only noteTrouble would request deviceInfo.
+    const item = await device();
+    streamSettings.stableAfterMs = 0;
+
+    fake.closeStreams();
+    await until(() => streams().statusOf(item.id).state === 'connecting');
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
+
+    await tick();
+    await until(() => streams().statusOf(item.id).state === 'live');
+    expect(subscribes()).toHaveLength(1);
+    expect((await manager.get<{ state: string }>(`/devices/${item.id}/status`)).body.state).toBe('online');
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
   });
 
   it('терминал отверг подписку — «только опрос» раз в 10 с, подписка не повторяется до unavailableRetryMs', async () => {
@@ -425,19 +448,17 @@ describe('Поток событий терминала как сигнал (e2e)
     expect(fake.journal.filter((r) => r.path === DEVICE_INFO).length).toBeGreaterThan(0);
   });
 
-  it('поток замолчал (полуоткрытое соединение) — связь проверяется сразу, не дожидаясь интервала', async () => {
-    // The interval far away: only the stream's trouble can bring the check.
+  it('поток замолчал — сторож рвёт поток; silent-cut сам deviceInfo не форсирует', async () => {
+    // livenessIntervalMs is far away: only an explicit noteTrouble would poke.
+    // Silent cut must not poke — half-open sockets are still found when
+    // heartbeats stop and the ordinary liveness interval expires (test above).
     const item = await device();
 
     fake.silenceStreams();
-    // Past three heartbeats of silence: the watchdog cuts the stream.
-    streams().maintain(await runtimeDevices(), Date.now() + 31_000);
+    streams().maintain(await runtimeDevices(), Date.now() + streamSilenceMs(streamSettings) + 1_000);
     await until(() => streams().statusOf(item.id).state === 'connecting');
-    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
-
     await tick();
-    expect(fake.journal.filter((r) => r.path === DEVICE_INFO).length).toBeGreaterThan(0);
-    // The terminal itself answers: one silent stream is not an outage.
+    expect(fake.journal.filter((r) => r.path === DEVICE_INFO)).toHaveLength(0);
     expect((await manager.get<{ state: string }>(`/devices/${item.id}/status`)).body.state).toBe('online');
   });
 

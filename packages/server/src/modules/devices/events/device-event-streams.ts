@@ -27,7 +27,13 @@ export const DEVICE_EVENT_STREAM_SETTINGS = Symbol('DEVICE_EVENT_STREAM_SETTINGS
 export type DeviceEventStreamSettings = {
   /** Asked of the terminal; it sends one every 10–18 s for 10 (recon В5). Range 1–30 (subscribeEventCap). */
   heartbeatSeconds: number;
-  /** No data for this many heartbeat intervals — the stream is dead: cut and opened again (plan). */
+  /**
+   * How late a heartbeat may arrive past `heartbeatSeconds` (recon В5: asked
+   * 10 → observed up to 18). The silence budget uses asked + this, so a late
+   * but live stream is not cut as dead.
+   */
+  heartbeatLateSeconds: number;
+  /** No data for this many (asked + late) heartbeat intervals — the stream is dead: cut and opened again. */
   silentHeartbeats: number;
   /**
    * Pauses between reopenings, doubling with each failure. Every opening and
@@ -49,12 +55,28 @@ export type DeviceEventStreamSettings = {
 
 export const DEFAULT_DEVICE_EVENT_STREAM_SETTINGS: DeviceEventStreamSettings = {
   heartbeatSeconds: 10,
+  // 10 + 8 = 18 с — верх разведки В5; ×3 интервала ≈ 54 с тишины до cut.
+  heartbeatLateSeconds: 8,
   silentHeartbeats: 3,
   backoffInitialMs: 1_000,
   backoffMaxMs: 60_000,
   stableAfterMs: 60_000,
   unavailableRetryMs: 5 * 60_000,
 };
+
+/** How long without bytes before the watchdog cuts the stream. */
+export function streamSilenceMs(
+  settings: Pick<DeviceEventStreamSettings, 'heartbeatSeconds' | 'heartbeatLateSeconds' | 'silentHeartbeats'>,
+): number {
+  return (settings.heartbeatSeconds + settings.heartbeatLateSeconds) * settings.silentHeartbeats * 1000;
+}
+
+/**
+ * Бюджет тишины при дефолтных настройках. Тесты и документация берут его
+ * отсюда (или через `streamSilenceMs(settings)` при оверрайде) — не
+ * дублируют 30_000 / 54_000. Меняешь поля выше — меняется и это.
+ */
+export const DEFAULT_STREAM_SILENCE_MS = streamSilenceMs(DEFAULT_DEVICE_EVENT_STREAM_SETTINGS);
 
 /**
  * - `off`        — no stream wanted: the device is not adopted, not online, disabled;
@@ -115,7 +137,11 @@ type Entry = {
  *   Its own client, so its own nonce context (ADR-0012, п. 3), and the
  *   device's auth guard: a refusal of the password stops both channels.
  * - Read only where events are read: adopted, online (DeviceEvents' rule).
- * - Watchdog: no data for 3 heartbeat intervals — cut and reopened.
+ * - Watchdog: no data for 3×(asked heartbeat + late skew) — cut and reopened
+ *   (≈54 s at defaults; recon В5 heartbeats arrive in 10–18 s).
+ * - Stream end pokes the connection check only on network/timeout/TLS. Silent
+ *   cut and a clean close by the terminal (common after a face pass on F-KD)
+ *   just reopen — like iVMS — so the status does not flicker «связь потеряна».
  * - Reopened with backoff; a refusal of the subscription puts the device on
  *   "poll only" and asks again in 5 min — except "no free slot"
  *   (`deployExceedMax`, one subscription per IP address): that is usually our
@@ -152,7 +178,7 @@ export class DeviceEventStreams {
       this.entries.delete(id);
     }
 
-    const silence = this.settings.heartbeatSeconds * this.settings.silentHeartbeats * 1000;
+    const silence = streamSilenceMs(this.settings);
     for (const device of devices) {
       const entry = this.entryOf(device.id);
       const wanted = fetchable(device) && this.connections.onlineSince(device.id) !== null;
@@ -301,14 +327,28 @@ export class DeviceEventStreams {
       this.unavailable(device, entry, { code: 'device.badResponse', params: paramsOf(device) });
       return;
     }
-    // Ended by the terminal, broke, or went silent: the line itself may be
-    // gone (a terminal unplugged leaves a half-open socket that just stays
-    // quiet) — the connection checks it now, not in half a minute.
-    this.connections.noteTrouble(device.id);
-    // Reopened after a pause.
-    const livedMs = Date.now() - stream.openedAt;
+    // Reopen after a pause. F-KD-3323PMC often closes the stream itself after a
+    // face pass («Сеть отключена» 2/0x27 in its log) — iVMS just reopens; we
+    // must not treat that as «связь потеряна».
+    const livedMs = Date.now() - (stream.openedAt ?? Date.now());
+    const why = `${endReason(stream, failure)} after ${Math.round(livedMs / 1000)} s`;
+    const lineBroken =
+      failure instanceof IsapiError &&
+      (failure.kind === 'network' || failure.kind === 'timeout' || failure.kind === 'tls');
+    // Silent cut: heartbeats already stopped → ordinary liveness is due.
+    // Clean close by the terminal: reconnect only. Poking deviceInfo while the
+    // NIC recovers after a face made the status flicker (2026-12-09 live test).
+    if (lineBroken) this.connections.noteTrouble(device.id);
+
+    if (failure === null && stream.cut === null && livedMs >= this.settings.stableAfterMs) {
+      // Routine terminal close after a long-lived stream — reopen on the next tick.
+      entry.failures = 0;
+      entry.nextAt = 0;
+      this.setState(entry, 'connecting', entry.error, why);
+      return;
+    }
     if (livedMs >= this.settings.stableAfterMs) entry.failures = 0;
-    this.retryLater(entry, `${endReason(stream, failure)} after ${Math.round(livedMs / 1000)} s`);
+    this.retryLater(entry, why);
   }
 
   /** The bytes of the stream, each chunk noted as a sign of life for the watchdog. */
