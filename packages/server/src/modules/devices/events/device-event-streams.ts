@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ThrottledLog } from '../../../common/logging/throttled-log';
 import { formatErrorMessage, type DeviceEventStreamState, type ErrorCode } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
+import { driverOf } from '../catalog/device-driver';
 import { addressOf, connectionKey, DeviceClients } from '../connection/device-clients';
 import { backoffDelayMs } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
@@ -181,7 +182,11 @@ export class DeviceEventStreams {
     const silence = streamSilenceMs(this.settings);
     for (const device of devices) {
       const entry = this.entryOf(device.id);
-      const wanted = fetchable(device) && this.connections.onlineSince(device.id) !== null;
+      // ZKTeco Push шлёт rtlog сам — ISAPI subscribeEvent не открываем (ADR-0053).
+      const wanted =
+        fetchable(device) &&
+        this.connections.onlineSince(device.id) !== null &&
+        driverOf(device) === 'isapi';
 
       if (entry.stream) {
         if (!wanted || entry.stream.key !== connectionKey(device)) this.cut(entry.stream, 'stopped');

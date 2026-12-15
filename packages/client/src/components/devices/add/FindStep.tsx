@@ -4,6 +4,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import {
   UI_MESSAGES,
   catalogModelSchema,
+  findCatalogModel,
   saveDeviceConnectionSchema,
   type DeviceDiscoveryResult,
   type DiscoveredDevice,
@@ -40,13 +41,29 @@ export function FindStep({ search, state, dispatch }: { search: DiscoverySearch;
       // Пустой выбор — «Выберите модель», а не текст схемы о неподдерживаемой модели.
       catalogModel: (value) =>
         value === '' ? D.catalog.modelRequired : (catalogModelSchema.safeParse(value).error?.issues[0]?.message ?? null),
-      host: (value) => saveDeviceConnectionSchema.shape.host.safeParse(value).error?.issues[0]?.message ?? null,
+      host: (value, values) => {
+        if (findCatalogModel(values.catalogModel)?.driver === 'zkteco') return null;
+        return saveDeviceConnectionSchema.shape.host.safeParse(value).error?.issues[0]?.message ?? null;
+      },
+      serialNumber: (value, values) => {
+        if (findCatalogModel(values.catalogModel)?.driver !== 'zkteco') return null;
+        return value.trim() === '' ? D.serialNumberPlaceholder : null;
+      },
     },
   });
-  const submitManual = manualForm.onSubmit(
-    (values) => dispatch({ type: 'toConnect', target: { catalogModel: values.catalogModel, host: values.host.trim(), found: null } }),
-    revealFormErrors,
-  );
+  const pushModel = findCatalogModel(manualForm.values.catalogModel)?.driver === 'zkteco';
+  const submitManual = manualForm.onSubmit((values) => {
+    const serial = values.serialNumber.trim();
+    dispatch({
+      type: 'toConnect',
+      target: {
+        catalogModel: values.catalogModel,
+        host: pushModel ? serial : values.host.trim(),
+        serialNumber: pushModel ? serial : undefined,
+        found: null,
+      },
+    });
+  }, revealFormErrors);
   const enterManually = () => dispatch({ type: 'manual', manual: true });
 
   if (state.manual) {
@@ -55,7 +72,21 @@ export function FindStep({ search, state, dispatch }: { search: DiscoverySearch;
         <form onSubmit={submitManual}>
           <Stack gap="md">
             <DeviceModelSelect {...manualForm.getInputProps('catalogModel')} />
-            <TextInput label={D.host} placeholder={D.hostPlaceholder} data-autofocus {...manualForm.getInputProps('host')} />
+            {pushModel ? (
+              <>
+                <Text size="sm" c="dimmed">
+                  {D.pushHint}
+                </Text>
+                <TextInput
+                  label={D.serialNumber}
+                  placeholder={D.serialNumberPlaceholder}
+                  data-autofocus
+                  {...manualForm.getInputProps('serialNumber')}
+                />
+              </>
+            ) : (
+              <TextInput label={D.host} placeholder={D.hostPlaceholder} data-autofocus {...manualForm.getInputProps('host')} />
+            )}
           </Stack>
         </form>
         <WizardFooter onBack={() => dispatch({ type: 'manual', manual: false })}>

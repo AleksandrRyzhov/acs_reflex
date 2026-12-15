@@ -45,15 +45,19 @@ export function ConnectStep({
   const queryClient = useQueryClient();
   const formId = useId();
   const target = state.target!;
+  const pushDevice = findCatalogModel(target.catalogModel)?.driver === 'zkteco';
 
   const form = useForm<ConnectValues>({
     initialValues: { login: 'admin', password: '' },
     validate: {
-      login: (value) => saveDeviceConnectionSchema.shape.login.safeParse(value).error?.issues[0]?.message ?? null,
+      login: (value) =>
+        pushDevice ? null : (saveDeviceConnectionSchema.shape.login.safeParse(value).error?.issues[0]?.message ?? null),
       password: (value) =>
-        value === ''
-          ? formatErrorMessage('device.passwordRequired')
-          : (saveDeviceConnectionSchema.shape.password.safeParse(value).error?.issues[0]?.message ?? null),
+        pushDevice
+          ? null
+          : value === ''
+            ? formatErrorMessage('device.passwordRequired')
+            : (saveDeviceConnectionSchema.shape.password.safeParse(value).error?.issues[0]?.message ?? null),
     },
   });
 
@@ -63,6 +67,43 @@ export function ConnectStep({
       notify.success(D.probeConnected);
       dispatch({ type: 'connected', result });
     },
+  });
+
+  const connectPush = useMutation({
+    mutationFn: async () => {
+      const device = state.device ?? (await createDraft(target));
+      dispatch({ type: 'created', device });
+      return device;
+    },
+    onSuccess: (device) => {
+      notify.success(D.probeConnected);
+      dispatch({
+        type: 'connected',
+        result: {
+          outcome: 'connected',
+          identity: {
+            serialNumber: target.serialNumber ?? device.serialNumber,
+            macAddress: device.macAddress,
+            model: findCatalogModel(target.catalogModel)?.name ?? device.model,
+            firmwareVersion: device.firmwareVersion,
+          },
+          capabilities: {
+            maxPersons: null,
+            maxCards: null,
+            maxFaces: null,
+            cards: true,
+            faces: true,
+            events: true,
+            captureFace: false,
+            captureCard: false,
+            doorControl: true,
+          },
+          certificate: null,
+        },
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
+    },
+    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.devices.all }),
   });
 
   const connect = useMutation({
@@ -90,7 +131,7 @@ export function ConnectStep({
     connect.mutate({ ...values, trusted });
   }, revealFormErrors);
 
-  const pending = connect.isPending || probe.isPending;
+  const pending = connect.isPending || probe.isPending || connectPush.isPending;
   const certificate = !probe.isPending && probe.data?.outcome === 'certificateUntrusted';
 
   if (state.connected && state.device) {
@@ -99,6 +140,26 @@ export function ConnectStep({
         <TerminalCard result={state.connected} target={target} device={state.device} />
         <WizardFooter onBack={onBack} backDisabled>
           <Button onClick={onNext}>{T.next}</Button>
+        </WizardFooter>
+      </>
+    );
+  }
+
+  if (pushDevice) {
+    const pushError = connectPush.error instanceof ApiError ? connectPush.error.message : connectPush.error?.message;
+    return (
+      <>
+        <Stack gap="md">
+          <TargetLine target={target} />
+          <Text size="sm" c="dimmed">
+            {D.pushHint}
+          </Text>
+          {pushError && <Alert color="red">{pushError}</Alert>}
+        </Stack>
+        <WizardFooter onBack={onBack} backDisabled={pending} backLoading={backPending}>
+          <Button loading={pending} onClick={() => connectPush.mutate()}>
+            {T.connect}
+          </Button>
         </WizardFooter>
       </>
     );
@@ -162,13 +223,15 @@ export function ConnectStep({
 /** Черновик с моделью из справочника и названием-заготовкой; занятое название — следующий номер. */
 async function createDraft(target: ConnectTarget): Promise<DeviceItem> {
   const catalogName = findCatalogModel(target.catalogModel)?.name ?? target.catalogModel;
+  const label = target.serialNumber?.trim() || target.host;
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await devicesApi.create({
-        name: T.draftName(catalogName, target.host, attempt),
+        name: T.draftName(catalogName, label, attempt),
         catalogModel: target.catalogModel,
         passageConfirmation: 'presentation',
         passageKind: 'door',
+        ...(target.serialNumber ? { serialNumber: target.serialNumber } : {}),
       });
     } catch (error) {
       if (attempt < DRAFT_NAME_ATTEMPTS && error instanceof ApiError && error.code === 'device.nameTaken') continue;

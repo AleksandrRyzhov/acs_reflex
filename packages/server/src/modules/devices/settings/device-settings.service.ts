@@ -17,6 +17,7 @@ import { withDomainEvents } from '../../../common/events/with-domain-events';
 import { PrismaService } from '../../../database/prisma.service';
 import { AuditWriter } from '../../audit/audit.writer';
 import { addressOf } from '../connection/device-clients';
+import { driverOf } from '../catalog/device-driver';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
 import { DevicesRepository, type RuntimeDevice } from '../devices.repository';
@@ -75,6 +76,28 @@ export class DeviceSettingsService {
    */
   async read(id: string): Promise<DeviceSettingsReading> {
     const device = await this.reachable(id);
+    if (driverOf(device) === 'zkteco') {
+      const capabilities = await this.repository.findCapabilities(this.prisma, id);
+      return {
+        values: {
+          showName: null,
+          verifyMode: null,
+          language: null,
+          faceDistance: null,
+          door: {
+            openDuration: null,
+            alarmTimeout: null,
+            doorSensor: null,
+            exitButton: null,
+            lock: null,
+          },
+          passagePhotos: device.passagePhotos,
+          ...emptyRecognition(),
+        },
+        support: settingsSupportOf(capabilities),
+        readAt: new Date().toISOString(),
+      };
+    }
     const values = await this.deviceCall(device, () => this.terminal.read(device));
     const [stored, capabilities] = await Promise.all([
       this.repository.findSettings(this.prisma, id),

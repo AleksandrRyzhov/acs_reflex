@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
+  findCatalogModel,
   formatErrorMessage,
   type CreateDeviceDto,
   type DeviceAdoptionState,
@@ -22,6 +23,7 @@ import { OUTBOX_POKER, type OutboxPoker } from '../../common/events/outbox-poker
 import { withDomainEvents } from '../../common/events/with-domain-events';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditWriter } from '../audit/audit.writer';
+import { connectionGap } from './connection/device-clients';
 import { modelCheckState } from './connection/device-model-check';
 import { DevicesRepository, type DevicePlacementZone, type DeviceWithAccessGroupCount } from './devices.repository';
 import { certificateFingerprint } from './isapi/peer-certificate';
@@ -52,7 +54,16 @@ export class DevicesService {
   async create(dto: CreateDeviceDto, actor: User): Promise<DeviceItem> {
     const created = await this.wrapUniqueViolation(dto.name, () =>
       withDomainEvents(this.prisma, this.domainEvents, this.outbox, async (tx) => {
-        const device = await this.repository.create(tx, dto);
+        const catalog = findCatalogModel(dto.catalogModel);
+        const device = await this.repository.create(tx, {
+          name: dto.name,
+          catalogModel: dto.catalogModel,
+          passageConfirmation: dto.passageConfirmation,
+          passageKind: dto.passageKind,
+          serialNumber: dto.serialNumber ?? null,
+          // ZKTeco Push: модель из справочника, пока терминал сам не сообщил иную.
+          ...(catalog?.driver === 'zkteco' ? { model: catalog.reportedModels[0] ?? catalog.name } : {}),
+        });
 
         await this.audit.write(tx, {
           type: 'device.created',
@@ -242,7 +253,8 @@ export function toDeviceItem(device: DeviceWithAccessGroupCount): DeviceItem {
     id: device.id,
     name: device.name,
     accessGroupCount: device.accessGroupCount,
-    configured: device.host !== null && device.login !== null && hasPassword,
+    // ISAPI — host/login/пароль; ZKTeco Push — достаточно SN (connectionGap).
+    configured: connectionGap(device) === null,
     host: device.host,
     port: device.port,
     // CHECK devices_scheme keeps the column to these two values.

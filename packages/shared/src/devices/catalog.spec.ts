@@ -44,4 +44,12 @@ describe('справочник устройств', () => {
     expect(matchReportedModel('isapi', '')).toBeNull();
     expect(matchReportedModel('isapi', '   ')).toBeNull();
   });
+
+  it('SpeedFace V5L в справочнике с драйвером zkteco', () => {
+    const entry = findCatalogModel('zkteco.speedface-v5l');
+    expect(entry?.driver).toBe('zkteco');
+    expect(entry?.vendor).toBe('zkteco');
+    expect(addableCatalogModels().map((model) => model.key)).toContain('zkteco.speedface-v5l');
+    expect(UI_MESSAGES.devices.catalogModelLabel(entry!)).toBe('ZKTeco SpeedFace V5L');
+  });
 });

@@ -4,6 +4,8 @@ import type { DeviceItem, DeviceProbeResult, DiscoveredDevice } from '@reflex/sh
 export interface ConnectTarget {
   catalogModel: string;
   host: string;
+  /** ZKTeco Push (ADR-0053): SN терминала; для ISAPI не задаётся. */
+  serialNumber?: string;
   /** Строка поиска; `null` — адрес введён вручную. */
   found: DiscoveredDevice | null;
 }
@@ -17,7 +19,7 @@ export interface WizardState {
   /** MAC выбранной строки поиска. */
   selected: string | null;
   /** Ручной ввод: «Назад» с «Подключить» возвращает к нему с тем, что было введено. */
-  manualValues: { catalogModel: string; host: string };
+  manualValues: { catalogModel: string; host: string; serialNumber: string };
   target: ConnectTarget | null;
   /** Созданный черновик: повтор подключения меняет его, а не создаёт второе устройство. */
   device: DeviceItem | null;
@@ -46,7 +48,7 @@ export function initialWizardState(catalogModel: string): WizardState {
     step: 'find',
     manual: false,
     selected: null,
-    manualValues: { catalogModel, host: '' },
+    manualValues: { catalogModel, host: '', serialNumber: '' },
     target: null,
     device: null,
     trustedFingerprint: null,
@@ -62,7 +64,14 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       return { ...state, manual: action.manual };
     case 'toConnect': {
       const { target } = action;
-      const manualValues = target.found === null ? { catalogModel: target.catalogModel, host: target.host } : state.manualValues;
+      const manualValues =
+        target.found === null
+          ? {
+              catalogModel: target.catalogModel,
+              host: target.host,
+              serialNumber: target.serialNumber ?? '',
+            }
+          : state.manualValues;
       return { ...state, step: 'connect', target, manualValues };
     }
     case 'created':

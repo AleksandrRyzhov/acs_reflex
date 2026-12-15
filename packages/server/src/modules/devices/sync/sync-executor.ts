@@ -11,6 +11,8 @@ import type { RuntimeDevice } from '../devices.repository';
 import type { AccessDeviceDriver } from '../driver/access-device-driver';
 import { driverLimits, type DriverLimits } from '../driver/driver-limits';
 import { IsapiDriver } from '../driver/isapi-driver';
+import { ZktecoDriver } from '../driver/zkteco-driver';
+import { ZktecoPushHub } from '../zkteco/zkteco-push-hub';
 import { PhotoVerdicts, type RejectedFace } from '../faces/photo-verdicts';
 import { TerminalFaces } from '../faces/terminal-faces';
 import { buildCardInfo, terminalFaceKey } from '../payload/card-face';
@@ -79,12 +81,17 @@ export type SyncDriverFactory = (device: RuntimeDevice, limits: DriverLimits) =>
  * client (one nonce context, DeviceClients). An unknown model never gets
  * here: `connectionGap` keeps it off the line (`modelUnknown`).
  */
-export function syncDriverFactory(clients: DeviceClients): SyncDriverFactory {
+export function syncDriverFactory(clients: DeviceClients, pushHub?: ZktecoPushHub): SyncDriverFactory {
   return (device, limits) => {
     const driver = driverOf(device);
     switch (driver) {
       case 'isapi':
         return new IsapiDriver(clients.clientOf(device), limits);
+      case 'zkteco':
+        if (!pushHub) {
+          throw new AppException('device.modelUnknown', { name: device.name, deviceId: device.id });
+        }
+        return new ZktecoDriver(device.id, pushHub, limits);
       case null:
         throw new AppException('device.modelUnknown', { name: device.name, deviceId: device.id });
       default:

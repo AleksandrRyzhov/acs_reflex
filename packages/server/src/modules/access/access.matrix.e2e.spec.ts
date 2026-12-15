@@ -38,6 +38,15 @@ const PUBLIC_ROUTES = [
   'POST /verify',
   // ADR-0041: оригинал по ключу из QR — ключ и есть право.
   'POST /verify/:number/original',
+  // ADR-0053: ZKTeco Push — терминал ходит без сессии UI.
+  'GET /iclock/cdata',
+  'POST /iclock/cdata',
+  'GET /iclock/getrequest',
+  'GET /iclock/ping',
+  'POST /iclock/devicecmd',
+  'POST /iclock/registry',
+  'GET /iclock/push',
+  'POST /iclock/push',
 ];
 
 const SESSION_ONLY_ROUTES = [

@@ -26,6 +26,7 @@ import {
 } from '@reflex/shared';
 import { BackgroundWork } from '../../../common/lifecycle/background-work';
 import { addressOf, DeviceClients } from '../connection/device-clients';
+import { driverOf } from '../catalog/device-driver';
 import { EXPECTED_DOWNTIME_MS } from '../connection/device-connection.constants';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
@@ -152,6 +153,7 @@ export class DeviceTerminalSettings {
     for (const id of this.entries.keys()) if (!ids.has(id)) this.entries.delete(id);
 
     for (const device of devices) {
+      if (driverOf(device) === 'zkteco') continue;
       const entry = this.entryOf(device.id);
       const resources = settingsResources(wantedSettingsOf(device));
       const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;

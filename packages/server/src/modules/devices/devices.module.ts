@@ -122,6 +122,9 @@ import { DeviceTemplateAllocator } from './sync/device-template-allocator';
 import { DEFAULT_SYNC_ROUND_BUDGET, SYNC_ROUND_BUDGET } from './sync/round-planner';
 import { DEVICE_SYNC_RUNNER } from './sync/sync-runner';
 import { DeviceSyncExecutor, syncDriverFactory, SYNC_DRIVER_FACTORY } from './sync/sync-executor';
+import { ZktecoEvents } from './zkteco/zkteco-events';
+import { ZktecoPushController } from './zkteco/zkteco-push.controller';
+import { ZktecoPushHub } from './zkteco/zkteco-push-hub';
 import { DEFAULT_SYNC_EXECUTOR_SETTINGS, DEVICE_SYNC_EXECUTOR_SETTINGS } from './sync/sync-failures';
 import { SyncRoundPreparer } from './sync/sync-round-preparer';
 import { DEFAULT_SYNC_TRIGGER_SETTINGS, DEVICE_SYNC_TRIGGER_SETTINGS, SyncTrigger } from './sync/sync-trigger';
@@ -230,10 +233,12 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
 // DEVICE_DISCOVERY_SETTINGS — окно и лимиты.
 @Module({
   imports: [DatabaseModule, AuthModule, PermissionsModule, AuditModule, EventsModule, SipDiagnosticsModule, StorageModule],
-  controllers: [DevicesController, PersonaDevicesController],
+  controllers: [DevicesController, PersonaDevicesController, ZktecoPushController],
   providers: [
     DevicesRepository,
     DevicesService,
+    ZktecoPushHub,
+    ZktecoEvents,
     DeviceConnectionService,
     DeviceCopyService,
     DevicePlacementService,
@@ -254,7 +259,9 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
     {
       provide: DEVICE_DISCOVERY_SOURCES,
       useFactory: (sadpTransport: SadpTransport, settings: DeviceDiscoverySettings) =>
-        DEVICE_DRIVERS.map((driver) => discoverySourceOf(driver, { sadpTransport, settings })),
+        DEVICE_DRIVERS.map((driver) => discoverySourceOf(driver, { sadpTransport, settings })).filter(
+          (source): source is NonNullable<typeof source> => source !== null,
+        ),
       inject: [SADP_TRANSPORT, DEVICE_DISCOVERY_SETTINGS],
     },
     { provide: SERVER_NETWORKS, useValue: systemServerNetworks },
@@ -317,7 +324,11 @@ import { DEVICE_DRIVERS } from '@reflex/shared';
     DeviceSyncExecutor,
     { provide: DEVICE_SYNC_RUNNER, useExisting: DeviceSyncExecutor },
     { provide: DEVICE_SYNC_EXECUTOR_SETTINGS, useValue: DEFAULT_SYNC_EXECUTOR_SETTINGS },
-    { provide: SYNC_DRIVER_FACTORY, useFactory: syncDriverFactory, inject: [DeviceClients] },
+    {
+      provide: SYNC_DRIVER_FACTORY,
+      useFactory: (clients: DeviceClients, hub: ZktecoPushHub) => syncDriverFactory(clients, hub),
+      inject: [DeviceClients, ZktecoPushHub],
+    },
     TerminalFaces,
     PhotoVerdicts,
     PersonaPhotosRepository,

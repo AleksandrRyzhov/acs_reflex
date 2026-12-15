@@ -175,3 +175,9 @@
 - Проверка: `step:check` 3714 pass / 0 fail (первый прогон — 1 fail в server-тестах, имя не попало в вывод; повтор зелёный), покрытие server 98,6/97,1, shared 99,2/96,3. `ui:check` (выключено): «No console errors». Разовый сценарий `.ui-check/step284.ts` (светлая, тёмная, 390 px): выключено — 0 запросов `/api/intercom`, правило с вызовом сохранено с событиями (200), оператор с `intercom.use` сохранён с правом; включено — меню, «Видео и разговор», диагностика на месте, ошибок 0.
 - Режимы: выключено — без строки `INTERCOM_ENABLED` в `.env` (или `=false`), `bun run dev`, `bun run ui:check`; включено — `INTERCOM_ENABLED=true` в `.env`, перезапуск `bun run dev`, `bun run ui:check -- --route /devices/<id>`.
 - Не проверено: живой звонок адресату при включённой (терминал не на связи); SSE 429 при многих переходах за прогон — T015.
+
+## 2026-12-11 � ZKTeco Push / SpeedFace V5L (����� feat/zkteco-speedface-v5l)
+- ADR-0053, ������� `zkteco.speedface-v5l`, ������� `zkteco`.
+- `/iclock/*` (��� `/api`): cdata/getrequest/ping/devicecmd/registry; nginx location.
+- `ZktecoDriver` + ������� ������; rtlog > events; online �� ���������� Push.
+- ISAPI-���� �� ������ ��������� (switch + assertNever).

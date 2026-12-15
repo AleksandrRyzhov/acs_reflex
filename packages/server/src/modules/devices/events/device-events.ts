@@ -23,6 +23,7 @@ import { EventsArchiveState } from '../../events/events-archive-state';
 import { EventsPartitionService } from '../../events/events-partition.service';
 import { PersonasRepository, type TerminalNoPersona } from '../../personas/personas.repository';
 import { TransientEventsPublisher } from '../../sse/transient-events.publisher';
+import { driverOf } from '../catalog/device-driver';
 import { addressOf, connectionGap, DeviceClients } from '../connection/device-clients';
 import { DeviceConnections } from '../connection/device-connections';
 import { toDeviceException } from '../connection/device-errors';
@@ -272,6 +273,8 @@ export class DeviceEvents {
     }
 
     for (const device of devices) {
+      // ZKTeco пишет события через Push rtlog — AcsEvent не читаем (ADR-0053).
+      if (driverOf(device) === 'zkteco') continue;
       const onlineSince = fetchable(device) ? this.connections.onlineSince(device.id) : null;
       if (onlineSince === null) {
         // Signals still in flight for it are dropped (trigger); the entry
@@ -298,7 +301,7 @@ export class DeviceEvents {
    */
   async fetchOnce(deviceId: string): Promise<void> {
     const device = await this.semaphores.database.use(() => this.devices.findRuntimeDevice(this.prisma, deviceId));
-    if (!device || !fetchable(device)) return;
+    if (!device || !fetchable(device) || driverOf(device) === 'zkteco') return;
     const entry = this.entryOf(deviceId);
     while (entry.running) await entry.running.catch(() => undefined);
     const started = this.work.run(() => this.fetch(device, entry));

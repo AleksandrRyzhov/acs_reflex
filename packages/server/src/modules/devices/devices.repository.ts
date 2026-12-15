@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { DeviceIdentity, DeviceScheme, PassageConfirmationMode, PassageKind, PlacementDirection } from '@reflex/shared';
+import {
+  DEVICE_CATALOG,
+  type DeviceIdentity,
+  type DeviceScheme,
+  type PassageConfirmationMode,
+  type PassageKind,
+  type PlacementDirection,
+} from '@reflex/shared';
 import type {
   Device,
   DeviceCapabilities,
@@ -177,9 +184,11 @@ export class DevicesRepository {
       passageConfirmation: PassageConfirmationMode;
       passageKind: PassageKind;
       passagePhotos?: boolean | null;
+      serialNumber?: string | null;
+      model?: string | null;
     },
   ): Promise<Device> {
-    const { id, name, catalogModel, passageKind, passagePhotos, passageConfirmation } = data;
+    const { id, name, catalogModel, passageKind, passagePhotos, passageConfirmation, serialNumber, model } = data;
     return db.device.create({
       data: {
         ...(id !== undefined && { id }),
@@ -187,6 +196,8 @@ export class DevicesRepository {
         catalogModel,
         passageKind,
         ...(passagePhotos !== undefined && { passagePhotos }),
+        ...(serialNumber !== undefined && serialNumber !== null && serialNumber !== '' && { serialNumber }),
+        ...(model !== undefined && model !== null && model !== '' && { model }),
         ...passageConfirmationColumns(passageConfirmation),
       },
     });
@@ -327,16 +338,26 @@ export class DevicesRepository {
   }
 
   /**
-   * Devices the runtime keeps a connection to: enabled and configured
-   * (address and password set). Read every supervisor tick — one query for
-   * all devices (1–40 rows), with what the connection state machine needs:
-   * parameters, identity, stored flags and the firmware of the capabilities;
-   * the settings, so that a saved change reaches the terminal on the next
-   * tick without a call from the service (step 121; AGENTS.md, «Устройства», п. 3).
+   * Devices the runtime keeps a connection to: enabled and configured.
+   * ISAPI — address + password; ZKTeco Push — serial number (ADR-0053, connectionGap).
+   * Read every supervisor tick — one query for all devices (1–40 rows), with what
+   * the connection state machine needs: parameters, identity, stored flags and the
+   * firmware of the capabilities; the settings, so that a saved change reaches the
+   * terminal on the next tick without a call from the service (step 121; AGENTS.md,
+   * «Устройства», п. 3).
    */
   async findRuntimeDevices(db: PrismaLike): Promise<SupervisedDevice[]> {
+    const pushCatalogKeys = DEVICE_CATALOG.filter((model) => model.driver === 'zkteco').map((model) => model.key);
     return db.device.findMany({
-      where: { enabled: true, host: { not: null }, passwordCipher: { not: null } },
+      where: {
+        enabled: true,
+        OR: [
+          { host: { not: null }, passwordCipher: { not: null } },
+          ...(pushCatalogKeys.length > 0
+            ? [{ catalogModel: { in: pushCatalogKeys }, serialNumber: { not: null } }]
+            : []),
+        ],
+      },
       include: { capabilities: true, settings: true, doorSettings: true },
     });
   }

@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AppException,
+  findCatalogModel,
   formatErrorMessage,
   type AdoptDeviceDto,
   type DeviceAdoptionInspection,
   type DeviceIdentity,
   type DeviceItem,
 } from '@reflex/shared';
+import { driverOf } from '../catalog/device-driver';
 import type { DeviceRetirement, User } from '../../../../generated/prisma/client';
 import { isUniqueViolation } from '../../../common/database/prisma-errors';
 import { DomainEventsService } from '../../../common/events/domain-events.service';
@@ -258,7 +260,12 @@ export class DeviceAdoptionService {
     if (gap !== null) throw new AppException('device.notConfigured', params);
     // The model the terminal reported when it was connected (ADR-0046, п. 7),
     // before any exchange: a terminal of another model is not adopted — and not wiped.
-    const refusal = modelCheckRefusal(device, device);
+    // ZKTeco Push: model в строке может ещё не быть — сверяем с reportedModels каталога.
+    const reportedForCheck =
+      driverOf(device) === 'zkteco'
+        ? { model: device.model ?? findCatalogModel(device.catalogModel)?.reportedModels[0] ?? null }
+        : device;
+    const refusal = modelCheckRefusal(device, reportedForCheck);
     if (refusal) throw refusal;
     if (device.authFailedAt !== null) throw new AppException('device.authStopped', params);
     if (this.connections.onlineSince(id) === null || device.capabilities === null) {
@@ -285,6 +292,16 @@ export class DeviceAdoptionService {
   }
 
   private async readIdentity({ device, label, lane }: Adoptable): Promise<DeviceIdentity> {
+    // ADR-0053: Push не отдаёт deviceInfo ISAPI — личность из строки устройства (SN при создании).
+    if (driverOf(device) === 'zkteco') {
+      const catalog = findCatalogModel(device.catalogModel);
+      return {
+        serialNumber: device.serialNumber,
+        macAddress: device.macAddress,
+        model: device.model ?? catalog?.reportedModels[0] ?? catalog?.name ?? null,
+        firmwareVersion: device.firmwareVersion,
+      };
+    }
     const client = this.clients.clientOf(device);
     return this.deviceCall(label, () =>
       lane.run('settings', async ({ signal }) =>
