@@ -14,6 +14,7 @@ export interface OrchestratorOptions {
   readonly codexHome: string;
   readonly stateDirectory: string;
   readonly workerId: string;
+  readonly runStage?: typeof runCodexStage;
 }
 
 export class FeatureOrchestrator {
@@ -21,12 +22,14 @@ export class FeatureOrchestrator {
   private readonly codexHome: string;
   private readonly stateDirectory: string;
   private readonly workerId: string;
+  private readonly runStage: typeof runCodexStage;
 
   constructor(options: OrchestratorOptions) {
     this.store = options.store;
     this.codexHome = options.codexHome;
     this.stateDirectory = options.stateDirectory;
     this.workerId = options.workerId;
+    this.runStage = options.runStage ?? runCodexStage;
   }
 
   async run(taskId: string): Promise<TaskRecord> {
@@ -57,7 +60,7 @@ export class FeatureOrchestrator {
 
       let result: Awaited<ReturnType<typeof runCodexStage>>;
       try {
-        result = await runCodexStage({
+        result = await this.runStage({
           worktreePath: task.worktreePath,
           codexHome: this.codexHome,
           stateDirectory: stateRoot,
