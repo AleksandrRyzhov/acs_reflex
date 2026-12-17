@@ -131,7 +131,7 @@ Read-only Reviewer и QA Verifier технически не получают wri
 2. **Безопасный минимальный исполнитель** — единая схема задач/событий, allowlist инструментов,
    файловые scopes, deny-by-default и тесты обхода ограничений. Пока не реализован.
 3. **Долговечный orchestrator** — task graph, lease/ownership, retry policy, checkpoints,
-   восстановление после рестарта и журнал доказательств. Реализованы task-state store, lease/repair loop, linked worktrees, Codex adapter и последовательный lifecycle runner с artifact metadata; CI evidence integration, file ownership enforcement и независимые providers ещё не реализованы.
+   восстановление после рестарта и журнал доказательств. Реализован начальный task-state store и lease/repair loop; provider workers, file ownership и полный evidence journal ещё не реализованы.
 4. **Проверяемый feature workflow** — discovery/spec/plan/implementation/review/QA/repair,
    адаптеры Cursor и API поверх одного канонического контракта.
 5. **Изоляция и наблюдаемость** — worktrees, лимит параллелизма, аудит действий, redaction,
@@ -155,6 +155,8 @@ Read-only Reviewer и QA Verifier технически не получают wri
 
 ## Готовность этого документа
 
-Это архитектурный контракт для следующих небольших PR. В этом PR не добавляются исполняемые
-агенты, shell runner, sandbox, зависимости, миграции или изменения ACS runtime. Техническая
-реализация и её проверки должны появляться в последующих PR с собственными acceptance criteria.
+Этот README — архитектурный контракт, а не отчёт о готовности всей системы. На текущем этапе
+добавлен durable task-state runtime и начальный последовательный Codex runner. Это ещё не полный
+Tool Gateway, не OS-level sandbox, не независимая provider-изоляция и не production-ready Harness.
+Каждая следующая возможность должна иметь отдельные acceptance criteria, тесты и подтверждённые
+результаты CI; незавершённые ограничения перечислены в RUNTIME.md.
