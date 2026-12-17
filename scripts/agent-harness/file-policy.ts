@@ -4,7 +4,7 @@ import type { StageRole } from './task-store';
 
 export type FileOperation = 'read' | 'write';
 export interface FileScope {
-  /** Repository-relative roots allowed for this worker; current adapter supplies a conservative default allowlist, not planner-derived task scopes. */
+  /** Exact repository-relative file paths approved by the Planning stage for this task. */
   readonly paths: readonly string[];
 }
 export interface FileAccessRequest {
@@ -106,7 +106,7 @@ export async function validateWriteScopes(
   const normalized: string[] = [];
   for (const candidatePath of paths) {
     if (!candidatePath || candidatePath.length > 512 || candidatePath.includes('\\') || /[\u0000-\u001f]/.test(candidatePath) ||
-        candidatePath.startsWith('/') || candidatePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+        candidatePath.startsWith('/') || /[*?\[\]]/.test(candidatePath) || candidatePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
       throw new Error('write scope contains a non-canonical repository-relative file path');
     }
     const result = await authorizeFileAccess({
