@@ -267,7 +267,7 @@ function containsCredentialMaterial(value: string): boolean {
   return /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})\b|\bBearer\s+[A-Za-z0-9._~+/-]{24,}|\bBasic\s+[A-Za-z0-9+/=]{16,}|\bAuthorization\s*[:=]\s*['"][^'"\r\n]{8,}['"]/i.test(value);
 }
 
-function redact(value: string): string {
+export function redactSensitiveContent(value: string): string {
   return value
     .replace(/(\bAuthorization\s*[:=]\s*)(['"])[^'"\r\n]{8,}\2/gi, '$1[REDACTED]')
     .replace(/\bBasic\s+[A-Za-z0-9+/=]{16,}/gi, 'Basic [REDACTED]')
@@ -275,7 +275,15 @@ function redact(value: string): string {
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,})\b/g, '[REDACTED_TOKEN]')
     .replace(/(\b(?:password|passwd|pin|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\b\s*[:=]\s*)(['"])[^'"\r\n]{3,}\2/gi, '$1[REDACTED]')
     .replace(/(\b(?:password|passwd|pin|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\b\s*[:=]\s*)\d{4,}/gi, '$1[REDACTED]')
-    .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
+    .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]')
+    .replace(/<(UserInfo|FaceDataRecord|FaceInfo|FaceData|CardInfo|PersonInfo|EmployeeInfo)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '[REDACTED_ACS_SENSITIVE_XML]')
+    .replace(/(\b(?:faceData|faceImage|facePicture|pictureData|photoData|binaryData|cardNo|cardNumber|employeeNo|employeeNumber|personName|userName|pinCode)\b\s*[:=]\s*)(['"])[^'"\r\n]{3,}\2/gi, '$1[REDACTED_ACS_SENSITIVE_VALUE]')
+    .replace(/data:image\/(?:jpeg|png|bmp);base64,[A-Za-z0-9+/=]{128,}/gi, '[REDACTED_IMAGE_PAYLOAD]')
+    .replace(/(?:[A-Za-z0-9+/]{4}){32,}={0,2}/g, '[REDACTED_BASE64_PAYLOAD]');
+}
+
+function redact(value: string): string {
+  return redactSensitiveContent(value);
 }
 
 function safeAuditValue(value: string): string {
