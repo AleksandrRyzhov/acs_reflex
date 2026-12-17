@@ -54,6 +54,7 @@ describe('GitHub acceptance evidence', () => {
     expect(evidence.pullRequestNumber).toBe(42);
     expect(evidence.workflowRunId).toBe(123);
     expect(evidence.jobs).toEqual([{ name: 'check', conclusion: 'success' }]);
+    expect(JSON.stringify(evidence)).not.toContain(input.token);
     expect(calls).toHaveLength(3);
     expect(calls.every((call) => call.authorization === 'Bearer test-read-only-token')).toBe(true);
   });
@@ -73,6 +74,13 @@ describe('GitHub acceptance evidence', () => {
   it('rejects failed or incomplete jobs even when the workflow response says success', async () => {
     const { fetcher } = mockApi([{ name: 'check', status: 'completed', conclusion: 'success' }, { name: 'security', status: 'completed', conclusion: 'failure' }]);
     await expect(verifyGitHubAcceptance(input, fetcher)).rejects.toThrow('not completed successfully');
+  });
+
+  it('rejects a workflow with the wrong path or head branch', async () => {
+    const wrongPath = mockApi(undefined, { path: '.github/workflows/untrusted.yml' });
+    await expect(verifyGitHubAcceptance(input, wrongPath.fetcher)).rejects.toThrow('no GitHub Actions CI run');
+    const wrongBranch = mockApi(undefined, { head_branch: 'main' });
+    await expect(verifyGitHubAcceptance(input, wrongBranch.fetcher)).rejects.toThrow('no GitHub Actions CI run');
   });
 
   it('rejects a failed latest CI run', async () => {
