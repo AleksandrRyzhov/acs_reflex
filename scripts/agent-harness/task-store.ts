@@ -216,7 +216,7 @@ export class TaskStore {
   }
 
   attachWorktree(taskId: string, worktreePath: string, actor = 'orchestrator', now = new Date()): void {
-    if (!isAbsolute(worktreePath) || worktreePath.includes('\\0')) throw new Error('worktreePath must be an absolute safe path');
+    if (!isAbsolute(worktreePath) || worktreePath.includes(String.fromCharCode(0))) throw new Error('worktreePath must be an absolute safe path');
     this.transaction(() => {
       const task = this.db.query('SELECT * FROM harness_tasks WHERE id = ?').get(taskId) as TaskRow | null;
       if (!task || task.status !== 'queued' || task.worktree_path) throw new Error('task cannot accept a worktree');
