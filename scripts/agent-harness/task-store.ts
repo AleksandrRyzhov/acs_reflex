@@ -167,8 +167,12 @@ export class TaskStore {
     const request = input.request.trim();
     const branch = input.branch.trim();
     const maxRepairAttempts = input.maxRepairAttempts ?? 3;
-    if (!request) throw new Error('task request must not be empty');
-    if (!branch || branch === 'main' || branch.startsWith('-')) throw new Error('task branch must be a non-main branch name');
+    if (!request || request.length > 12_000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(request)) {
+      throw new Error('task request must be non-empty, at most 12000 characters, and contain no control characters');
+    }
+    if (!/^(feat|fix|chore|refactor|docs|test|agent)\\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes('..') || branch.includes('//')) {
+      throw new Error('task branch must be a namespaced non-main feature branch');
+    }
     if (!Number.isInteger(maxRepairAttempts) || maxRepairAttempts < 0 || maxRepairAttempts > 10) {
       throw new Error('maxRepairAttempts must be an integer from 0 to 10');
     }
@@ -289,6 +293,9 @@ export class TaskStore {
     now = new Date(),
   ): void {
     if (!Number.isInteger(result.exitCode)) throw new Error('exitCode must be an integer');
+    if (result.errorCode != null && !/^[A-Z0-9_.:-]{1,64}$/.test(result.errorCode)) {
+      throw new Error('errorCode must be a short non-sensitive code, not an error message');
+    }
     this.transaction(() => {
       const task = this.db.query('SELECT * FROM harness_tasks WHERE id = ?').get(taskId) as TaskRow | null;
       const stage = this.db.query('SELECT * FROM harness_stages WHERE id = ? AND task_id = ?').get(stageId, taskId) as StageRow | null;
