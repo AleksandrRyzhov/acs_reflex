@@ -45,8 +45,8 @@ export function buildCursorAgentArgs(model: string, platform = process.platform)
   ];
 }
 
-export function buildOrchestratorLaunchArgs(): string[] {
-  return ['--model', HARNESS_MODEL_CONFIG.orchestrator.model, '--mode', 'ask'];
+export function buildOrchestratorLaunchArgs(platform = process.platform): string[] {
+  return buildCursorAgentArgs(HARNESS_MODEL_CONFIG.orchestrator.model, platform);
 }
 
 export function parseCursorCliOutput(stdout: string): { readonly message: string | null; readonly actualModel: string | null } {
@@ -72,7 +72,9 @@ function stringField(value: Record<string, unknown>, key: string): string | null
 }
 
 export async function runCursorStage(input: CursorStageRequest): Promise<CursorStageResult> {
-  const args = buildCursorAgentArgs(input.requestedModel);
+  const args = input.requestedModel === HARNESS_MODEL_CONFIG.orchestrator.model
+    ? buildOrchestratorLaunchArgs()
+    : buildCursorAgentArgs(input.requestedModel);
   if (args.includes('--force') || args.includes('--yolo') || args.includes('--always-approve')) {
     throw new Error('cursor adapter must not disable safety prompts');
   }

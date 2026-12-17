@@ -5,7 +5,7 @@ import { HARNESS_MODEL_CONFIG } from './model-config';
 describe('Cursor adapter', () => {
   it('uses catalog model ids and does not pass force or yolo', () => {
     const args = buildCursorAgentArgs(HARNESS_MODEL_CONFIG.subagents.model);
-    expect(HARNESS_MODEL_CONFIG.orchestrator.model).toBe('grok-4.7-high');
+    expect(HARNESS_MODEL_CONFIG.orchestrator.model).toBe('grok-4.7-medium');
     expect(HARNESS_MODEL_CONFIG.subagents.model).toBe('auto');
     expect(args).toContain('--model');
     expect(args).toContain('auto');
@@ -18,7 +18,8 @@ describe('Cursor adapter', () => {
     expect(args).not.toContain('--force');
     expect(args).not.toContain('--yolo');
     expect(args).not.toContain('--always-approve');
-    expect(buildOrchestratorLaunchArgs()).toContain('grok-4.7-high');
+    expect(buildOrchestratorLaunchArgs()).toContain('grok-4.7-medium');
+    expect(buildOrchestratorLaunchArgs()).toContain('--model');
     expect(() => buildCursorAgentArgs('xai/grok-4.7')).toThrow(/catalog/);
   });
 

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { authorizeFileAccess } from './file-policy';
-import { decideCursorHook, type ActiveLease } from './cursor-policy';
+import { decideCursorHook, loadLease, type ActiveLease } from './cursor-policy';
 
 const lease: ActiveLease = {
   version: 1,
@@ -59,5 +59,30 @@ describe('Cursor hook policy', () => {
     const [exitCode, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()]);
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout).permission).toBe('deny');
+  });
+
+  it('fails closed while a harness session is active and the lease cannot be verified', () => {
+    const expired = JSON.stringify({ ...lease, expiresAt: '2000-01-01T00:00:00.000Z' });
+    expect(loadLease(expired)).toBe('expired');
+    expect(decideCursorHook({ command: 'git status', cwd: 'D:/repo', sandbox: false }, null, 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({ command: 'git status', cwd: 'D:/repo', sandbox: false }, 'expired', 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({ command: 'git status', cwd: 'D:/repo', sandbox: false }, 'invalid', 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({
+      tool_name: 'Write',
+      tool_input: { path: 'packages/shared/src/sum.ts' },
+      cwd: 'D:/repo',
+    }, null, 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({
+      tool_name: 'Write',
+      tool_input: { path: 'packages/shared/src/sum.ts' },
+      cwd: 'D:/repo',
+    }, { ...lease, role: 'reviewer' }, 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({
+      tool_name: 'Write',
+      tool_input: { path: '.cursor/hooks.json' },
+      cwd: 'D:/repo',
+    }, lease, 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({ file_path: 'D:/repo/.env', content: 'PIN=1' }, null, 'D:/repo', 'active').permission).toBe('deny');
+    expect(decideCursorHook({ command: 'git status', cwd: 'D:/repo', sandbox: false }, null, 'D:/repo', 'inactive').permission).toBe('allow');
   });
 });
