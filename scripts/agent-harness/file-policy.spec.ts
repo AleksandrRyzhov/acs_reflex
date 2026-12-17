@@ -33,6 +33,20 @@ describe('Agent Harness file policy', () => {
     expect(result.allowed).toBe(true);
   });
 
+
+  it('allows writes on agent-prefixed branches created by the worktree manager', async () => {
+    const repo = await fixture();
+    const result = await authorizeFileAccess({
+      repositoryRoot: repo,
+      candidatePath: 'packages/server/src/new-service.ts',
+      operation: 'write',
+      role: 'implementation',
+      branch: 'agent/task-123',
+      scope: { paths: ['packages/server/src'] },
+    });
+    expect(result.allowed).toBe(true);
+  });
+
   it('denies writes by independent read-only roles and writes to main', async () => {
     const repo = await fixture();
     const reviewer = await authorizeFileAccess({
@@ -44,7 +58,7 @@ describe('Agent Harness file policy', () => {
       role: 'implementation', branch: 'main', scope: { paths: ['packages/server/src'] },
     });
     expect(reviewer).toMatchObject({ allowed: false, reason: 'role is read-only' });
-    expect(main).toMatchObject({ allowed: false, reason: 'writes to main are forbidden' });
+    expect(main).toMatchObject({ allowed: false, reason: 'writes require an approved feature branch prefix' });
   });
 
   it('denies secrets, migrations, production paths and paths outside the repository', async () => {
@@ -53,6 +67,12 @@ describe('Agent Harness file policy', () => {
       { candidatePath: '.env', operation: 'read' as const },
       { candidatePath: 'packages/server/prisma/migrations/20261217_init/migration.sql', operation: 'write' as const },
       { candidatePath: 'deploy/release/release.sh', operation: 'write' as const },
+      { candidatePath: 'scripts/agent-harness/mcp-server.ts', operation: 'write' as const },
+      { candidatePath: 'docs/adr/0001-example.md', operation: 'write' as const },
+      { candidatePath: 'docs/plan/AGENTS.md', operation: 'write' as const },
+      { candidatePath: 'AGENTS.md', operation: 'write' as const },
+      { candidatePath: 'docs/engineering/agent-harness/RUNTIME.md', operation: 'write' as const },
+      { candidatePath: '.agents/skills/docs-research/SKILL.md', operation: 'write' as const },
       { candidatePath: '../outside.txt', operation: 'read' as const },
     ];
     for (const request of requests) {
@@ -78,6 +98,15 @@ describe('Agent Harness file policy', () => {
     } finally {
       await rm(outside, { force: true });
     }
+  });
+
+  it('denies writes from non-feature branch names', async () => {
+    const repo = await fixture();
+    const result = await authorizeFileAccess({
+      repositoryRoot: repo, candidatePath: 'packages/server/src/service.ts', operation: 'write',
+      role: 'implementation', branch: 'release/production', scope: { paths: ['packages/server/src'] },
+    });
+    expect(result).toMatchObject({ allowed: false, reason: 'writes require an approved feature branch prefix' });
   });
 
   it('allows reviewers to read ordinary source files', async () => {

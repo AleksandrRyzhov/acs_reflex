@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { StageRole } from './task-store';
 
 export interface CodexRunInput {
@@ -23,14 +23,13 @@ export interface CodexRunResult {
   readonly leaseLost: boolean;
 }
 
-const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
 const MAX_FINAL_MESSAGE = 100_000;
 const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 
 /**
- * Codex CLI adapter. Model-generated shell commands run under Codex's native
- * OS sandbox; this process never enables network access, full filesystem access,
- * user MCP servers, or approval bypass flags.
+ * Codex CLI adapter. Shell runs read-only for every role. Scoped writes are
+ * available only through the required ACS MCP Tool Gateway; user MCP servers,
+ * network access and full-filesystem sandbox modes are never enabled.
  */
 export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResult> {
   if (!input.prompt.trim() || input.prompt.length > 100_000) throw new Error('prompt must be non-empty and at most 100 KB');
@@ -59,8 +58,11 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
   if (!executable) throw new Error('Codex CLI is not installed or not available on PATH');
 
   const outputPath = resolve(stateReal, `codex-${randomUUID()}.md`);
-  const args = buildCodexArgs(worktree, outputPath, input.role);
+  const shellHome = resolve(stateReal, `shell-home-${randomUUID()}`);
+  await mkdir(join(shellHome, 'tmp'), { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') await chmod(shellHome, 0o700);
   const env = isolatedEnvironment(codexHome, executable);
+  const args = buildCodexArgs(worktree, outputPath, input.role, shellHome, env.PATH ?? '/usr/bin:/bin');
   const startedAt = performance.now();
   const child = Bun.spawn([executable, ...args], {
     cwd: worktree,
@@ -101,18 +103,45 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
     clearTimeout(timeout);
     if (heartbeat) clearInterval(heartbeat);
     await rm(outputPath, { force: true });
+    await rm(shellHome, { recursive: true, force: true });
   }
 }
 
-export function buildCodexArgs(worktree: string, outputPath: string, role: StageRole): string[] {
-  const sandbox = WRITE_ROLES.has(role) ? 'workspace-write' : 'read-only';
+export function buildCodexArgs(worktree: string, outputPath: string, role: StageRole, shellHome = '/tmp/acs-agent-shell-home', shellPath = process.env.PATH ?? '/usr/bin:/bin'): string[] {
+  const scopes = JSON.stringify([
+    'packages/server/src',
+    'packages/client/src',
+    'packages/shared/src',
+    'docs',
+  ]);
   return [
     'exec',
     '--cd', worktree,
-    '--sandbox', sandbox,
+    '--sandbox', 'read-only',
     '--ask-for-approval', 'never',
     '--ignore-user-config',
     '-c', 'sandbox_workspace_write.network_access=false',
+    '-c', 'mcp_servers.acs_gateway.command=' + JSON.stringify(process.execPath),
+    '-c', 'mcp_servers.acs_gateway.args=' + JSON.stringify(['scripts/agent-harness/mcp-server.ts']),
+    '-c', 'mcp_servers.acs_gateway.cwd=' + JSON.stringify(worktree),
+    '-c', 'mcp_servers.acs_gateway.env.HARNESS_ROLE=' + JSON.stringify(role),
+    '-c', 'mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=' + JSON.stringify(scopes),
+    '-c', 'mcp_servers.acs_gateway.env.PATH=' + JSON.stringify(shellPath),
+    '-c', 'mcp_servers.acs_gateway.env.HOME=' + JSON.stringify(shellHome),
+    '-c', 'mcp_servers.acs_gateway.env.TMPDIR=' + JSON.stringify(join(shellHome, 'tmp')),
+    '-c', 'mcp_servers.acs_gateway.env.LANG=' + JSON.stringify(process.env.LANG ?? 'C.UTF-8'),
+    '-c', 'mcp_servers.acs_gateway.env.NO_COLOR="1"',
+    '-c', 'mcp_servers.acs_gateway.enabled_tools=["read_file","write_file","run_check"]',
+    '-c', 'mcp_servers.acs_gateway.required=true',
+    '-c', 'mcp_servers.acs_gateway.default_tools_approval_mode="auto"',
+    '-c', 'mcp_servers.acs_gateway.startup_timeout_sec=30',
+    '-c', 'mcp_servers.acs_gateway.tool_timeout_sec=600',
+    '-c', 'shell_environment_policy.inherit="none"',
+    '-c', 'shell_environment_policy.set.PATH=' + JSON.stringify(shellPath),
+    '-c', 'shell_environment_policy.set.HOME=' + JSON.stringify(shellHome),
+    '-c', 'shell_environment_policy.set.TMPDIR=' + JSON.stringify(join(shellHome, 'tmp')),
+    '-c', 'shell_environment_policy.set.LANG=' + JSON.stringify(process.env.LANG ?? 'C.UTF-8'),
+    '-c', 'shell_environment_policy.set.NO_COLOR="1"',
     '--ephemeral',
     '--json',
     '--output-last-message', outputPath,
