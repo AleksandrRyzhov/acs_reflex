@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildCodexArgs } from './codex-adapter';
+import { buildCodexArgs, findSensitiveEnvironmentKeys } from './codex-adapter';
 
 describe('Codex adapter sandbox policy', () => {
   it('uses read-only shell sandbox for every role', () => {
@@ -52,6 +52,16 @@ describe('Codex adapter sandbox policy', () => {
     expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_TASK_ID="task-123"');
     expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_STAGE_ID="stage-456"');
     expect(args).toContain('shell_environment_policy.inherit="none"');
+  });
+
+  it('rejects sensitive parent environment variables without exposing values', () => {
+    expect(findSensitiveEnvironmentKeys({
+      PATH: '/usr/bin',
+      GH_TOKEN: 'never-print-this',
+      PGPASSWORD: 'never-print-this-either',
+      CODEX_HOME: '/var/lib/agent/codex',
+      AGENT_HARNESS_DB: '/var/lib/agent/state.sqlite',
+    })).toEqual(['GH_TOKEN', 'PGPASSWORD']);
   });
 
   it('uses ephemeral JSON mode and an explicit output artifact', () => {
