@@ -178,7 +178,7 @@ type StageResult =
   | { readonly status: 'BLOCKED'; readonly restartFrom?: StageKey }
   | { readonly status: 'NEEDS_INPUT' };
 
-function parseStageResult(message: string): StageResult | null {
+export function parseStageResult(message: string): StageResult | null {
   const firstLine = message.split('\n', 1)[0]?.trim();
   if (firstLine === 'RESULT: COMPLETE') return { status: 'COMPLETE' };
   if (firstLine === 'RESULT: NEEDS_INPUT') return { status: 'NEEDS_INPUT' };
