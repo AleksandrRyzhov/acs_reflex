@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
 import { TaskStore } from './task-store';
+import { GitWorktreeManager } from './worktree-manager';
 const databasePath = resolve(process.env.AGENT_HARNESS_DB ?? '.agent-harness/state.sqlite');
 await mkdir(dirname(databasePath), { recursive: true });
 const db = new Database(databasePath, { create: true, strict: true });
@@ -24,6 +25,18 @@ try {
       const task = store.get(id);
       if (!task) throw new Error('task not found');
       console.log(JSON.stringify({ task, stages: store.stages(id), events: store.events(id) }, null, 2));
+      break;
+    }
+    case 'prepare': {
+      const [id, repositoryRoot, baseSha] = args;
+      if (!id || !repositoryRoot || !baseSha) usage();
+      const task = store.get(id);
+      if (!task) throw new Error('task not found');
+      if (task.worktreePath) throw new Error('task already has a worktree');
+      const manager = new GitWorktreeManager();
+      const worktree = await manager.create(repositoryRoot, id, task.branch, baseSha);
+      store.attachWorktree(id, worktree.path);
+      console.log(JSON.stringify(worktree, null, 2));
       break;
     }
     case 'claim': {
@@ -73,6 +86,7 @@ function usage(): never {
 Usage:
   bun scripts/agent-harness/cli.ts create "<feature request>" <feature-branch>
   bun scripts/agent-harness/cli.ts show <task-id>
+  bun scripts/agent-harness/cli.ts prepare <task-id> <repository-root> <base-commit-sha>
   bun scripts/agent-harness/cli.ts claim <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts heartbeat <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code]
