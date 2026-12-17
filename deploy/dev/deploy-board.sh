@@ -142,6 +142,7 @@ echo "  готово"
 # Пакет — до платы: если выпуска нет, незачем трогать плату.
 if [[ "$RELEASE_MODE" == true ]]; then
   if [[ -z "$RELEASE_VERSION" ]]; then
+# shellcheck disable=SC2010 # Keep newest release by mtime; filter out development archives.
     PACKAGE=$(ls -t dist-release/reflex-*.tar.gz 2>/dev/null | grep -v -- '-dev\.' | head -n 1 || true)
     [[ -n "$PACKAGE" ]] || die "в dist-release/ нет выпуска — сначала bun run release"
   else
