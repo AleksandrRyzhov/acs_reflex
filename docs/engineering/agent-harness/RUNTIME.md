@@ -12,7 +12,8 @@
 - Фактический exit code этапа сохраняется; успешный этап нельзя получить без completeStage(..., exitCode: 0).
 - Repair loop ограничен настройкой задачи; повтор того же error code дважды переводит задачу в failed.
 - События защищены SQLite triggers от UPDATE/DELETE.
-- CLI поддерживает create/show/claim/heartbeat/complete/repair/cancel.
+- CLI поддерживает create/show/prepare/claim/heartbeat/complete/repair/cancel.
+- GitWorktreeManager создаёт отдельную feature branch и linked worktree от проверенного full commit SHA; main checkout не переключается. Путь worktree хранится в task state.
 - Есть тестируемый file-policy helper: deny-by-default, read-only роли, feature-branch writes, назначенные scopes, запрет секретных/биометрических/production/migration путей и symlink escape.
 
 ## Быстрый запуск
@@ -56,7 +57,7 @@ Codex sandbox ограничивает команды и запись, но не
 Это durable task-state engine, а не завершённый автономный агентный runtime:
 
 - Не запускает LLM роли и не содержит провайдерных адаптеров Cursor / Claude Code / Codex.
-- Не создаёт git worktrees и не назначает/проверяет ownership файлов.
+- Создаёт отдельные git worktrees, но пока не назначает и не enforce-ит file ownership между параллельными агентами.
 - File-policy helper пока не встроен в OS-level filesystem boundary: агент, запущенный вне доверенного runner, может обойти его прямым доступом к файловой системе.
 - Не исполняет команды через полноценный OS sandbox и не изолирует сеть/секреты.
 - Не является Tool Gateway и пока не может запретить агенту обойти CLI и вызвать локальную оболочку напрямую.
@@ -67,8 +68,8 @@ Codex sandbox ограничивает команды и запись, но не
 
 ## Следующие обязательные компоненты
 
-1. Tool Gateway с deny-by-default, ролью, file scopes и allowlist команд.
-2. OS-level sandbox: отдельный worktree, ограниченные mounts, network policy, resource limits и отсутствие production secrets.
+1. Tool Gateway с deny-by-default, ролью, file scopes и allowlist команд; file-policy helper пока не встроен в системную границу.
+2. Усилить OS-level isolation: отдельный OS user/VM, ограниченные mounts, network policy, resource limits и отсутствие production secrets.
 3. Provider adapter для выбранного агентского CLI/API, с подтверждением фактических tool calls и exit codes.
 4. Independent reviewer/QA adapters, read-only permissions и evidence binding к commit SHA.
 5. Durable approvals, привязанные к точному действию, устройству/окружению, параметрам, expiry и одноразовому использованию.
