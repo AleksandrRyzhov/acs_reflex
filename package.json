@@ -19,6 +19,8 @@
     "ui:check": "bun scripts/ui-check.ts",
     "docs:check": "bun scripts/check-doc-links.ts",
     "step:check": "bun scripts/step-check.ts",
+    "agent:task": "bun scripts/agent-harness/cli.ts",
+    "agent:task:typecheck": "bunx tsc --noEmit -p scripts/agent-harness/tsconfig.json",
     "dev:devices": "bun scripts/dev-fake-devices.ts",
     "ui:unlock": "bun packages/server/src/common/rate-limit/cli/reset-attempts.ts",
     "ui:browser": "node node_modules/playwright/cli.js install chromium",
