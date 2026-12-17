@@ -58,7 +58,7 @@ bun run agent:task accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
 - Всегда задаются --ask-for-approval never, --ignore-user-config, --ephemeral и --json.
 - Не используются --yolo, danger-full-access, --trust, user MCP servers или network enablement.
 - stdout/stderr агента не передаются оркестратору; сохраняется только final message с базовой redaction.
-- CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex.
+- CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex. Orchestrator отказывается запускать worker без явного env attestation AGENT_HARNESS_ISOLATED_OS_USER=1.
 
 ### Обязательная изоляция хоста
 
@@ -68,7 +68,7 @@ Codex sandbox ограничивает команды и запись, но не
 - https://learn.chatgpt.com/docs/cli/reference
 - https://learn.chatgpt.com/docs/agent-approvals-security
 
-Это provider adapter, но не полный Orchestrator: worktree создаётся отдельной командой prepare; автоматическая генерация prompts/artifacts, последовательный запуск всех этапов и контроль acceptance пока не реализованы.
+Это provider adapter; FeatureOrchestrator использует его для последовательного запуска Discovery → QA, генерации prompts, хранения redacted artifacts и repair loop. Worktree создаётся отдельной командой prepare. Acceptance остаётся ручным.
 
 ## Чего эта версия пока НЕ делает
 
@@ -87,7 +87,7 @@ Codex sandbox ограничивает команды и запись, но не
 ## Следующие обязательные компоненты
 
 1. Tool Gateway: реальное применение file-policy, allowlist команд и запрет обхода gateway; сейчас ограничение записи задаётся Codex sandbox на весь worktree.
-2. Проверяемые command/CI evidence: интеграция GitHub Actions, привязка результатов к commit SHA и запрет acceptance без зелёных обязательных checks.
+2. Проверяемые command/CI evidence: интеграция GitHub Actions, привязка результатов к commit SHA и автоматическая проверка обязательных checks перед human acceptance.
 3. Отдельные независимые Reviewer/QA providers или модели, evidence binding и отдельные read-only worktrees.
 4. Параллельный task graph с file ownership, лимитами ресурсов и concurrency tests.
 5. Durable approvals для DB migrations, production, deployment и устройств.
