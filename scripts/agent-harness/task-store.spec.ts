@@ -68,6 +68,26 @@ describe('Agent Harness durable task state', () => {
     }
   });
 
+  it('records artifact metadata without storing raw artifact contents', () => {
+    const { db, store } = setup();
+    try {
+      const task = store.create({ request: 'Persist stage evidence', branch: 'feat/stage-evidence' });
+      const stage = store.stages(task.id)[0]!;
+      const artifact = store.recordArtifact(task.id, stage.id, 'discovery', 'tasks/task-1/discovery.md', 'a'.repeat(64));
+      expect(artifact).toMatchObject({
+        taskId: task.id,
+        stageId: stage.id,
+        kind: 'discovery',
+        relativePath: 'tasks/task-1/discovery.md',
+        sha256: 'a'.repeat(64),
+      });
+      expect(store.artifacts(task.id)).toHaveLength(1);
+      expect(() => store.recordArtifact(task.id, stage.id, 'bad', '../outside.md', 'a'.repeat(64))).toThrow(/safe relative path/);
+    } finally {
+      db.close();
+    }
+  });
+
   it('attaches one absolute worktree path to a queued task', () => {
     const { db, store } = setup();
     try {
