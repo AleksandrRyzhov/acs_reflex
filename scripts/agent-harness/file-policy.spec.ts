@@ -51,6 +51,8 @@ describe('Agent Harness file policy', () => {
       'packages/server/src/service.ts',
     ])).rejects.toThrow('duplicate');
     await expect(validateWriteScopes(repo, 'feat/scope-test', ['../outside.ts'])).rejects.toThrow();
+    await expect(validateWriteScopes(repo, 'feat/scope-test', ['packages/server/src/*.ts'])).rejects.toThrow();
+    await expect(validateWriteScopes(repo, 'feat/scope-test', ['C:/outside.ts'])).rejects.toThrow();
   });
 
   it('allows writes on agent-prefixed branches created by the worktree manager', async () => {
