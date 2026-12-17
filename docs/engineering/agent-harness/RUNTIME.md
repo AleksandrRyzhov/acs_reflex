@@ -17,8 +17,7 @@
 - Review и QA выполняются отдельными read-only Codex sessions; блокирующие замечания возвращают цикл к реализации.
 - Автоматический runner останавливается перед Acceptance. Завершить задачу можно только отдельной human-командой accept после проверки CI и review.
 - GitWorktreeManager создаёт отдельную feature branch и linked worktree от проверенного full commit SHA; main checkout не переключается. Путь worktree хранится в task state.
-- Required stdio MCP Tool Gateway: `read_file` для всех ролей, `write_file` только для Test Engineer/Implementation/Integration и фиксированный `run_check` (`typecheck`, `ui`, `docs`, `harness`) для Test Engineer/Implementation/Integration/QA. Все file operations проходят через `authorizeFileAccess`, configured file scopes, feature-branch prefix и deny rules для секретов, биометрии, production, миграций, ADR, plan и agent instructions.
-- Текущие scopes — консервативный общий allowlist (`packages/*/src`, `docs` с deny paths), а не scopes, автоматически выведенные из task graph/плана. Per-task file ownership ещё не реализован.
+- Required stdio MCP Tool Gateway: `read_file` для всех ролей, `write_file` только для Test Engineer/Implementation/Integration и фиксированный `run_check` (`typecheck`, `ui`, `docs`, `harness`) для Test Engineer/Implementation/Integration/QA. Все file operations проходят через `authorizeFileAccess`, file scopes, feature-branch prefix и deny rules для секретов, биометрии, production, миграций, ADR, plan и agent instructions.
 - Codex shell остаётся read-only для всех ролей; прямое редактирование через shell не разрешено. `shell_environment_policy.inherit=none` передаёт shell только явные PATH/HOME/TMPDIR/LANG/NO_COLOR; CODEX_HOME и токены не передаются дочерним shell-командам. Это не запрещает чтение других файлов, видимых тому же OS user, поэтому отдельный user/VM без секретов всё ещё обязателен.
 - Gateway не предоставляет произвольное выполнение команд, DB tests, migrations, deployment или device operations.
 
@@ -37,7 +36,7 @@ bun run agent:task complete <task-id> <stage-id> worker-1 0
 
 Worker обязан обновлять lease, пока работает. Если процесс умер, следующий worker сможет забрать задачу после истечения lease. complete принимает только числовой exit code и короткий машинный error code; сырой stdout/stderr и секреты в базу состояния не записываются.
 
-Для запуска полного цикла требуется отдельный linked worktree, установленный и аутентифицированный Codex CLI в отдельном CODEX_HOME с правами 0700, а также отдельный OS user/VM без production secrets. Переменная AGENT_HARNESS_ISOLATED_OS_USER=1 является явным подтверждением этой изоляции. Затем:
+Для запуска полного цикла требуется отдельный unprivileged Linux OS user/VM без production secrets, установленный и аутентифицированный Codex CLI в отдельном CODEX_HOME с правами 0700, а также root-owned host policy `/etc/acs-agent-harness/isolation.json`. Старый флаг `AGENT_HARNESS_ISOLATED_OS_USER=1` удалён: переменная окружения не является доказательством изоляции. Runner проверяет root ownership и write permissions policy, effective UID/GID процесса, канонические каталоги worktree/CODEX_HOME/state и точный Git common directory. При отсутствии или несоответствии policy запуск завершается отказом. Затем:
 
 ```bash
 bun run agent:task run <task-id>
@@ -49,7 +48,28 @@ Runner выполняет Discovery → QA и останавливается н�
 bun run agent:task accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
 ```
 
-Эта команда только фиксирует человеческую приёмку задачи; она не сливает PR и не запускает deployment.
+Эта команда только фиксирует человеческую приёмку задачи; она не сливает PR и не запускает deployment. Перед приёмкой CLI проверяет чистоту worktree, точное совпадение branch и HEAD SHA, наличие ровно одного открытого PR для этой ветки, совпадение PR head SHA и последний workflow `CI` для того же SHA с успешными завершёнными jobs. Evidence сохраняется в `harness_artifacts` с SHA-256 и JSON-файлом в state directory. Изменение worktree во время сетевой проверки отменяет приёмку.
+
+Для проверки нужны переменные окружения `AGENT_HARNESS_GITHUB_REPO=owner/repository` и `AGENT_HARNESS_GITHUB_TOKEN` (либо `GH_TOKEN`/`GITHUB_TOKEN`) с read-only правами GitHub Actions и Pull Requests. Токен используется только CLI-процессом при ручной команде `accept`; Codex adapter и MCP Gateway не получают его в своём environment. Не добавлять токен в task request, файлы репозитория или логи.
+
+
+### Root-owned host policy
+
+Файл `/etc/acs-agent-harness/isolation.json` создаётся администратором вручную, не агентом. Он не содержит секретов. Пример структуры (значения заменить фактическими абсолютными путями и UID/GID worker-пользователя):
+
+```json
+{
+  "version": 1,
+  "workerUid": 1201,
+  "workerGid": 1201,
+  "worktreeRoot": "/srv/acs-agent/.acs-reflex-agent-worktrees",
+  "codexHomeRoot": "/srv/acs-agent/codex",
+  "stateRoot": "/srv/acs-agent/state",
+  "gitCommonDir": "/srv/acs_reflex/.git"
+}
+```
+
+Требования: файл и каталог `/etc/acs-agent-harness` принадлежат root и не writable для group/other; `worktreeRoot`, `codexHomeRoot` и `stateRoot` принадлежат worker UID и имеют mode `0700`; `gitCommonDir` указывает на `.git` именно разрешённого checkout. Фактические `CODEX_HOME` и `AGENT_HARNESS_STATE_DIR` должны находиться внутри соответствующих корней. Нельзя копировать этот пример как готовые значения: UID/GID и пути необходимо сверить на целевой машине.
 
 ## Codex CLI adapter (первый provider)
 
@@ -63,12 +83,14 @@ bun run agent:task accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
 - Не используются --yolo, danger-full-access, --trust, user MCP servers или network enablement.
 - stdout/stderr агента не передаются оркестратору; сохраняется только final message с базовой redaction.
 - MCP gateway ограничивает чтение/запись 200 KiB на файл, выполняет атомарную замену, редактирует Authorization, PIN/password literal patterns и известные token patterns при чтении, отклоняет private keys, bearer/basic tokens и Authorization literals при записи; `run_check` использует sanitized env без `CODEX_HOME`, DB URLs или production credentials.
-- Результаты MCP tool calls пока не сохраняются как отдельные append-only evidence records в TaskStore; текстовый ответ агента не заменяет независимую проверку.
+- Каждый MCP tool call пишет `tool.requested` и `tool.succeeded`/`tool.denied` в append-only `harness_events`; фиксируются только role/tool/resource/outcome/timestamp, не содержимое файлов и не вывод проверок. Если журнал недоступен, gateway fail-closed и не выполняет действие.
+- Planning обязан выдать блок `FILE_SCOPE_BEGIN` / `FILE_SCOPE_END` с точными repository-relative файлами. Orchestrator проверяет каждый путь через ACS file policy; write-capable stages получают только этот список, максимум 100 файлов. Каталоги и wildcard scope не принимаются. Отсутствующий/некорректный scope блокирует запись и возвращает задачу на пересмотр плана. MCP Gateway без явно переданного scope запрещает все записи.
+- Tool call intent/outcome сохраняются в append-only task event journal; stdout/stderr и содержимое файлов в журнал не записываются. Само наличие записи о tool call не заменяет проверку exit code, CI evidence или независимое ревью.
 - CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex. Orchestrator отказывается запускать worker без явного env attestation AGENT_HARNESS_ISOLATED_OS_USER=1.
 
 ### Обязательная изоляция хоста
 
-Codex sandbox ограничивает команды и запись, но нельзя считать его защитой от чтения произвольных файлов хоста. Поэтому adapter предназначен только для отдельного OS-пользователя/VM, у которого нет production secrets, SSH keys, cloud credentials, доступов к БД/устройствам или личных файлов. В его CODEX_HOME должна находиться только отдельная учётная запись Codex. В worktree не копировать .env и любые секреты. Если такой изоляции нет — не запускать автономные worker-ы.
+Codex sandbox ограничивает команды и запись, но нельзя считать его защитой от чтения произвольных файлов хоста. Поэтому adapter предназначен только для отдельного OS-пользователя/VM, у которого нет production secrets, SSH keys, cloud credentials, доступов к БД/устройствам или личных файлов. Root-owned policy проверяет identity и разрешённые каталоги, но сама по себе не создаёт mount/network namespace и не доказывает отсутствие иных доступных файлов. Для production-grade host boundary всё ещё требуется отдельная VM или контейнер с минимальными read-only mounts, без Docker socket, host credentials и доступа к production networks. В `CODEX_HOME` должна находиться только отдельная учётная запись Codex. В worktree не копировать `.env` и любые секреты. Если такой среды нет — автономные worker-ы не запускать.
 
 Официальные параметры CLI и sandbox:
 - https://learn.chatgpt.com/docs/cli/reference
