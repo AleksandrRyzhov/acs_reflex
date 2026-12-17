@@ -106,7 +106,7 @@ export async function validateWriteScopes(
   const normalized: string[] = [];
   for (const candidatePath of paths) {
     if (!candidatePath || candidatePath.length > 512 || candidatePath.includes('\\') || /[\u0000-\u001f]/.test(candidatePath) ||
-        candidatePath.startsWith('/') || /[*?\[\]]/.test(candidatePath) || candidatePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+        isAbsolute(candidatePath) || /^[A-Za-z]:/.test(candidatePath) || /[*?\[\]]/.test(candidatePath) || candidatePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
       throw new Error('write scope contains a non-canonical repository-relative file path');
     }
     const result = await authorizeFileAccess({
