@@ -2,12 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { StageRole } from './task-store';
+import { assertHostIsolation } from './host-isolation';
 
 export interface CodexRunInput {
   readonly worktreePath: string;
   /** Dedicated CODEX_HOME. It must contain only the agent account's Codex auth/config, never ACS secrets. */
   readonly codexHome: string;
   readonly stateDirectory: string;
+  readonly taskId: string;
+  readonly stageId: string;
+  readonly auditDatabasePath: string;
+  readonly fileScopes: readonly string[];
   readonly role: StageRole;
   readonly prompt: string;
   readonly timeoutMs?: number;
@@ -38,9 +43,6 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
     throw new Error('timeoutMs must be between 1000 and 1800000');
   }
 
-  if (process.env.AGENT_HARNESS_ISOLATED_OS_USER !== '1') {
-    throw new Error('autonomous Codex requires explicit isolated OS user/VM opt-in');
-  }
   const worktree = await assertGitWorktree(input.worktreePath);
   await assertNoSensitiveFiles(worktree);
   const codexHome = await assertPrivateDirectory(input.codexHome);
@@ -48,11 +50,20 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
     throw new Error('CODEX_HOME and worktree must be separate directories');
   }
 
+  if (!Array.isArray(input.fileScopes) || input.fileScopes.length > 100 || input.fileScopes.some((path) => typeof path !== 'string' || !path || path.length > 512)) {
+    throw new Error('fileScopes must contain at most 100 exact relative file paths');
+  }
+  if (['test_engineer', 'implementation', 'integration'].includes(input.role) && input.fileScopes.length === 0) {
+    throw new Error('write-capable roles require planner-approved exact file scopes');
+  }
+  if (!/^[A-Za-z0-9._:-]{1,80}$/.test(input.taskId) || !/^[A-Za-z0-9._:-]{1,80}$/.test(input.stageId)) {
+    throw new Error('taskId and stageId must be safe identifiers for gateway audit');
+  }
+  const auditDatabasePath = resolve(input.auditDatabasePath);
   const stateDirectory = resolve(input.stateDirectory);
-  await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
-  if (process.platform !== 'win32') await chmod(stateDirectory, 0o700);
   const stateReal = await realpath(stateDirectory);
   if (isWithin(worktree, stateReal)) throw new Error('Harness state directory must be outside the agent worktree');
+  await assertHostIsolation({ worktreePath: worktree, codexHome, stateDirectory: stateReal });
 
   const executable = Bun.which('codex');
   if (!executable) throw new Error('Codex CLI is not installed or not available on PATH');
@@ -62,7 +73,13 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
   await mkdir(join(shellHome, 'tmp'), { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') await chmod(shellHome, 0o700);
   const env = isolatedEnvironment(codexHome, executable);
-  const args = buildCodexArgs(worktree, outputPath, input.role, shellHome, env.PATH ?? '/usr/bin:/bin');
+  const args = buildCodexArgs(worktree, outputPath, input.role, shellHome, env.PATH ?? '/usr/bin:/bin', {
+    databasePath: auditDatabasePath,
+    stateRoot: stateReal,
+    taskId: input.taskId,
+    stageId: input.stageId,
+    fileScopes: input.fileScopes,
+  });
   const startedAt = performance.now();
   const child = Bun.spawn([executable, ...args], {
     cwd: worktree,
@@ -107,13 +124,20 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
   }
 }
 
-export function buildCodexArgs(worktree: string, outputPath: string, role: StageRole, shellHome = '/tmp/acs-agent-shell-home', shellPath = process.env.PATH ?? '/usr/bin:/bin'): string[] {
-  const scopes = JSON.stringify([
-    'packages/server/src',
-    'packages/client/src',
-    'packages/shared/src',
-    'docs',
-  ]);
+export interface GatewayAuditContext {
+  readonly databasePath: string;
+  readonly stateRoot: string;
+  readonly taskId: string;
+  readonly stageId: string;
+  readonly fileScopes: readonly string[];
+}
+
+export function buildCodexArgs(
+  worktree: string, outputPath: string, role: StageRole,
+  shellHome = '/tmp/acs-agent-shell-home', shellPath = process.env.PATH ?? '/usr/bin:/bin',
+  audit?: GatewayAuditContext,
+): string[] {
+  const scopes = JSON.stringify(audit?.fileScopes ?? []);
   return [
     'exec',
     '--cd', worktree,
@@ -126,6 +150,12 @@ export function buildCodexArgs(worktree: string, outputPath: string, role: Stage
     '-c', 'mcp_servers.acs_gateway.cwd=' + JSON.stringify(worktree),
     '-c', 'mcp_servers.acs_gateway.env.HARNESS_ROLE=' + JSON.stringify(role),
     '-c', 'mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=' + JSON.stringify(scopes),
+    ...(audit ? [
+      '-c', 'mcp_servers.acs_gateway.env.HARNESS_AUDIT_DB_PATH=' + JSON.stringify(audit.databasePath),
+      '-c', 'mcp_servers.acs_gateway.env.HARNESS_STATE_ROOT=' + JSON.stringify(audit.stateRoot),
+      '-c', 'mcp_servers.acs_gateway.env.HARNESS_TASK_ID=' + JSON.stringify(audit.taskId),
+      '-c', 'mcp_servers.acs_gateway.env.HARNESS_STAGE_ID=' + JSON.stringify(audit.stageId),
+    ] : []),
     '-c', 'mcp_servers.acs_gateway.env.PATH=' + JSON.stringify(shellPath),
     '-c', 'mcp_servers.acs_gateway.env.HOME=' + JSON.stringify(shellHome),
     '-c', 'mcp_servers.acs_gateway.env.TMPDIR=' + JSON.stringify(join(shellHome, 'tmp')),
