@@ -104,7 +104,7 @@ Codex sandbox ограничивает команды и запись, но не
 
 - Не запускает параллельные LLM роли; FeatureOrchestrator выполняет последовательный workflow через Codex adapter. Адаптеров Cursor и Claude Code пока нет.
 - Создаёт отдельные git worktrees, но пока не назначает и не enforce-ит file ownership между параллельными агентами.
-- MCP Tool Gateway enforce-ит scoped file reads/writes и четыре фиксированные локальные проверки. Полные unit/integration/e2e/load tests с disposable DB, а также CI evidence, пока выполняются внешним CI; агент не получает произвольный запуск тестов/команд.
+- MCP Tool Gateway enforce-ит read-only file access с path/content redaction, exact-file writes и четыре фиксированные локальные проверки. Полные unit/integration/e2e/load tests с disposable DB, а также CI evidence, пока выполняются внешним CI; агент не получает произвольный запуск тестов/команд.
 - Codex read-only sandbox и MCP gateway не заменяют отдельного OS user/VM и не гарантируют изоляцию чтения произвольных файлов хоста. OS-level isolation всё ещё обязательна.
 - Reviewer и QA запускаются отдельными read-only Codex sessions, но это не независимые модели/провайдеры и не отдельные worktrees.
 - Не предоставляет human-approval UI/flow для migrations, production, deployment и устройств.
@@ -114,7 +114,7 @@ Codex sandbox ограничивает команды и запись, но не
 ## Следующие обязательные компоненты
 
 1. Расширить allowlisted command gateway: запуск unit/integration/e2e/load tests только через disposable test DB, resource caps и реальные exit codes; никаких произвольных shell-команд.
-2. Durable audit/evidence для каждого MCP tool call и проверяемые GitHub Actions results, привязанные к точному commit SHA; обязательные checks должны подтверждаться до human acceptance.
+2. Дополнить acceptance проверкой repository branch-protection/required-checks policy и подписанной/внешней provenance для артефактов, если эти гарантии потребуются deployment pipeline.
 3. Отдельные независимые Reviewer/QA providers или модели, evidence binding и отдельные read-only worktrees.
 4. Параллельный task graph с file ownership, лимитами ресурсов и concurrency tests.
 5. Durable approvals для DB migrations, production, deployment и устройств, привязанные к точному действию, устройству/окружению, параметрам, expiry и одноразовому использованию.
