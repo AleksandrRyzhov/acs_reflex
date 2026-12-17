@@ -31,6 +31,7 @@ describe('Codex adapter sandbox policy', () => {
       '--sandbox', 'read-only',
       '--ask-for-approval', 'never',
       '--ignore-user-config',
+      '-c', 'sandbox_workspace_write.network_access=false',
       '--ephemeral',
       '--json',
       '--output-last-message', '/tmp/state/result.md',
