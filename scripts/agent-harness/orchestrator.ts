@@ -1,19 +1,24 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { runCodexStage } from './codex-adapter';
-import { TaskStore, STAGES, type StageKey, type TaskRecord } from './task-store';
+import { assertHostIsolation } from './host-isolation';
+import { validateWriteScopes } from './file-policy';
+import { TaskStore, STAGES, type StageKey, type StageRole, type TaskRecord } from './task-store';
 
 const LEASE_MS = 15 * 60_000;
 const HEARTBEAT_MS = 20_000;
 const MAX_CYCLES = 30;
 const MAX_ARTIFACT_CONTEXT = 16_000;
+const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
 
 export interface OrchestratorOptions {
   readonly store: TaskStore;
   readonly codexHome: string;
   readonly stateDirectory: string;
   readonly workerId: string;
+  readonly auditDatabasePath?: string;
+  readonly verifyHostIsolation?: typeof assertHostIsolation;
   readonly runStage?: typeof runCodexStage;
 }
 
@@ -22,6 +27,8 @@ export class FeatureOrchestrator {
   private readonly codexHome: string;
   private readonly stateDirectory: string;
   private readonly workerId: string;
+  private readonly auditDatabasePath: string;
+  private readonly verifyHostIsolation: typeof assertHostIsolation;
   private readonly runStage: typeof runCodexStage;
 
   constructor(options: OrchestratorOptions) {
@@ -29,17 +36,18 @@ export class FeatureOrchestrator {
     this.codexHome = options.codexHome;
     this.stateDirectory = options.stateDirectory;
     this.workerId = options.workerId;
+    this.auditDatabasePath = resolve(options.auditDatabasePath ?? join(options.stateDirectory, 'state.sqlite'));
+    this.verifyHostIsolation = options.verifyHostIsolation ?? assertHostIsolation;
     this.runStage = options.runStage ?? runCodexStage;
   }
 
   async run(taskId: string): Promise<TaskRecord> {
     if (!/^[A-Za-z0-9._:-]{1,80}$/.test(this.workerId)) throw new Error('workerId must be a safe identifier');
-    if (process.env.AGENT_HARNESS_ISOLATED_OS_USER !== '1') {
-      throw new Error('run the Harness only under the dedicated isolated OS user/VM');
-    }
+    const initialTask = this.store.get(taskId);
+    if (!initialTask) throw new Error('task not found');
+    if (!initialTask.worktreePath) throw new Error('task has no prepared worktree; run prepare first');
     const stateDirectory = resolve(this.stateDirectory);
-    await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
-    if (process.platform !== 'win32') await chmod(stateDirectory, 0o700);
+    await this.verifyHostIsolation({ worktreePath: initialTask.worktreePath, codexHome: this.codexHome, stateDirectory });
     const stateRoot = await realpath(stateDirectory);
 
     for (let cycle = 0; cycle < MAX_CYCLES; cycle += 1) {
@@ -58,12 +66,34 @@ export class FeatureOrchestrator {
       const claim = this.store.claimNext(taskId, this.workerId, LEASE_MS);
       if (!claim) return this.store.get(taskId)!;
 
+      let fileScopes: string[] = [];
+      if (WRITE_ROLES.has(claim.stage.role)) {
+        try {
+          fileScopes = await this.resolveFileScopes(task, stateRoot);
+        } catch {
+          this.store.completeStage(taskId, claim.stage.id, this.workerId, {
+            exitCode: 1,
+            errorCode: 'FILE_SCOPE_INVALID',
+          });
+          const blocked = this.store.get(taskId)!;
+          if (blocked.status === 'blocked') {
+            this.store.startRepair(taskId, this.workerId, 'planning');
+            continue;
+          }
+          return blocked;
+        }
+      }
+
       let result: Awaited<ReturnType<typeof runCodexStage>>;
       try {
         result = await this.runStage({
           worktreePath: task.worktreePath,
           codexHome: this.codexHome,
           stateDirectory: stateRoot,
+          taskId: task.id,
+          stageId: claim.stage.id,
+          auditDatabasePath: this.auditDatabasePath,
+          fileScopes,
           role: claim.stage.role,
           prompt: await this.buildPrompt(task, claim.stage.key, stateRoot),
           timeoutMs: 20 * 60_000,
@@ -102,6 +132,16 @@ export class FeatureOrchestrator {
       } else if (stageResult.status === 'NEEDS_INPUT') {
         exitCode = 1;
         errorCode = 'HUMAN_INPUT_REQUIRED';
+      } else if (claim.stage.key === 'planning' && stageResult.status === 'COMPLETE') {
+        try {
+          const proposed = parseFileScope(message);
+          if (!proposed) throw new Error('planner did not provide FILE_SCOPE');
+          if (!task.worktreePath) throw new Error('task has no worktree for scope validation');
+          await validateWriteScopes(task.worktreePath, task.branch, proposed);
+        } catch {
+          exitCode = 1;
+          errorCode = 'FILE_SCOPE_INVALID';
+        }
       } else if (stageResult.status === 'BLOCKED') {
         exitCode = 1;
         errorCode = blockedCode(claim.stage.key);
@@ -126,6 +166,18 @@ export class FeatureOrchestrator {
     return this.store.get(taskId)!;
   }
 
+  private async resolveFileScopes(task: TaskRecord, stateRoot: string): Promise<string[]> {
+    if (!task.worktreePath) throw new Error('task has no worktree for scope validation');
+    const planning = this.store.artifacts(task.id).filter((artifact) => artifact.kind === 'planning').at(-1);
+    if (!planning) throw new Error('planning artifact is missing');
+    const artifactPath = resolve(stateRoot, planning.relativePath);
+    if (!isWithin(stateRoot, artifactPath)) throw new Error('planning artifact escaped state directory');
+    const body = await readFile(artifactPath, 'utf8');
+    const proposed = parseFileScope(body);
+    if (!proposed) throw new Error('planning artifact has no valid FILE_SCOPE block');
+    return validateWriteScopes(task.worktreePath, task.branch, proposed);
+  }
+
   private async buildPrompt(task: TaskRecord, stage: StageKey, stateRoot: string): Promise<string> {
     const artifacts = this.store.artifacts(task.id);
     const previous: string[] = [];
@@ -139,7 +191,7 @@ export class FeatureOrchestrator {
     const roleInstructions: Record<StageKey, string> = {
       discovery: 'Исследуй код, ADR, AGENTS.md, существующие тесты и контракты. Ничего не изменяй. Выяви текущее поведение, связанные файлы, риски и неизвестное.',
       specification: 'Сформулируй проверяемую спецификацию и acceptance criteria. Не меняй продуктовые контракты самовольно. Если требуется решение владельца — верни NEEDS_INPUT.',
-      planning: 'Составь пошаговый план с файлами, зависимостями, тестами и критериями. Не редактируй код.',
+      planning: 'Составь пошаговый план с файлами, зависимостями, тестами и критериями. Не редактируй код. В конце обязательно выведи FILE_SCOPE_BEGIN, затем точные пути всех файлов, которые будут созданы/изменены (по одному на строку), затем FILE_SCOPE_END. Указывай только файлы внутри packages/server/src, packages/client/src, packages/shared/src или docs; не указывай каталоги. Эти пути станут техническим write allowlist.',
       test_design: 'Разработай тест-дизайн и добавь regression tests до реализации. Используй только синтетические данные.',
       implementation: 'Реализуй согласованную спецификацию минимальными изменениями. Сохраняй архитектуру ACS и все security invariants.',
       integration: 'Проведи интеграцию и доступные проверки через MCP run_check (typecheck, ui, docs, harness). Записывай точные результаты. Полные tests/DB/load/e2e выполняются внешним CI; не заявляй их успех до CI evidence. Не пытайся обходить sandbox или сетевые ограничения.',
@@ -154,7 +206,7 @@ export class FeatureOrchestrator {
       'Соблюдай ACS invariants: default deny, no secrets/biometrics in LLM/logs, no production operations, no real device mutations, no production migrations.',
       'Работай только в текущем выделенном Git worktree. Не изменяй main, не push, не commit, не merge, не запускай реальные команды терминалам.',
       'Для файлов используй MCP Tool Gateway: read_file и write_file. Shell read-only для всех ролей; не используй shell для редактирования файлов. Разрешённые локальные проверки запускай только через run_check (typecheck/ui/docs/harness).',
-      'File scopes по умолчанию: packages/server/src, packages/client/src, packages/shared/src, docs (кроме docs/adr, docs/plan и AGENTS.md). Не меняй scripts, package manifests, CI, Prisma schema/migrations или deployment paths.',
+      'Write allowlist формируется только из проверенного FILE_SCOPE в артефакте Planning. Запись вне перечисленных точных файлов запрещена. Не меняй scripts, package manifests, CI, Prisma schema/migrations или deployment paths.',
       'Не добавляй зависимости без разрешения. Менеджер пакетов — Bun. Не ослабляй CI/test gates.',
       `ЗАДАЧА: ${task.request}`,
       `ЭТАП: ${stage}`,
@@ -180,6 +232,18 @@ export class FeatureOrchestrator {
     const sha256 = createHash('sha256').update(content).digest('hex');
     this.store.recordArtifact(taskId, stageId, stage, relativePath, sha256, this.workerId);
   }
+}
+
+export function parseFileScope(message: string): string[] | null {
+  const lines = message.split('\n');
+  const starts = lines.flatMap((line, index) => line.trim() === 'FILE_SCOPE_BEGIN' ? [index] : []);
+  const ends = lines.flatMap((line, index) => line.trim() === 'FILE_SCOPE_END' ? [index] : []);
+  if (starts.length !== 1 || ends.length !== 1 || ends[0]! <= starts[0]!) return null;
+  const paths = lines.slice(starts[0]! + 1, ends[0]!)
+    .map((line) => line.trim().replace(/^-\s*/, ''))
+    .filter(Boolean);
+  if (paths.length === 0 || paths.length > 100 || paths.some((path) => path.length > 512)) return null;
+  return paths;
 }
 
 type StageResult =
