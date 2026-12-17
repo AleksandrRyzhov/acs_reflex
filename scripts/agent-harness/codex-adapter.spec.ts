@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { buildCodexArgs, findSensitiveEnvironmentKeys } from './codex-adapter';
+import { ROLE_SET, type StageRole } from './task-store';
 
 describe('Codex adapter sandbox policy', () => {
   it('uses read-only shell sandbox for every role', () => {
-    const roles = [
-      'explorer', 'architect', 'planner', 'test_engineer', 'implementation',
-      'integration', 'reviewer', 'qa_verifier', 'acceptance',
-    ] as const;
+    const roles = Object.keys(ROLE_SET) as StageRole[];
     for (const role of roles) {
       const args = buildCodexArgs('/worktree', '/state/result.md', role);
       expect(args.some((arg) => arg.startsWith('mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=') && arg.includes('[]'))).toBe(true);

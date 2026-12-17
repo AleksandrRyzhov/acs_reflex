@@ -1,11 +1,32 @@
 {
-  "version": 1,
   "skills": {
     "context7-cli": {
-      "source": "upstash/context7",
-      "sourceType": "github",
+      "computedHash": "384d4da2024afb08b78788f4b6666b57cdcadc7f5137642819e8bc61f34fbbcf",
       "skillPath": "skills/context7-cli/SKILL.md",
-      "computedHash": "384d4da2024afb08b78788f4b6666b57cdcadc7f5137642819e8bc61f34fbbcf"
+      "source": "upstash/context7",
+      "sourceType": "github"
+    },
+    "domain-modeling": {
+      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
+      "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+      "skillPath": "skills/engineering/domain-modeling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grill-with-docs": {
+      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
+      "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
+      "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grilling": {
+      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
+      "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

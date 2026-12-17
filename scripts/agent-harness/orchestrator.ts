@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { runCodexStage } from './codex-adapter';
+import { runCursorStage } from './cursor-adapter';
+import { runCursorTask, type CursorWorkflowOptions } from './cursor-workflow';
 import { assertHostIsolation } from './host-isolation';
 import { validateWriteScopes } from './file-policy';
-import { TaskStore, STAGES, type StageKey, type StageRole, type TaskRecord } from './task-store';
+import { TaskStore, STAGES, type LegacyStageKey, type StageKey, type StageRole, type TaskRecord } from './task-store';
 
 const LEASE_MS = 15 * 60_000;
 const HEARTBEAT_MS = 20_000;
@@ -20,6 +22,8 @@ export interface OrchestratorOptions {
   readonly auditDatabasePath?: string;
   readonly verifyHostIsolation?: typeof assertHostIsolation;
   readonly runStage?: typeof runCodexStage;
+  readonly cursorRunStage?: CursorWorkflowOptions['runStage'];
+  readonly executeTests?: CursorWorkflowOptions['executeTests'];
 }
 
 export class FeatureOrchestrator {
@@ -30,6 +34,8 @@ export class FeatureOrchestrator {
   private readonly auditDatabasePath: string;
   private readonly verifyHostIsolation: typeof assertHostIsolation;
   private readonly runStage: typeof runCodexStage;
+  private readonly cursorRunStage: CursorWorkflowOptions['runStage'];
+  private readonly executeTests: CursorWorkflowOptions['executeTests'];
 
   constructor(options: OrchestratorOptions) {
     this.store = options.store;
@@ -39,12 +45,24 @@ export class FeatureOrchestrator {
     this.auditDatabasePath = resolve(options.auditDatabasePath ?? join(options.stateDirectory, 'state.sqlite'));
     this.verifyHostIsolation = options.verifyHostIsolation ?? assertHostIsolation;
     this.runStage = options.runStage ?? runCodexStage;
+    this.cursorRunStage = options.cursorRunStage ?? runCursorStage;
+    this.executeTests = options.executeTests;
   }
 
   async run(taskId: string): Promise<TaskRecord> {
     if (!/^[A-Za-z0-9._:-]{1,80}$/.test(this.workerId)) throw new Error('workerId must be a safe identifier');
     const initialTask = this.store.get(taskId);
     if (!initialTask) throw new Error('task not found');
+    if (initialTask.workflow === 'cursor-v1') {
+      return runCursorTask({
+        store: this.store,
+        taskId,
+        workerId: this.workerId,
+        stateDirectory: this.stateDirectory,
+        runStage: this.cursorRunStage,
+        ...(this.executeTests ? { executeTests: this.executeTests } : {}),
+      });
+    }
     if (!initialTask.worktreePath) throw new Error('task has no prepared worktree; run prepare first');
     const stateDirectory = resolve(this.stateDirectory);
     await this.verifyHostIsolation({ worktreePath: initialTask.worktreePath, codexHome: this.codexHome, stateDirectory });
@@ -95,7 +113,7 @@ export class FeatureOrchestrator {
           auditDatabasePath: this.auditDatabasePath,
           fileScopes,
           role: claim.stage.role,
-          prompt: await this.buildPrompt(task, claim.stage.key, stateRoot),
+          prompt: await this.buildPrompt(task, claim.stage.key as LegacyStageKey, stateRoot),
           timeoutMs: 20 * 60_000,
           heartbeatIntervalMs: HEARTBEAT_MS,
           onHeartbeat: () => this.store.heartbeat(taskId, this.workerId, LEASE_MS),
@@ -144,11 +162,15 @@ export class FeatureOrchestrator {
         }
       } else if (stageResult.status === 'BLOCKED') {
         exitCode = 1;
-        errorCode = blockedCode(claim.stage.key);
+        errorCode = blockedCode(claim.stage.key as LegacyStageKey);
+        const current = claim.stage.key as LegacyStageKey;
         const candidate = stageResult.restartFrom;
-        restartFrom = candidate && STAGES.indexOf(candidate) <= STAGES.indexOf(claim.stage.key)
-          ? candidate
-          : defaultRestartStage(claim.stage.key);
+        const known = (STAGES as readonly StageKey[]).includes(current)
+          && candidate != null
+          && (STAGES as readonly StageKey[]).includes(candidate);
+        restartFrom = known && STAGES.indexOf(candidate as LegacyStageKey) <= STAGES.indexOf(current)
+          ? candidate as LegacyStageKey
+          : defaultRestartStage(current);
       }
 
       this.store.completeStage(taskId, claim.stage.id, this.workerId, { exitCode, errorCode });
@@ -178,7 +200,7 @@ export class FeatureOrchestrator {
     return validateWriteScopes(task.worktreePath, task.branch, proposed);
   }
 
-  private async buildPrompt(task: TaskRecord, stage: StageKey, stateRoot: string): Promise<string> {
+  private async buildPrompt(task: TaskRecord, stage: LegacyStageKey, stateRoot: string): Promise<string> {
     const artifacts = this.store.artifacts(task.id);
     const previous: string[] = [];
     for (const artifact of artifacts.slice(-8)) {
@@ -188,7 +210,7 @@ export class FeatureOrchestrator {
       if (body) previous.push(`## ${artifact.kind}\n${body.slice(0, MAX_ARTIFACT_CONTEXT)}`);
     }
 
-    const roleInstructions: Record<StageKey, string> = {
+    const roleInstructions: Record<LegacyStageKey, string> = {
       discovery: 'Исследуй код, ADR, AGENTS.md, существующие тесты и контракты. Ничего не изменяй. Выяви текущее поведение, связанные файлы, риски и неизвестное.',
       specification: 'Сформулируй проверяемую спецификацию и acceptance criteria. Не меняй продуктовые контракты самовольно. Если требуется решение владельца — верни NEEDS_INPUT.',
       planning: 'Составь пошаговый план с файлами, зависимостями, тестами и критериями. Не редактируй код. В конце обязательно выведи FILE_SCOPE_BEGIN, затем точные пути всех файлов, которые будут созданы/изменены (по одному на строку), затем FILE_SCOPE_END. Указывай только файлы внутри packages/server/src, packages/client/src, packages/shared/src или docs; не указывай каталоги. Эти пути станут техническим write allowlist.',

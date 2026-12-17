@@ -122,3 +122,20 @@ Codex sandbox ограничивает команды и запись, но не
 7. Пилотная функция в отдельной ветке и human acceptance.
 
 Никакой PR не сливается автоматически. Production, миграции и реальные команды терминалам остаются human-gated.
+
+## Cursor workflow `cursor-v1`
+
+Пользовательский путь первой версии не заменяет Codex runtime. Команда `feature` создаёт одну активную задачу с графом discovery → grill → domain modeling → specification → человеческое утверждение спецификации → planning → test design → RED → implementation → GREEN → refactor → integration → review → security review → QA → человеческая приёмка.
+
+```bash
+bun run agent:task feature "Добавь чистую функцию" feat/sum-helper
+bun run agent:task prepare <task-id> <repository-root> <base-commit-sha>
+bun run agent:task run <task-id>
+bun run agent:task answer <task-id> operator "ответ на один вопрос"
+bun run agent:task approve-spec <task-id> operator APPROVE-SPEC
+bun run agent:task approve-result <task-id> operator ACCEPT-RESULT
+```
+
+`run` для `cursor-v1` не требует `/etc/acs-agent-harness/isolation.json` и не считает это изоляцией. Модели задаются только в `scripts/agent-harness/model-config.ts`. На 2026-12-17 CLI принимает `grok-4.7-high` и `auto`; строки `xai/grok-4.7` в каталоге нет. Фактическая модель пишется в `harness_model_runs` только если JSON процесса `agent` её вернул. Открытый чат IDE этим файлом не переключается. Проба `agent -p --mode ask --output-format json --model auto` 2026-12-17 завершилась с exit code 0 и полем `result`, но без поля модели: в таком ответе `actualModel` остаётся пустым.
+
+Адаптер передаёт `--mode ask` и не передаёт `--force` или `--yolo`. `--sandbox enabled` добавляется только на Linux и macOS: на Windows CLI отвечает, что sandbox недоступен. Текст `FILE_WRITE` применяет orchestrator после file policy. RED и GREEN запускают allowlist `bun test <файл.spec.ts>` и сохраняют exit code. Hook `.cursor/hooks.json` запрещает секреты, запись вне lease, `git merge`, force-push и push в `main`. Это не VM и не замена MCP gateway для Codex.

@@ -6,7 +6,7 @@
 
 ## Текущее состояние
 
-Частичное исполняемое ядро описано в [RUNTIME.md](RUNTIME.md): durable task state, последовательный Codex runner, linked worktrees и MCP Tool Gateway со scoped file read/write и четырьмя фиксированными локальными checks. Полные DB tests и CI evidence пока остаются внешними гейтами; OS-level isolation и production readiness не подтверждены.
+Частичное исполняемое ядро описано в [RUNTIME.md](RUNTIME.md): durable task state, последовательный Codex runner, linked worktrees и MCP Tool Gateway. Workflow `cursor-v1` добавляет grill, утверждение спецификации, RED/GREEN и Cursor adapter; он не является OS-sandbox и не заменяет Codex host policy. План и ограничения — в [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Цель
 

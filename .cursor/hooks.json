@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "bun scripts/agent-harness/cursor-hook.ts",
+        "failClosed": true,
+        "timeout": 20
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "bun scripts/agent-harness/cursor-hook.ts",
+        "failClosed": true,
+        "timeout": 20
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "bun scripts/agent-harness/cursor-hook.ts",
+        "failClosed": true,
+        "timeout": 20
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "bun scripts/agent-harness/cursor-hook.ts",
+        "failClosed": false,
+        "timeout": 20
+      }
+    ]
+  }
+}

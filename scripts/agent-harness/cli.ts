@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Database } from 'bun:sqlite';
@@ -33,7 +33,24 @@ try {
       if (!id) usage();
       const task = store.get(id);
       if (!task) throw new Error('task not found');
-      console.log(JSON.stringify({ task, stages: store.stages(id), events: store.events(id) }, null, 2));
+      console.log(JSON.stringify({
+        task,
+        stages: store.stages(id),
+        events: store.events(id),
+        artifacts: store.artifacts(id),
+        approvals: store.approvals(id),
+        modelRuns: store.modelRuns(id),
+        checks: store.checks(id),
+        fileOwners: store.fileOwners(id),
+      }, null, 2));
+      break;
+    }
+    case 'feature': {
+      const request = args[0];
+      const branch = args[1];
+      if (!request || !branch) usage();
+      const task = store.create({ request, branch, workflow: 'cursor-v1' });
+      console.log(JSON.stringify(task, null, 2));
       break;
     }
     case 'prepare': {
@@ -50,8 +67,13 @@ try {
     }
     case 'run': {
       const id = args[0];
-      const codexHome = process.env.CODEX_HOME;
-      if (!id || !codexHome) usage();
+      if (!id) usage();
+      const existing = store.get(id);
+      if (!existing) throw new Error('task not found');
+      const codexHome = existing.workflow === 'cursor-v1'
+        ? (process.env.CODEX_HOME ?? stateDirectoryPath)
+        : process.env.CODEX_HOME;
+      if (!codexHome) usage();
       const orchestrator = new FeatureOrchestrator({
         store,
         codexHome,
@@ -140,6 +162,52 @@ try {
       console.log(JSON.stringify({ task: store.get(id), githubEvidence: evidence }, null, 2));
       break;
     }
+    case 'answer': {
+      const [id, actor, ...rest] = args;
+      const text = rest.join(' ').trim();
+      if (!id || !actor || !text || text.length > 4_000) usage();
+      const task = store.get(id);
+      const stage = store.stages(id).find((item) => item.key === 'grill');
+      if (!task || !stage || task.status !== 'blocked' || task.currentStage !== 'grill') {
+        throw new Error('task is not waiting for a grill answer');
+      }
+      const relativePath = `tasks/${id}/grill-answer-${Date.now()}.md`;
+      const full = resolve(stateDirectoryPath, relativePath);
+      await mkdir(dirname(full), { recursive: true, mode: 0o700 });
+      await writeFile(full, text, { encoding: 'utf8', mode: 0o600 });
+      store.recordArtifact(id, stage.id, 'grill_answer', relativePath, createHash('sha256').update(text).digest('hex'), actor);
+      store.resumeAfterInput(id, actor);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'approve-spec': {
+      const [id, actor, confirmation] = args;
+      if (!id || !actor || confirmation !== 'APPROVE-SPEC') usage();
+      store.completeHumanGate(id, 'spec_approval', actor, confirmation, await latestArtifactSha(store, stateDirectoryPath, id, 'specification'));
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'approve-result': {
+      const [id, actor, confirmation] = args;
+      if (!id || !actor || confirmation !== 'ACCEPT-RESULT') usage();
+      store.completeHumanGate(id, 'acceptance', actor, confirmation, await latestArtifactSha(store, stateDirectoryPath, id, 'qa'));
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'revise-spec': {
+      const [id, actor] = args;
+      if (!id || !actor) usage();
+      store.reviseSpecification(id, actor);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'reopen': {
+      const [id, actor] = args;
+      if (!id || !actor) usage();
+      store.reopenForChanges(id, actor);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
     case 'cancel': {
       const [id, actor] = args;
       if (!id || !actor) usage();
@@ -165,14 +233,32 @@ function gitOutput(cwd: string, args: string[]): string {
   return result.stdout.toString().trim();
 }
 
+async function latestArtifactSha(taskStore: TaskStore, stateRoot: string, taskId: string, kind: string): Promise<string> {
+  const artifact = taskStore.artifacts(taskId).filter((item) => item.kind === kind).at(-1);
+  if (!artifact) throw new Error(`missing ${kind} artifact`);
+  const full = resolve(stateRoot, artifact.relativePath);
+  const rel = relative(stateRoot, full);
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) throw new Error('artifact path escaped Harness state');
+  const body = await readFile(full);
+  const actual = createHash('sha256').update(body).digest('hex');
+  if (actual !== artifact.sha256) throw new Error('artifact bytes do not match the stored sha256');
+  return actual;
+}
+
 function usage(): never {
   console.error(`Agent Harness task state CLI
 
 Usage:
   bun scripts/agent-harness/cli.ts create "<feature request>" <feature-branch>
+  bun scripts/agent-harness/cli.ts feature "<feature request>" <feature-branch>
   bun scripts/agent-harness/cli.ts show <task-id>
   bun scripts/agent-harness/cli.ts prepare <task-id> <repository-root> <base-commit-sha>
-  bun scripts/agent-harness/cli.ts run <task-id>  # requires root-owned /etc/acs-agent-harness/isolation.json and CODEX_HOME
+  bun scripts/agent-harness/cli.ts run <task-id>
+  bun scripts/agent-harness/cli.ts answer <task-id> <actor> "<one answer>"
+  bun scripts/agent-harness/cli.ts approve-spec <task-id> <actor> APPROVE-SPEC
+  bun scripts/agent-harness/cli.ts revise-spec <task-id> <actor>
+  bun scripts/agent-harness/cli.ts approve-result <task-id> <actor> ACCEPT-RESULT
+  bun scripts/agent-harness/cli.ts reopen <task-id> <actor>
   bun scripts/agent-harness/cli.ts claim <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts heartbeat <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code] [CONFIRM-MANUAL-STAGE-OVERRIDE]

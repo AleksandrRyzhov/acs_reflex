@@ -78,6 +78,7 @@ obj/
 *.db
 *.sqlite
 *.sqlite3
+.agent-harness/
 *.fdb
 *.log
 .idea/
@@ -85,6 +86,7 @@ obj/
 .cursor/*
 !.cursor/rules/
 !.cursor/rules/**
+!.cursor/hooks.json
 
 # backup ignore (Windows reinstall)
 node_modules/
@@ -113,3 +115,4 @@ obj/
 .cursor/*
 !.cursor/rules/
 !.cursor/rules/**
+!.cursor/hooks.json

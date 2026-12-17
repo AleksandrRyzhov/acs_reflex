@@ -11,6 +11,7 @@
 | acs-security-review | Независимая проверка безопасности | В репозитории |
 | acs-device-safety | Безопасность команд устройствам | В репозитории |
 | db-migration, step, step-review, recon | Существующие правила проекта | В репозитории |
+| harness-orchestrator | Запуск одной задачи cursor-v1 из Cursor | В репозитории |
 
 ## Superpowers
 Официальный upstream: https://github.com/obra/superpowers

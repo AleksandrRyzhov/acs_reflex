@@ -19,8 +19,23 @@ export type FileAccessResult =
   | { readonly allowed: true; readonly resolvedPath: string }
   | { readonly allowed: false; readonly reason: string };
 
-const READ_ONLY_ROLES = new Set<StageRole>(['explorer', 'architect', 'planner', 'reviewer', 'qa_verifier', 'acceptance']);
+const READ_ONLY_ROLES = new Set<StageRole>([
+  'explorer', 'architect', 'planner', 'reviewer', 'qa_verifier', 'acceptance',
+  'domain_modeler', 'specifier', 'human', 'tdd_runner', 'security_reviewer',
+]);
 const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
+
+export function isWriteRole(role: StageRole): boolean {
+  return WRITE_ROLES.has(role);
+}
+
+export function isSensitiveRepositoryPath(relativePath: string): boolean {
+  const normalized = relativePath.replaceAll('\\', '/');
+  if (!normalized || SECRET_NAME.test(normalized)) return true;
+  if (normalized.split('/').some((segment) => PROTECTED_SEGMENTS.has(segment))) return true;
+  if (READ_PROTECTED_PATH.test(normalized)) return true;
+  return false;
+}
 const WRITE_ALLOWED_ROOTS = ['packages/server/src', 'packages/client/src', 'packages/shared/src', 'docs'] as const;
 const SECRET_NAME = /(^|\/)(\.env(?:\..*)?|[^/]*\.(?:pem|key|pfx|p12)|credentials?[^/]*|secrets?[^/]*)$/i;
 const PROTECTED_SEGMENTS = new Set(['.git', 'node_modules', 'generated', 'data', 'photos', 'secrets', 'private', 'biometric', 'biometrics', 'faces', 'face-templates']);
