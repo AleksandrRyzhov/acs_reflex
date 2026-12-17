@@ -21,6 +21,7 @@
 ```bash
 bun run agent:task create "Implement feature: ..." feat/my-feature
 bun run agent:task show <task-id>
+bun run agent:task prepare <task-id> <repository-root> <base-commit-sha>
 bun run agent:task claim <task-id> worker-1
 bun run agent:task heartbeat <task-id> worker-1
 bun run agent:task complete <task-id> <stage-id> worker-1 0
@@ -60,7 +61,7 @@ Codex sandbox ограничивает команды и запись, но не
 - Создаёт отдельные git worktrees, но пока не назначает и не enforce-ит file ownership между параллельными агентами.
 - File-policy helper пока не встроен в OS-level filesystem boundary: агент, запущенный вне доверенного runner, может обойти его прямым доступом к файловой системе.
 - Не исполняет команды через полноценный OS sandbox и не изолирует сеть/секреты.
-- Не является Tool Gateway и пока не может запретить агенту обойти CLI и вызвать локальную оболочку напрямую.
+- Не является полным Tool Gateway: file-policy helper пока не встроен в реальную границу файловой системы и не может запретить обход прямым вызовом инструментов вне Codex sandbox.
 - Не создаёт независимых Reviewer/QA процессов автоматически; только хранит этапы и worker lease.
 - Не предоставляет human-approval UI/flow для migrations, production, deployment и устройств.
 
