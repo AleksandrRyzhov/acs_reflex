@@ -276,7 +276,7 @@ export class TaskStore {
   }
 
   artifacts(taskId: string): TaskArtifact[] {
-    const rows = this.db.query('SELECT * FROM harness_artifacts WHERE task_id = ? ORDER BY id')
+    const rows = this.db.query('SELECT * FROM harness_artifacts WHERE task_id = ? ORDER BY created_at, id')
       .all(taskId) as Array<{ id: string; task_id: string; stage_id: string; kind: string; relative_path: string; sha256: string; created_at: string }>;
     return rows.map((row) => ({
       id: row.id, taskId: row.task_id, stageId: row.stage_id, kind: row.kind,
@@ -289,8 +289,8 @@ export class TaskStore {
     actor = 'orchestrator', now = new Date(),
   ): TaskArtifact {
     if (!/^[a-z][a-z0-9._-]{0,63}$/.test(kind)) throw new Error('artifact kind must be a safe identifier');
-    if (!relativePath || relativePath.length > 512 || relativePath.startsWith('/') ||
-        relativePath.split(/[\\/]/).some((part) => part === '..' || part === '.')) {
+    if (!relativePath || relativePath.length > 512 || relativePath.startsWith('/') || relativePath.startsWith('\\\\') ||
+        relativePath.split(/[\\/]/).some((part) => part === '' || part === '..' || part === '.')) {
       throw new Error('artifact path must be a safe relative path');
     }
     if (!/^[0-9a-f]{64}$/i.test(sha256)) throw new Error('artifact sha256 must be 64 hexadecimal characters');
