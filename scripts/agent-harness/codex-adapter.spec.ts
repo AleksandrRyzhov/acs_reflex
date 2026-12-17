@@ -9,7 +9,7 @@ describe('Codex adapter sandbox policy', () => {
     ] as const;
     for (const role of roles) {
       const args = buildCodexArgs('/worktree', '/state/result.md', role);
-      expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=\"[]\"');
+      expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=\\\"[]\\\"');
       expect(args).toContain('read-only');
       expect(args).not.toContain('workspace-write');
       expect(args).toContain('--ignore-user-config');
@@ -29,7 +29,7 @@ describe('Codex adapter sandbox policy', () => {
     expect(args).toContain('mcp_servers.acs_gateway.enabled_tools=["read_file","write_file","run_check"]');
     expect(args).toContain('mcp_servers.acs_gateway.required=true');
     expect(args).toContain('shell_environment_policy.inherit="none"');
-    expect(args).toContain('shell_environment_policy.set.HOME="/tmp/acs-agent-shell-home"');
+    expect(args).toContain('shell_environment_policy.set.HOME="/state/shell"');
     expect(args.some((arg) => arg.includes('CODEX_HOME'))).toBe(false);
     expect(args).toContain('mcp_servers.acs_gateway.default_tools_approval_mode="auto"');
     expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_ROLE="implementation"');
