@@ -68,6 +68,37 @@ describe('Agent Harness durable task state', () => {
     }
   });
 
+  it('restarts implementation and downstream stages when review blocks a change', () => {
+    const { db, store } = setup();
+    try {
+      const task = store.create({ request: 'Repair review findings', branch: 'feat/review-repair' });
+      let claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 0 });
+      claim = store.claimNext(task.id, 'worker')!;
+      expect(claim.stage.key).toBe('review');
+      store.completeStage(task.id, claim.stage.id, 'worker', { exitCode: 1, errorCode: 'REVIEW_BLOCKED' });
+      store.startRepair(task.id, 'orchestrator', 'implementation');
+
+      const stages = store.stages(task.id);
+      expect(stages.find((stage) => stage.key === 'discovery')?.status).toBe('passed');
+      expect(stages.find((stage) => stage.key === 'implementation')?.status).toBe('pending');
+      expect(stages.find((stage) => stage.key === 'review')?.status).toBe('pending');
+      expect(store.get(task.id)?.currentStage).toBe('implementation');
+    } finally {
+      db.close();
+    }
+  });
+
   it('records artifact metadata without storing raw artifact contents', () => {
     const { db, store } = setup();
     try {
