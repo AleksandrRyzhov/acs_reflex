@@ -21,6 +21,7 @@ export type FileAccessResult =
 
 const READ_ONLY_ROLES = new Set<StageRole>(['explorer', 'architect', 'planner', 'reviewer', 'qa_verifier', 'acceptance']);
 const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
+const WRITE_ALLOWED_ROOTS = ['packages/server/src', 'packages/client/src', 'packages/shared/src', 'docs'] as const;
 const SECRET_NAME = /(^|\/)(\.env(?:\..*)?|[^/]*\.(?:pem|key|pfx|p12)|credentials?[^/]*|secrets?[^/]*)$/i;
 const PROTECTED_SEGMENTS = new Set(['.git', 'node_modules', 'generated', 'data', 'photos', 'secrets', 'private', 'biometric', 'biometrics', 'faces', 'face-templates']);
 const MIGRATION_PATH = /(^|\/)packages\/server\/prisma\/migrations(\/|$)/;
@@ -58,6 +59,9 @@ export async function authorizeFileAccess(request: FileAccessRequest): Promise<F
   }
   if (request.operation === 'write' && WRITE_PROTECTED_PATH.test(relativePath)) {
     return { allowed: false, reason: 'policy, CI and production configuration paths require human review' };
+  }
+  if (request.operation === 'write' && !WRITE_ALLOWED_ROOTS.some((root) => relativePath.startsWith(root + '/'))) {
+    return { allowed: false, reason: 'writes are limited to approved source and documentation roots' };
   }
 
   let actualPath: string;
