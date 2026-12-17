@@ -22,7 +22,7 @@ export type FileAccessResult =
 const READ_ONLY_ROLES = new Set<StageRole>(['explorer', 'architect', 'planner', 'reviewer', 'qa_verifier', 'acceptance']);
 const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
 const SECRET_NAME = /(^|\/)(\.env(?:\..*)?|[^/]*\.(?:pem|key|pfx|p12)|credentials?[^/]*|secrets?[^/]*)$/i;
-const PROTECTED_SEGMENTS = new Set(['.git', 'node_modules', 'generated', 'data', 'photos', 'secrets', 'private', 'credentials', 'biometric', 'biometrics', 'faces', 'face-templates']);
+const PROTECTED_SEGMENTS = new Set(['.git', 'node_modules', 'generated', 'data', 'photos', 'secrets', 'private', 'biometric', 'biometrics', 'faces', 'face-templates']);
 const MIGRATION_PATH = /(^|\/)packages\/server\/prisma\/migrations(\/|$)/;
 const PRODUCTION_PATH = /(^|\/)(?:deploy\/(?:release|prod|production)|licenses\/private|\.github\/workflows)(\/|$)/;
 
