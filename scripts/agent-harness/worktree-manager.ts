@@ -9,7 +9,7 @@ export interface WorktreeResult {
 
 export class GitWorktreeManager {
   async create(repositoryRoot: string, taskId: string, branch: string, baseSha: string): Promise<WorktreeResult> {
-    if (!/^[0-9a-f]{8,40}$/i.test(taskId)) throw new Error('taskId must be a safe identifier');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(taskId)) throw new Error('taskId must be a safe identifier');
     if (!/^(feat|fix|chore|refactor|docs|test|agent)\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) ||
         branch.includes('..') || branch.includes('//')) {
       throw new Error('worktree branch must be a namespaced feature branch');
@@ -79,15 +79,23 @@ export class GitWorktreeManager {
       const value = process.env[key];
       if (value) env[key] = value;
     }
-    const child = Bun.spawn([executable, '-C', cwd, ...args], {
+    const hooksPath = resolve(dirname(cwd), '.acs-agent-empty-hooks');
+    await mkdir(hooksPath, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') await chmod(hooksPath, 0o700);
+    env.GIT_CONFIG_NOSYSTEM = '1';
+    const child = Bun.spawn([executable, '-C', cwd, '-c', `core.hooksPath=${hooksPath}`, ...args], {
       cwd,
       env,
       stdin: 'ignore',
       stdout: 'pipe',
       stderr: 'ignore',
     });
-    const stdout = await new Response(child.stdout).text();
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; child.kill(); }, 60_000);
+    let stdout = '';
+    try { stdout = await new Response(child.stdout).text(); } finally { clearTimeout(timeout); }
     const exitCode = await child.exited;
+    if (timedOut) return { exitCode: 124, stdout: '' };
     return { exitCode, stdout };
   }
 }
