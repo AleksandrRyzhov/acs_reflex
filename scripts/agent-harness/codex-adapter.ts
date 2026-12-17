@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { StageRole } from './task-store';
 
@@ -11,6 +11,8 @@ export interface CodexRunInput {
   readonly role: StageRole;
   readonly prompt: string;
   readonly timeoutMs?: number;
+  readonly onHeartbeat?: () => void;
+  readonly heartbeatIntervalMs?: number;
 }
 
 export interface CodexRunResult {
@@ -18,6 +20,7 @@ export interface CodexRunResult {
   readonly timedOut: boolean;
   readonly durationMs: number;
   readonly finalMessage: string | null;
+  readonly leaseLost: boolean;
 }
 
 const WRITE_ROLES = new Set<StageRole>(['test_engineer', 'implementation', 'integration']);
@@ -36,7 +39,11 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
     throw new Error('timeoutMs must be between 1000 and 1800000');
   }
 
+  if (process.env.AGENT_HARNESS_ISOLATED_OS_USER !== '1') {
+    throw new Error('autonomous Codex requires explicit isolated OS user/VM opt-in');
+  }
   const worktree = await assertGitWorktree(input.worktreePath);
+  await assertNoSensitiveFiles(worktree);
   const codexHome = await assertPrivateDirectory(input.codexHome);
   if (isWithin(worktree, codexHome) || isWithin(codexHome, worktree)) {
     throw new Error('CODEX_HOME and worktree must be separate directories');
@@ -64,6 +71,15 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
   });
 
   let timedOut = false;
+  let leaseLost = false;
+  const heartbeatIntervalMs = input.heartbeatIntervalMs ?? 20_000;
+  if (input.onHeartbeat && (!Number.isInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 1_000 || heartbeatIntervalMs > 60_000)) {
+    child.kill();
+    throw new Error('heartbeatIntervalMs must be between 1000 and 60000');
+  }
+  const heartbeat = input.onHeartbeat ? setInterval(() => {
+    try { input.onHeartbeat!(); } catch { leaseLost = true; child.kill(); }
+  }, heartbeatIntervalMs) : null;
   const timeout = setTimeout(() => {
     timedOut = true;
     child.kill();
@@ -75,13 +91,15 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
     const exitCode = await child.exited;
     const finalMessage = await readFile(outputPath, 'utf8').catch(() => null);
     return {
-      exitCode,
+      exitCode: leaseLost ? 125 : exitCode,
       timedOut,
+      leaseLost,
       durationMs: Math.round(performance.now() - startedAt),
       finalMessage: finalMessage === null ? null : redact(finalMessage.slice(0, MAX_FINAL_MESSAGE)),
     };
   } finally {
     clearTimeout(timeout);
+    if (heartbeat) clearInterval(heartbeat);
     await rm(outputPath, { force: true });
   }
 }
@@ -106,6 +124,38 @@ async function assertGitWorktree(path: string): Promise<string> {
   const marker = await stat(resolve(worktree, '.git')).catch(() => null);
   if (!marker?.isFile()) throw new Error('Codex must run inside a dedicated git worktree, not the main checkout');
   return worktree;
+}
+
+async function assertNoSensitiveFiles(root: string): Promise<void> {
+  const blockedNames = new Set([
+    '.env', '.env.local', '.env.production', '.netrc', '.npmrc', 'auth.json',
+    'credentials.json', 'id_rsa', 'id_ed25519',
+  ]);
+  const blockedDirectories = new Set(['.aws', '.ssh', '.kube', 'secrets', 'private']);
+  const blockedExtensions = new Set(['.pem', '.key', '.p12', '.pfx', '.sqlite', '.sqlite3']);
+  const visit = async (directory: string): Promise<void> => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const fullPath = resolve(directory, entry.name);
+      const info = await lstat(fullPath);
+      if (info.isSymbolicLink()) throw new Error('worktree must not contain symlinks');
+      if (info.isDirectory()) {
+        if (blockedDirectories.has(entry.name.toLowerCase())) {
+          throw new Error('worktree contains a sensitive directory');
+        }
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'coverage' || entry.name === '.cache') continue;
+        await visit(fullPath);
+        continue;
+      }
+      const lower = entry.name.toLowerCase();
+      const extension = lower.slice(lower.lastIndexOf('.'));
+      if (blockedNames.has(lower) || blockedExtensions.has(extension) ||
+          (lower.startsWith('.env.') && lower !== '.env.example' && lower !== '.env.template')) {
+        throw new Error('worktree contains a sensitive file');
+      }
+    }
+  };
+  await visit(root);
 }
 
 async function assertPrivateDirectory(path: string): Promise<string> {
