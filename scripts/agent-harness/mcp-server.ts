@@ -5,8 +5,7 @@ import { createInterface } from 'node:readline';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { StageRole } from './task-store';
-import { validateWriteScopes } from './file-policy';
-import { authorizeFileAccess, type FileScope } from './file-policy';
+import { authorizeFileAccess, validateWriteScopes, type FileScope } from './file-policy';
 
 const PROTOCOL_VERSION = '2025-03-26';
 const MAX_FILE_BYTES = 200 * 1024;
