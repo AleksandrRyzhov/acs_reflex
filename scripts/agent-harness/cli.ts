@@ -84,6 +84,11 @@ try {
     case 'accept': {
       const [id, worker, confirmation] = args;
       if (!id || !worker || confirmation !== 'CONFIRM-CI-AND-REVIEW') usage();
+      const stages = store.stages(id);
+      const acceptance = stages.find((stage) => stage.key === 'acceptance');
+      if (!acceptance || acceptance.status !== 'pending' || !stages.filter((stage) => stage.key !== 'acceptance').every((stage) => stage.status === 'passed')) {
+        throw new Error('all implementation, review and QA stages must pass before human acceptance');
+      }
       const claim = store.claimNext(id, worker);
       if (!claim || claim.stage.key !== 'acceptance') {
         throw new Error('task is not waiting for human acceptance');
