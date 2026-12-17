@@ -183,10 +183,10 @@ export class TaskStore {
     const branch = input.branch.trim();
     if (!/^[A-Za-z0-9._:-]{1,80}$/.test(actor)) throw new Error('actor must be a safe identifier');
     const maxRepairAttempts = input.maxRepairAttempts ?? 3;
-    if (!request || request.length > 12_000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(request)) {
+    if (!request || request.length > 12_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(request)) {
       throw new Error('task request must be non-empty, at most 12000 characters, and contain no control characters');
     }
-    if (!/^(feat|fix|chore|refactor|docs|test|agent)\\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes('..') || branch.includes('//')) {
+    if (!/^(feat|fix|chore|refactor|docs|test|agent)\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes('..') || branch.includes('//')) {
       throw new Error('task branch must be a namespaced non-main feature branch');
     }
     if (!Number.isInteger(maxRepairAttempts) || maxRepairAttempts < 0 || maxRepairAttempts > 10) {
