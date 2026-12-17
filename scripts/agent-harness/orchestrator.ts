@@ -110,10 +110,14 @@ export class FeatureOrchestrator {
 
       this.store.completeStage(taskId, claim.stage.id, this.workerId, { exitCode, errorCode });
       const after = this.store.get(taskId)!;
-      if (after.status !== 'blocked') return after;
-      if (errorCode === 'HUMAN_INPUT_REQUIRED') return after;
-
-      this.store.startRepair(taskId, this.workerId, restartFrom);
+      if (after.status === 'blocked') {
+        if (errorCode === 'HUMAN_INPUT_REQUIRED') return after;
+        this.store.startRepair(taskId, this.workerId, restartFrom);
+        continue;
+      }
+      if (after.status !== 'queued') return after;
+      // A successful stage releases its lease and queues the task. Continue the
+      // lifecycle instead of returning after the first successful stage.
     }
 
     return this.store.get(taskId)!;
