@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isAbsolute } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
 export const STAGES = [
@@ -212,6 +213,17 @@ export class TaskStore {
       this.event(id, null, 'task.created', actor, null, 'queued', null, timestamp);
     });
     return this.get(id)!;
+  }
+
+  attachWorktree(taskId: string, worktreePath: string, actor = 'orchestrator', now = new Date()): void {
+    if (!isAbsolute(worktreePath) || worktreePath.includes('\\0')) throw new Error('worktreePath must be an absolute safe path');
+    this.transaction(() => {
+      const task = this.db.query('SELECT * FROM harness_tasks WHERE id = ?').get(taskId) as TaskRow | null;
+      if (!task || task.status !== 'queued' || task.worktree_path) throw new Error('task cannot accept a worktree');
+      this.db.query('UPDATE harness_tasks SET worktree_path = ?, updated_at = ? WHERE id = ?')
+        .run(worktreePath, now.toISOString(), taskId);
+      this.event(taskId, null, 'task.worktreeAttached', actor, null, worktreePath, null, now.toISOString());
+    });
   }
 
   get(taskId: string): TaskRecord | null {
