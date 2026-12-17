@@ -41,6 +41,8 @@ export interface TaskRecord {
   readonly worktreePath: string | null;
   readonly status: TaskStatus;
   readonly currentStage: StageKey | null;
+  readonly leaseOwner: string | null;
+  readonly leaseExpiresAt: string | null;
   readonly repairAttempts: number;
   readonly maxRepairAttempts: number;
   readonly createdAt: string;
@@ -150,7 +152,7 @@ BEFORE DELETE ON harness_events BEGIN SELECT RAISE(ABORT, 'harness events are ap
 
 interface TaskRow {
   id: string; request: string; branch: string; worktree_path: string | null; status: TaskStatus;
-  current_stage: StageKey | null; repair_attempts: number; max_repair_attempts: number; created_at: string; updated_at: string;
+  current_stage: StageKey | null; lease_owner: string | null; lease_expires_at: string | null; repair_attempts: number; max_repair_attempts: number; created_at: string; updated_at: string;
 }
 interface EventRow { id: number; task_id: string; stage_id: string | null; type: string; actor: string; from_status: string | null; to_status: string | null; error_code: string | null; created_at: string; }
 interface StageRow {
@@ -390,7 +392,8 @@ export class TaskStore {
 function taskOf(row: TaskRow): TaskRecord {
   return {
     id: row.id, request: row.request, branch: row.branch, worktreePath: row.worktree_path,
-    status: row.status, currentStage: row.current_stage, repairAttempts: row.repair_attempts,
+    status: row.status, currentStage: row.current_stage, leaseOwner: row.lease_owner, leaseExpiresAt: row.lease_expires_at,
+    repairAttempts: row.repair_attempts,
     maxRepairAttempts: row.max_repair_attempts, createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
