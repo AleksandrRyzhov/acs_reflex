@@ -131,7 +131,7 @@ Read-only Reviewer и QA Verifier технически не получают wri
 2. **Безопасный минимальный исполнитель** — единая схема задач/событий, allowlist инструментов,
    файловые scopes, deny-by-default и тесты обхода ограничений. Пока не реализован.
 3. **Долговечный orchestrator** — task graph, lease/ownership, retry policy, checkpoints,
-   восстановление после рестарта и журнал доказательств. Реализован начальный task-state store и lease/repair loop; provider workers, file ownership и полный evidence journal ещё не реализованы.
+   восстановление после рестарта и журнал доказательств. Реализованы начальный task-state store, lease/repair loop, linked worktrees и первый Codex adapter; автоматический lifecycle runner, file ownership enforcement и полный evidence journal ещё не реализованы.
 4. **Проверяемый feature workflow** — discovery/spec/plan/implementation/review/QA/repair,
    адаптеры Cursor и API поверх одного канонического контракта.
 5. **Изоляция и наблюдаемость** — worktrees, лимит параллелизма, аудит действий, redaction,
