@@ -152,6 +152,7 @@ interface TaskRow {
   id: string; request: string; branch: string; worktree_path: string | null; status: TaskStatus;
   current_stage: StageKey | null; repair_attempts: number; max_repair_attempts: number; created_at: string; updated_at: string;
 }
+interface EventRow { id: number; task_id: string; stage_id: string | null; type: string; actor: string; from_status: string | null; to_status: string | null; error_code: string | null; created_at: string; }
 interface StageRow {
   id: string; task_id: string; stage_key: StageKey; role: StageRole; ordinal: number; status: StageStatus;
   attempts: number; exit_code: number | null; error_signature: string | null; same_error_count: number;
@@ -160,12 +161,25 @@ interface StageRow {
 export class TaskStore {
   constructor(private readonly db: Database) {
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
-    this.db.exec(SCHEMA);
+    const version = (this.db.query('PRAGMA user_version').get() as { user_version: number }).user_version;
+    if (version > 1) throw new Error('Agent Harness database schema is newer than this runtime');
+    if (version === 0) {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(SCHEMA);
+        this.db.exec('PRAGMA user_version = 1');
+        this.db.exec('COMMIT');
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    }
   }
 
   create(input: TaskInput, actor = 'operator', now = new Date()): TaskRecord {
     const request = input.request.trim();
     const branch = input.branch.trim();
+    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(actor)) throw new Error('actor must be a safe identifier');
     const maxRepairAttempts = input.maxRepairAttempts ?? 3;
     if (!request || request.length > 12_000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]/.test(request)) {
       throw new Error('task request must be non-empty, at most 12000 characters, and contain no control characters');
@@ -209,12 +223,15 @@ export class TaskStore {
   }
 
   events(taskId: string): TaskEvent[] {
-    return this.db.query('SELECT * FROM harness_events WHERE task_id = ? ORDER BY id')
-      .all(taskId) as TaskEvent[];
+    const rows = this.db.query('SELECT * FROM harness_events WHERE task_id = ? ORDER BY id').all(taskId) as EventRow[];
+    return rows.map((row) => ({
+      id: row.id, taskId: row.task_id, stageId: row.stage_id, type: row.type, actor: row.actor,
+      fromStatus: row.from_status, toStatus: row.to_status, errorCode: row.error_code, createdAt: row.created_at,
+    }));
   }
 
   claimNext(taskId: string, workerId: string, leaseMs = 60_000, now = new Date()): ClaimedStage | null {
-    if (!workerId.trim() || !Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > 15 * 60_000) {
+    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(workerId) || !Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > 15 * 60_000) {
       throw new Error('workerId and leaseMs (1000..900000) are required');
     }
     let claimed: ClaimedStage | null = null;
@@ -277,6 +294,9 @@ export class TaskStore {
   }
 
   heartbeat(taskId: string, workerId: string, leaseMs = 60_000, now = new Date()): string {
+    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(workerId) || !Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > 15 * 60_000) {
+      throw new Error('workerId and leaseMs (1000..900000) are required');
+    }
     const leaseExpiresAt = new Date(now.getTime() + leaseMs).toISOString();
     const result = this.db.query(`UPDATE harness_tasks SET lease_expires_at = ?, updated_at = ?
       WHERE id = ? AND status = 'running' AND lease_owner = ? AND lease_expires_at > ?`)
@@ -300,7 +320,7 @@ export class TaskStore {
     this.transaction(() => {
       const task = this.db.query('SELECT * FROM harness_tasks WHERE id = ?').get(taskId) as TaskRow | null;
       const stage = this.db.query('SELECT * FROM harness_stages WHERE id = ? AND task_id = ?').get(stageId, taskId) as StageRow | null;
-      if (!task || !stage || task.status !== 'running' || task.lease_owner !== workerId || stage.status !== 'running') {
+      if (!task || !stage || task.status !== 'running' || task.lease_owner !== workerId || !task.lease_expires_at || task.lease_expires_at <= now.toISOString() || stage.status !== 'running') {
         throw new Error('stage lease is not owned by this worker');
       }
       const passed = result.exitCode === 0;
@@ -349,6 +369,7 @@ export class TaskStore {
     taskId: string, stageId: string | null, type: string, actor: string,
     fromStatus: string | null, toStatus: string | null, errorCode: string | null, createdAt: string,
   ): void {
+    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(actor)) throw new Error('event actor must be a safe identifier');
     this.db.query(`INSERT INTO harness_events (task_id, stage_id, type, actor, from_status, to_status, error_code, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(taskId, stageId, type, actor, fromStatus, toStatus, errorCode, createdAt);
   }
