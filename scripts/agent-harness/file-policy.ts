@@ -90,3 +90,37 @@ function isWithin(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 }
+
+/**
+ * Validate a planner-proposed exact-file write scope before any write-capable
+ * stage starts. Directories are intentionally not accepted: each file must be
+ * explicitly listed and its parent must already exist.
+ */
+export async function validateWriteScopes(
+  repositoryRoot: string,
+  branch: string,
+  paths: readonly string[],
+): Promise<string[]> {
+  if (paths.length === 0 || paths.length > 100) throw new Error('write scope must contain 1..100 exact file paths');
+  const root = await realpath(repositoryRoot);
+  const normalized: string[] = [];
+  for (const candidatePath of paths) {
+    if (!candidatePath || candidatePath.length > 512 || candidatePath.includes('\\') || /[\u0000-\u001f]/.test(candidatePath) ||
+        candidatePath.startsWith('/') || candidatePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+      throw new Error('write scope contains a non-canonical repository-relative file path');
+    }
+    const result = await authorizeFileAccess({
+      repositoryRoot: root,
+      candidatePath,
+      operation: 'write',
+      role: 'implementation',
+      branch,
+      scope: { paths: [candidatePath] },
+    });
+    if (!result.allowed) throw new Error('write scope contains a path denied by ACS file policy');
+    const path = relative(root, result.resolvedPath).split(sep).join('/');
+    if (normalized.includes(path)) throw new Error('write scope contains duplicate file paths');
+    normalized.push(path);
+  }
+  return normalized;
+}
