@@ -1,9 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
-import { TaskStore, type StageKey } from './task-store';
-
-const root = resolve(import.meta.dir, '../..');
+import { TaskStore } from './task-store';
 const databasePath = resolve(process.env.AGENT_HARNESS_DB ?? '.agent-harness/state.sqlite');
 await mkdir(dirname(databasePath), { recursive: true });
 const db = new Database(databasePath, { create: true, strict: true });
