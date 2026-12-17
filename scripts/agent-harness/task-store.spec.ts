@@ -68,6 +68,19 @@ describe('Agent Harness durable task state', () => {
     }
   });
 
+  it('attaches one absolute worktree path to a queued task', () => {
+    const { db, store } = setup();
+    try {
+      const task = store.create({ request: 'Prepare isolated worktree', branch: 'feat/worktree-attach' });
+      store.attachWorktree(task.id, '/tmp/acs-agent-worktree');
+      expect(store.get(task.id)?.worktreePath).toBe('/tmp/acs-agent-worktree');
+      expect(store.events(task.id).some((event) => event.type === 'task.worktreeAttached')).toBe(true);
+      expect(() => store.attachWorktree(task.id, '/tmp/another-worktree')).toThrow(/cannot accept/);
+    } finally {
+      db.close();
+    }
+  });
+
   it('keeps the event log append-only and rejects main as a task branch', () => {
     const { db, store } = setup();
     try {
