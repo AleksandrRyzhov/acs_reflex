@@ -12,7 +12,10 @@
 - Фактический exit code этапа сохраняется; успешный этап нельзя получить без completeStage(..., exitCode: 0).
 - Repair loop ограничен настройкой задачи; повтор того же error code дважды переводит задачу в failed.
 - События защищены SQLite triggers от UPDATE/DELETE.
-- CLI поддерживает create/show/prepare/claim/heartbeat/complete/repair/cancel.
+- CLI поддерживает create/show/prepare/run/claim/heartbeat/complete/repair/accept/cancel.
+- FeatureOrchestrator запускает этапы последовательно через Codex, сохраняет redacted stage artifacts, поддерживает heartbeat и ограниченный repair loop.
+- Review и QA выполняются отдельными read-only Codex sessions; блокирующие замечания возвращают цикл к реализации.
+- Автоматический runner останавливается перед Acceptance. Завершить задачу можно только отдельной human-командой accept после проверки CI и review.
 - GitWorktreeManager создаёт отдельную feature branch и linked worktree от проверенного full commit SHA; main checkout не переключается. Путь worktree хранится в task state.
 - Есть тестируемый file-policy helper: deny-by-default, read-only роли, feature-branch writes, назначенные scopes, запрет секретных/биометрических/production/migration путей и symlink escape.
 
@@ -30,6 +33,20 @@ bun run agent:task complete <task-id> <stage-id> worker-1 0
 По умолчанию база состояния находится в .agent-harness/state.sqlite (игнорируется Git). Другой путь задаётся через AGENT_HARNESS_DB.
 
 Worker обязан обновлять lease, пока работает. Если процесс умер, следующий worker сможет забрать задачу после истечения lease. complete принимает только числовой exit code и короткий машинный error code; сырой stdout/stderr и секреты в базу состояния не записываются.
+
+Для запуска полного цикла требуется отдельный linked worktree, установленный и аутентифицированный Codex CLI в отдельном CODEX_HOME с правами 0700, а также отдельный OS user/VM без production secrets. Переменная AGENT_HARNESS_ISOLATED_OS_USER=1 является явным подтверждением этой изоляции. Затем:
+
+```bash
+bun run agent:task run <task-id>
+```
+
+Runner выполняет Discovery → QA и останавливается на Acceptance. После того как человек проверил diff, PR и зелёный CI, он может подтвердить приёмку:
+
+```bash
+bun run agent:task accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
+```
+
+Эта команда только фиксирует человеческую приёмку задачи; она не сливает PR и не запускает deployment.
 
 ## Codex CLI adapter (первый provider)
 
@@ -57,22 +74,23 @@ Codex sandbox ограничивает команды и запись, но не
 
 Это durable task-state engine, а не завершённый автономный агентный runtime:
 
-- Не запускает LLM роли автоматически; есть только ручной вызов Codex adapter. Адаптеров Cursor и Claude Code пока нет.
+- Не запускает параллельные LLM роли; FeatureOrchestrator выполняет последовательный workflow через Codex adapter. Адаптеров Cursor и Claude Code пока нет.
 - Создаёт отдельные git worktrees, но пока не назначает и не enforce-ит file ownership между параллельными агентами.
 - File-policy helper пока не встроен в OS-level filesystem boundary: агент, запущенный вне доверенного runner, может обойти его прямым доступом к файловой системе.
 - Codex worker использует native read-only/workspace-write sandbox без network enablement, но это не заменяет отдельного OS user/VM и не гарантирует изоляцию чтения файлов хоста.
 - Не является полным Tool Gateway: file-policy helper пока не встроен в реальную границу файловой системы и не может запретить обход прямым вызовом инструментов вне Codex sandbox.
-- Не создаёт независимых Reviewer/QA процессов автоматически; только хранит этапы и worker lease.
+- Reviewer и QA запускаются отдельными read-only Codex sessions, но это не независимые модели/провайдеры и не отдельные worktrees.
 - Не предоставляет human-approval UI/flow для migrations, production, deployment и устройств.
 
 До появления проверенного sandbox/Tool Gateway нельзя считать эту версию достаточной для автономного запуска агента с доступом к рабочей машине. Использовать ядро пока можно для хранения состояния и ручного/внешнего worker orchestration в безопасной среде.
 
 ## Следующие обязательные компоненты
 
-1. Автоматический lifecycle runner: генерация stage prompts, запуск Codex adapter, heartbeat, проверка артефактов и переходы state machine.
-2. Tool Gateway: реальное применение file-policy, allowlist команд, redaction и запрет прямого обхода gateway.
-3. Отдельный OS user/VM, ограниченные mounts, network policy, resource limits и отсутствие production secrets; проверить sandbox escape.
-4. Independent Reviewer/QA процессы с read-only permissions и evidence binding к commit SHA.
+1. Tool Gateway: реальное применение file-policy, allowlist команд и запрет обхода gateway; сейчас ограничение записи задаётся Codex sandbox на весь worktree.
+2. Проверяемые command/CI evidence: интеграция GitHub Actions, привязка результатов к commit SHA и запрет acceptance без зелёных обязательных checks.
+3. Отдельные независимые Reviewer/QA providers или модели, evidence binding и отдельные read-only worktrees.
+4. Параллельный task graph с file ownership, лимитами ресурсов и concurrency tests.
+5. Durable approvals для DB migrations, production, deployment и устройств.
 5. Durable approvals, привязанные к точному действию, устройству/окружению, параметрам, expiry и одноразовому использованию.
 6. Recovery/lease tests, parallel task tests, sandbox escape tests, secret-redaction tests.
 7. Пилотная функция в отдельной ветке и human acceptance.
