@@ -29,14 +29,17 @@ export type DeviceConnectionFields = Pick<
   | 'passwordTag'
   | 'passwordKeyId'
   | 'tlsCertificatePem'
->;
+> & {
+  /** Для ZKTeco Push обязателен; у ISAPI может отсутствовать в пробных клиентах. */
+  serialNumber?: string | null;
+};
 
 /**
  * Why the runtime cannot talk to a device at all — nothing is sent then:
  * - `modelUnknown` — the catalog of this release has no such model (the
  *   system was rolled back below the device, ADR-0046, п. 5): no driver to
  *   talk to it. Checked first;
- * - `notConfigured` — no address, login or password;
+ * - `notConfigured` — no address, login or password (ISAPI) / no serial (ZKTeco Push);
  * - `certificateNotConfirmed` — HTTPS, but the operator has not confirmed the
  *   certificate yet (step 92): the password goes only to a pinned one.
  */
@@ -44,6 +47,12 @@ export type ConnectionGap = 'modelUnknown' | 'notConfigured' | 'certificateNotCo
 
 export function connectionGap(device: DeviceConnectionFields): ConnectionGap | null {
   if (driverOf(device) === null) return 'modelUnknown';
+  const driver = driverOf(device);
+  // ADR-0053: Push — идентичность по SN, исходящего HTTP нет.
+  if (driver === 'zkteco') {
+    const sn = device.serialNumber?.trim() ?? '';
+    return sn === '' ? 'notConfigured' : null;
+  }
   if (device.host === null || device.login === null || device.passwordCipher === null) return 'notConfigured';
   if (device.scheme !== 'http' && device.tlsCertificatePem === null) return 'certificateNotConfirmed';
   return null;
@@ -157,6 +166,9 @@ export class DeviceClients {
     switch (driver) {
       case 'isapi':
         return this.buildIsapi(device, at);
+      case 'zkteco':
+        // Исходящего ISAPI-клиента у Push нет (ADR-0053).
+        throw new AppException('device.notConfigured', { name: device.id, deviceId: device.id });
       case null:
         throw new AppException('device.modelUnknown', { deviceId: device.id });
       default:
@@ -207,5 +219,5 @@ export function addressOf(device: Pick<Device, 'host' | 'port'>): string {
 export function connectionKey(device: DeviceConnectionFields): string {
   const pem = device.tlsCertificatePem === null ? '' : createHash('sha256').update(device.tlsCertificatePem).digest('hex');
   const nonce = device.passwordNonce === null ? '' : Buffer.from(device.passwordNonce).toString('hex');
-  return [device.scheme, device.host, device.port, device.login, nonce, device.passwordKeyId, pem].join('|');
+  return [device.scheme, device.host, device.port, device.login, nonce, device.passwordKeyId, pem, device.serialNumber ?? ''].join('|');
 }

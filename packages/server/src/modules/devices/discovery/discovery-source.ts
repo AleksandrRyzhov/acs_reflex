@@ -23,11 +23,19 @@ export interface DiscoverySourceDependencies {
   settings: DeviceDiscoverySettings;
 }
 
-/** The third point where the driver is chosen (ADR-0046, п. 10). */
-export function discoverySourceOf(driver: DeviceDriver, dependencies: DiscoverySourceDependencies): DeviceDiscoverySource {
+/**
+ * Источник поиска драйвера (ADR-0046, п. 10). `null` — у драйвера нет поиска в
+ * сети (ZKTeco Push: терминал сам приходит на `/iclock`, ADR-0053).
+ */
+export function discoverySourceOf(
+  driver: DeviceDriver,
+  dependencies: DiscoverySourceDependencies,
+): DeviceDiscoverySource | null {
   switch (driver) {
     case 'isapi':
       return new SadpDiscoverySource(dependencies.sadpTransport, dependencies.settings);
+    case 'zkteco':
+      return null;
     default:
       return assertNever(driver);
   }

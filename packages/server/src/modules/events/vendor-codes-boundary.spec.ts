@@ -20,6 +20,8 @@ const ALLOWED: readonly RegExp[] = [
   // Драйвер ISAPI и скрипты разведки — говорят с терминалом его кодами.
   /^packages\/server\/src\/modules\/devices\/driver\//,
   /^packages\/server\/src\/modules\/devices\/cli\//,
+  // ZKTeco Push: приём rtlog и протокол (ADR-0053).
+  /^packages\/server\/src\/modules\/devices\/zkteco\//,
   // Приём: нормализация, курсор, поток-сигнал, запись строки с сырыми колонками.
   /^packages\/server\/src\/modules\/devices\/events\//,
   // Список колонок журнала и архива — копируется как есть.

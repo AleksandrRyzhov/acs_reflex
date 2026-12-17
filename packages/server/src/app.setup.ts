@@ -1,5 +1,6 @@
-import type { INestApplication } from '@nestjs/common';
+import { RequestMethod, type INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import cookieParser from 'cookie-parser';
 
 /**
@@ -22,6 +23,43 @@ export function configureApp(app: INestApplication): void {
   // подделать его нельзя, а хранится в БД только хэш (см. AuthService).
   app.use(cookieParser());
 
+  // ZKTeco Push (ADR-0053): терминал шлёт `application/push` на `/iclock/*` —
+  // тело читаем сырой строкой (без JSON-парсера Nest). Без новой зависимости.
+  app.use('/iclock', readIclockBody);
+
   // Префикс /api — весь остальной путь nginx отдаёт под статику клиента.
-  app.setGlobalPrefix('api');
+  // `/iclock/*` вне префикса: так в документации Push и настраивается терминал.
+  app.setGlobalPrefix('api', {
+    exclude: [
+      { path: 'iclock', method: RequestMethod.ALL },
+      { path: 'iclock/(.*)', method: RequestMethod.ALL },
+    ],
+  });
+}
+
+const ICLOCK_BODY_LIMIT = 16 * 1024 * 1024;
+
+function readIclockBody(req: IncomingMessage & { body?: unknown; method?: string }, res: ServerResponse, next: (err?: unknown) => void): void {
+  const method = req.method ?? 'GET';
+  if (method === 'GET' || method === 'HEAD') {
+    next();
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > ICLOCK_BODY_LIMIT) {
+      res.statusCode = 413;
+      res.end();
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    req.body = Buffer.concat(chunks).toString('utf8');
+    next();
+  });
+  req.on('error', next);
 }

@@ -9,7 +9,7 @@
  */
 
 /** Каким кодом сервер говорит с устройством. */
-export const DEVICE_DRIVERS = ['isapi'] as const;
+export const DEVICE_DRIVERS = ['isapi', 'zkteco'] as const;
 export type DeviceDriver = (typeof DEVICE_DRIVERS)[number];
 
 /** Вид устройства: тексты по виду — когда появится контроллер (ADR-0046, итоги). */
@@ -17,7 +17,7 @@ export const DEVICE_KINDS = ['faceTerminal', 'controller'] as const;
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 /** Производитель — под чьим именем устройство продаётся; имена — `UI_MESSAGES.devices.vendors`. */
-export const DEVICE_VENDORS = ['iflow'] as const;
+export const DEVICE_VENDORS = ['iflow', 'zkteco'] as const;
 export type DeviceVendor = (typeof DEVICE_VENDORS)[number];
 
 export interface DeviceCatalogModel {
@@ -60,6 +60,19 @@ export const DEVICE_CATALOG: readonly DeviceCatalogModel[] = [
     intercom: true,
     testedFirmware: ['V4.48.40'],
     profile: 'ADR-0011',
+    addable: true,
+  },
+  // Push Protocol V3.x — ADR-0053; профиль уточняется разведкой на живом терминале.
+  {
+    key: 'zkteco.speedface-v5l',
+    vendor: 'zkteco',
+    name: 'SpeedFace V5L',
+    reportedModels: ['SpeedFace-V5L', 'SpeedFace V5L', 'SFV5L'],
+    driver: 'zkteco',
+    kind: 'faceTerminal',
+    intercom: false,
+    testedFirmware: [],
+    profile: 'ADR-0053',
     addable: true,
   },
 ];

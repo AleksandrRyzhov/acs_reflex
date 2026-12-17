@@ -110,14 +110,27 @@ export function AdoptStep({
 
   if (!seen) {
     const failure = inspection.error ?? status.error;
+    const state = status.data?.state;
+    const waitingPush = state === 'connecting' || state === 'unconfigured';
     const offline =
-      status.data && status.data.state !== 'online' && status.data.state !== 'connecting' && status.data.state !== 'unconfigured'
-        ? (status.data.error?.message ?? D.states[status.data.state])
-        : null;
+      status.data && state !== 'online' && !waitingPush ? (status.data.error?.message ?? D.states[status.data.state]) : null;
     if (failure || offline) {
       return (
         <>
           <Alert color="red" title={failure?.message ?? offline}>
+            <Button variant="light" loading={inspection.isFetching || status.isFetching} onClick={recheck}>
+              {A.recheck}
+            </Button>
+          </Alert>
+          {footer}
+        </>
+      );
+    }
+    // ZKTeco Push и любая долгая «connecting»: не крутим скелетон бесконечно.
+    if (waitingPush || (status.isSuccess && !online)) {
+      return (
+        <>
+          <Alert color="blue" title={A.waitingPush}>
             <Button variant="light" loading={inspection.isFetching || status.isFetching} onClick={recheck}>
               {A.recheck}
             </Button>

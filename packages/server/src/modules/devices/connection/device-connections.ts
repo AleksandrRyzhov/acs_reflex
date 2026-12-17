@@ -38,6 +38,9 @@ import {
   readRecordCounts,
 } from './device-capabilities';
 import { modelCheckRefusal } from './device-model-check';
+import { driverOf } from '../catalog/device-driver';
+import { zktecoDefaultCapabilities } from '../zkteco/zkteco-default-capabilities';
+import { ZktecoPushHub } from '../zkteco/zkteco-push-hub';
 import { addressOf, connectionGap, connectionKey, DeviceClients, DEFAULT_DEVICE_PORT } from './device-clients';
 import { backoffDelayMs, DEVICE_CONNECTION_SETTINGS, type DeviceConnectionSettings } from './device-connection.constants';
 import { toDeviceException } from './device-errors';
@@ -133,6 +136,7 @@ export class DeviceConnections {
     private readonly clocks: DeviceClocks,
     private readonly eventCursors: DeviceEventsRepository,
     private readonly networkChanges: DeviceNetworkChanges,
+    private readonly zktecoPush: ZktecoPushHub,
     exchanges: DeviceExchangeLog,
   ) {
     exchanges.listen((deviceId, exchange, at) => this.observe(deviceId, exchange, at));
@@ -357,10 +361,19 @@ export class DeviceConnections {
 
     // Hourly, on a change of the server's offset, once the clock is trusted
     // (step 97). The connect checks the clock itself; this is for a device
-    // that stays online.
-    if (entry.state === 'online' && this.clocks.due(device.id, now)) {
+    // that stays online. ZKTeco Push — исходящего deviceInfo/времени нет.
+    if (entry.state === 'online' && driverOf(device) !== 'zkteco' && this.clocks.due(device.id, now)) {
       this.start(entry, () => this.checkClock(device, entry));
       return;
+    }
+
+    // ZKTeco Push: не ждать backoff, если терминал уже стучался на /iclock.
+    if (
+      driverOf(device) === 'zkteco' &&
+      entry.state !== 'online' &&
+      this.zktecoPush.isFresh(device.id, now)
+    ) {
+      entry.nextAt = 0;
     }
 
     if (now < entry.nextAt) return;
@@ -391,8 +404,61 @@ export class DeviceConnections {
     this.inFlight.add(tracked);
   }
 
+  /**
+   * ZKTeco Push (ADR-0053): исходящего probe нет — online, если терминал
+   * недавно стучался на /iclock/*. SN должен быть уже в строке устройства.
+   */
+  private async attemptZkteco(device: RuntimeDevice, entry: Entry): Promise<void> {
+    const sn = device.serialNumber?.trim() ?? '';
+    if (sn !== '') this.zktecoPush.bindSerial(device.id, sn);
+    const now = Date.now();
+    const fresh = this.zktecoPush.isFresh(device.id, now);
+    const lastSeen = this.zktecoPush.lastSeenAt(device.id);
+    if (lastSeen !== null) entry.lastSeenAt = lastSeen;
+
+    if (fresh) {
+      if (entry.lostAudited) await this.writeConnectionRestored(device, entry);
+      entry.offlineSince = null;
+      entry.failures = 0;
+      entry.suspectSince = null;
+      if (device.capabilities === null) {
+        await this.semaphores.database.use(() =>
+          this.prisma.$transaction((tx) =>
+            this.repository.saveCapabilities(tx, device.id, zktecoDefaultCapabilities(device.firmwareVersion ?? '')),
+          ),
+        );
+      }
+      this.setState(entry, 'online', null, now);
+      entry.nextAt = now + this.settings.livenessIntervalMs;
+      return;
+    }
+
+    if (entry.state === 'online') {
+      // Grace как у ISAPI: один промах не роняет online сразу.
+      if (entry.suspectSince === null) {
+        entry.suspectSince = now;
+        entry.nextAt = now + this.settings.backoffInitialMs;
+        return;
+      }
+      if (now - entry.suspectSince < this.settings.offlineGraceMs) {
+        entry.nextAt = now + backoffDelayMs(entry.failures || 1, this.settings);
+        return;
+      }
+    }
+
+    entry.failures += 1;
+    if (entry.offlineSince === null) entry.offlineSince = now;
+    // Ещё ни одного Push — ждём (connecting); после потери — offline.
+    this.setState(entry, lastSeen === null ? 'connecting' : 'offline', null, now);
+    entry.nextAt = now + backoffDelayMs(entry.failures, this.settings);
+  }
+
   /** A connect (not online yet) or a liveness check (online). */
   private async attempt(device: RuntimeDevice, entry: Entry): Promise<void> {
+    if (driverOf(device) === 'zkteco') {
+      await this.attemptZkteco(device, entry);
+      return;
+    }
     const connecting = entry.state !== 'online';
     let client: IsapiClient;
     try {
@@ -686,12 +752,15 @@ export class DeviceConnections {
     if (gap === 'certificateNotConfirmed') {
       return { state: 'unconfigured', error: { code: 'device.certificateNotConfirmed', params } };
     }
-    try {
-      // The allowed networks may have changed since the address was saved.
-      this.addressPolicy.assertAllowed(device.host!);
-    } catch (error) {
-      if (!(error instanceof AppException)) throw error;
-      return { state: 'unconfigured', error: { code: error.code, params: stringParams(error.params) } };
+    // ZKTeco Push не ходит на host терминала (ADR-0053).
+    if (driverOf(device) !== 'zkteco') {
+      try {
+        // The allowed networks may have changed since the address was saved.
+        this.addressPolicy.assertAllowed(device.host!);
+      } catch (error) {
+        if (!(error instanceof AppException)) throw error;
+        return { state: 'unconfigured', error: { code: error.code, params: stringParams(error.params) } };
+      }
     }
     if (device.authFailedAt !== null) return { state: 'authFailed', error: { code: 'device.authStopped', params } };
     if (device.adoptionState === 'replaced') {

@@ -24,6 +24,7 @@ const DOOR_COMMAND_SUMMARIES: Record<DoorCommand, string> = {
 /** Имена производителей из справочника устройств (ADR-0046, п. 4). */
 const DEVICE_VENDOR_NAMES: Record<DeviceVendor, string> = {
   iflow: 'iFlow',
+  zkteco: 'ZKTeco',
 };
 
 /** Справочник устройств (шаг 45) — эталон для остальных справочников. */
@@ -145,6 +146,9 @@ export const devicesMessages = {
   columnConnection: 'Подключение',
   host: 'IP-адрес',
   hostPlaceholder: '192.168.1.64',
+  serialNumberPlaceholder: 'Серийный номер с экрана терминала',
+  pushHint:
+    'Терминал сам подключается к серверу (Push). Укажите серийный номер и на устройстве задайте адрес Cloud/ADMS: http://<этот-ПК>:3000/iclock',
   hostByTerminalHint: 'Адрес меняется на самом терминале — кнопкой «Сменить IP-адрес».',
   hostManualHint: 'Адрес, по которому система подключается к терминалу. Если терминал сменил его сам — укажите новый.',
   httpTitle: 'Подключено по HTTP',
@@ -278,6 +282,8 @@ export const devicesMessages = {
     accept: 'Принять',
     acceptLater: 'Принять позже',
     recheck: 'Проверить заново',
+    waitingPush:
+      'Ждём первый запрос от терминала (Push). На устройстве в Cloud/ADMS должен быть адрес http://<этот-ПК>:3000/iclock — без /api. Когда терминал свяжется, нажмите «Проверить заново».',
   },
   confirmAdoptTitle: 'Принятие устройства',
   confirmAdoptMessage: (name: string, persons: number) =>

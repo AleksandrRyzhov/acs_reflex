@@ -50,7 +50,22 @@ export const catalogModelSchema = z.string().superRefine((key, ctx) => {
   ctx.addIssue({ code: 'custom', message: formatErrorMessage('device.modelNotSupported', { model: key }) });
 });
 
-export const createDeviceSchema = saveDeviceSchema.extend({ catalogModel: catalogModelSchema });
+export const createDeviceSchema = saveDeviceSchema
+  .extend({
+    catalogModel: catalogModelSchema,
+    /**
+     * Серийный номер терминала. Для ZKTeco Push обязателен (ADR-0053): по нему
+     * терминал стучится на `/iclock/*`. Для ISAPI не задаётся — читается при
+     * проверке связи.
+     */
+    serialNumber: z.string().trim().min(1, 'Укажите серийный номер').max(64, 'Не длиннее 64 символов').optional(),
+  })
+  .superRefine((dto, ctx) => {
+    const entry = findCatalogModel(dto.catalogModel);
+    if (entry?.driver === 'zkteco' && (dto.serialNumber === undefined || dto.serialNumber === '')) {
+      ctx.addIssue({ code: 'custom', path: ['serialNumber'], message: 'Укажите серийный номер терминала' });
+    }
+  });
 
 export type CreateDeviceDto = z.infer<typeof createDeviceSchema>;
 
