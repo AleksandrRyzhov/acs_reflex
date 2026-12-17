@@ -81,6 +81,18 @@ try {
       console.log(JSON.stringify(store.get(id), null, 2));
       break;
     }
+    case 'accept': {
+      const [id, worker, confirmation] = args;
+      if (!id || !worker || confirmation !== 'CONFIRM-CI-AND-REVIEW') usage();
+      const claim = store.claimNext(id, worker);
+      if (!claim || claim.stage.key !== 'acceptance') {
+        throw new Error('task is not waiting for human acceptance');
+      }
+      store.completeStage(id, claim.stage.id, worker, { exitCode: 0 });
+      store.claimNext(id, worker);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
     case 'cancel': {
       const [id, actor] = args;
       if (!id || !actor) usage();
@@ -107,6 +119,7 @@ Usage:
   bun scripts/agent-harness/cli.ts heartbeat <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code]
   bun scripts/agent-harness/cli.ts repair <task-id> <actor>
+  bun scripts/agent-harness/cli.ts accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
   bun scripts/agent-harness/cli.ts cancel <task-id> <actor>
 
 Database: ${databasePath}
