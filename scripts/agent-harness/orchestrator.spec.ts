@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCodexStage } from './codex-adapter';
+import { FeatureOrchestrator, parseFileScope, parseStageResult } from './orchestrator';
+import { TaskStore } from './task-store';
+
+let temporaryDirectory = '';
+afterEach(async () => {
+  if (temporaryDirectory) await rm(temporaryDirectory, { recursive: true, force: true });
+  temporaryDirectory = '';
+});
+
+describe('FeatureOrchestrator stage result protocol', () => {
+  it('accepts only explicit COMPLETE marker on the first line', () => {
+    expect(parseStageResult('RESULT: COMPLETE\nSummary: implemented')).toEqual({ status: 'COMPLETE' });
+    expect(parseStageResult('Implementation complete\nRESULT: COMPLETE')).toBeNull();
+  });
+
+  it('parses BLOCKED and a valid restart stage', () => {
+    expect(parseStageResult('RESULT: BLOCKED\nERROR_CODE: REVIEW_BLOCKED\nRESTART_FROM: implementation'))
+      .toEqual({ status: 'BLOCKED', restartFrom: 'implementation' });
+  });
+
+  it('parses a single bounded exact-file FILE_SCOPE block', () => {
+    expect(parseFileScope([
+      'RESULT: COMPLETE',
+      'FILE_SCOPE_BEGIN',
+      '- packages/server/src/service.ts',
+      'packages/server/src/service.spec.ts',
+      'FILE_SCOPE_END',
+    ].join('\n'))).toEqual([
+      'packages/server/src/service.ts',
+      'packages/server/src/service.spec.ts',
+    ]);
+    expect(parseFileScope('RESULT: COMPLETE')).toBeNull();
+    expect(parseFileScope('FILE_SCOPE_BEGIN\nFILE_SCOPE_END')).toBeNull();
+  });
+
+  it('ignores invalid restart stage and distinguishes human input', () => {
+    expect(parseStageResult('RESULT: BLOCKED\nRESTART_FROM: main')).toEqual({ status: 'BLOCKED' });
+    expect(parseStageResult('RESULT: NEEDS_INPUT\nQuestion: clarify policy')).toEqual({ status: 'NEEDS_INPUT' });
+    expect(parseStageResult('')).toBeNull();
+  });
+
+  it('runs every automatic stage in order and stops before human acceptance', async () => {
+    temporaryDirectory = await mkdtemp(join(tmpdir(), 'acs-agent-orchestrator-'));
+    const db = new Database(':memory:');
+    const store = new TaskStore(db);
+    const task = store.create({ request: 'Implement feature: test orchestrator lifecycle', branch: 'feat/test-orchestrator' });
+    const worktree = join(temporaryDirectory, 'worktree');
+    await mkdir(join(worktree, 'packages/server/src'), { recursive: true });
+    await mkdir(join(temporaryDirectory, 'state'), { recursive: true, mode: 0o700 });
+    store.attachWorktree(task.id, worktree);
+    const roles: string[] = [];
+    const writeScopes: string[][] = [];
+    const fakeRunner: typeof runCodexStage = async ({ role, fileScopes }) => {
+      roles.push(role);
+      if (['test_engineer', 'implementation', 'integration'].includes(role)) writeScopes.push([...fileScopes]);
+      const finalMessage = role === 'planner'
+        ? 'RESULT: COMPLETE\nFILE_SCOPE_BEGIN\npackages/server/src/new-service.ts\nFILE_SCOPE_END\nPlan completed'
+        : 'RESULT: COMPLETE\nStage completed';
+      return { exitCode: 0, timedOut: false, durationMs: 1, finalMessage, leaseLost: false };
+    };
+
+    try {
+      const orchestrator = new FeatureOrchestrator({
+        store,
+        codexHome: join(temporaryDirectory, 'codex-home'),
+        stateDirectory: join(temporaryDirectory, 'state'),
+        workerId: 'test-worker',
+        auditDatabasePath: join(temporaryDirectory, 'state.sqlite'),
+        verifyHostIsolation: async () => undefined,
+        runStage: fakeRunner,
+      });
+      const result = await orchestrator.run(task.id);
+      expect(roles).toEqual([
+        'explorer', 'architect', 'planner', 'test_engineer',
+        'implementation', 'integration', 'reviewer', 'qa_verifier',
+      ]);
+      expect(writeScopes).toEqual([
+        ['packages/server/src/new-service.ts'],
+        ['packages/server/src/new-service.ts'],
+        ['packages/server/src/new-service.ts'],
+      ]);
+      expect(result.status).toBe('queued');
+      expect(store.stages(task.id).at(-1)?.status).toBe('pending');
+    } finally {
+      db.close();
+    }
+  });
+});

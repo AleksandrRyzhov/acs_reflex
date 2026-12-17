@@ -48,12 +48,18 @@ jobs:
       - name: Типы
         run: bun run typecheck
 
+      - name: Тесты проверки локализации
+        run: bun test scripts/check-ui-localization.spec.ts
+
+      - name: Типы Agent Harness
+        run: bun run agent:task:typecheck
+
+      - name: Тесты Agent Harness
+        run: bun test scripts/agent-harness
+
       - name: Русские строки только в словарях
-        # Проверка из AGENTS.md, «Язык»: вывод должен быть пустым.
-        run: |
-          found=$(grep -rnP "\p{Cyrillic}" packages/client/src --include=*.tsx --include=*.ts \
-            | grep -v "\.spec\.ts" | grep -vE "^[^:]+:[0-9]+:\s*(//|\*|/\*|\{/\*)" || true)
-          if [ -n "$found" ]; then echo "$found"; exit 1; fi
+        # AST проверяет строковые литералы и JSX, не считая комментарии пользовательским текстом.
+        run: bun scripts/check-ui-localization.ts
 
       - name: Скрипты устройства
         run: shellcheck -S warning deploy/*/*.sh deploy/lib/common.sh

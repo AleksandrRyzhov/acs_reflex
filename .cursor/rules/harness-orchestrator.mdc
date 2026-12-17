@@ -1,0 +1,6 @@
+---
+description: Использовать, когда пользователь явно просит провести фичу через Agent Harness или оркестратор. Не применять к обычной разработке ACS.
+alwaysApply: false
+---
+
+Следуй скиллу `.agents/skills/harness-orchestrator/SKILL.md`. Модель меняется только в `scripts/agent-harness/model-config.ts`.

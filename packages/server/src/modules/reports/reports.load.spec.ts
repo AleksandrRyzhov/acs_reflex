@@ -269,7 +269,8 @@ describe('Отчёты на 3 млн строк журнала, 2000 сотру�
       const buffers = plan.find((line) => line.trim().startsWith('Buffers')) ?? '';
       // Оценка стоимости выше `jit_above_cost` включает JIT Postgres — его время отдельной строкой.
       const jit = plan.find((line) => line.trim().startsWith('Timing:'))?.trim() ?? 'JIT нет';
-      results.push(`EXPLAIN ${label}: партиции ${partitions.join(', ')}; ${execution}; ${buffers.trim()}; ${jit}`);
+      const parallel = plan.filter((line) => /Parallel|Workers Planned|Workers Launched/.test(line.trim())).map((line) => line.trim()).join(' | ') || 'serial';
+      results.push(`EXPLAIN ${label}: партиции ${partitions.join(', ')}; ${execution}; ${buffers.trim()}; ${jit}; ${parallel}`);
       expect(partitions.length).toBeGreaterThan(0);
       for (const partition of partitions) expect([...allowed]).toContain(partition);
     }
