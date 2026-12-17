@@ -86,7 +86,7 @@ bun run agent:task accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
 - Каждый MCP tool call пишет `tool.requested` и `tool.succeeded`/`tool.denied` в append-only `harness_events`; фиксируются только role/tool/resource/outcome/timestamp, не содержимое файлов и не вывод проверок. Если журнал недоступен, gateway fail-closed и не выполняет действие.
 - Planning обязан выдать блок `FILE_SCOPE_BEGIN` / `FILE_SCOPE_END` с точными repository-relative файлами. Orchestrator проверяет каждый путь через ACS file policy; write-capable stages получают только этот список, максимум 100 файлов. Каталоги и wildcard scope не принимаются. Отсутствующий/некорректный scope блокирует запись и возвращает задачу на пересмотр плана. MCP Gateway без явно переданного scope запрещает все записи.
 - Tool call intent/outcome сохраняются в append-only task event journal; stdout/stderr и содержимое файлов в журнал не записываются. Само наличие записи о tool call не заменяет проверку exit code, CI evidence или независимое ревью.
-- CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex. Orchestrator отказывается запускать worker без явного env attestation AGENT_HARNESS_ISOLATED_OS_USER=1.
+- CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex. Перед запуском Codex adapter проверяет environment родительского процесса и отказывается стартовать при наличии token/password/API key, DB, cloud, SSH, Docker, Git credential-helper, SMTP, Hikvision/ISAPI и других чувствительных переменных. GitHub token разрешён только в отдельном CLI вызове `accept`, который не запускает агента.
 
 ### Обязательная изоляция хоста
 
