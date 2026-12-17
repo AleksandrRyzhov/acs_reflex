@@ -38,6 +38,10 @@ const DEFAULT_TIMEOUT_MS = 20 * 60_000;
  */
 export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResult> {
   if (!input.prompt.trim() || input.prompt.length > 100_000) throw new Error('prompt must be non-empty and at most 100 KB');
+  const sensitiveEnvironmentKeys = findSensitiveEnvironmentKeys(process.env);
+  if (sensitiveEnvironmentKeys.length > 0) {
+    throw new Error('runner environment contains sensitive credential/config variables: ' + sensitiveEnvironmentKeys.join(', '));
+  }
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 30 * 60_000) {
     throw new Error('timeoutMs must be between 1000 and 1800000');
@@ -226,6 +230,12 @@ async function assertPrivateDirectory(path: string): Promise<string> {
     throw new Error('CODEX_HOME must have owner-only permissions (0700); it must not be shared');
   }
   return directory;
+}
+
+const SENSITIVE_ENV_KEY = /(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|CREDENTIAL|DATABASE_URL|DB_URL|PGPASSWORD|MYSQL|REDIS_URL|AWS_|AZURE_|GOOGLE_|GCP_|CLOUDSDK_|VAULT_|HIKVISION|ISAPI|SMTP_|MAIL_|KUBECONFIG|DOCKER_HOST|SSH_AUTH_SOCK|SSH_AGENT_PID|GIT_ASKPASS|GIT_CONFIG_|NPM_CONFIG_)/i;
+
+export function findSensitiveEnvironmentKeys(environment: Record<string, string | undefined>): string[] {
+  return Object.keys(environment).filter((key) => SENSITIVE_ENV_KEY.test(key)).sort();
 }
 
 function isolatedEnvironment(codexHome: string, executable: string): Record<string, string> {
