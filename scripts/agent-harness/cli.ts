@@ -69,7 +69,7 @@ try {
     }
     case 'complete': {
       const [id, stageId, worker, exitCode, errorCode] = args;
-      if (!id || !stageId || !worker || !exitCode || !/^-?\\d+$/.test(exitCode)) usage();
+      if (!id || !stageId || !worker || !exitCode || !/^-?\d+$/.test(exitCode)) usage();
       store.completeStage(id, stageId, worker, { exitCode: Number(exitCode), errorCode: errorCode ?? null });
       console.log(JSON.stringify(store.get(id), null, 2));
       break;
