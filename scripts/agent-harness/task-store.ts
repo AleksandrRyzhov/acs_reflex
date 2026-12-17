@@ -70,6 +70,16 @@ export interface ClaimedStage {
   readonly leaseExpiresAt: string;
 }
 
+export interface TaskArtifact {
+  readonly id: string;
+  readonly taskId: string;
+  readonly stageId: string;
+  readonly kind: string;
+  readonly relativePath: string;
+  readonly sha256: string;
+  readonly createdAt: string;
+}
+
 export interface TaskEvent {
   readonly id: number;
   readonly taskId: string;
@@ -145,6 +155,16 @@ CREATE TABLE IF NOT EXISTS harness_events (
 CREATE INDEX IF NOT EXISTS harness_tasks_claim_idx ON harness_tasks(status, lease_expires_at);
 CREATE INDEX IF NOT EXISTS harness_stages_ready_idx ON harness_stages(task_id, status, ordinal);
 CREATE INDEX IF NOT EXISTS harness_events_task_idx ON harness_events(task_id, id);
+CREATE TABLE IF NOT EXISTS harness_artifacts (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES harness_tasks(id) ON DELETE CASCADE,
+  stage_id TEXT NOT NULL REFERENCES harness_stages(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  relative_path TEXT NOT NULL,
+  sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_artifacts_task_idx ON harness_artifacts(task_id, id);
 CREATE TRIGGER IF NOT EXISTS harness_events_no_update
 BEFORE UPDATE ON harness_events BEGIN SELECT RAISE(ABORT, 'harness events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS harness_events_no_delete
@@ -165,12 +185,31 @@ export class TaskStore {
   constructor(private readonly db: Database) {
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
     const version = (this.db.query('PRAGMA user_version').get() as { user_version: number }).user_version;
-    if (version > 1) throw new Error('Agent Harness database schema is newer than this runtime');
+    if (version > 2) throw new Error('Agent Harness database schema is newer than this runtime');
     if (version === 0) {
       this.db.exec('BEGIN IMMEDIATE');
       try {
         this.db.exec(SCHEMA);
-        this.db.exec('PRAGMA user_version = 1');
+        this.db.exec('PRAGMA user_version = 2');
+        this.db.exec('COMMIT');
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    } else if (version === 1) {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(`CREATE TABLE IF NOT EXISTS harness_artifacts (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL REFERENCES harness_tasks(id) ON DELETE CASCADE,
+          stage_id TEXT NOT NULL REFERENCES harness_stages(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          relative_path TEXT NOT NULL,
+          sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS harness_artifacts_task_idx ON harness_artifacts(task_id, id);`);
+        this.db.exec('PRAGMA user_version = 2');
         this.db.exec('COMMIT');
       } catch (error) {
         this.db.exec('ROLLBACK');
@@ -234,6 +273,38 @@ export class TaskStore {
   stages(taskId: string): StageRecord[] {
     const rows = this.db.query('SELECT * FROM harness_stages WHERE task_id = ? ORDER BY ordinal').all(taskId) as StageRow[];
     return rows.map(stageOf);
+  }
+
+  artifacts(taskId: string): TaskArtifact[] {
+    const rows = this.db.query('SELECT * FROM harness_artifacts WHERE task_id = ? ORDER BY id')
+      .all(taskId) as Array<{ id: string; task_id: string; stage_id: string; kind: string; relative_path: string; sha256: string; created_at: string }>;
+    return rows.map((row) => ({
+      id: row.id, taskId: row.task_id, stageId: row.stage_id, kind: row.kind,
+      relativePath: row.relative_path, sha256: row.sha256, createdAt: row.created_at,
+    }));
+  }
+
+  recordArtifact(
+    taskId: string, stageId: string, kind: string, relativePath: string, sha256: string,
+    actor = 'orchestrator', now = new Date(),
+  ): TaskArtifact {
+    if (!/^[a-z][a-z0-9._-]{0,63}$/.test(kind)) throw new Error('artifact kind must be a safe identifier');
+    if (!relativePath || relativePath.length > 512 || relativePath.startsWith('/') ||
+        relativePath.split(/[\\/]/).some((part) => part === '..' || part === '.')) {
+      throw new Error('artifact path must be a safe relative path');
+    }
+    if (!/^[0-9a-f]{64}$/i.test(sha256)) throw new Error('artifact sha256 must be 64 hexadecimal characters');
+    const id = randomUUID();
+    const createdAt = now.toISOString();
+    this.transaction(() => {
+      const stage = this.db.query('SELECT 1 AS yes FROM harness_stages WHERE id = ? AND task_id = ?')
+        .get(stageId, taskId) as { yes: number } | null;
+      if (!stage) throw new Error('artifact stage does not belong to task');
+      this.db.query(`INSERT INTO harness_artifacts (id, task_id, stage_id, kind, relative_path, sha256, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, taskId, stageId, kind, relativePath, sha256, createdAt);
+      this.event(taskId, stageId, 'artifact.recorded', actor, null, kind, null, createdAt);
+    });
+    return this.artifacts(taskId).find((artifact) => artifact.id === id)!;
   }
 
   events(taskId: string): TaskEvent[] {
@@ -352,7 +423,7 @@ export class TaskStore {
     });
   }
 
-  startRepair(taskId: string, actor: string, now = new Date()): void {
+  startRepair(taskId: string, actor: string, restartFrom?: StageKey, now = new Date()): void {
     this.transaction(() => {
       const task = this.db.query('SELECT * FROM harness_tasks WHERE id = ?').get(taskId) as TaskRow | null;
       if (!task || task.status !== 'blocked' || task.lease_owner) throw new Error('task is not available for repair');
@@ -360,11 +431,16 @@ export class TaskStore {
       const failed = this.db.query("SELECT * FROM harness_stages WHERE task_id = ? AND status = 'failed' ORDER BY ordinal DESC LIMIT 1")
         .get(taskId) as StageRow | null;
       if (!failed || failed.same_error_count >= 2) throw new Error('repeated failure requires root-cause escalation');
-      this.db.query(`UPDATE harness_stages SET status = 'pending', finished_at = NULL, exit_code = NULL
-        WHERE task_id = ? AND ordinal >= ?`).run(taskId, failed.ordinal);
+      const restartOrdinal = restartFrom ? STAGES.indexOf(restartFrom) : failed.ordinal;
+      if (restartOrdinal < 0 || restartOrdinal > failed.ordinal) throw new Error('repair restart stage must not follow the failed stage');
+      const restartStage = this.db.query('SELECT * FROM harness_stages WHERE task_id = ? AND ordinal = ?')
+        .get(taskId, restartOrdinal) as StageRow | null;
+      if (!restartStage) throw new Error('repair restart stage not found');
+      this.db.query(`UPDATE harness_stages SET status = 'pending', started_at = NULL, finished_at = NULL, exit_code = NULL
+        WHERE task_id = ? AND ordinal >= ?`).run(taskId, restartOrdinal);
       this.db.query("UPDATE harness_tasks SET status = 'queued', current_stage = ?, repair_attempts = repair_attempts + 1, updated_at = ? WHERE id = ?")
-        .run(failed.stage_key, now.toISOString(), taskId);
-      this.event(taskId, failed.id, 'task.repairStarted', actor, 'blocked', 'queued', null, now.toISOString());
+        .run(restartStage.stage_key, now.toISOString(), taskId);
+      this.event(taskId, restartStage.id, 'task.repairStarted', actor, 'blocked', 'queued', null, now.toISOString());
     });
   }
 
