@@ -1,0 +1,88 @@
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { Database } from 'bun:sqlite';
+import { TaskStore, type StageKey } from './task-store';
+
+const root = resolve(import.meta.dir, '../..');
+const databasePath = resolve(process.env.AGENT_HARNESS_DB ?? '.agent-harness/state.sqlite');
+await mkdir(dirname(databasePath), { recursive: true });
+const db = new Database(databasePath, { create: true, strict: true });
+const store = new TaskStore(db);
+
+try {
+  const [command, ...args] = process.argv.slice(2);
+  switch (command) {
+    case 'create': {
+      const request = args[0];
+      const branch = args[1];
+      if (!request || !branch) usage();
+      const task = store.create({ request, branch });
+      console.log(JSON.stringify(task, null, 2));
+      break;
+    }
+    case 'show': {
+      const id = args[0];
+      if (!id) usage();
+      const task = store.get(id);
+      if (!task) throw new Error('task not found');
+      console.log(JSON.stringify({ task, stages: store.stages(id), events: store.events(id) }, null, 2));
+      break;
+    }
+    case 'claim': {
+      const [id, worker] = args;
+      if (!id || !worker) usage();
+      const claimed = store.claimNext(id, worker);
+      console.log(JSON.stringify(claimed, null, 2));
+      break;
+    }
+    case 'heartbeat': {
+      const [id, worker] = args;
+      if (!id || !worker) usage();
+      console.log(store.heartbeat(id, worker));
+      break;
+    }
+    case 'complete': {
+      const [id, stageId, worker, exitCode, errorCode] = args;
+      if (!id || !stageId || !worker || !exitCode || !/^-?\\d+$/.test(exitCode)) usage();
+      store.completeStage(id, stageId, worker, { exitCode: Number(exitCode), errorCode: errorCode ?? null });
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'repair': {
+      const [id, actor] = args;
+      if (!id || !actor) usage();
+      store.startRepair(id, actor);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    case 'cancel': {
+      const [id, actor] = args;
+      if (!id || !actor) usage();
+      store.cancel(id, actor);
+      console.log(JSON.stringify(store.get(id), null, 2));
+      break;
+    }
+    default:
+      usage();
+  }
+} finally {
+  db.close();
+}
+
+function usage(): never {
+  console.error(`Agent Harness task state CLI
+
+Usage:
+  bun scripts/agent-harness/cli.ts create "<feature request>" <feature-branch>
+  bun scripts/agent-harness/cli.ts show <task-id>
+  bun scripts/agent-harness/cli.ts claim <task-id> <worker-id>
+  bun scripts/agent-harness/cli.ts heartbeat <task-id> <worker-id>
+  bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code]
+  bun scripts/agent-harness/cli.ts repair <task-id> <actor>
+  bun scripts/agent-harness/cli.ts cancel <task-id> <actor>
+
+Database: ${databasePath}
+Stages: ${['discovery','specification','planning','test_design','implementation','integration','review','qa','acceptance'].join(' → ')}
+`);
+  process.exit(2);
+}
