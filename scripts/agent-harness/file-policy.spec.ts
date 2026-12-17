@@ -87,6 +87,7 @@ describe('Agent Harness file policy', () => {
     const requests = [
       { candidatePath: '.env', operation: 'read' as const },
       { candidatePath: 'packages/server/prisma/migrations/20261217_init/migration.sql', operation: 'write' as const },
+      { candidatePath: 'package.json', operation: 'write' as const },
       { candidatePath: 'deploy/release/release.sh', operation: 'write' as const },
       { candidatePath: 'scripts/agent-harness/mcp-server.ts', operation: 'write' as const },
       { candidatePath: 'docs/adr/0001-example.md', operation: 'write' as const },
