@@ -13,7 +13,7 @@ describe('Agent Harness durable task state', () => {
     try {
       const task = store.create({ request: 'Implement feature: door schedule', branch: 'feat/door-schedule' });
       expect(task.status).toBe('queued');
-      expect(store.stages(task.id).map((stage) => stage.key)).toEqual(STAGES);
+      expect(store.stages(task.id).map((stage) => stage.key)).toEqual([...STAGES]);
 
       for (const key of STAGES) {
         const claim = store.claimNext(task.id, 'worker-1');
