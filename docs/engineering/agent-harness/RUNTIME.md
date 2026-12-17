@@ -51,16 +51,16 @@ Codex sandbox ограничивает команды и запись, но не
 - https://learn.chatgpt.com/docs/cli/reference
 - https://learn.chatgpt.com/docs/agent-approvals-security
 
-Это provider adapter, но не полный Orchestrator: он ещё не создаёт worktree, не строит prompts/artifacts автоматически и не запускает независимый lifecycle сам по себе.
+Это provider adapter, но не полный Orchestrator: worktree создаётся отдельной командой prepare; автоматическая генерация prompts/artifacts, последовательный запуск всех этапов и контроль acceptance пока не реализованы.
 
 ## Чего эта версия пока НЕ делает
 
 Это durable task-state engine, а не завершённый автономный агентный runtime:
 
-- Не запускает LLM роли и не содержит провайдерных адаптеров Cursor / Claude Code / Codex.
+- Не запускает LLM роли автоматически; есть только ручной вызов Codex adapter. Адаптеров Cursor и Claude Code пока нет.
 - Создаёт отдельные git worktrees, но пока не назначает и не enforce-ит file ownership между параллельными агентами.
 - File-policy helper пока не встроен в OS-level filesystem boundary: агент, запущенный вне доверенного runner, может обойти его прямым доступом к файловой системе.
-- Не исполняет команды через полноценный OS sandbox и не изолирует сеть/секреты.
+- Codex worker использует native read-only/workspace-write sandbox без network enablement, но это не заменяет отдельного OS user/VM и не гарантирует изоляцию чтения файлов хоста.
 - Не является полным Tool Gateway: file-policy helper пока не встроен в реальную границу файловой системы и не может запретить обход прямым вызовом инструментов вне Codex sandbox.
 - Не создаёт независимых Reviewer/QA процессов автоматически; только хранит этапы и worker lease.
 - Не предоставляет human-approval UI/flow для migrations, production, deployment и устройств.
@@ -69,10 +69,10 @@ Codex sandbox ограничивает команды и запись, но не
 
 ## Следующие обязательные компоненты
 
-1. Tool Gateway с deny-by-default, ролью, file scopes и allowlist команд; file-policy helper пока не встроен в системную границу.
-2. Усилить OS-level isolation: отдельный OS user/VM, ограниченные mounts, network policy, resource limits и отсутствие production secrets.
-3. Provider adapter для выбранного агентского CLI/API, с подтверждением фактических tool calls и exit codes.
-4. Independent reviewer/QA adapters, read-only permissions и evidence binding к commit SHA.
+1. Автоматический lifecycle runner: генерация stage prompts, запуск Codex adapter, heartbeat, проверка артефактов и переходы state machine.
+2. Tool Gateway: реальное применение file-policy, allowlist команд, redaction и запрет прямого обхода gateway.
+3. Отдельный OS user/VM, ограниченные mounts, network policy, resource limits и отсутствие production secrets; проверить sandbox escape.
+4. Independent Reviewer/QA процессы с read-only permissions и evidence binding к commit SHA.
 5. Durable approvals, привязанные к точному действию, устройству/окружению, параметрам, expiry и одноразовому использованию.
 6. Recovery/lease tests, parallel task tests, sandbox escape tests, secret-redaction tests.
 7. Пилотная функция в отдельной ветке и human acceptance.
