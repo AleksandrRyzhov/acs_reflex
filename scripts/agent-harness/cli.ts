@@ -68,8 +68,14 @@ try {
       break;
     }
     case 'complete': {
-      const [id, stageId, worker, exitCode, errorCode] = args;
+      const [id, stageId, worker, exitCode, errorCode, confirmation] = args;
       if (!id || !stageId || !worker || !exitCode || !/^-?\d+$/.test(exitCode)) usage();
+      const stage = store.stages(id).find((item) => item.id === stageId);
+      if (!stage) throw new Error('stage not found');
+      if (stage.key === 'acceptance') throw new Error('use the explicit accept command for human acceptance');
+      if (Number(exitCode) === 0 && confirmation !== 'CONFIRM-MANUAL-STAGE-OVERRIDE') {
+        throw new Error('manual stage success requires CONFIRM-MANUAL-STAGE-OVERRIDE');
+      }
       store.completeStage(id, stageId, worker, { exitCode: Number(exitCode), errorCode: errorCode ?? null });
       console.log(JSON.stringify(store.get(id), null, 2));
       break;
@@ -122,7 +128,7 @@ Usage:
   bun scripts/agent-harness/cli.ts run <task-id>  # requires CODEX_HOME and AGENT_HARNESS_ISOLATED_OS_USER=1
   bun scripts/agent-harness/cli.ts claim <task-id> <worker-id>
   bun scripts/agent-harness/cli.ts heartbeat <task-id> <worker-id>
-  bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code]
+  bun scripts/agent-harness/cli.ts complete <task-id> <stage-id> <worker-id> <exit-code> [error-code] [CONFIRM-MANUAL-STAGE-OVERRIDE]
   bun scripts/agent-harness/cli.ts repair <task-id> <actor>
   bun scripts/agent-harness/cli.ts accept <task-id> <worker-id> CONFIRM-CI-AND-REVIEW
   bun scripts/agent-harness/cli.ts cancel <task-id> <actor>
