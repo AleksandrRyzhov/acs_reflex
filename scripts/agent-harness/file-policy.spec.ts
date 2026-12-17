@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { authorizeFileAccess } from './file-policy';
+import { authorizeFileAccess, validateWriteScopes } from './file-policy';
 
 let root = '';
 afterEach(async () => {
@@ -33,6 +33,25 @@ describe('Agent Harness file policy', () => {
     expect(result.allowed).toBe(true);
   });
 
+
+  it('validates explicit exact-file scopes and rejects directories, secrets and duplicates', async () => {
+    const repo = await fixture();
+    const scopes = await validateWriteScopes(repo, 'feat/scope-test', [
+      'packages/server/src/service.ts',
+      'packages/server/src/new-service.ts',
+    ]);
+    expect(scopes).toEqual([
+      'packages/server/src/service.ts',
+      'packages/server/src/new-service.ts',
+    ]);
+    await expect(validateWriteScopes(repo, 'feat/scope-test', ['packages/server/src'])).rejects.toThrow();
+    await expect(validateWriteScopes(repo, 'feat/scope-test', ['.env'])).rejects.toThrow();
+    await expect(validateWriteScopes(repo, 'feat/scope-test', [
+      'packages/server/src/service.ts',
+      'packages/server/src/service.ts',
+    ])).rejects.toThrow('duplicate');
+    await expect(validateWriteScopes(repo, 'feat/scope-test', ['../outside.ts'])).rejects.toThrow();
+  });
 
   it('allows writes on agent-prefixed branches created by the worktree manager', async () => {
     const repo = await fixture();
