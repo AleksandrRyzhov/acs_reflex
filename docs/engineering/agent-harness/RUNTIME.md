@@ -13,6 +13,7 @@
 - Repair loop ограничен настройкой задачи; повтор того же error code дважды переводит задачу в failed.
 - События защищены SQLite triggers от UPDATE/DELETE.
 - CLI поддерживает create/show/claim/heartbeat/complete/repair/cancel.
+- Есть тестируемый file-policy helper: deny-by-default, read-only роли, feature-branch writes, назначенные scopes, запрет секретных/биометрических/production/migration путей и symlink escape.
 
 ## Быстрый запуск
 
@@ -34,6 +35,7 @@ Worker обязан обновлять lease, пока работает. Есл�
 
 - Не запускает LLM роли и не содержит провайдерных адаптеров Cursor / Claude Code / Codex.
 - Не создаёт git worktrees и не назначает/проверяет ownership файлов.
+- File-policy helper пока не встроен в OS-level filesystem boundary: агент, запущенный вне доверенного runner, может обойти его прямым доступом к файловой системе.
 - Не исполняет команды через полноценный OS sandbox и не изолирует сеть/секреты.
 - Не является Tool Gateway и пока не может запретить агенту обойти CLI и вызвать локальную оболочку напрямую.
 - Не создаёт независимых Reviewer/QA процессов автоматически; только хранит этапы и worker lease.
