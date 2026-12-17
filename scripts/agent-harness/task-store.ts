@@ -293,6 +293,7 @@ export class TaskStore {
     now = new Date(),
   ): void {
     if (!Number.isInteger(result.exitCode)) throw new Error('exitCode must be an integer');
+    if (result.exitCode !== 0 && !result.errorCode) throw new Error('failed stages require a short machine errorCode');
     if (result.errorCode != null && !/^[A-Z0-9_.:-]{1,64}$/.test(result.errorCode)) {
       throw new Error('errorCode must be a short non-sensitive code, not an error message');
     }
