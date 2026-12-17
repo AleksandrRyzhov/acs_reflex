@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { StageRole } from './task-store';
 
@@ -45,7 +45,7 @@ export async function runCodexStage(input: CodexRunInput): Promise<CodexRunResul
   const stateDirectory = resolve(input.stateDirectory);
   await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') await chmod(stateDirectory, 0o700);
-  const stateReal = await (await import('node:fs/promises')).realpath(stateDirectory);
+  const stateReal = await realpath(stateDirectory);
   if (isWithin(worktree, stateReal)) throw new Error('Harness state directory must be outside the agent worktree');
 
   const executable = Bun.which('codex');
@@ -102,14 +102,14 @@ export function buildCodexArgs(worktree: string, outputPath: string, role: Stage
 }
 
 async function assertGitWorktree(path: string): Promise<string> {
-  const worktree = await (await import('node:fs/promises')).realpath(path);
+  const worktree = await realpath(path);
   const marker = await stat(resolve(worktree, '.git')).catch(() => null);
   if (!marker?.isFile()) throw new Error('Codex must run inside a dedicated git worktree, not the main checkout');
   return worktree;
 }
 
 async function assertPrivateDirectory(path: string): Promise<string> {
-  const directory = await (await import('node:fs/promises')).realpath(path);
+  const directory = await realpath(path);
   const info = await stat(directory);
   if (!info.isDirectory()) throw new Error('CODEX_HOME must be a directory');
   if (process.platform !== 'win32' && (info.mode & 0o077) !== 0) {
