@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { handleGatewayRequest, type GatewayConfig } from './mcp-server';
+import { handleGatewayRequest, redactSensitiveContent, type GatewayConfig } from './mcp-server';
 import { TaskStore } from './task-store';
 
 let root = '';
@@ -137,6 +137,23 @@ describe('ACS Agent Tool Gateway', () => {
     } finally {
       await rm(protocolRoot, { recursive: true, force: true });
     }
+  });
+
+  it('redacts ISAPI identity, biometric XML and image payloads before model exposure', () => {
+    const biometric = 'A'.repeat(256);
+    const raw = [
+      '<UserInfo><name>PERSON-NAME</name><employeeNo>EMPLOYEE-123</employeeNo></UserInfo>',
+      '<FaceDataRecord><FaceData>' + biometric + '</FaceData></FaceDataRecord>',
+      'data:image/jpeg;base64,' + biometric,
+      'cardNo="CARD-987654"',
+    ].join(' ');
+    const safe = redactSensitiveContent(raw);
+    expect(safe).not.toContain('PERSON-NAME');
+    expect(safe).not.toContain('EMPLOYEE-123');
+    expect(safe).not.toContain(biometric);
+    expect(safe).not.toContain('CARD-987654');
+    expect(safe).toContain('[REDACTED_ACS_SENSITIVE_XML]');
+    expect(safe).toContain('[REDACTED_IMAGE_PAYLOAD]');
   });
 
   it('records tool requests and outcomes without recording file contents', async () => {
