@@ -55,7 +55,7 @@ export class FeatureOrchestrator {
       const claim = this.store.claimNext(taskId, this.workerId, LEASE_MS);
       if (!claim) return this.store.get(taskId)!;
 
-      let result;
+      let result: Awaited<ReturnType<typeof runCodexStage>>;
       try {
         result = await runCodexStage({
           worktreePath: task.worktreePath,
@@ -92,7 +92,7 @@ export class FeatureOrchestrator {
         errorCode = 'CODEX_TIMEOUT';
       } else if (result.exitCode !== 0) {
         exitCode = 1;
-        errorCode = 'CODEX_EXIT';
+        errorCode = `CODEX_EXIT_${result.exitCode}`;
       } else if (!stageResult) {
         exitCode = 1;
         errorCode = 'INVALID_STAGE_RESULT';
@@ -102,7 +102,10 @@ export class FeatureOrchestrator {
       } else if (stageResult.status === 'BLOCKED') {
         exitCode = 1;
         errorCode = blockedCode(claim.stage.key);
-        restartFrom = stageResult.restartFrom ?? defaultRestartStage(claim.stage.key);
+        const candidate = stageResult.restartFrom;
+        restartFrom = candidate && STAGES.indexOf(candidate) <= STAGES.indexOf(claim.stage.key)
+          ? candidate
+          : defaultRestartStage(claim.stage.key);
       }
 
       this.store.completeStage(taskId, claim.stage.id, this.workerId, { exitCode, errorCode });
