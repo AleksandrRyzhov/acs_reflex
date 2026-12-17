@@ -4,6 +4,10 @@
 песочница или автоматические production-гейты уже реализованы**. Каждая исполняемая возможность
 вводится отдельным проверяемым PR.
 
+## Текущее состояние
+
+Частичное durable ядро task state реализуется в [RUNTIME.md](RUNTIME.md). Оно сохраняет задачи, этапы, lease, exit codes и repair attempts, но пока не запускает LLM workers и не является OS sandbox или Tool Gateway. Полный статус и ограничения перечислены в RUNTIME.md.
+
 ## Цель
 
 Сделать разработку ACS воспроизводимым управляемым процессом: запрос на функцию проходит
@@ -125,9 +129,9 @@ Read-only Reviewer и QA Verifier технически не получают wri
 1. **Контракт и карта текущих механизмов** — этот документ; затем инвентаризация существующих
    skills, Cursor rules, Claude hooks и команд проверки. Не дублировать существующие правила.
 2. **Безопасный минимальный исполнитель** — единая схема задач/событий, allowlist инструментов,
-   файловые scopes, deny-by-default и тесты обхода ограничений.
+   файловые scopes, deny-by-default и тесты обхода ограничений. Пока не реализован.
 3. **Долговечный orchestrator** — task graph, lease/ownership, retry policy, checkpoints,
-   восстановление после рестарта и журнал доказательств.
+   восстановление после рестарта и журнал доказательств. Реализован начальный task-state store и lease/repair loop; provider workers, file ownership и полный evidence journal ещё не реализованы.
 4. **Проверяемый feature workflow** — discovery/spec/plan/implementation/review/QA/repair,
    адаптеры Cursor и API поверх одного канонического контракта.
 5. **Изоляция и наблюдаемость** — worktrees, лимит параллелизма, аудит действий, redaction,
