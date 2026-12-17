@@ -29,6 +29,28 @@ bun run agent:task complete <task-id> <stage-id> worker-1 0
 
 Worker обязан обновлять lease, пока работает. Если процесс умер, следующий worker сможет забрать задачу после истечения lease. complete принимает только числовой exit code и короткий машинный error code; сырой stdout/stderr и секреты в базу состояния не записываются.
 
+## Codex CLI adapter (первый provider)
+
+В scripts/agent-harness/codex-adapter.ts добавлен adapter для Codex CLI:
+
+- Проверяет, что запуск идёт в отдельном Git worktree (файл .git), а не в основном checkout.
+- Explorer / Architect / Planner / Reviewer / QA Verifier / Acceptance запускаются с read-only sandbox.
+- Test Engineer / Implementation / Integration запускаются с workspace-write sandbox.
+- Всегда задаются --ask-for-approval never, --ignore-user-config, --ephemeral и --json.
+- Не используются --yolo, danger-full-access, --trust, user MCP servers или network enablement.
+- stdout/stderr агента не передаются оркестратору; сохраняется только final message с базовой redaction.
+- CODEX_HOME должен быть отдельным каталогом с правами 0700 и отдельной учётной записью Codex.
+
+### Обязательная изоляция хоста
+
+Codex sandbox ограничивает команды и запись, но нельзя считать его защитой от чтения произвольных файлов хоста. Поэтому adapter предназначен только для отдельного OS-пользователя/VM, у которого нет production secrets, SSH keys, cloud credentials, доступов к БД/устройствам или личных файлов. В его CODEX_HOME должна находиться только отдельная учётная запись Codex. В worktree не копировать .env и любые секреты. Если такой изоляции нет — не запускать автономные worker-ы.
+
+Официальные параметры CLI и sandbox:
+- https://learn.chatgpt.com/docs/cli/reference
+- https://learn.chatgpt.com/docs/agent-approvals-security
+
+Это provider adapter, но не полный Orchestrator: он ещё не создаёт worktree, не строит prompts/artifacts автоматически и не запускает независимый lifecycle сам по себе.
+
 ## Чего эта версия пока НЕ делает
 
 Это durable task-state engine, а не завершённый автономный агентный runtime:
