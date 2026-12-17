@@ -9,7 +9,7 @@ describe('Codex adapter sandbox policy', () => {
     ] as const;
     for (const role of roles) {
       const args = buildCodexArgs('/worktree', '/state/result.md', role);
-      expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=[]');
+      expect(args).toContain('mcp_servers.acs_gateway.env.HARNESS_FILE_SCOPES=\"[]\"');
       expect(args).toContain('read-only');
       expect(args).not.toContain('workspace-write');
       expect(args).toContain('--ignore-user-config');
