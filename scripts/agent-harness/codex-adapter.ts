@@ -112,6 +112,7 @@ export function buildCodexArgs(worktree: string, outputPath: string, role: Stage
     '--sandbox', sandbox,
     '--ask-for-approval', 'never',
     '--ignore-user-config',
+    '-c', 'sandbox_workspace_write.network_access=false',
     '--ephemeral',
     '--json',
     '--output-last-message', outputPath,
