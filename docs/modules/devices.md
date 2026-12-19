@@ -7,6 +7,10 @@ iFlow F-KD-3323PMC (Hikvision-совместимый, прошивка V4.48.40)
 [stage2-devices.md](../plan/stage2-devices.md), образцы ответов — [docs/iflow/recon/](../iflow/recon/F-KD-3323PMC-V4.48.40/README.md),
 справочник ISAPI — [docs/iflow/](../iflow/). Правила для кода — [modules/devices/AGENTS.md](../../packages/server/src/modules/devices/AGENTS.md).
 
+Для ISAPI серийный номер, полученный при первом опросе, не меняет ключ подключения. Для ZKTeco Push
+он определяет сессию. При смене владельца номера, удалении или отключении устройства очередь прежней
+сессии завершается с ошибкой. Новое устройство подтверждает доступность своим первым запросом.
+
 ## Код
 
 `packages/server/src/modules/devices/` (~90 файлов), классы по папкам — [structure](devices/structure.md#структура).

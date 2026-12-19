@@ -125,11 +125,18 @@ describe('cursor-v1 acceptance', () => {
       await writeFile(join(state, relativePath), answer);
       const grill = store.stages(task.id).find((stage) => stage.key === 'grill')!;
       store.recordArtifact(task.id, grill.id, 'grill_answer', relativePath, createHash('sha256').update(answer).digest('hex'), 'operator');
+      // Длинная история не должна вытеснять первый ответ до составления спецификации.
+      for (let i = 0; i < 10; i++) {
+        const path = `tasks/${task.id}/note-${i}.md`;
+        await writeFile(join(state, path), 'note');
+        store.recordArtifact(task.id, grill.id, 'note', path, createHash('sha256').update('note').digest('hex'), 'operator');
+      }
       store.resumeAfterInput(task.id, 'operator');
 
       current = await runCursorTask(options);
       expect(current.status).toBe('blocked');
       expect(current.currentStage).toBe('spec_approval');
+      expect(calls.find((call) => call.stage === 'specification')?.prompt).toContain(answer);
       const specification = store.artifacts(task.id).filter((artifact) => artifact.kind === 'specification').at(-1)!;
       store.completeHumanGate(task.id, 'spec_approval', 'operator', 'APPROVE-SPEC', specification.sha256);
 
@@ -139,7 +146,13 @@ describe('cursor-v1 acceptance', () => {
       for (const call of calls.filter((entry) => ['review', 'security_review', 'qa'].includes(entry.stage))) {
         expect(call.prompt).toContain('SPEC_BEGIN');
         expect(call.prompt).toContain('FILE_SCOPE_BEGIN');
+        expect(call.prompt).toContain('red_ok exit=1 bun test packages/shared/src/sum.spec.ts');
+        expect(call.prompt).toContain('green_ok exit=0 bun test packages/shared/src/sum.spec.ts');
       }
+      expect(store.fileOwners(task.id)).toEqual([
+        { path: 'packages/shared/src/sum.spec.ts', ownerRole: 'test_engineer' },
+        { path: 'packages/shared/src/sum.ts', ownerRole: 'implementation' },
+      ]);
       expect(calls.find((call) => call.stage === 'test_design')?.fileScopes).toEqual(['packages/shared/src/sum.spec.ts']);
       expect(calls.find((call) => call.stage === 'implementation')?.fileScopes).toEqual(['packages/shared/src/sum.ts']);
       expect(calls.map((call) => call.role)).toEqual([
