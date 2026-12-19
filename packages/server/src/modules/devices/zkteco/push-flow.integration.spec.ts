@@ -132,6 +132,16 @@ describe('ZKTeco Push — обмен в памяти, без сетевого т
     await clear;
   });
 
+  it('симулятор подтверждает управляющие команды по очереди', async () => {
+    const first = driver.openDoor(5);
+    await reply('CONTROL DEVICE 01010105');
+    await first;
+    const second = driver.reboot();
+    await reply('CONTROL DEVICE 03000000');
+    await second;
+    expect(await api.getrequest(query)).toBe('OK');
+  });
+
   it('отрицательный код, таймаут и отмена различимы для сверки', async () => {
     const rejected = expectRejects(() => driver.deleteFace('42'));
     await reply('biophoto', -1002);
